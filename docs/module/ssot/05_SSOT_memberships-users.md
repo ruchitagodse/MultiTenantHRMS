@@ -1,0 +1,104 @@
+# SSOT - memberships-users Module
+## Status: Draft
+
+**Module:** `memberships-users`  
+**Project:** SaaSHRMS  
+**Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_auth-session.md`, `module/ssot/05_SSOT_tenant-resolution.md`, `04_PRD.md`
+
+## 1. Purpose
+This module separates identity, tenancy membership, and role assignment for application users.
+
+It owns:
+- application user records linked to Firebase identities
+- tenant membership records
+- role assignment within a tenant
+
+It does not own:
+- employee HR profile details
+- attendance and leave records
+- platform tenant creation itself
+
+## 2. Core Model
+
+### User
+Represents a cross-tenant identity record linked to Firebase.
+
+### Membership
+Represents a user’s role within a specific tenant.
+
+Rules:
+- one user may belong to multiple tenants over time if product later allows it
+- memberships are tenant-scoped
+- authorization for tenant features depends on membership, not only user identity
+
+## 3. Data Ownership
+
+Primary tables:
+- `users`
+- `memberships`
+
+Minimum `users` fields:
+- `id`
+- `firebase_uid`
+- `email`
+- `display_name`
+- `created_at`
+- `updated_at`
+
+Minimum `memberships` fields:
+- `id`
+- `tenant_id`
+- `user_id`
+- `role`
+- `status`
+- `created_at`
+- `updated_at`
+
+Supported roles in v1:
+- `platform_admin`
+- `tenant_admin`
+- `employee`
+
+Membership status minimums:
+- `active`
+- `invited`
+- `disabled`
+
+## 4. Interface Contracts
+
+Required behaviors:
+- `findOrCreateUserFromIdentity(identity)`
+- `getUserByFirebaseUid(firebaseUid)`
+- `getMembershipForUserInTenant(userId, tenantId)`
+- `createMembership(input, ctx)`
+- `updateMembershipRole(input, ctx)`
+- `disableMembership(membershipId, ctx)`
+
+## 5. Business Rules
+- email and Firebase identity mapping must be handled consistently and safely
+- tenant access requires an active membership
+- disabled memberships cannot authenticate into tenant-scoped workspaces
+- role changes must be audit logged
+- platform admin membership handling may be special-cased, but must still be explicit in implementation
+
+## 6. Failure Cases
+- duplicate active membership conflict where uniqueness rules apply
+- missing membership for tenant -> unauthorized/forbidden per entrypoint
+- invalid role transition -> validation/conflict
+- cross-tenant membership access -> not found
+
+## 7. Audit Requirements
+Audit events required for:
+- membership created
+- membership role changed
+- membership disabled
+
+## 8. Tests Required
+- user record can be resolved from Firebase identity
+- active membership grants tenant access
+- disabled membership blocks tenant access
+- role update is permission-checked
+- cross-tenant membership lookup is rejected
+
+## 9. SSOT Rule
+Identity and membership code must preserve the separation of `users`, `memberships`, and employee records exactly as defined here.

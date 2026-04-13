@@ -1,3 +1,16 @@
+# Deprecated Note
+This file is a legacy plan snapshot and not the project SSOT.
+
+Use these files as the authoritative source instead:
+- `docs/INDEX.md`
+- `docs/00_START_HERE.md`
+- `docs/03_TECH_STACK.md`
+- `docs/03B_CROSS_CUTTING.md`
+- `docs/03C_ASSUMPTIONS_AMBIGUITY.md`
+- `docs/04_PRD.md`
+- `docs/04B_MODULE_BREAKDOWN.md`
+- `docs/04D_RTM.md`
+
 # Fresh-Start Multi-Tenant HR SaaS Plan
 
 ## Summary

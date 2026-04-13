@@ -1,0 +1,26 @@
+# Stage 4D - Requirements Traceability Matrix
+## SaaSHRMS
+
+**Status:** Active
+
+| Requirement ID | Requirement Summary | Module Ownering It | Planned SSOT | Test Surface |
+|----------------|---------------------|--------------------|--------------|--------------|
+| FR-001 | Firebase verification and tenant-aware session | auth-session | `module/ssot/05_SSOT_auth-session.md` | unit, integration |
+| FR-002 | tenant resolution by subdomain | tenant-resolution | `module/ssot/05_SSOT_tenant-resolution.md` | unit, integration, e2e |
+| FR-003 | platform-admin tenant provisioning | platform-admin | `module/ssot/05_SSOT_platform-admin.md` | unit, integration, e2e |
+| FR-004 | tenant settings and onboarding setup | tenant-settings, departments, holidays | `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_departments.md`, `module/ssot/05_SSOT_holidays.md` | unit, integration, e2e |
+| FR-005 | employee management and invites | memberships-users, employees | `module/ssot/05_SSOT_memberships-users.md`, `module/ssot/05_SSOT_employees.md` | unit, integration, e2e |
+| FR-005A | employee master data management | employees, memberships-users | `module/ssot/05_SSOT_memberships-users.md`, `module/ssot/05_SSOT_employees.md` | unit, integration, e2e |
+| FR-005B | organization structure management | departments | `module/ssot/05_SSOT_departments.md` | unit, integration |
+| FR-005C | document management | document-management | `module/ssot/05_SSOT_document-management.md` | unit, integration |
+| FR-006 | attendance sessions and breaks | attendance | `module/ssot/05_SSOT_attendance.md` | unit, integration, e2e |
+| FR-007 | leave submission and review | leave | `module/ssot/05_SSOT_leave.md` | unit, integration, e2e |
+| FR-008 | tenant-scoped notifications | notifications | `module/ssot/05_SSOT_notifications.md` | unit, integration |
+| FR-009 | policy metadata and access | policies | `module/ssot/05_SSOT_policies.md` | unit, integration |
+| FR-010 | reporting summaries | reports | `module/ssot/05_SSOT_reports.md` | unit, integration, e2e |
+| FR-011 | auditability | shared-platform + each privileged module | cross-cutting + module SSOTs | integration |
+
+## RTM Rules
+- Every new FR must map to at least one module and one planned test surface.
+- No module SSOT should be approved if it introduces untracked requirements.
+- This table must be updated when module names, ownership, or scope changes.
