@@ -1,5 +1,5 @@
 # SSOT - memberships-users Module
-## Status: Draft
+## Status: Implemented
 
 **Module:** `memberships-users`  
 **Project:** SaaSHRMS  
@@ -74,6 +74,16 @@ Required behaviors:
 - `updateMembershipRole(input, ctx)`
 - `disableMembership(membershipId, ctx)`
 
+HTTP surfaces implemented:
+- `GET /api/tenant/memberships`
+- `POST /api/tenant/memberships`
+- `PATCH /api/tenant/memberships/[membershipId]`
+- `DELETE /api/tenant/memberships/[membershipId]`
+
+Tenant admin UI surfaces implemented:
+- `/app/users`
+- tenant admin navigation entry under `Organization -> Users and access`
+
 ## 5. Business Rules
 - email and Firebase identity mapping must be handled consistently and safely
 - tenant access requires an active membership
@@ -102,3 +112,10 @@ Audit events required for:
 
 ## 9. SSOT Rule
 Identity and membership code must preserve the separation of `users`, `memberships`, and employee records exactly as defined here.
+
+## 10. Implementation Notes
+- v1 implementation resolves user identity from Firebase Admin using the provided email before creating tenant access
+- new memberships are created or reactivated as `active`
+- self-disable is blocked for tenant admins to avoid accidental tenant lockout
+- `Users and access` acts as the secondary control surface; the primary v1 provisioning flow may originate from employee creation
+- membership records should be visibly linkable back to employee records where present

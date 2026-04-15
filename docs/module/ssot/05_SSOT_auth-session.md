@@ -1,5 +1,5 @@
 # SSOT - auth-session Module
-## Status: Draft
+## Status: Implemented
 
 **Module:** `auth-session`  
 **Project:** SaaSHRMS  
@@ -21,8 +21,8 @@ It does not own:
 
 ## 2. v1 Auth Decisions
 - `platform_admin` authenticates with email/password via Firebase Auth.
-- `tenant_admin` authenticates through tenant-scoped provider sign-in in v1, starting with Google and Microsoft.
-- `employee` authenticates through tenant-scoped provider sign-in in v1.
+- `tenant_admin` authenticates through tenant-scoped provider sign-in in v1, starting with Google and Microsoft, and may also use tenant-provisioned email/password access where explicitly enabled.
+- `employee` authenticates through tenant-scoped provider sign-in in v1 and may also use tenant-provisioned email/password access where explicitly enabled.
 - Firebase Auth is identity only; app authorization depends on Postgres-backed membership records.
 
 ## 3. Core Types
@@ -103,3 +103,9 @@ Audit failures must not expose secrets.
 
 ## 9. SSOT Rule
 All auth/session code must implement this module behavior exactly unless this SSOT is updated.
+
+## 10. Implementation Notes
+- tenant login UI now supports Google, Microsoft, and tenant-provisioned email/password sign-in
+- employee-driven access provisioning may create Firebase password users directly from tenant admin flows
+- disabling tenant access is handled through membership status; tenant auth remains blocked without an active membership
+- password change settings must only be exposed to password-capable users; provider-only users should receive safe unsupported-state messaging

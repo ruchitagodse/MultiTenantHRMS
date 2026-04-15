@@ -1,5 +1,5 @@
 # SSOT - departments Module
-## Status: Draft
+## Status: Implemented
 
 **Module:** `departments`  
 **Project:** SaaSHRMS  
@@ -23,6 +23,7 @@ Departments are used for:
 - filtering and grouping in admin UX
 - department-specific holidays
 - future reporting segmentation
+- future parent-child hierarchy and org-chart compatibility
 
 ## 3. Data Ownership
 
@@ -51,6 +52,17 @@ Required behaviors:
 - `archiveDepartment(departmentId, ctx)`
 - `getDepartmentById(departmentId, tenantId, ctx)`
 
+HTTP surfaces implemented:
+- `GET /api/tenant/departments`
+- `POST /api/tenant/departments`
+- `GET /api/tenant/departments/[departmentId]`
+- `PATCH /api/tenant/departments/[departmentId]`
+- `DELETE /api/tenant/departments/[departmentId]`
+
+Tenant admin UI surfaces implemented:
+- `/app/departments`
+- tenant admin navigation entry under `Organization -> Departments`
+
 ## 5. Business Rules
 - department names must be unique within a tenant
 - archived departments cannot be assigned to new employees
@@ -78,3 +90,9 @@ Audit events required for:
 
 ## 9. SSOT Rule
 Department management code must match this contract and remain compatible with employee and holiday modules.
+
+## 10. Implementation Notes
+- v1 implementation includes optional department `code` and department-level archive action
+- UI is tenant-admin only and exposed from the tenant workspace shell
+- employee assignment is not yet implemented, but department records already support future employee linking
+- hierarchy, parent-child editing, and org-chart visualization are explicitly planned but not fully implemented in the first pass

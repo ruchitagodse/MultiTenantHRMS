@@ -1,0 +1,2 @@
+npm run dev:bootstrap-user -- --email hrms@karuyaki.com --platform-admin
+hrms@karuyaki.com / hrms@2026

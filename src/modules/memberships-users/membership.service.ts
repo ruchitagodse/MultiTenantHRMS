@@ -1,0 +1,472 @@
+import { MembershipRole, MembershipStatus } from '@prisma/client';
+import { z } from 'zod';
+import { getFirebaseAdminAuth } from '@/modules/auth-session/firebase-admin';
+import type {
+  PlatformAdminSession,
+  TenantScopedSession,
+  VerifiedIdentity
+} from '@/modules/auth-session/types';
+import { prisma } from '@/shared/db/prisma';
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError
+} from '@/shared/errors';
+import { logger } from '@/shared/logging/logger';
+
+type MembershipContext = TenantScopedSession | PlatformAdminSession;
+
+const createMembershipSchema = z.object({
+  tenantId: z.string().min(1),
+  email: z.string().email(),
+  role: z.enum(['tenant_admin', 'employee'])
+});
+
+const updateMembershipRoleSchema = z.object({
+  membershipId: z.string().min(1),
+  tenantId: z.string().min(1),
+  role: z.enum(['tenant_admin', 'employee'])
+});
+
+const provisionTenantAccessSchema = z.object({
+  tenantId: z.string().min(1),
+  email: z.string().email(),
+  displayName: z.string().trim().min(2).max(120),
+  role: z.enum(['tenant_admin', 'employee']),
+  password: z
+    .string()
+    .min(8, 'Temporary password must be at least 8 characters')
+    .optional()
+});
+
+const getUserByFirebaseUid = async (firebaseUid: string) =>
+  prisma.user.findUnique({
+    where: {
+      firebaseUid
+    }
+  });
+
+const findOrCreateUserFromIdentity = async (identity: VerifiedIdentity) =>
+  prisma.user.upsert({
+    where: {
+      firebaseUid: identity.firebaseUid
+    },
+    update: {
+      email: identity.email,
+      displayName: identity.displayName
+    },
+    create: {
+      firebaseUid: identity.firebaseUid,
+      email: identity.email,
+      displayName: identity.displayName
+    }
+  });
+
+const ensureTenantScope = (tenantId: string, ctx: MembershipContext) => {
+  if (ctx.scope === 'platform') {
+    return;
+  }
+
+  if (ctx.tenantId !== tenantId) {
+    throw new NotFoundError('Membership');
+  }
+};
+
+const ensureTenantAdmin = (ctx: MembershipContext) => {
+  if (ctx.scope === 'platform') {
+    return;
+  }
+
+  if (ctx.role !== 'tenant_admin') {
+    throw new ForbiddenError('Tenant admin session required for user access management');
+  }
+};
+
+const normalizeEmail = (value: string) => value.trim().toLowerCase();
+
+const logAuditEvent = (
+  message: string,
+  payload: Record<string, unknown>
+) => {
+  logger.info({
+    service: 'memberships-users',
+    auditEvent: true,
+    message,
+    ...payload
+  });
+};
+
+const resolveFirebaseIdentityByEmail = async (
+  email: string
+): Promise<VerifiedIdentity> => {
+  try {
+    const firebaseUser = await getFirebaseAdminAuth().getUserByEmail(email);
+
+    return {
+      firebaseUid: firebaseUser.uid,
+      email: firebaseUser.email ?? email,
+      displayName:
+        firebaseUser.displayName ??
+        firebaseUser.email?.split('@')[0] ??
+        'Unknown user',
+      provider: 'unknown'
+    };
+  } catch (error) {
+    throw new ValidationError('The email must exist in Firebase Authentication before access can be granted', {
+      cause: error instanceof Error ? error.message : 'unknown'
+    });
+  }
+};
+
+const formatMembership = (
+  membership: {
+    id: string;
+    tenantId: string;
+    userId: string;
+    role: MembershipRole;
+    status: MembershipStatus;
+    createdAt: Date;
+    updatedAt: Date;
+    user: {
+      id: string;
+      firebaseUid: string;
+      email: string;
+      displayName: string;
+    };
+    employee?: {
+      id: string;
+      displayName: string;
+      employmentStatus: string;
+    } | null;
+  }
+) => ({
+  id: membership.id,
+  tenantId: membership.tenantId,
+  userId: membership.userId,
+  role: membership.role,
+  status: membership.status,
+  createdAt: membership.createdAt,
+  updatedAt: membership.updatedAt,
+  user: {
+    id: membership.user.id,
+    firebaseUid: membership.user.firebaseUid,
+    email: membership.user.email,
+    displayName: membership.user.displayName
+  },
+  employee: membership.employee
+    ? {
+        id: membership.employee.id,
+        displayName: membership.employee.displayName,
+        employmentStatus: membership.employee.employmentStatus
+      }
+    : null
+});
+
+const getOrCreateFirebaseIdentity = async ({
+  email,
+  displayName,
+  password
+}: {
+  email: string;
+  displayName: string;
+  password?: string;
+}): Promise<VerifiedIdentity> => {
+  const auth = getFirebaseAdminAuth();
+
+  try {
+    const firebaseUser = await auth.getUserByEmail(email);
+
+    if (firebaseUser.disabled) {
+      await auth.updateUser(firebaseUser.uid, {
+        disabled: false,
+        displayName
+      });
+    } else if (firebaseUser.displayName !== displayName) {
+      await auth.updateUser(firebaseUser.uid, {
+        displayName
+      });
+    }
+
+    if (password) {
+      await auth.updateUser(firebaseUser.uid, {
+        password
+      });
+    }
+
+    return {
+      firebaseUid: firebaseUser.uid,
+      email: firebaseUser.email ?? email,
+      displayName,
+      provider: 'password'
+    };
+  } catch {
+    if (!password) {
+      throw new ValidationError(
+        'Temporary password is required when creating login access for a new Firebase user'
+      );
+    }
+
+    const firebaseUser = await auth.createUser({
+      email,
+      password,
+      displayName,
+      disabled: false
+    });
+
+    return {
+      firebaseUid: firebaseUser.uid,
+      email: firebaseUser.email ?? email,
+      displayName: firebaseUser.displayName ?? displayName,
+      provider: 'password'
+    };
+  }
+};
+
+export const getMembershipForUserInTenant = async (
+  userId: string,
+  tenantId: string
+) =>
+  prisma.membership.findUnique({
+    where: {
+      tenantId_userId: {
+        tenantId,
+        userId
+      }
+    }
+  });
+
+export const listMemberships = async (
+  tenantId: string,
+  ctx: MembershipContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(tenantId, ctx);
+
+  const memberships = await prisma.membership.findMany({
+    where: {
+      tenantId
+    },
+    include: {
+      user: true,
+      employee: true
+    },
+    orderBy: [{ status: 'asc' }, { role: 'asc' }, { user: { displayName: 'asc' } }]
+  });
+
+  return memberships.map(formatMembership);
+};
+
+export const createMembership = async (
+  input: z.input<typeof createMembershipSchema>,
+  ctx: MembershipContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = createMembershipSchema.parse({
+    ...input,
+    email: normalizeEmail(input.email)
+  });
+
+  const identity = await resolveFirebaseIdentityByEmail(parsedInput.email);
+  const user = await findOrCreateUserFromIdentity(identity);
+  const existingMembership = await getMembershipForUserInTenant(
+    user.id,
+    parsedInput.tenantId
+  );
+
+  if (existingMembership?.status === 'active') {
+    throw new ConflictError('User already has active access in this tenant');
+  }
+
+  const membership = await prisma.membership.upsert({
+    where: {
+      tenantId_userId: {
+        tenantId: parsedInput.tenantId,
+        userId: user.id
+      }
+    },
+    update: {
+      role: parsedInput.role,
+      status: 'active'
+    },
+    create: {
+      tenantId: parsedInput.tenantId,
+      userId: user.id,
+      role: parsedInput.role,
+      status: 'active'
+    },
+    include: {
+      user: true,
+      employee: true
+    }
+  });
+
+  logAuditEvent('Membership created', {
+    actorUserId: ctx.userId,
+    tenantId: parsedInput.tenantId,
+    membershipId: membership.id,
+    targetUserId: user.id
+  });
+
+  return formatMembership(membership);
+};
+
+export const updateMembershipRole = async (
+  input: z.input<typeof updateMembershipRoleSchema>,
+  ctx: MembershipContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = updateMembershipRoleSchema.parse(input);
+
+  const membership = await prisma.membership.findFirst({
+    where: {
+      id: parsedInput.membershipId,
+      tenantId: parsedInput.tenantId
+    },
+    include: {
+      user: true,
+      employee: true
+    }
+  });
+
+  if (!membership) {
+    throw new NotFoundError('Membership', parsedInput.membershipId);
+  }
+
+  if (membership.status !== 'active') {
+    throw new ConflictError('Only active memberships can be reassigned');
+  }
+
+  const updatedMembership = await prisma.membership.update({
+    where: {
+      id: membership.id
+    },
+    data: {
+      role: parsedInput.role
+    },
+    include: {
+      user: true,
+      employee: true
+    }
+  });
+
+  logAuditEvent('Membership role changed', {
+    actorUserId: ctx.userId,
+    tenantId: parsedInput.tenantId,
+    membershipId: membership.id,
+    newRole: parsedInput.role
+  });
+
+  return formatMembership(updatedMembership);
+};
+
+export const disableMembership = async (
+  membershipId: string,
+  tenantId: string,
+  ctx: MembershipContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(tenantId, ctx);
+
+  const membership = await prisma.membership.findFirst({
+    where: {
+      id: membershipId,
+      tenantId
+    },
+    include: {
+      user: true,
+      employee: true
+    }
+  });
+
+  if (!membership) {
+    throw new NotFoundError('Membership', membershipId);
+  }
+
+  if (ctx.scope === 'tenant' && membership.userId === ctx.userId) {
+    throw new ConflictError('Tenant admins cannot disable their own membership');
+  }
+
+  const disabledMembership = await prisma.membership.update({
+    where: {
+      id: membership.id
+    },
+    data: {
+      status: 'disabled'
+    },
+    include: {
+      user: true
+    }
+  });
+
+  logAuditEvent('Membership disabled', {
+    actorUserId: ctx.userId,
+    tenantId,
+    membershipId: membership.id,
+    targetUserId: membership.userId
+  });
+
+  return formatMembership(disabledMembership);
+};
+
+export const membershipUserUtils = {
+  normalizeEmail
+};
+
+export const provisionTenantAccess = async (
+  input: z.input<typeof provisionTenantAccessSchema>,
+  ctx: MembershipContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+
+  const parsedInput = provisionTenantAccessSchema.parse({
+    ...input,
+    email: normalizeEmail(input.email)
+  });
+  const identity = await getOrCreateFirebaseIdentity({
+    email: parsedInput.email,
+    displayName: parsedInput.displayName.trim(),
+    password: parsedInput.password
+  });
+  const user = await findOrCreateUserFromIdentity(identity);
+
+  const membership = await prisma.membership.upsert({
+    where: {
+      tenantId_userId: {
+        tenantId: parsedInput.tenantId,
+        userId: user.id
+      }
+    },
+    update: {
+      role: parsedInput.role,
+      status: 'active'
+    },
+    create: {
+      tenantId: parsedInput.tenantId,
+      userId: user.id,
+      role: parsedInput.role,
+      status: 'active'
+    },
+    include: {
+      user: true,
+      employee: true
+    }
+  });
+
+  logAuditEvent('Tenant access provisioned', {
+    actorUserId: ctx.userId,
+    tenantId: parsedInput.tenantId,
+    membershipId: membership.id,
+    targetUserId: user.id
+  });
+
+  return formatMembership(membership);
+};
+
+export {
+  findOrCreateUserFromIdentity,
+  getUserByFirebaseUid
+};

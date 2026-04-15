@@ -102,11 +102,19 @@ Future-ready but out of v1 core:
 - System shall track tenant onboarding status.
 
 ### FR-004 Tenant Setup
+- System shall expose a tenant-admin Settings workspace that acts as the UI entry point for tenant configuration.
+- The Settings workspace shall compose multiple domain modules and shall not replace module ownership boundaries.
 - Tenant admin shall configure branding and basic tenant settings.
+- Tenant admin shall manage company info, including company profile and tenant contact basics.
+- Tenant admin shall manage offices/locations with timezone-aware records.
 - Tenant admin shall manage departments.
+- Tenant admin shall manage reusable job titles/designations.
+- Tenant admin shall manage reusable work schedules.
 - Tenant admin shall configure leave types.
 - Tenant admin shall configure tenant-wide holidays and optional department-specific holidays.
 - Tenant admin shall configure a tenant default timezone used for business-date calculations.
+- Tenant admin shall manage notification preferences for tenant and user-facing operational communication where applicable.
+- Tenant admin shall access subscription visibility and billing history surfaces in the tenant workspace.
 
 ### FR-005 Employee Management
 - Tenant admin shall invite or create employees within the tenant.
@@ -145,6 +153,15 @@ Future-ready but out of v1 core:
 - Employees shall receive tenant-scoped notifications only.
 - v1 notification delivery shall support in-app notifications and email-capable delivery.
 - Exact notification channel routing by event type shall be defined in module-level SSOTs.
+- Notification preferences shall be configurable from the Settings workspace but remain distinct from notification inbox and delivery logic.
+
+### FR-008A Tenant Account Settings
+- System shall support password change only for users authenticated through password-capable flows.
+- Provider-only users shall receive non-destructive messaging when password management is unavailable.
+
+### FR-008B Tenant Subscription Visibility
+- Tenant admins shall access read-oriented subscription and billing history surfaces from the Settings workspace.
+- Upgrade and checkout surfaces may be UI-contract-first in v1 while billing engine decisions remain deferred.
 
 ### FR-009 Policies
 - Tenant admins shall manage policy metadata and file links.
@@ -172,6 +189,7 @@ Future-ready but out of v1 core:
 - Postgres is the business system of record.
 - Redis is included from the beginning.
 - Vercel remains hosting target.
+- Settings is a workspace-level navigation surface; domain contracts still live in module SSOTs.
 
 ## 9. Success Criteria for Initial Milestone
 - Tenant can be provisioned by platform admin.

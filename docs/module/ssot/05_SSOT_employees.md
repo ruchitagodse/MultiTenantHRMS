@@ -1,15 +1,17 @@
 # SSOT - employees Module
-## Status: Draft
+## Status: Implemented and Restructured
 
 **Module:** `employees`  
 **Project:** SaaSHRMS  
 **Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_departments.md`, `module/ssot/05_SSOT_memberships-users.md`, `04_PRD.md`
 
 ## 1. Purpose
-This module manages tenant-scoped employee HR records and the tenant-admin employee onboarding flow.
+This module manages tenant-scoped employee HR records as a small subsystem inside the tenant workspace.
 
 It owns:
-- employee profile records
+- employee list management
+- add employee quick-create flow
+- employee detail view and edit flows
 - linking employee records to memberships where applicable
 - tenant-admin employee invite/create workflows in v1
 
@@ -20,15 +22,21 @@ It does not own:
 
 ## 2. v1 Scope
 Employee module supports:
+- employee list page at `/app/employees`
+- add employee drawer for quick create
+- employee detail page at `/app/employees/[employeeId]`
 - create employee HR record
-- invite/create employee within tenant
+- create employee with optional tenant login access provisioning
 - assign department
 - maintain employment profile state needed by downstream modules
+- separate employee status and account state presentation
 
 Future-ready but deferred:
 - bulk CSV import final design
 - resignation workflows
 - manager hierarchy
+- payroll implementation
+- employee document implementation
 
 ## 3. Data Ownership
 
@@ -39,16 +47,31 @@ Minimum fields:
 - `id`
 - `tenant_id`
 - `membership_id`
+- `first_name`
+- `last_name`
 - `employee_code` if adopted
 - `display_name`
 - `email`
 - `department_id`
 - `designation`
+- `employee_status`
 - `employment_status`
+- `join_date`
+- `office`
+- `line_manager_name`
+- `phone`
+- `timezone`
+- `address`
 - `created_at`
 - `updated_at`
 
-Minimum employment status values:
+Visible employee status values in v1:
+- `active`
+- `onboarding`
+- `probation`
+- `on_leave`
+
+Underlying employment status minimums:
 - `active`
 - `inactive`
 - `resigned`
@@ -64,13 +87,40 @@ Required behaviors:
 - `assignDepartment(employeeId, departmentId, ctx)`
 - `changeEmploymentStatus(employeeId, status, ctx)`
 
+Required list-facing filters:
+- search
+- office
+- job title
+- employee status
+
+HTTP surfaces implemented:
+- `GET /api/tenant/employees`
+- `POST /api/tenant/employees`
+- `GET /api/tenant/employees/[employeeId]`
+- `PATCH /api/tenant/employees/[employeeId]`
+
+Tenant admin UI surfaces implemented:
+- `/app/employees`
+- `/app/employees/[employeeId]`
+- tenant admin navigation entry under `Organization -> Employees`
+
 ## 5. Business Rules
 - employee record is tenant-scoped
 - employee record is distinct from user identity and membership
 - department assignment must reference an active department
 - only tenant admin may create or manage employees in v1
 - employee data must remain readable historically for downstream attendance/leave/reporting even after status changes
-- invite/create flow must integrate with memberships-users module
+- employee list is the primary management surface in v1
+- add employee uses a right-side quick-create drawer in v1
+- employee detail page is the full record view in v1
+- employee create is the primary flow for optional tenant login access provisioning in v1
+- if login access is enabled during employee create/edit, the system must provision or reactivate Firebase identity and tenant membership, then link the employee to that membership
+- if login access is disabled later, tenant login must be blocked through membership status while the employee record remains intact
+- employee status must remain distinct from account state
+- account state must be represented separately as:
+  - `activated`
+  - `need_invitation`
+  - `disabled`
 
 ## 6. Failure Cases
 - cross-tenant employee access -> not found
@@ -91,6 +141,24 @@ Audit events required for:
 - archived/invalid department assignment is rejected
 - cross-tenant employee access is rejected
 - employment status change preserves historical accessibility for downstream modules
+- employee list supports search and filters
+- add employee drawer can create employee and refresh list
+- employee detail route loads correctly
+- settings tab can disable linked login safely
+- payroll and documents tabs render placeholders without route failure
 
 ## 9. SSOT Rule
 Employee HR record code must follow this contract and remain distinct from identity and membership logic.
+
+## 10. Implementation Notes
+- v1 implementation includes employee list + drawer + detail flow, optional `employee_code`, optional `designation`, explicit visible employee status, explicit employment status, optional active-department link, and employee-driven login access provisioning
+- employee email and employee code are unique per tenant
+- downstream assignment rules already enforce active departments and same-tenant memberships
+- `Employees` is the primary HR workflow; `Users and access` remains a secondary admin control panel for access review and maintenance
+- employee detail tabs implemented in this pass:
+  - `General`
+  - `Job`
+  - `Settings`
+- visible placeholder tabs in this pass:
+  - `Payroll`
+  - `Documents`

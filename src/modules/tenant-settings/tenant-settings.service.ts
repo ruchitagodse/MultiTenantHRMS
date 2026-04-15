@@ -1,0 +1,351 @@
+import { z } from 'zod';
+import type { TenantSettings } from '@prisma/client';
+import { prisma } from '@/shared/db/prisma';
+import { NotFoundError, ValidationError } from '@/shared/errors';
+import { logger } from '@/shared/logging/logger';
+import type {
+  PlatformAdminSession,
+  TenantScopedSession
+} from '@/modules/auth-session/types';
+
+const DEFAULT_TIMEZONE = 'Asia/Calcutta';
+
+const colorSchema = z
+  .string()
+  .regex(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, {
+    message: 'Color must be a hex value like #0b6e69'
+  })
+  .optional()
+  .nullable();
+
+const upsertTenantSettingsSchema = z.object({
+  tenantId: z.string().min(1),
+  legalCompanyName: z.string().trim().min(2, 'Legal company name must be at least 2 characters').max(160, 'Legal company name must be 160 characters or fewer').optional(),
+  industryType: z.string().trim().min(2, 'Industry type must be at least 2 characters').max(120, 'Industry type must be 120 characters or fewer').optional(),
+  companySize: z.string().trim().min(1, 'Company size is required when provided').max(64, 'Company size must be 64 characters or fewer').optional(),
+  registeredAddress: z.string().trim().min(5, 'Registered address must be at least 5 characters').max(300, 'Registered address must be 300 characters or fewer').optional(),
+  adminMobileNumber: z.string().trim().min(7, 'Admin mobile number must be at least 7 characters').max(32, 'Admin mobile number must be 32 characters or fewer').optional(),
+  brandingName: z.string().trim().min(2, 'Branding name must be at least 2 characters').max(120, 'Branding name must be 120 characters or fewer').optional(),
+  logoUrl: z.string().url('Logo URL must be a valid URL').optional().nullable(),
+  primaryColor: colorSchema,
+  secondaryColor: colorSchema,
+  panNumber: z.string().trim().min(4, 'PAN must be at least 4 characters').max(32, 'PAN must be 32 characters or fewer').optional().nullable(),
+  gstNumber: z.string().trim().min(4, 'GST must be at least 4 characters').max(32, 'GST must be 32 characters or fewer').optional().nullable(),
+  defaultTimezone: z.string().trim().min(3, 'Business timezone is required').max(64, 'Business timezone must be 64 characters or fewer')
+});
+
+const settingsDefaults = {
+  legalCompanyName: null,
+  industryType: null,
+  companySize: null,
+  registeredAddress: null,
+  adminMobileNumber: null,
+  brandingName: null,
+  logoUrl: null,
+  primaryColor: null,
+  secondaryColor: null,
+  panNumber: null,
+  gstNumber: null,
+  defaultTimezone: DEFAULT_TIMEZONE,
+  onboardingCompleted: false
+} satisfies Pick<
+  TenantSettings,
+  | 'legalCompanyName'
+  | 'industryType'
+  | 'companySize'
+  | 'registeredAddress'
+  | 'adminMobileNumber'
+  | 'brandingName'
+  | 'logoUrl'
+  | 'primaryColor'
+  | 'secondaryColor'
+  | 'panNumber'
+  | 'gstNumber'
+  | 'defaultTimezone'
+  | 'onboardingCompleted'
+>;
+
+const ensureTenantScope = (
+  tenantId: string,
+  session: TenantScopedSession | PlatformAdminSession
+) => {
+  if (session.scope === 'platform') {
+    return;
+  }
+
+  if (session.tenantId !== tenantId) {
+    throw new NotFoundError('Tenant settings', tenantId);
+  }
+};
+
+const ensureTenantAdmin = (
+  session: TenantScopedSession | PlatformAdminSession
+) => {
+  if (session.scope === 'platform') {
+    return;
+  }
+
+  if (session.role !== 'tenant_admin') {
+    throw new NotFoundError('Tenant settings');
+  }
+};
+
+const assertValidTimezone = (timezone: string) => {
+  try {
+    Intl.DateTimeFormat(undefined, {
+      timeZone: timezone
+    });
+  } catch {
+    throw new ValidationError('Invalid timezone value');
+  }
+};
+
+const resolveEffectiveSettings = async (tenantId: string) => {
+  const tenant = await prisma.tenant.findUnique({
+    where: {
+      id: tenantId
+    },
+    include: {
+      settings: true
+    }
+  });
+
+  if (!tenant) {
+    throw new NotFoundError('Tenant', tenantId);
+  }
+
+  return {
+    tenantId: tenant.id,
+    legalCompanyName:
+      tenant.settings?.legalCompanyName ?? settingsDefaults.legalCompanyName,
+    industryType: tenant.settings?.industryType ?? settingsDefaults.industryType,
+    companySize: tenant.settings?.companySize ?? settingsDefaults.companySize,
+    registeredAddress:
+      tenant.settings?.registeredAddress ?? settingsDefaults.registeredAddress,
+    adminMobileNumber:
+      tenant.settings?.adminMobileNumber ?? settingsDefaults.adminMobileNumber,
+    brandingName: tenant.settings?.brandingName ?? tenant.name,
+    logoUrl: tenant.settings?.logoUrl ?? settingsDefaults.logoUrl,
+    primaryColor:
+      tenant.settings?.primaryColor ?? settingsDefaults.primaryColor,
+    secondaryColor:
+      tenant.settings?.secondaryColor ?? settingsDefaults.secondaryColor,
+    panNumber: tenant.settings?.panNumber ?? settingsDefaults.panNumber,
+    gstNumber: tenant.settings?.gstNumber ?? settingsDefaults.gstNumber,
+    defaultTimezone:
+      tenant.settings?.defaultTimezone ?? settingsDefaults.defaultTimezone,
+    onboardingCompleted:
+      tenant.settings?.onboardingCompleted ??
+      settingsDefaults.onboardingCompleted
+  };
+};
+
+const areRequiredOnboardingFieldsComplete = ({
+  legalCompanyName,
+  industryType,
+  companySize,
+  registeredAddress,
+  adminMobileNumber,
+  defaultTimezone
+}: {
+  legalCompanyName: string | null;
+  industryType: string | null;
+  companySize: string | null;
+  registeredAddress: string | null;
+  adminMobileNumber: string | null;
+  defaultTimezone: string;
+}) =>
+  Boolean(
+    legalCompanyName &&
+      industryType &&
+      companySize &&
+      registeredAddress &&
+      adminMobileNumber &&
+      defaultTimezone
+  );
+
+const logAuditEvent = (
+  message: string,
+  payload: Record<string, unknown>
+) => {
+  logger.info({
+    service: 'tenant-settings',
+    auditEvent: true,
+    message,
+    ...payload
+  });
+};
+
+export const getTenantSettings = async (
+  tenantId: string,
+  ctx: TenantScopedSession | PlatformAdminSession
+) => {
+  ensureTenantScope(tenantId, ctx);
+
+  return resolveEffectiveSettings(tenantId);
+};
+
+export const getBrandingForTenant = async (tenantId: string) => {
+  const settings = await resolveEffectiveSettings(tenantId);
+
+  return {
+    tenantId: settings.tenantId,
+    brandingName: settings.brandingName,
+    logoUrl: settings.logoUrl,
+    primaryColor: settings.primaryColor,
+    secondaryColor: settings.secondaryColor
+  };
+};
+
+export const upsertTenantSettings = async (
+  input: z.input<typeof upsertTenantSettingsSchema>,
+  ctx: TenantScopedSession | PlatformAdminSession
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = upsertTenantSettingsSchema.parse(input);
+  assertValidTimezone(parsedInput.defaultTimezone);
+
+  const tenant = await prisma.tenant.findUnique({
+    where: {
+      id: parsedInput.tenantId
+    }
+  });
+
+  if (!tenant) {
+    throw new NotFoundError('Tenant', parsedInput.tenantId);
+  }
+
+  const settings = await prisma.tenantSettings.upsert({
+    where: {
+      tenantId: parsedInput.tenantId
+    },
+    update: {
+      legalCompanyName: parsedInput.legalCompanyName ?? null,
+      industryType: parsedInput.industryType ?? null,
+      companySize: parsedInput.companySize ?? null,
+      registeredAddress: parsedInput.registeredAddress ?? null,
+      adminMobileNumber: parsedInput.adminMobileNumber ?? null,
+      brandingName: parsedInput.brandingName ?? null,
+      logoUrl: parsedInput.logoUrl ?? null,
+      primaryColor: parsedInput.primaryColor ?? null,
+      secondaryColor: parsedInput.secondaryColor ?? null,
+      panNumber: parsedInput.panNumber ?? null,
+      gstNumber: parsedInput.gstNumber ?? null,
+      defaultTimezone: parsedInput.defaultTimezone
+    },
+    create: {
+      tenantId: parsedInput.tenantId,
+      legalCompanyName: parsedInput.legalCompanyName ?? null,
+      industryType: parsedInput.industryType ?? null,
+      companySize: parsedInput.companySize ?? null,
+      registeredAddress: parsedInput.registeredAddress ?? null,
+      adminMobileNumber: parsedInput.adminMobileNumber ?? null,
+      brandingName: parsedInput.brandingName ?? null,
+      logoUrl: parsedInput.logoUrl ?? null,
+      primaryColor: parsedInput.primaryColor ?? null,
+      secondaryColor: parsedInput.secondaryColor ?? null,
+      panNumber: parsedInput.panNumber ?? null,
+      gstNumber: parsedInput.gstNumber ?? null,
+      defaultTimezone: parsedInput.defaultTimezone
+    }
+  });
+
+  logAuditEvent('Tenant settings updated', {
+    actorUserId: ctx.userId,
+    tenantId: parsedInput.tenantId
+  });
+
+  return {
+    tenantId: settings.tenantId,
+    legalCompanyName: settings.legalCompanyName,
+    industryType: settings.industryType,
+    companySize: settings.companySize,
+    registeredAddress: settings.registeredAddress,
+    adminMobileNumber: settings.adminMobileNumber,
+    brandingName: settings.brandingName ?? tenant.name,
+    logoUrl: settings.logoUrl,
+    primaryColor: settings.primaryColor,
+    secondaryColor: settings.secondaryColor,
+    panNumber: settings.panNumber,
+    gstNumber: settings.gstNumber,
+    defaultTimezone: settings.defaultTimezone,
+    onboardingCompleted: settings.onboardingCompleted
+  };
+};
+
+export const markOnboardingComplete = async (
+  tenantId: string,
+  ctx: TenantScopedSession | PlatformAdminSession
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(tenantId, ctx);
+  const effectiveSettings = await resolveEffectiveSettings(tenantId);
+
+  if (
+    !areRequiredOnboardingFieldsComplete({
+      legalCompanyName: effectiveSettings.legalCompanyName,
+      industryType: effectiveSettings.industryType,
+      companySize: effectiveSettings.companySize,
+      registeredAddress: effectiveSettings.registeredAddress,
+      adminMobileNumber: effectiveSettings.adminMobileNumber,
+      defaultTimezone: effectiveSettings.defaultTimezone
+    })
+  ) {
+    throw new ValidationError(
+      'Legal company name, industry type, company size, registered address, admin mobile number, and default timezone are required before onboarding can be completed'
+    );
+  }
+
+  const settings = await prisma.$transaction(async (transaction) => {
+    const updatedSettings = await transaction.tenantSettings.upsert({
+      where: {
+        tenantId
+      },
+      update: {
+        onboardingCompleted: true
+      },
+      create: {
+        tenantId,
+        legalCompanyName: effectiveSettings.legalCompanyName,
+        industryType: effectiveSettings.industryType,
+        companySize: effectiveSettings.companySize,
+        registeredAddress: effectiveSettings.registeredAddress,
+        adminMobileNumber: effectiveSettings.adminMobileNumber,
+        brandingName: effectiveSettings.brandingName,
+        logoUrl: effectiveSettings.logoUrl,
+        primaryColor: effectiveSettings.primaryColor,
+        secondaryColor: effectiveSettings.secondaryColor,
+        panNumber: effectiveSettings.panNumber,
+        gstNumber: effectiveSettings.gstNumber,
+        defaultTimezone: effectiveSettings.defaultTimezone,
+        onboardingCompleted: true
+      }
+    });
+
+    await transaction.tenant.update({
+      where: {
+        id: tenantId
+      },
+      data: {
+        status: 'active'
+      }
+    });
+
+    return updatedSettings;
+  });
+
+  logAuditEvent('Tenant onboarding marked complete', {
+    actorUserId: ctx.userId,
+    tenantId
+  });
+
+  return settings;
+};
+
+export const tenantSettingsUtils = {
+  assertValidTimezone,
+  settingsDefaults,
+  DEFAULT_TIMEZONE,
+  areRequiredOnboardingFieldsComplete
+};

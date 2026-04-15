@@ -1,0 +1,217 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TenantStatus {
+  draft
+  active
+  suspended
+}
+
+enum MembershipRole {
+  platform_admin
+  tenant_admin
+  employee
+}
+
+enum MembershipStatus {
+  active
+  invited
+  disabled
+}
+
+enum PlatformAdminStatus {
+  active
+  disabled
+}
+
+enum OnboardingInviteDeliveryStatus {
+  pending
+  sent
+  failed
+}
+
+enum DepartmentStatus {
+  active
+  archived
+}
+
+enum EmploymentStatus {
+  active
+  inactive
+  resigned
+  terminated
+}
+
+enum EmployeeProfileStatus {
+  active
+  onboarding
+  probation
+  on_leave
+}
+
+model Tenant {
+  id        String       @id @default(cuid())
+  name      String
+  slug      String       @unique
+  subdomain String       @unique
+  status    TenantStatus @default(draft)
+  createdAt DateTime     @default(now()) @map("created_at")
+  updatedAt DateTime     @updatedAt @map("updated_at")
+
+  memberships Membership[]
+  employees   Employee[]
+  settings    TenantSettings?
+  onboardingInvite TenantOnboardingInvite?
+  departments Department[]
+
+  @@map("tenants")
+}
+
+model TenantSettings {
+  id                  String   @id @default(cuid())
+  tenantId            String   @unique @map("tenant_id")
+  legalCompanyName    String?  @map("legal_company_name")
+  industryType        String?  @map("industry_type")
+  companySize         String?  @map("company_size")
+  registeredAddress   String?  @map("registered_address")
+  adminMobileNumber   String?  @map("admin_mobile_number")
+  brandingName        String?  @map("branding_name")
+  logoUrl             String?  @map("logo_url")
+  primaryColor        String?  @map("primary_color")
+  secondaryColor      String?  @map("secondary_color")
+  panNumber           String?  @map("pan_number")
+  gstNumber           String?  @map("gst_number")
+  defaultTimezone     String   @default("Asia/Calcutta") @map("default_timezone")
+  onboardingCompleted Boolean  @default(false) @map("onboarding_completed")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("tenant_settings")
+}
+
+model User {
+  id            String         @id @default(cuid())
+  firebaseUid   String         @unique @map("firebase_uid")
+  email         String         @unique
+  displayName   String         @map("display_name")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+
+  memberships   Membership[]
+  platformAdmin PlatformAdmin?
+  claimedOnboardingInvites TenantOnboardingInvite[] @relation("OnboardingInviteClaimedBy")
+
+  @@map("users")
+}
+
+model TenantOnboardingInvite {
+  id                 String                        @id @default(cuid())
+  tenantId           String                        @unique @map("tenant_id")
+  initialAdminName   String?                       @map("initial_admin_name")
+  initialAdminEmail  String                        @map("initial_admin_email")
+  deliveryStatus     OnboardingInviteDeliveryStatus @default(pending) @map("delivery_status")
+  emailSentAt        DateTime?                     @map("email_sent_at")
+  lastDeliveryError  String?                       @map("last_delivery_error")
+  claimedAt          DateTime?                     @map("claimed_at")
+  claimedByUserId    String?                       @map("claimed_by_user_id")
+  createdAt          DateTime                      @default(now()) @map("created_at")
+  updatedAt          DateTime                      @updatedAt @map("updated_at")
+
+  tenant             Tenant                        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  claimedByUser      User?                         @relation("OnboardingInviteClaimedBy", fields: [claimedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([claimedByUserId])
+  @@index([initialAdminEmail])
+  @@map("tenant_onboarding_invites")
+}
+
+model Membership {
+  id        String           @id @default(cuid())
+  tenantId  String           @map("tenant_id")
+  userId    String           @map("user_id")
+  role      MembershipRole
+  status    MembershipStatus @default(invited)
+  createdAt DateTime         @default(now()) @map("created_at")
+  updatedAt DateTime         @updatedAt @map("updated_at")
+
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  employee  Employee?
+
+  @@unique([tenantId, userId])
+  @@index([tenantId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+model PlatformAdmin {
+  id        String              @id @default(cuid())
+  userId    String              @unique @map("user_id")
+  status    PlatformAdminStatus @default(active)
+  createdAt DateTime            @default(now()) @map("created_at")
+  updatedAt DateTime            @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("platform_admins")
+}
+
+model Employee {
+  id               String      @id @default(cuid())
+  tenantId         String      @map("tenant_id")
+  membershipId     String?     @unique @map("membership_id")
+  departmentId     String?     @map("department_id")
+  firstName        String?     @map("first_name")
+  lastName         String?     @map("last_name")
+  employeeCode     String?     @map("employee_code")
+  displayName      String      @map("display_name")
+  email            String
+  designation      String?     @map("designation")
+  employeeStatus   EmployeeProfileStatus @default(active) @map("employee_status")
+  employmentStatus EmploymentStatus @default(active) @map("employment_status")
+  joinDate         DateTime?   @map("join_date")
+  office           String?     @map("office")
+  lineManagerName  String?     @map("line_manager_name")
+  phone            String?     @map("phone")
+  timezone         String?     @map("timezone")
+  address          String?     @map("address")
+  createdAt        DateTime    @default(now()) @map("created_at")
+  updatedAt        DateTime    @updatedAt @map("updated_at")
+
+  tenant           Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  membership       Membership? @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+  department       Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([departmentId])
+  @@unique([tenantId, email])
+  @@unique([tenantId, employeeCode])
+  @@map("employees")
+}
+
+model Department {
+  id        String           @id @default(cuid())
+  tenantId  String           @map("tenant_id")
+  name      String
+  code      String?          @map("code")
+  status    DepartmentStatus @default(active)
+  createdAt DateTime         @default(now()) @map("created_at")
+  updatedAt DateTime         @updatedAt @map("updated_at")
+
+  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employees  Employee[]
+
+  @@unique([tenantId, name])
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("departments")
+}

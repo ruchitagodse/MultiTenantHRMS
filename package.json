@@ -1,0 +1,42 @@
+{
+  "name": "saashrms",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down",
+    "db:push": "prisma db push",
+    "dev:bootstrap-user": "node --env-file=.env scripts/bootstrap-firebase-user.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.6.0",
+    "firebase": "^12.12.0",
+    "firebase-admin": "^13.8.0",
+    "ioredis": "^5.6.1",
+    "next": "^16.2.3",
+    "pino": "^9.7.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "zod": "^3.24.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.17",
+    "@types/react": "^18.3.23",
+    "@types/react-dom": "^18.3.7",
+    "autoprefixer": "^10.4.21",
+    "eslint": "^8.57.1",
+    "eslint-config-next": "^16.2.3",
+    "postcss": "^8.5.3",
+    "prisma": "^6.6.0",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.3"
+  }
+}
