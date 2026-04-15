@@ -15,6 +15,7 @@ It owns:
 
 It does not own:
 - leave or attendance business rules
+- settings-facing notification preference controls
 - external email provider implementation details beyond integration boundary
 
 ## 2. Locked v1 Rules

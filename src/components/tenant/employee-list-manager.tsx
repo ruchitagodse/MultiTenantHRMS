@@ -1,0 +1,729 @@
+'use client';
+
+import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
+import {
+  SectionCard,
+  StatCard
+} from '@/components/ui/workspace-primitives';
+
+type DepartmentOption = {
+  id: string;
+  name: string;
+  code: string | null;
+  status: 'active' | 'archived';
+};
+
+type EmployeeSummary = {
+  id: string;
+  membershipId: string | null;
+  departmentId: string | null;
+  employeeCode: string | null;
+  displayName: string;
+  email: string;
+  designation: string | null;
+  office: string | null;
+  lineManagerName: string | null;
+  employeeStatus: 'active' | 'onboarding' | 'probation' | 'on_leave';
+  employeeStatusLabel: string;
+  accountState: 'activated' | 'need_invitation' | 'disabled';
+  accountStateLabel: string;
+  joinDate: string | null;
+  department: {
+    id: string;
+    name: string;
+    code: string | null;
+    status: 'active' | 'archived';
+  } | null;
+  membership: {
+    id: string;
+    role: 'tenant_admin' | 'employee' | 'platform_admin';
+    roleLabel: string | null;
+    status: 'active' | 'invited' | 'disabled';
+    user: {
+      id: string;
+      email: string;
+      displayName: string;
+    };
+  } | null;
+};
+
+type EmployeeFiltersResponse = {
+  offices: string[];
+  jobTitles: string[];
+  employeeStatuses: Array<{
+    value: 'active' | 'onboarding' | 'probation' | 'on_leave';
+    label: string;
+  }>;
+};
+
+type EmployeesResponse = {
+  employees: EmployeeSummary[];
+  filters: EmployeeFiltersResponse;
+};
+
+type EmployeeFormState = {
+  firstName: string;
+  lastName: string;
+  email: string;
+  joinDate: string;
+  departmentId: string;
+  designation: string;
+  office: string;
+  lineManagerName: string;
+  employeeStatus: 'active' | 'onboarding' | 'probation' | 'on_leave';
+  loginAccessEnabled: boolean;
+  loginEmail: string;
+  loginRole: 'tenant_admin' | 'employee';
+  loginPassword: string;
+};
+
+const DEFAULT_FORM_STATE: EmployeeFormState = {
+  firstName: '',
+  lastName: '',
+  email: '',
+  joinDate: '',
+  departmentId: '',
+  designation: '',
+  office: '',
+  lineManagerName: '',
+  employeeStatus: 'active',
+  loginAccessEnabled: false,
+  loginEmail: '',
+  loginRole: 'employee',
+  loginPassword: ''
+};
+
+const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const response = await fetch(input, {
+    ...init,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {})
+    }
+  });
+  const data = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    throw new Error(data?.error?.message ?? 'Request failed');
+  }
+
+  return data as T;
+};
+
+const buildQueryString = (filters: {
+  search: string;
+  office: string;
+  jobTitle: string;
+  employeeStatus: string;
+}) => {
+  const params = new URLSearchParams();
+
+  if (filters.search.trim()) {
+    params.set('search', filters.search.trim());
+  }
+
+  if (filters.office) {
+    params.set('office', filters.office);
+  }
+
+  if (filters.jobTitle) {
+    params.set('jobTitle', filters.jobTitle);
+  }
+
+  if (filters.employeeStatus) {
+    params.set('employeeStatus', filters.employeeStatus);
+  }
+
+  const value = params.toString();
+  return value ? `?${value}` : '';
+};
+
+const toCsvValue = (value: string | null | undefined) =>
+  `"${(value ?? '').replaceAll('"', '""')}"`;
+
+export function EmployeeListManager() {
+  const router = useRouter();
+  const [employees, setEmployees] = useState<EmployeeSummary[]>([]);
+  const [filters, setFilters] = useState({
+    search: '',
+    office: '',
+    jobTitle: '',
+    employeeStatus: ''
+  });
+  const [filterOptions, setFilterOptions] = useState<EmployeeFiltersResponse>({
+    offices: [],
+    jobTitles: [],
+    employeeStatuses: []
+  });
+  const [departments, setDepartments] = useState<DepartmentOption[]>([]);
+  const [formState, setFormState] = useState<EmployeeFormState>(DEFAULT_FORM_STATE);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const loadEmployees = (nextFilters = filters) => {
+    setError(null);
+    startTransition(async () => {
+      try {
+        const [employeeResponse, departmentResponse] = await Promise.all([
+          requestJson<EmployeesResponse>(
+            `/api/tenant/employees${buildQueryString(nextFilters)}`
+          ),
+          requestJson<{ departments: DepartmentOption[] }>('/api/tenant/departments')
+        ]);
+
+        setEmployees(employeeResponse.employees);
+        setFilterOptions(employeeResponse.filters);
+        setDepartments(
+          departmentResponse.departments.filter(
+            (department) => department.status === 'active'
+          )
+        );
+      } catch (loadError) {
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : 'Unable to load employees'
+        );
+      }
+    });
+  };
+
+  useEffect(() => {
+    loadEmployees();
+  }, []);
+
+  const stats = useMemo(() => {
+    const activeCount = employees.filter((employee) => employee.employeeStatus === 'active').length;
+    const onboardingCount = employees.filter((employee) => employee.employeeStatus === 'onboarding').length;
+    const accessEnabledCount = employees.filter((employee) => employee.accountState === 'activated').length;
+
+    return {
+      total: employees.length,
+      activeCount,
+      onboardingCount,
+      accessEnabledCount
+    };
+  }, [employees]);
+
+  const updateForm = <K extends keyof EmployeeFormState>(
+    key: K,
+    value: EmployeeFormState[K]
+  ) => {
+    setFormState((current) => ({
+      ...current,
+      [key]: value
+    }));
+  };
+
+  const resetForm = () => {
+    setFormState(DEFAULT_FORM_STATE);
+    setDrawerOpen(false);
+  };
+
+  const applyFilters = () => {
+    setStatusMessage(null);
+    loadEmployees(filters);
+  };
+
+  const downloadCsv = () => {
+    const rows = [
+      [
+        'Employee Name',
+        'Email',
+        'Job Title',
+        'Line Manager',
+        'Department',
+        'Office',
+        'Employee Status',
+        'Account'
+      ].join(','),
+      ...employees.map((employee) =>
+        [
+          toCsvValue(employee.displayName),
+          toCsvValue(employee.email),
+          toCsvValue(employee.designation),
+          toCsvValue(employee.lineManagerName),
+          toCsvValue(employee.department?.name),
+          toCsvValue(employee.office),
+          toCsvValue(employee.employeeStatusLabel),
+          toCsvValue(employee.accountStateLabel)
+        ].join(',')
+      )
+    ];
+
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'employees.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const submitEmployee = () => {
+    setError(null);
+    setStatusMessage(null);
+
+    startTransition(async () => {
+      try {
+        await requestJson<{ employee: { id: string } }>('/api/tenant/employees', {
+          method: 'POST',
+          body: JSON.stringify({
+            firstName: formState.firstName,
+            lastName: formState.lastName,
+            email: formState.email,
+            joinDate: formState.joinDate || null,
+            departmentId: formState.departmentId || null,
+            designation: formState.designation || null,
+            office: formState.office || null,
+            lineManagerName: formState.lineManagerName || null,
+            employeeStatus: formState.employeeStatus,
+            loginAccessEnabled: formState.loginAccessEnabled,
+            loginEmail: formState.loginAccessEnabled ? formState.loginEmail || formState.email : null,
+            loginRole: formState.loginRole,
+            loginPassword:
+              formState.loginAccessEnabled && formState.loginPassword
+                ? formState.loginPassword
+                : undefined
+          })
+        });
+
+        setStatusMessage('Employee created successfully.');
+        setFormState(DEFAULT_FORM_STATE);
+        setDrawerOpen(false);
+        loadEmployees();
+      } catch (submitError) {
+        setError(
+          submitError instanceof Error
+            ? submitError.message
+            : 'Unable to create employee'
+        );
+      }
+    });
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 xl:grid-cols-4">
+        <StatCard
+          label="Total employees"
+          value={stats.total}
+          hint="Current HR records inside this tenant."
+          tone="brand"
+        />
+        <StatCard
+          label="Active"
+          value={stats.activeCount}
+          hint="Employees currently marked active."
+          tone="success"
+        />
+        <StatCard
+          label="Onboarding"
+          value={stats.onboardingCount}
+          hint="Employees still moving through setup."
+          tone="warning"
+        />
+        <StatCard
+          label="Account enabled"
+          value={stats.accessEnabledCount}
+          hint="Linked records with active app access."
+          tone="neutral"
+        />
+      </div>
+
+      <SectionCard
+        label="Employee master"
+        title="Employee master"
+        actions={
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className="btn-secondary">
+              Import
+            </button>
+            <button type="button" onClick={downloadCsv} className="btn-secondary">
+              Export
+            </button>
+            <button type="button" onClick={() => setDrawerOpen(true)} className="btn-primary">
+              Add New
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowHelp((current) => !current)}
+              className="flex h-11 w-11 items-center justify-center rounded-full border border-[color:var(--border-strong)] bg-white text-lg font-semibold text-slate-700 transition hover:bg-[color:var(--surface-muted)]"
+              aria-label="Toggle employee help"
+              title="Employees vs users"
+            >
+              i
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-5">
+          {showHelp ? (
+            <div className="surface-muted p-4 text-sm leading-7 text-[color:var(--text-muted)]">
+              <strong className="text-slate-900">Employees vs users:</strong> employee status reflects HR lifecycle inside the tenant module, while account state reflects linked app access. Quick create lives here; deeper edits happen on the employee detail page.
+            </div>
+          ) : null}
+
+          <div className="filter-bar">
+            <input
+              value={filters.search}
+              onChange={(event) =>
+                setFilters((current) => ({ ...current, search: event.target.value }))
+              }
+              className="control-input"
+              placeholder="Search employee"
+            />
+            <select
+              value={filters.office}
+              onChange={(event) =>
+                setFilters((current) => ({ ...current, office: event.target.value }))
+              }
+              className="control-input"
+            >
+              <option value="">All Offices</option>
+              {filterOptions.offices.map((office) => (
+                <option key={office} value={office}>
+                  {office}
+                </option>
+              ))}
+            </select>
+            <select
+              value={filters.jobTitle}
+              onChange={(event) =>
+                setFilters((current) => ({ ...current, jobTitle: event.target.value }))
+              }
+              className="control-input"
+            >
+              <option value="">All Job Titles</option>
+              {filterOptions.jobTitles.map((jobTitle) => (
+                <option key={jobTitle} value={jobTitle}>
+                  {jobTitle}
+                </option>
+              ))}
+            </select>
+            <select
+              value={filters.employeeStatus}
+              onChange={(event) =>
+                setFilters((current) => ({
+                  ...current,
+                  employeeStatus: event.target.value
+                }))
+              }
+              className="control-input"
+            >
+              <option value="">All Status</option>
+              {filterOptions.employeeStatuses.map((status) => (
+                <option key={status.value} value={status.value}>
+                  {status.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-wrap gap-3">
+            <button type="button" onClick={applyFilters} className="btn-primary">
+              Apply filters
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const cleared = {
+                  search: '',
+                  office: '',
+                  jobTitle: '',
+                  employeeStatus: ''
+                };
+                setFilters(cleared);
+                loadEmployees(cleared);
+              }}
+              className="btn-secondary"
+            >
+              Reset
+            </button>
+          </div>
+
+          <div className="table-shell">
+            <div className="table-grid-header lg:grid-cols-[0.35fr_1.4fr_1fr_1fr_1fr_1fr_0.9fr_0.9fr_0.6fr]">
+              <span>Select</span>
+              <span>Employee Name</span>
+              <span>Job Title</span>
+              <span>Line Manager</span>
+              <span>Department</span>
+              <span>Office</span>
+              <span>Employee Status</span>
+              <span>Account</span>
+              <span>Open</span>
+            </div>
+
+            {employees.length === 0 ? (
+              <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
+                No employees match the current filters.
+              </div>
+            ) : (
+              employees.map((employee) => (
+                <div
+                  key={employee.id}
+                  className="table-grid-row lg:grid-cols-[0.35fr_1.4fr_1fr_1fr_1fr_1fr_0.9fr_0.9fr_0.6fr]"
+                >
+                  <div className="pt-1">
+                    <input type="checkbox" className="h-4 w-4 rounded border-[color:var(--border-strong)]" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900">{employee.displayName}</p>
+                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">{employee.email}</p>
+                  </div>
+                  <p className="text-sm text-slate-700">{employee.designation ?? 'Not set'}</p>
+                  <p className="text-sm text-slate-700">{employee.lineManagerName ?? 'Not set'}</p>
+                  <p className="text-sm text-slate-700">{employee.department?.name ?? 'Not linked'}</p>
+                  <p className="text-sm text-slate-700">{employee.office ?? 'Not set'}</p>
+                  <div>
+                    <span
+                      className={
+                        employee.employeeStatus === 'active'
+                          ? 'status-pill-success'
+                          : employee.employeeStatus === 'on_leave'
+                            ? 'status-pill-danger'
+                            : employee.employeeStatus === 'probation'
+                              ? 'status-pill-warning'
+                              : 'status-pill-brand'
+                      }
+                    >
+                      {employee.employeeStatusLabel}
+                    </span>
+                  </div>
+                  <p className="text-sm font-medium text-slate-700">{employee.accountStateLabel}</p>
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => router.push(`/app/employees/${employee.id}`)}
+                      className="btn-secondary !rounded-full !px-4 !py-2"
+                    >
+                      View
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </SectionCard>
+
+      {drawerOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close add employee drawer"
+            className="app-drawer-backdrop"
+            onClick={resetForm}
+          />
+          <aside className="app-drawer-panel">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Quick create</p>
+                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                  Add new employee
+                </h2>
+                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                  Capture the minimum employee record now, then use the detail workspace for General, Job, and Settings updates.
+                </p>
+              </div>
+              <button type="button" onClick={resetForm} className="btn-secondary !px-4 !py-2">
+                Close
+              </button>
+            </div>
+
+            <div className="mt-8 space-y-5">
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  First name <span className="text-[color:var(--danger)]">*</span>
+                  <input
+                    value={formState.firstName}
+                    onChange={(event) => updateForm('firstName', event.target.value)}
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Last name <span className="text-[color:var(--danger)]">*</span>
+                  <input
+                    value={formState.lastName}
+                    onChange={(event) => updateForm('lastName', event.target.value)}
+                    className="control-input"
+                  />
+                </label>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Work email <span className="text-[color:var(--danger)]">*</span>
+                  <input
+                    value={formState.email}
+                    onChange={(event) => updateForm('email', event.target.value)}
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Join date
+                  <input
+                    type="date"
+                    value={formState.joinDate}
+                    onChange={(event) => updateForm('joinDate', event.target.value)}
+                    className="control-input"
+                  />
+                </label>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Department
+                  <select
+                    value={formState.departmentId}
+                    onChange={(event) => updateForm('departmentId', event.target.value)}
+                    className="control-input"
+                  >
+                    <option value="">No department linked</option>
+                    {departments.map((department) => (
+                      <option key={department.id} value={department.id}>
+                        {department.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Job title
+                  <input
+                    value={formState.designation}
+                    onChange={(event) => updateForm('designation', event.target.value)}
+                    className="control-input"
+                    placeholder="UI/UX Designer"
+                  />
+                </label>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Office
+                  <input
+                    value={formState.office}
+                    onChange={(event) => updateForm('office', event.target.value)}
+                    className="control-input"
+                    placeholder="Main office"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Line manager
+                  <input
+                    value={formState.lineManagerName}
+                    onChange={(event) => updateForm('lineManagerName', event.target.value)}
+                    className="control-input"
+                    placeholder="Reporting manager"
+                  />
+                </label>
+              </div>
+
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Employee status
+                <select
+                  value={formState.employeeStatus}
+                  onChange={(event) =>
+                    updateForm(
+                      'employeeStatus',
+                      event.target.value as EmployeeFormState['employeeStatus']
+                    )
+                  }
+                  className="control-input"
+                >
+                  {filterOptions.employeeStatuses.map((status) => (
+                    <option key={status.value} value={status.value}>
+                      {status.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="surface-muted p-5">
+                <label className="flex items-center gap-3 text-sm font-semibold text-slate-900">
+                  <input
+                    type="checkbox"
+                    checked={formState.loginAccessEnabled}
+                    onChange={(event) =>
+                      updateForm('loginAccessEnabled', event.target.checked)
+                    }
+                    className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                  />
+                  Enable login access
+                </label>
+                <p className="mt-2 text-sm leading-7 text-[color:var(--text-muted)]">
+                  Use this only when you want the employee to sign in to the tenant app immediately.
+                </p>
+              </div>
+
+              {formState.loginAccessEnabled ? (
+                <div className="surface-muted grid gap-4 p-5">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Login email
+                    <input
+                      value={formState.loginEmail}
+                      onChange={(event) => updateForm('loginEmail', event.target.value)}
+                      className="control-input"
+                      placeholder="employee@company.com"
+                    />
+                  </label>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      App role
+                      <select
+                        value={formState.loginRole}
+                        onChange={(event) =>
+                          updateForm(
+                            'loginRole',
+                            event.target.value as EmployeeFormState['loginRole']
+                          )
+                        }
+                        className="control-input"
+                      >
+                        <option value="employee">Employee</option>
+                        <option value="tenant_admin">Tenant admin</option>
+                      </select>
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Temporary password
+                      <input
+                        type="password"
+                        value={formState.loginPassword}
+                        onChange={(event) => updateForm('loginPassword', event.target.value)}
+                        className="control-input"
+                        placeholder="Minimum 8 characters"
+                      />
+                    </label>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={submitEmployee}
+                  disabled={pending}
+                  className="btn-primary"
+                >
+                  {pending ? 'Creating...' : 'Create employee'}
+                </button>
+                <button type="button" onClick={resetForm} className="btn-secondary">
+                  Cancel
+                </button>
+              </div>
+
+              {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
+              {error ? <p className="feedback-error">{error}</p> : null}
+            </div>
+          </aside>
+        </>
+      ) : null}
+    </div>
+  );
+}
