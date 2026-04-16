@@ -11,4 +11,8 @@ describe('departmentUtils', () => {
   it('trims department names', () => {
     expect(departmentUtils.normalizeName(' Sales ')).toBe('Sales');
   });
+
+  it('accepts valid department timezones', () => {
+    expect(() => departmentUtils.assertValidTimezone('Asia/Calcutta')).not.toThrow();
+  });
 });

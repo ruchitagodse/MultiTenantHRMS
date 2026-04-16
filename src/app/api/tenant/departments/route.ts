@@ -11,6 +11,7 @@ import { ValidationError } from '@/shared/errors';
 type CreateDepartmentBody = {
   name?: string;
   code?: string | null;
+  timezone?: string;
 };
 
 export async function GET(request: NextRequest) {
@@ -50,7 +51,8 @@ export async function POST(request: NextRequest) {
       {
         tenantId: tenant.tenantId,
         name: body.name ?? '',
-        code: body.code ?? null
+        code: body.code ?? null,
+        timezone: body.timezone ?? 'Asia/Calcutta'
       },
       session
     );

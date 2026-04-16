@@ -242,6 +242,7 @@ model Department {
   tenantId  String           @map("tenant_id")
   name      String
   code      String?          @map("code")
+  timezone  String           @default("Asia/Calcutta")
   status    DepartmentStatus @default(active)
   createdAt DateTime         @default(now()) @map("created_at")
   updatedAt DateTime         @updatedAt @map("updated_at")

@@ -2,12 +2,14 @@
 
 import { useEffect, useState, useTransition } from 'react';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { getTimezoneOptions } from '@/shared/config/timezones';
 
 type Department = {
   id: string;
   tenantId: string;
   name: string;
   code: string | null;
+  timezone: string;
   status: 'active' | 'archived';
   createdAt: string;
   updatedAt: string;
@@ -35,6 +37,8 @@ export function DepartmentManager() {
   const [departments, setDepartments] = useState<Department[]>([]);
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
+  const [timezone, setTimezone] = useState('Asia/Calcutta');
+  const [timezoneOptions, setTimezoneOptions] = useState<string[]>(['Asia/Calcutta']);
   const [search, setSearch] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -62,6 +66,10 @@ export function DepartmentManager() {
     loadDepartments();
   }, []);
 
+  useEffect(() => {
+    setTimezoneOptions(getTimezoneOptions());
+  }, []);
+
   const activeDepartments = departments.filter((department) => department.status === 'active');
   const visibleDepartments = departments.filter((department) => {
     if (!search.trim()) {
@@ -79,6 +87,7 @@ export function DepartmentManager() {
     setEditingId(null);
     setName('');
     setCode('');
+    setTimezone('Asia/Calcutta');
     setDrawerOpen(false);
   };
 
@@ -86,6 +95,7 @@ export function DepartmentManager() {
     setEditingId(null);
     setName('');
     setCode('');
+    setTimezone('Asia/Calcutta');
     setStatusMessage(null);
     setError(null);
     setDrawerOpen(true);
@@ -104,7 +114,8 @@ export function DepartmentManager() {
               method: 'PATCH',
               body: JSON.stringify({
                 name,
-                code
+                code,
+                timezone
               })
             }
           );
@@ -114,7 +125,8 @@ export function DepartmentManager() {
             method: 'POST',
             body: JSON.stringify({
               name,
-              code
+              code,
+              timezone
             })
           });
           setStatusMessage('Department created.');
@@ -134,6 +146,7 @@ export function DepartmentManager() {
     setEditingId(department.id);
     setName(department.name);
     setCode(department.code ?? '');
+    setTimezone(department.timezone);
     setStatusMessage(null);
     setError(null);
     setDrawerOpen(true);
@@ -213,9 +226,10 @@ export function DepartmentManager() {
           </div>
 
           <div className="table-shell">
-            <div className="table-grid-header lg:grid-cols-[1.4fr_0.7fr_0.7fr_0.8fr]">
+            <div className="table-grid-header lg:grid-cols-[1.2fr_0.8fr_1fr_0.7fr_0.8fr]">
               <span>Department</span>
               <span>Code</span>
+              <span>Timezone</span>
               <span>Status</span>
               <span>Action</span>
             </div>
@@ -228,7 +242,7 @@ export function DepartmentManager() {
               visibleDepartments.map((department) => (
                 <div
                   key={department.id}
-                  className="table-grid-row lg:grid-cols-[1.4fr_0.7fr_0.7fr_0.8fr]"
+                  className="table-grid-row lg:grid-cols-[1.2fr_0.8fr_1fr_0.7fr_0.8fr]"
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-slate-900">{department.name}</p>
@@ -237,6 +251,7 @@ export function DepartmentManager() {
                     </p>
                   </div>
                   <p className="text-sm text-slate-700">{department.code ?? 'Not set'}</p>
+                  <p className="text-sm text-slate-700">{department.timezone}</p>
                   <div>
                     <span
                       className={
@@ -316,6 +331,20 @@ export function DepartmentManager() {
                   className="control-input"
                   placeholder="HR"
                 />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                <FormLabel required>Timezone</FormLabel>
+                <select
+                  value={timezone}
+                  onChange={(event) => setTimezone(event.target.value)}
+                  className="control-input"
+                >
+                  {timezoneOptions.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
               </label>
 
               <div className="flex flex-wrap gap-3">

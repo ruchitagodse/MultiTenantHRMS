@@ -21,6 +21,7 @@ type RouteParams = {
 type UpdateDepartmentBody = {
   name?: string;
   code?: string | null;
+  timezone?: string;
 };
 
 export async function GET(request: NextRequest, { params }: RouteParams) {
@@ -70,7 +71,8 @@ export async function PATCH(
         departmentId,
         tenantId: tenant.tenantId,
         name: body.name,
-        code: body.code ?? null
+        code: body.code ?? null,
+        timezone: body.timezone
       },
       session
     );

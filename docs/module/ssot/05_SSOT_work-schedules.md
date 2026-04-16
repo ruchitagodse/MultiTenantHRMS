@@ -30,6 +30,7 @@ Work schedules in the first pass support:
 - default flag
 
 Later planned scope:
+- employee-level schedule assignment
 - office/location assignment
 - department assignment
 - break handling for clock-based schedules (decision pending: fixed break minutes vs multi-segment work windows)
@@ -82,6 +83,13 @@ Live HTTP surfaces:
 - only one default work schedule may exist per tenant at a time
 - inactive schedules cannot be assigned in new downstream flows
 - schedule day rows must be consistent with the selected schedule type
+- the long-term schedule assignment model uses layered fallback in this order:
+  - employee assignment
+  - department assignment
+  - office assignment
+  - tenant default schedule
+- the first matching assignment in that order wins
+- attendance must not invent a schedule outside this fallback order once assignment is implemented
 
 ## 6. Failure Cases
 - duplicate schedule name in tenant -> conflict
@@ -99,6 +107,8 @@ Audit events required for:
 ## 8. Dependency Notes
 - attendance should later depend on this module for work schedule assignment and interpretation
 - leave should later rely on these templates for business-day logic where schedule-aware leave rules are needed
+- employee, department, and office modules are the expected assignment sources for layered fallback
+- tenant default schedule remains the final fallback and should always exist before employee-side attendance marking starts
 
 ## 9. SSOT Rule
 Work-schedule management code must match this contract. If attendance or leave consumes these templates, update this SSOT and dependent SSOTs together.

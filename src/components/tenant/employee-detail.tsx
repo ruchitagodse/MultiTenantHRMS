@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { InfoCard, PageHeader, SectionCard, SplitPanel } from '@/components/ui/workspace-primitives';
+import { getTimezoneOptions } from '@/shared/config/timezones';
 
 type DepartmentOption = {
   id: string;
@@ -132,6 +133,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
   const [offices, setOffices] = useState<OfficeOption[]>([]);
   const [jobTitles, setJobTitles] = useState<JobTitleOption[]>([]);
+  const [timezoneOptions, setTimezoneOptions] = useState<string[]>(['Asia/Calcutta']);
   const [activeTab, setActiveTab] = useState<EmployeeTab>('general');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -211,6 +213,10 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
   useEffect(() => {
     loadData();
   }, [employeeId]);
+
+  useEffect(() => {
+    setTimezoneOptions(getTimezoneOptions());
+  }, []);
 
   const saveSection = (
     body:
@@ -610,7 +616,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                     <div className="grid gap-4 md:grid-cols-2">
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         Employee timezone
-                        <input
+                        <select
                           value={settingsForm.timezone}
                           onChange={(event) =>
                             setSettingsForm((current) => ({
@@ -619,7 +625,14 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                             }))
                           }
                           className="control-input"
-                        />
+                        >
+                          <option value="">Use fallback timezone</option>
+                          {timezoneOptions.map((option) => (
+                            <option key={option} value={option}>
+                              {option}
+                            </option>
+                          ))}
+                        </select>
                       </label>
                       <div className="surface-muted p-4">
                         <p className="text-sm font-semibold text-slate-900">Account state</p>

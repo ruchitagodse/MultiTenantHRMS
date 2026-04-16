@@ -11,6 +11,7 @@ This module manages tenant-scoped departments used by employee assignment and de
 It owns:
 - department create/update/list/archive operations
 - department identity within a tenant
+- department timezone metadata
 
 It does not own:
 - employee records themselves
@@ -35,6 +36,7 @@ Minimum fields:
 - `tenant_id`
 - `name`
 - `code` or slug if adopted
+- `timezone`
 - `status`
 - `created_at`
 - `updated_at`
@@ -65,6 +67,7 @@ Tenant admin UI surfaces implemented:
 
 ## 5. Business Rules
 - department names must be unique within a tenant
+- department timezone must be a valid IANA timezone
 - archived departments cannot be assigned to new employees
 - existing employee associations to archived departments must remain readable historically
 - only tenant admin can manage departments in v1
@@ -92,7 +95,7 @@ Audit events required for:
 Department management code must match this contract and remain compatible with employee and holiday modules.
 
 ## 10. Implementation Notes
-- v1 implementation includes optional department `code` and department-level archive action
+- v1 implementation includes optional department `code`, required department `timezone`, and department-level archive action
 - UI is tenant-admin only and exposed from the tenant workspace shell
 - employee assignment is not yet implemented, but department records already support future employee linking
 - hierarchy, parent-child editing, and org-chart visualization are explicitly planned but not fully implemented in the first pass

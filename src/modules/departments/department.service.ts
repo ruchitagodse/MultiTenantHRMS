@@ -1,10 +1,12 @@
 import { DepartmentStatus } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '@/shared/db/prisma';
+import { assertValidTimezone as validateTimezone } from '@/shared/config/timezones';
 import {
   ConflictError,
   ForbiddenError,
-  NotFoundError
+  NotFoundError,
+  ValidationError
 } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
 import type {
@@ -25,7 +27,12 @@ const createDepartmentSchema = z.object({
     .min(2, 'Department code must be at least 2 characters')
     .max(32, 'Department code must be 32 characters or fewer')
     .optional()
-    .nullable()
+    .nullable(),
+  timezone: z
+    .string()
+    .trim()
+    .min(3, 'Timezone is required')
+    .max(64, 'Timezone must be 64 characters or fewer')
 });
 
 const updateDepartmentSchema = z.object({
@@ -43,7 +50,13 @@ const updateDepartmentSchema = z.object({
     .min(2, 'Department code must be at least 2 characters')
     .max(32, 'Department code must be 32 characters or fewer')
     .optional()
-    .nullable()
+    .nullable(),
+  timezone: z
+    .string()
+    .trim()
+    .min(3, 'Timezone is required')
+    .max(64, 'Timezone must be 64 characters or fewer')
+    .optional()
 });
 
 type DepartmentContext = TenantScopedSession | PlatformAdminSession;
@@ -75,6 +88,13 @@ const normalizeCode = (value: string | null | undefined) => {
 };
 
 const normalizeName = (value: string) => value.trim();
+const assertValidTimezone = (timezone: string) => {
+  try {
+    validateTimezone(timezone);
+  } catch {
+    throw new ValidationError('Invalid timezone value');
+  }
+};
 
 const formatDepartment = (
   department: {
@@ -82,6 +102,7 @@ const formatDepartment = (
     tenantId: string;
     name: string;
     code: string | null;
+    timezone: string;
     status: DepartmentStatus;
     createdAt: Date;
     updatedAt: Date;
@@ -91,6 +112,7 @@ const formatDepartment = (
   tenantId: department.tenantId,
   name: department.name,
   code: department.code,
+  timezone: department.timezone,
   status: department.status,
   createdAt: department.createdAt,
   updatedAt: department.updatedAt
@@ -157,6 +179,8 @@ export const createDepartment = async (
   const parsedInput = createDepartmentSchema.parse(input);
   const normalizedName = normalizeName(parsedInput.name);
   const normalizedCode = normalizeCode(parsedInput.code);
+  const timezone = parsedInput.timezone.trim();
+  assertValidTimezone(timezone);
 
   const duplicateDepartment = await prisma.department.findFirst({
     where: {
@@ -182,7 +206,8 @@ export const createDepartment = async (
     data: {
       tenantId: parsedInput.tenantId,
       name: normalizedName,
-      code: normalizedCode
+      code: normalizedCode,
+      timezone
     }
   });
 
@@ -221,6 +246,8 @@ export const updateDepartment = async (
     parsedInput.code === undefined
       ? department.code
       : normalizeCode(parsedInput.code);
+  const timezone = parsedInput.timezone?.trim() ?? department.timezone;
+  assertValidTimezone(timezone);
 
   const duplicateDepartment = await prisma.department.findFirst({
     where: {
@@ -251,7 +278,8 @@ export const updateDepartment = async (
     },
     data: {
       name: normalizedName,
-      code: normalizedCode
+      code: normalizedCode,
+      timezone
     }
   });
 
@@ -303,5 +331,6 @@ export const archiveDepartment = async (
 
 export const departmentUtils = {
   normalizeCode,
-  normalizeName
+  normalizeName,
+  assertValidTimezone
 };

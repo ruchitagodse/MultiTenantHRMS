@@ -14,6 +14,11 @@ Pending tasks
 - Task 2: Connect office assignment into employee create/edit flows.
 - Task 3: Reuse office timezone and location data inside attendance and holiday modules.
 
+## `05_SSOT_departments.md`
+Pending tasks
+- Task 1: Add parent-child hierarchy and org-chart compatibility without breaking the current settings list flow.
+- Task 2: Decide whether department timezone should participate in later attendance-timezone fallback or remain descriptive only.
+
 ## `05_SSOT_job-titles.md`
 Pending tasks
 - Task 1: Connect employee designation selection to the job-title catalog instead of free-text-only input.
@@ -22,9 +27,10 @@ Pending tasks
 ## `05_SSOT_work-schedules.md`
 Pending tasks
 - Task 1: Connect schedule templates to attendance logic after the module is live.
-- Task 2: Add office or department assignment once the upstream org-structure settings modules are expanded.
+- Task 2: Implement layered schedule assignment in this order: employee -> department -> office -> tenant default.
 - Task 3: Support richer clock-based rules such as breaks, overnight shifts, and overtime configuration.
 - Task 4: Finalize break handling design for clock-based schedules before employee-side attendance marking starts.
+- Task 5: Require and validate a tenant default schedule before employee-side attendance marking begins.
 
 ## `05_SSOT_holidays.md`
 Pending tasks
