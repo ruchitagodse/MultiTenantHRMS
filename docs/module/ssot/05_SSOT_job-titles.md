@@ -1,5 +1,5 @@
 # SSOT - job-titles Module
-## Status: Planned
+## Status: Implemented
 
 **Module:** `job-titles`  
 **Project:** SaaSHRMS  
@@ -18,8 +18,8 @@ It does not own:
 - payroll grade/band rules
 - org chart relationships
 
-## 2. Planned Scope
-Job titles in the first pass will support:
+## 2. v1 Scope
+Job titles in the first pass support:
 - title
 - optional description
 - active/inactive state
@@ -53,7 +53,14 @@ Required behaviors:
 - `archiveJobTitle(jobTitleId, ctx)`
 - `getJobTitleById(jobTitleId, tenantId, ctx)`
 
-Planned tenant admin UI surfaces:
+HTTP surfaces implemented:
+- `GET /api/tenant/job-titles`
+- `POST /api/tenant/job-titles`
+- `GET /api/tenant/job-titles/[jobTitleId]`
+- `PATCH /api/tenant/job-titles/[jobTitleId]`
+- `DELETE /api/tenant/job-titles/[jobTitleId]`
+
+Tenant admin UI surfaces implemented:
 - `/app/settings/job-titles`
 - add/edit job-title drawer in the settings workspace
 

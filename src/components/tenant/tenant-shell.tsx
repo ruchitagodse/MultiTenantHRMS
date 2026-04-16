@@ -23,7 +23,6 @@ const navigationGroups = [
         label: 'Organization',
         icon: 'building' as const,
         children: [
-          { label: 'Departments', href: '/app/departments' },
           { label: 'Users and access', href: '/app/users' },
           { label: 'Employees', href: '/app/employees' }
         ]

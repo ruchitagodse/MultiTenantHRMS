@@ -1,4 +1,4 @@
-import { SettingsPlaceholder } from '@/components/tenant/settings-placeholder';
+import { OfficeManager } from '@/components/tenant/office-manager';
 import { TenantSettingsWorkspace } from '@/components/tenant/settings-workspace';
 
 export default function TenantSettingsOfficesPage() {
@@ -6,14 +6,10 @@ export default function TenantSettingsOfficesPage() {
     <TenantSettingsWorkspace
       currentKey="offices"
       title="Offices"
-      subtitle="Office and location management is the next tenant configuration module in the dependency order."
+      subtitle="Manage tenant office and location records here first so later employee, attendance, and holiday modules can consume a clean office source."
+      showSectionIntro={false}
     >
-      <SettingsPlaceholder
-        moduleLabel="Offices module"
-        title="Office and location records are planned next"
-        description="This screen will manage office cards, HQ designation, timezone-aware location details, and office status from the settings workspace."
-        nextStep="Lock `05_SSOT_offices.md`, then implement tenant-scoped office list and add/edit drawer flows."
-      />
+      <OfficeManager />
     </TenantSettingsWorkspace>
   );
 }

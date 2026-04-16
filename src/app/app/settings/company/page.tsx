@@ -7,6 +7,7 @@ export default function TenantSettingsCompanyPage() {
       currentKey="company"
       title="Company Info"
       subtitle="Refine the tenant company profile, contact basics, branding, and onboarding-ready defaults from one place."
+      showSectionIntro={false}
     >
       <CompanyInfoSettings />
     </TenantSettingsWorkspace>

@@ -1,0 +1,37 @@
+# Improvements
+
+Use this file to track follow-up implementation work that should be remembered after the current slice is shipped.
+
+## `05_SSOT_tenant-settings.md`
+Pending tasks
+- Task 1: Split PAN and GST validation into stronger India-specific format rules when compliance scope is finalized.
+- Task 2: Revisit `Mark onboarding complete` wording and final behavior after Offices, Job Titles, and Work Schedules are fully integrated into tenant setup.
+- Task 3: Add a stronger searchable help pattern across settings screens if the workspace search becomes interactive later.
+
+## `05_SSOT_offices.md`
+Pending tasks
+- Task 1: Add address and region metadata to offices.
+- Task 2: Connect office assignment into employee create/edit flows.
+- Task 3: Reuse office timezone and location data inside attendance and holiday modules.
+
+## `05_SSOT_job-titles.md`
+Pending tasks
+- Task 1: Connect employee designation selection to the job-title catalog instead of free-text-only input.
+- Task 2: Consider grade/band metadata once compensation and org-structure scope are expanded.
+
+## `05_SSOT_work-schedules.md`
+Pending tasks
+- Task 1: Connect schedule templates to attendance logic after the module is live.
+- Task 2: Add office or department assignment once the upstream org-structure settings modules are expanded.
+- Task 3: Support richer clock-based rules such as breaks, overnight shifts, and overtime configuration.
+- Task 4: Finalize break handling design for clock-based schedules before employee-side attendance marking starts.
+
+## `05_SSOT_notification-preferences.md`
+Pending tasks
+- Task 1: Implement settings-facing notification preference toggles.
+- Task 2: Reconcile tenant-level vs user-level ownership once more notification categories are introduced.
+
+## `05_SSOT_subscription-billing.md`
+Pending tasks
+- Task 1: Finalize the first provider-facing contract for plan visibility and billing history.
+- Task 2: Add upgrade and checkout UI once billing provider assumptions are approved.

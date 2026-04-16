@@ -1,5 +1,5 @@
-import { DepartmentManager } from '@/components/tenant/department-manager';
+import { redirect } from 'next/navigation';
 
 export default function TenantDepartmentsPage() {
-  return <DepartmentManager />;
+  redirect('/app/settings/departments');
 }

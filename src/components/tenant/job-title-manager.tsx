@@ -1,0 +1,343 @@
+'use client';
+
+import { useEffect, useState, useTransition } from 'react';
+import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+
+type JobTitle = {
+  id: string;
+  tenantId: string;
+  title: string;
+  description: string | null;
+  status: 'active' | 'archived';
+  employeeCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type JobTitleFormState = {
+  title: string;
+  description: string;
+};
+
+const DEFAULT_FORM_STATE: JobTitleFormState = {
+  title: '',
+  description: ''
+};
+
+const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const response = await fetch(input, {
+    ...init,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {})
+    }
+  });
+  const data = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    throw new Error(data?.error?.message ?? 'Request failed');
+  }
+
+  return data as T;
+};
+
+export function JobTitleManager() {
+  const [jobTitles, setJobTitles] = useState<JobTitle[]>([]);
+  const [search, setSearch] = useState('');
+  const [formState, setFormState] = useState<JobTitleFormState>(DEFAULT_FORM_STATE);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editingJobTitleId, setEditingJobTitleId] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const loadJobTitles = () => {
+    setError(null);
+    startTransition(async () => {
+      try {
+        const response = await requestJson<{ jobTitles: JobTitle[] }>('/api/tenant/job-titles');
+        setJobTitles(response.jobTitles);
+      } catch (loadError) {
+        setError(loadError instanceof Error ? loadError.message : 'Unable to load job titles');
+      }
+    });
+  };
+
+  useEffect(() => {
+    loadJobTitles();
+  }, []);
+
+  const visibleJobTitles = jobTitles.filter((jobTitle) => {
+    if (!search.trim()) {
+      return true;
+    }
+
+    const term = search.trim().toLowerCase();
+    return (
+      jobTitle.title.toLowerCase().includes(term) ||
+      (jobTitle.description ?? '').toLowerCase().includes(term)
+    );
+  });
+
+  const resetForm = () => {
+    setEditingJobTitleId(null);
+    setFormState(DEFAULT_FORM_STATE);
+    setDrawerOpen(false);
+  };
+
+  const openCreateDrawer = () => {
+    setEditingJobTitleId(null);
+    setFormState(DEFAULT_FORM_STATE);
+    setStatusMessage(null);
+    setError(null);
+    setDrawerOpen(true);
+  };
+
+  const startEdit = (jobTitle: JobTitle) => {
+    setEditingJobTitleId(jobTitle.id);
+    setFormState({
+      title: jobTitle.title,
+      description: jobTitle.description ?? ''
+    });
+    setStatusMessage(null);
+    setError(null);
+    setDrawerOpen(true);
+  };
+
+  const saveJobTitle = () => {
+    setStatusMessage(null);
+    setError(null);
+
+    startTransition(async () => {
+      try {
+        const payload = {
+          title: formState.title,
+          description: formState.description || null
+        };
+
+        if (editingJobTitleId) {
+          await requestJson<{ jobTitle: JobTitle }>(`/api/tenant/job-titles/${editingJobTitleId}`, {
+            method: 'PATCH',
+            body: JSON.stringify(payload)
+          });
+          setStatusMessage('Job title updated.');
+        } else {
+          await requestJson<{ jobTitle: JobTitle }>('/api/tenant/job-titles', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+          });
+          setStatusMessage('Job title created.');
+        }
+
+        resetForm();
+        loadJobTitles();
+      } catch (saveError) {
+        setError(saveError instanceof Error ? saveError.message : 'Unable to save job title');
+      }
+    });
+  };
+
+  const archiveItem = (jobTitle: JobTitle) => {
+    setStatusMessage(null);
+    setError(null);
+
+    startTransition(async () => {
+      try {
+        await requestJson<{ jobTitle: JobTitle }>(`/api/tenant/job-titles/${jobTitle.id}`, {
+          method: 'DELETE'
+        });
+        setStatusMessage(`Job title "${jobTitle.title}" archived.`);
+        if (editingJobTitleId === jobTitle.id) {
+          resetForm();
+        }
+        loadJobTitles();
+      } catch (archiveError) {
+        setError(
+          archiveError instanceof Error ? archiveError.message : 'Unable to archive job title'
+        );
+      }
+    });
+  };
+
+  const activeTitles = jobTitles.filter((jobTitle) => jobTitle.status === 'active');
+  const totalAssignments = jobTitles.reduce((sum, jobTitle) => sum + jobTitle.employeeCount, 0);
+
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 xl:grid-cols-3">
+        <StatCard
+          label="Total titles"
+          value={jobTitles.length}
+          hint="All reusable job-title records in this tenant."
+          tone="brand"
+        />
+        <StatCard
+          label="Active"
+          value={activeTitles.length}
+          hint="Catalog records currently available for later employee assignment."
+          tone="success"
+        />
+        <StatCard
+          label="Employee assignments"
+          value={totalAssignments}
+          hint="Derived from current employee designations until catalog linkage is completed."
+          tone="neutral"
+        />
+      </div>
+
+      <div className="flex flex-wrap justify-end gap-3">
+        <button type="button" onClick={loadJobTitles} className="btn-secondary">
+          Refresh
+        </button>
+        <button type="button" onClick={openCreateDrawer} className="btn-primary">
+          Add New
+        </button>
+      </div>
+
+      {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
+      {error ? <p className="feedback-error">{error}</p> : null}
+
+      <SectionCard title="Job title listing">
+        <div className="space-y-4">
+          <div className="flex justify-end">
+            <div className="control-input min-w-[16rem]">
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                className="w-full bg-transparent text-sm text-[color:var(--text)] outline-none"
+                placeholder="Search job title"
+              />
+            </div>
+          </div>
+
+          <div className="table-shell">
+          <div className="table-grid-header lg:grid-cols-[1.4fr_0.7fr_0.7fr_0.8fr]">
+            <span>Job title</span>
+            <span>Employees</span>
+            <span>Status</span>
+            <span>Action</span>
+          </div>
+
+          {visibleJobTitles.length === 0 ? (
+            <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
+              No job titles match the current search.
+            </div>
+          ) : (
+            visibleJobTitles.map((jobTitle) => (
+              <div
+                key={jobTitle.id}
+                className="table-grid-row lg:grid-cols-[1.4fr_0.7fr_0.7fr_0.8fr]"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-slate-900">{jobTitle.title}</p>
+                  <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                    {jobTitle.description ?? 'No description'}
+                  </p>
+                </div>
+                <p className="text-sm text-slate-700">{jobTitle.employeeCount}</p>
+                <div>
+                  <span
+                    className={
+                      jobTitle.status === 'active'
+                        ? 'status-pill-success'
+                        : 'status-pill-neutral'
+                    }
+                  >
+                    {jobTitle.status}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => startEdit(jobTitle)}
+                    className="btn-secondary !rounded-full !px-4 !py-2"
+                  >
+                    Edit
+                  </button>
+                  {jobTitle.status === 'active' ? (
+                    <button
+                      type="button"
+                      onClick={() => archiveItem(jobTitle)}
+                      className="btn-accent !rounded-full !px-4 !py-2"
+                    >
+                      Archive
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            ))
+          )}
+          </div>
+        </div>
+      </SectionCard>
+
+      {drawerOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close job title drawer"
+            className="app-drawer-backdrop"
+            onClick={resetForm}
+          />
+          <aside className="app-drawer-panel">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Job title editor</p>
+                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                  {editingJobTitleId ? 'Update job title' : 'Add new job title'}
+                </h2>
+                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                  Keep this pass focused on reusable designation names and lightweight descriptions.
+                </p>
+              </div>
+              <button type="button" onClick={resetForm} className="btn-secondary !px-4 !py-2">
+                Close
+              </button>
+            </div>
+
+            <div className="mt-8 space-y-5">
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Job title <span className="text-[color:var(--danger)]">*</span>
+                <input
+                  value={formState.title}
+                  onChange={(event) => setFormState((current) => ({ ...current, title: event.target.value }))}
+                  className="control-input"
+                  placeholder="Senior UI Designer"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Description
+                <textarea
+                  value={formState.description}
+                  onChange={(event) =>
+                    setFormState((current) => ({ ...current, description: event.target.value }))
+                  }
+                  className="control-textarea"
+                  placeholder="Optional internal context for this title"
+                />
+              </label>
+
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={saveJobTitle}
+                  disabled={pending}
+                  className="btn-primary"
+                >
+                  {pending ? 'Saving...' : editingJobTitleId ? 'Update job title' : 'Create job title'}
+                </button>
+                <button type="button" onClick={resetForm} className="btn-secondary">
+                  Cancel
+                </button>
+              </div>
+
+              {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
+              {error ? <p className="feedback-error">{error}</p> : null}
+            </div>
+          </aside>
+        </>
+      ) : null}
+    </div>
+  );
+}

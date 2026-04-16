@@ -1,4 +1,4 @@
-import { SettingsPlaceholder } from '@/components/tenant/settings-placeholder';
+import { DepartmentManager } from '@/components/tenant/department-manager';
 import { TenantSettingsWorkspace } from '@/components/tenant/settings-workspace';
 
 export default function TenantSettingsDepartmentsPage() {
@@ -6,14 +6,10 @@ export default function TenantSettingsDepartmentsPage() {
     <TenantSettingsWorkspace
       currentKey="departments"
       title="Department"
-      subtitle="Departments already exist operationally and will later expand here into hierarchy and org-chart friendly management."
+      subtitle="Manage tenant departments from settings so downstream employee and org-structure flows consume a single source of truth."
+      showSectionIntro={false}
     >
-      <SettingsPlaceholder
-        moduleLabel="Departments"
-        title="Department hierarchy will land in a later pass"
-        description="The current departments module remains live under Organization. This settings route is reserved for the future hierarchy-first configuration experience."
-        nextStep="Keep department CRUD working in `/app/departments`, then expand the module toward parent-child hierarchy and org-chart compatibility."
-      />
+      <DepartmentManager />
     </TenantSettingsWorkspace>
   );
 }

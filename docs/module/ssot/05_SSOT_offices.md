@@ -1,5 +1,5 @@
 # SSOT - offices Module
-## Status: Planned
+## Status: Implemented
 
 **Module:** `offices`  
 **Project:** SaaSHRMS  
@@ -18,8 +18,8 @@ It does not own:
 - employee records themselves
 - attendance captures or holiday records
 
-## 2. Planned Scope
-Offices in the first pass will support:
+## 2. v1 Scope
+Offices in the first pass support:
 - office name
 - country
 - timezone
@@ -61,7 +61,14 @@ Required behaviors:
 - `archiveOffice(officeId, ctx)`
 - `getOfficeById(officeId, tenantId, ctx)`
 
-Planned tenant admin UI surfaces:
+HTTP surfaces implemented:
+- `GET /api/tenant/offices`
+- `POST /api/tenant/offices`
+- `GET /api/tenant/offices/[officeId]`
+- `PATCH /api/tenant/offices/[officeId]`
+- `DELETE /api/tenant/offices/[officeId]`
+
+Tenant admin UI surfaces implemented:
 - `/app/settings/offices`
 - add/edit office drawer in the settings workspace
 

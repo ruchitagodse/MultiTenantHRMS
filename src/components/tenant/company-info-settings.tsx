@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
-import { InfoCard, SplitPanel } from '@/components/ui/workspace-primitives';
+import { SectionCard } from '@/components/ui/workspace-primitives';
 
 const COMPANY_SIZE_OPTIONS = [
   '1-10',
@@ -46,24 +46,6 @@ type TenantSettingsState = {
   onboardingCompleted: boolean;
 };
 
-type TenantState = {
-  tenantId: string;
-  slug: string;
-  subdomain: string;
-  name: string;
-  status: string;
-};
-
-type SessionState = {
-  scope: 'tenant';
-  role: string;
-  email: string;
-  displayName: string;
-  onboardingState?: string;
-  onboardingCompleted?: boolean;
-  tenantStatus?: string;
-};
-
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const response = await fetch(input, {
     ...init,
@@ -84,26 +66,19 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 
 export function CompanyInfoSettings() {
   const [settings, setSettings] = useState<TenantSettingsState | null>(null);
-  const [tenant, setTenant] = useState<TenantState | null>(null);
-  const [session, setSession] = useState<SessionState | null>(null);
   const [timezoneOptions, setTimezoneOptions] = useState<string[]>([
     ...DEFAULT_TIMEZONE_OPTIONS
   ]);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showGuide, setShowGuide] = useState(false);
   const [pending, startTransition] = useTransition();
 
   const loadData = () => {
     setError(null);
     startTransition(async () => {
       try {
-        const [sessionResponse, settingsResponse] = await Promise.all([
-          requestJson<{ session: SessionState | null; tenant: TenantState | null }>('/api/auth/session'),
-          requestJson<{ settings: TenantSettingsState }>('/api/tenant/settings')
-        ]);
-
-        setTenant(sessionResponse.tenant);
-        setSession(sessionResponse.session);
+        const settingsResponse = await requestJson<{ settings: TenantSettingsState }>('/api/tenant/settings');
         setSettings(settingsResponse.settings);
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load company settings');
@@ -182,229 +157,257 @@ export function CompanyInfoSettings() {
   };
 
   return (
-    <SplitPanel
-      main={
-        <section className="surface-card overflow-hidden">
-          <div className="border-b border-[color:var(--border)] px-6 py-5">
-            <div className="flex flex-wrap items-center gap-4 text-sm">
-              <span className="status-pill-brand">Company profile</span>
-              <span className="status-pill-neutral">Branding</span>
-              <span className="status-pill-neutral">Onboarding</span>
-            </div>
+    <div className="space-y-6">
+      <SectionCard
+        label="Required organization details"
+        title="Maintain the company information used across the tenant"
+        actions={
+          <button
+            type="button"
+            onClick={() => setShowGuide(true)}
+            className="flex h-11 w-11 items-center justify-center rounded-full border border-[color:var(--border-strong)] bg-white text-lg font-semibold text-slate-700 transition hover:bg-[color:var(--surface-muted)]"
+            aria-label="Open company info guide"
+            title="Help"
+          >
+            i
+          </button>
+        }
+      >
+        <div className="grid gap-4">
+          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+            Legal company name <span className="text-[color:var(--danger)]">*</span>
+            <input
+              value={settings?.legalCompanyName ?? ''}
+              onChange={(event) => updateField('legalCompanyName', event.target.value)}
+              className="control-input"
+            />
+          </label>
+          <div className="grid gap-4 md:grid-cols-2">
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Industry type <span className="text-[color:var(--danger)]">*</span>
+              <input
+                value={settings?.industryType ?? ''}
+                onChange={(event) => updateField('industryType', event.target.value)}
+                className="control-input"
+                placeholder="IT, Manufacturing, Healthcare..."
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Company size <span className="text-[color:var(--danger)]">*</span>
+              <select
+                value={settings?.companySize ?? ''}
+                onChange={(event) => updateField('companySize', event.target.value)}
+                className="control-input"
+              >
+                <option value="">Select company size</option>
+                {COMPANY_SIZE_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+            Registered address <span className="text-[color:var(--danger)]">*</span>
+            <textarea
+              value={settings?.registeredAddress ?? ''}
+              onChange={(event) => updateField('registeredAddress', event.target.value)}
+              className="control-textarea"
+            />
+          </label>
+          <div className="grid gap-4 md:grid-cols-2">
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Primary contact number <span className="text-[color:var(--danger)]">*</span>
+              <input
+                value={settings?.adminMobileNumber ?? ''}
+                onChange={(event) => updateField('adminMobileNumber', event.target.value)}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Business timezone <span className="text-[color:var(--danger)]">*</span>
+              <select
+                value={settings?.defaultTimezone ?? 'Asia/Calcutta'}
+                onChange={(event) => updateField('defaultTimezone', event.target.value)}
+                className="control-input"
+              >
+                {timezoneOptions.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
 
-          <div className="space-y-8 p-6">
-            <section className="space-y-4">
-              <div>
-                <p className="section-label">Required organization details</p>
-                <h3 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
-                  Maintain the company information used across the tenant
-                </h3>
-              </div>
-              <div className="grid gap-4">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Legal company name <span className="text-[color:var(--danger)]">*</span>
-                  <input
-                    value={settings?.legalCompanyName ?? ''}
-                    onChange={(event) => updateField('legalCompanyName', event.target.value)}
-                    className="control-input"
-                  />
-                </label>
-                <div className="grid gap-4 md:grid-cols-2">
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    Industry type <span className="text-[color:var(--danger)]">*</span>
-                    <input
-                      value={settings?.industryType ?? ''}
-                      onChange={(event) => updateField('industryType', event.target.value)}
-                      className="control-input"
-                      placeholder="IT, Manufacturing, Healthcare..."
-                    />
-                  </label>
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    Company size <span className="text-[color:var(--danger)]">*</span>
-                    <select
-                      value={settings?.companySize ?? ''}
-                      onChange={(event) => updateField('companySize', event.target.value)}
-                      className="control-input"
-                    >
-                      <option value="">Select company size</option>
-                      {COMPANY_SIZE_OPTIONS.map((option) => (
-                        <option key={option} value={option}>
-                          {option}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Registered address <span className="text-[color:var(--danger)]">*</span>
-                  <textarea
-                    value={settings?.registeredAddress ?? ''}
-                    onChange={(event) => updateField('registeredAddress', event.target.value)}
-                    className="control-textarea"
-                  />
-                </label>
-                <div className="grid gap-4 md:grid-cols-2">
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    Primary contact number <span className="text-[color:var(--danger)]">*</span>
-                    <input
-                      value={settings?.adminMobileNumber ?? ''}
-                      onChange={(event) => updateField('adminMobileNumber', event.target.value)}
-                      className="control-input"
-                    />
-                  </label>
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    Business timezone <span className="text-[color:var(--danger)]">*</span>
-                    <select
-                      value={settings?.defaultTimezone ?? 'Asia/Calcutta'}
-                      onChange={(event) => updateField('defaultTimezone', event.target.value)}
-                      className="control-input"
-                    >
-                      {timezoneOptions.map((option) => (
-                        <option key={option} value={option}>
-                          {option}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-              </div>
-            </section>
-
-            <section className="surface-muted p-5">
-              <div>
-                <p className="section-label">Branding and compliance</p>
-                <h3 className="mt-2 text-xl font-semibold text-slate-900">
-                  Keep editable settings here until the later modules land
-                </h3>
-              </div>
-              <div className="mt-5 grid gap-4">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Branding name
-                  <input
-                    value={settings?.brandingName ?? ''}
-                    onChange={(event) => updateField('brandingName', event.target.value)}
-                    className="control-input"
-                  />
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Logo URL
-                  <input
-                    value={settings?.logoUrl ?? ''}
-                    onChange={(event) => updateField('logoUrl', event.target.value || null)}
-                    className="control-input"
-                    placeholder="https://..."
-                  />
-                </label>
-                <div className="grid gap-4 md:grid-cols-2">
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    Primary color
-                    <div className="control-input flex items-center gap-3">
-                      <input
-                        type="color"
-                        value={settings?.primaryColor ?? '#0b6e69'}
-                        onChange={(event) => updateField('primaryColor', event.target.value)}
-                        className="h-10 w-14 rounded border-0 bg-transparent p-0"
-                      />
-                      <span className="text-sm text-slate-900">
-                        {settings?.primaryColor ?? '#0b6e69'}
-                      </span>
-                    </div>
-                  </label>
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    Secondary color
-                    <div className="control-input flex items-center gap-3">
-                      <input
-                        type="color"
-                        value={settings?.secondaryColor ?? '#1f1b16'}
-                        onChange={(event) => updateField('secondaryColor', event.target.value)}
-                        className="h-10 w-14 rounded border-0 bg-transparent p-0"
-                      />
-                      <span className="text-sm text-slate-900">
-                        {settings?.secondaryColor ?? '#1f1b16'}
-                      </span>
-                    </div>
-                  </label>
-                </div>
-                <div className="grid gap-4 md:grid-cols-2">
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    PAN
-                    <input
-                      value={settings?.panNumber ?? ''}
-                      onChange={(event) => updateField('panNumber', event.target.value || null)}
-                      className="control-input"
-                    />
-                  </label>
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    GST
-                    <input
-                      value={settings?.gstNumber ?? ''}
-                      onChange={(event) => updateField('gstNumber', event.target.value || null)}
-                      className="control-input"
-                    />
-                  </label>
-                </div>
-              </div>
-            </section>
-
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                onClick={saveSettings}
-                disabled={pending || !settings}
-                className="btn-primary"
-              >
-                {pending ? 'Saving...' : 'Save'}
-              </button>
-              <button
-                type="button"
-                onClick={completeOnboarding}
-                disabled={pending || !settings}
-                className="btn-accent"
-              >
-                Mark onboarding complete
-              </button>
+          <section className="surface-muted p-5">
+            <div>
+              <p className="section-label">Branding and compliance</p>
+              <h3 className="mt-2 text-xl font-semibold text-slate-900">
+                Keep editable settings here until the later modules land
+              </h3>
             </div>
-            {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
-            {error ? <p className="feedback-error">{error}</p> : null}
+            <div className="mt-5 grid gap-4">
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Branding name
+                <input
+                  value={settings?.brandingName ?? ''}
+                  onChange={(event) => updateField('brandingName', event.target.value)}
+                  className="control-input"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Logo URL
+                <input
+                  value={settings?.logoUrl ?? ''}
+                  onChange={(event) => updateField('logoUrl', event.target.value || null)}
+                  className="control-input"
+                  placeholder="https://..."
+                />
+              </label>
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Primary color
+                  <div className="control-input flex items-center gap-3">
+                    <input
+                      type="color"
+                      value={settings?.primaryColor ?? '#0b6e69'}
+                      onChange={(event) => updateField('primaryColor', event.target.value)}
+                      className="h-10 w-14 rounded border-0 bg-transparent p-0"
+                    />
+                    <span className="text-sm text-slate-900">
+                      {settings?.primaryColor ?? '#0b6e69'}
+                    </span>
+                  </div>
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Secondary color
+                  <div className="control-input flex items-center gap-3">
+                    <input
+                      type="color"
+                      value={settings?.secondaryColor ?? '#1f1b16'}
+                      onChange={(event) => updateField('secondaryColor', event.target.value)}
+                      className="h-10 w-14 rounded border-0 bg-transparent p-0"
+                    />
+                    <span className="text-sm text-slate-900">
+                      {settings?.secondaryColor ?? '#1f1b16'}
+                    </span>
+                  </div>
+                </label>
+              </div>
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  PAN
+                  <input
+                    value={settings?.panNumber ?? ''}
+                    onChange={(event) => updateField('panNumber', event.target.value || null)}
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  GST
+                  <input
+                    value={settings?.gstNumber ?? ''}
+                    onChange={(event) => updateField('gstNumber', event.target.value || null)}
+                    className="control-input"
+                  />
+                </label>
+              </div>
+            </div>
+          </section>
+
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={saveSettings}
+              disabled={pending || !settings}
+              className="btn-primary"
+            >
+              {pending ? 'Saving...' : 'Save'}
+            </button>
+            <button
+              type="button"
+              onClick={completeOnboarding}
+              disabled={pending || !settings}
+              className="btn-accent"
+            >
+              Mark onboarding complete
+            </button>
           </div>
-        </section>
-      }
-      aside={
+          {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
+          {error ? <p className="feedback-error">{error}</p> : null}
+        </div>
+      </SectionCard>
+
+      {showGuide ? (
         <>
-          <InfoCard label="Current tenant">
-            <p>
-              <strong className="text-slate-900">Tenant:</strong> {tenant?.name ?? 'Unknown'}
-            </p>
-            <p>
-              <strong className="text-slate-900">Status:</strong> {tenant?.status ?? 'Unknown'}
-            </p>
-            <p>
-              <strong className="text-slate-900">Workspace:</strong> {tenant?.subdomain ?? 'Unknown'}
-            </p>
-          </InfoCard>
-          <InfoCard label="Operator context">
-            <p>
-              <strong className="text-slate-900">Session user:</strong>{' '}
-              {session?.displayName ?? 'Unknown'}
-            </p>
-            <p>
-              <strong className="text-slate-900">Email:</strong> {session?.email ?? 'Unknown'}
-            </p>
-            <p>
-              <strong className="text-slate-900">Onboarding:</strong>{' '}
-              {settings?.onboardingCompleted ? 'Complete' : 'Pending'}
-            </p>
-          </InfoCard>
-          <InfoCard label="Why only this is live now">
-            <ul className="space-y-2 pl-4">
-              <li>Company Info stays inside the existing `tenant-settings` contract.</li>
-              <li>Offices, Job Titles, and Work Schedules are next modules in dependency order.</li>
-              <li>Settings navigation is visible now so the long-term workspace is testable.</li>
-            </ul>
-          </InfoCard>
+          <button
+            type="button"
+            aria-label="Close company guide"
+            className="app-drawer-backdrop"
+            onClick={() => setShowGuide(false)}
+          />
+          <aside className="app-drawer-panel">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">User guide</p>
+                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                  Company Info guide
+                </h2>
+                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                  Use this screen only for the tenant-level company details needed before later settings modules like Offices, Job Titles, and Work Schedules take over their own data.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowGuide(false)}
+                className="btn-secondary !px-4 !py-2"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="mt-8 space-y-6 text-sm leading-7 text-[color:var(--text-muted)]">
+              <section>
+                <p className="text-sm font-semibold text-slate-900">Required fields</p>
+                <ul className="mt-3 space-y-2 pl-4">
+                  <li>Legal company name</li>
+                  <li>Industry type</li>
+                  <li>Company size</li>
+                  <li>Registered address</li>
+                  <li>Primary contact number</li>
+                  <li>Business timezone</li>
+                </ul>
+              </section>
+
+              <section>
+                <p className="text-sm font-semibold text-slate-900">Optional for now</p>
+                <ul className="mt-3 space-y-2 pl-4">
+                  <li>Branding name</li>
+                  <li>Logo URL</li>
+                  <li>Primary and secondary colors</li>
+                  <li>PAN and GST</li>
+                </ul>
+              </section>
+
+              <section>
+                <p className="text-sm font-semibold text-slate-900">When to mark onboarding complete</p>
+                <p className="mt-3">
+                  Use <strong className="text-slate-900">Mark onboarding complete</strong> only after all required company fields are correct. That action is what confirms this tenant has finished the core company setup stage.
+                </p>
+              </section>
+
+              <section>
+                <p className="text-sm font-semibold text-slate-900">What comes next</p>
+                <p className="mt-3">
+                  Offices, Job Titles, and Work Schedules each have their own settings sections now. Keep company-only information here and move module-specific data into those sections as they go live.
+                </p>
+              </section>
+            </div>
+          </aside>
         </>
-      }
-    />
+      ) : null}
+    </div>
   );
 }

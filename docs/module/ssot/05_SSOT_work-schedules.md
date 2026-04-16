@@ -1,5 +1,5 @@
 # SSOT - work-schedules Module
-## Status: Planned
+## Status: Implemented
 
 **Module:** `work-schedules`  
 **Project:** SaaSHRMS  
@@ -19,19 +19,20 @@ It does not own:
 - holiday calendars
 - leave requests
 
-## 2. Planned Scope
-Work schedules in the first pass will support:
+## 2. Live Scope
+Work schedules in the first pass support:
 - schedule name
 - effective from date
 - standard hours per day
 - schedule type (`duration_based`, `clock_based`)
 - day-level enabled/disabled working time configuration
-- active/inactive state
+- active/archived state
 - default flag
 
 Later planned scope:
 - office/location assignment
 - department assignment
+- break handling for clock-based schedules (decision pending: fixed break minutes vs multi-segment work windows)
 - overtime rule linkage
 - attendance regularization dependencies
 
@@ -55,7 +56,7 @@ Minimum fields:
 
 ## 4. Interface Contracts
 
-Required behaviors:
+Implemented behaviors:
 - `listWorkSchedules(tenantId, ctx)`
 - `createWorkSchedule(input, ctx)`
 - `updateWorkSchedule(input, ctx)`
@@ -63,9 +64,19 @@ Required behaviors:
 - `setDefaultWorkSchedule(scheduleId, ctx)`
 - `getWorkScheduleById(scheduleId, tenantId, ctx)`
 
-Planned tenant admin UI surfaces:
+Live tenant admin UI surfaces:
 - `/app/settings/work-schedules`
 - add/edit schedule drawer in the settings workspace
+
+Live HTTP surfaces:
+- `GET /api/tenant/work-schedules`
+- `POST /api/tenant/work-schedules`
+- `GET /api/tenant/work-schedules/[scheduleId]`
+- `PATCH /api/tenant/work-schedules/[scheduleId]`
+- `DELETE /api/tenant/work-schedules/[scheduleId]`
+
+`PATCH /api/tenant/work-schedules/[scheduleId]` also supports:
+- `{ action: "set_default" }`
 
 ## 5. Business Rules
 - only one default work schedule may exist per tenant at a time

@@ -41,6 +41,36 @@ enum DepartmentStatus {
   archived
 }
 
+enum OfficeStatus {
+  active
+  archived
+}
+
+enum JobTitleStatus {
+  active
+  archived
+}
+
+enum WorkScheduleStatus {
+  active
+  archived
+}
+
+enum WorkScheduleType {
+  duration_based
+  clock_based
+}
+
+enum Weekday {
+  monday
+  tuesday
+  wednesday
+  thursday
+  friday
+  saturday
+  sunday
+}
+
 enum EmploymentStatus {
   active
   inactive
@@ -69,6 +99,9 @@ model Tenant {
   settings    TenantSettings?
   onboardingInvite TenantOnboardingInvite?
   departments Department[]
+  offices     Office[]
+  jobTitles   JobTitle[]
+  workSchedules WorkSchedule[]
 
   @@map("tenants")
 }
@@ -214,4 +247,78 @@ model Department {
   @@unique([tenantId, code])
   @@index([tenantId])
   @@map("departments")
+}
+
+model Office {
+  id            String       @id @default(cuid())
+  tenantId      String       @map("tenant_id")
+  name          String
+  country       String
+  timezone      String
+  contactNumber String?      @map("contact_number")
+  contactEmail  String?      @map("contact_email")
+  isHq          Boolean      @default(false) @map("is_hq")
+  status        OfficeStatus @default(active)
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("offices")
+}
+
+model JobTitle {
+  id          String         @id @default(cuid())
+  tenantId    String         @map("tenant_id")
+  title       String
+  description String?
+  status      JobTitleStatus @default(active)
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, title])
+  @@index([tenantId])
+  @@map("job_titles")
+}
+
+model WorkSchedule {
+  id                         String             @id @default(cuid())
+  tenantId                   String             @map("tenant_id")
+  name                       String
+  effectiveFrom              DateTime           @map("effective_from")
+  standardHoursPerDayMinutes Int                @map("standard_hours_per_day_minutes")
+  scheduleType               WorkScheduleType   @map("schedule_type")
+  isDefault                  Boolean            @default(false) @map("is_default")
+  status                     WorkScheduleStatus @default(active)
+  createdAt                  DateTime           @default(now()) @map("created_at")
+  updatedAt                  DateTime           @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  days   WorkScheduleDay[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("work_schedules")
+}
+
+model WorkScheduleDay {
+  id               String   @id @default(cuid())
+  workScheduleId   String   @map("work_schedule_id")
+  dayOfWeek        Weekday  @map("day_of_week")
+  enabled          Boolean  @default(false)
+  dailyMinutes     Int?     @map("daily_minutes")
+  startTime        String?  @map("start_time")
+  endTime          String?  @map("end_time")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  workSchedule WorkSchedule @relation(fields: [workScheduleId], references: [id], onDelete: Cascade)
+
+  @@unique([workScheduleId, dayOfWeek])
+  @@index([workScheduleId])
+  @@map("work_schedule_days")
 }
