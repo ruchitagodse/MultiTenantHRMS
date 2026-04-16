@@ -11,6 +11,21 @@ type DepartmentOption = {
   status: 'active' | 'archived';
 };
 
+type OfficeOption = {
+  id: string;
+  name: string;
+  country: string;
+  timezone: string;
+  status: 'active';
+};
+
+type JobTitleOption = {
+  id: string;
+  title: string;
+  description: string | null;
+  status: 'active';
+};
+
 type EmployeeDetailResponse = {
   id: string;
   displayName: string;
@@ -81,6 +96,12 @@ type EmployeeDetailResponse = {
   };
 };
 
+type EmployeeEditorOptions = {
+  departments: DepartmentOption[];
+  offices: OfficeOption[];
+  jobTitles: JobTitleOption[];
+};
+
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const response = await fetch(input, {
     ...init,
@@ -109,6 +130,8 @@ type EmployeeTab = (typeof tabs)[number];
 export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
   const [employee, setEmployee] = useState<EmployeeDetailResponse | null>(null);
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
+  const [offices, setOffices] = useState<OfficeOption[]>([]);
+  const [jobTitles, setJobTitles] = useState<JobTitleOption[]>([]);
   const [activeTab, setActiveTab] = useState<EmployeeTab>('general');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -142,18 +165,16 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
     setError(null);
     startTransition(async () => {
       try {
-        const [employeeResponse, departmentResponse] = await Promise.all([
-          requestJson<{ employee: EmployeeDetailResponse }>(
-            `/api/tenant/employees/${employeeId}`
-          ),
-          requestJson<{ departments: DepartmentOption[] }>('/api/tenant/departments')
-        ]);
+        const employeeResponse = await requestJson<{
+          employee: EmployeeDetailResponse;
+          options: EmployeeEditorOptions;
+        }>(`/api/tenant/employees/${employeeId}`);
 
         const nextEmployee = employeeResponse.employee;
         setEmployee(nextEmployee);
-        setDepartments(
-          departmentResponse.departments.filter((department) => department.status === 'active')
-        );
+        setDepartments(employeeResponse.options.departments);
+        setOffices(employeeResponse.options.offices);
+        setJobTitles(employeeResponse.options.jobTitles);
         setGeneralForm({
           firstName: nextEmployee.general.firstName ?? '',
           lastName: nextEmployee.general.lastName ?? '',
@@ -438,7 +459,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                     <div className="mt-4 grid gap-4 md:grid-cols-2">
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         Job title
-                        <input
+                        <select
                           value={jobForm.designation}
                           onChange={(event) =>
                             setJobForm((current) => ({
@@ -447,7 +468,14 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                             }))
                           }
                           className="control-input"
-                        />
+                        >
+                          <option value="">No job title linked</option>
+                          {jobTitles.map((jobTitle) => (
+                            <option key={jobTitle.id} value={jobTitle.title}>
+                              {jobTitle.title}
+                            </option>
+                          ))}
+                        </select>
                       </label>
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         Department
@@ -473,7 +501,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                     <div className="mt-4 grid gap-4 md:grid-cols-2">
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         Office
-                        <input
+                        <select
                           value={jobForm.office}
                           onChange={(event) =>
                             setJobForm((current) => ({
@@ -482,7 +510,14 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                             }))
                           }
                           className="control-input"
-                        />
+                        >
+                          <option value="">No office linked</option>
+                          {offices.map((office) => (
+                            <option key={office.id} value={office.name}>
+                              {office.name}
+                            </option>
+                          ))}
+                        </select>
                       </label>
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         Line manager

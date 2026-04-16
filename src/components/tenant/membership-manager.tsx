@@ -1,7 +1,13 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
-import { InfoCard, PageHeader, SectionCard, SplitPanel } from '@/components/ui/workspace-primitives';
+import {
+  FormLabel,
+  InfoCard,
+  PageHeader,
+  SectionCard,
+  SplitPanel
+} from '@/components/ui/workspace-primitives';
 
 type Membership = {
   id: string;
@@ -261,7 +267,7 @@ export function MembershipManager() {
             >
               <div className="space-y-4">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Work email <span className="text-[color:var(--danger)]">*</span>
+                  <FormLabel required>Work email</FormLabel>
                   <input
                     value={email}
                     onChange={(event) => setEmail(event.target.value)}
@@ -270,7 +276,7 @@ export function MembershipManager() {
                   />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Tenant role <span className="text-[color:var(--danger)]">*</span>
+                  <FormLabel required>Tenant role</FormLabel>
                   <select
                     value={role}
                     onChange={(event) =>

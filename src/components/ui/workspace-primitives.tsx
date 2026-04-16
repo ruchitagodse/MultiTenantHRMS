@@ -136,3 +136,17 @@ export function InfoCard({ label, children }: InfoCardProps) {
     </div>
   );
 }
+
+type FormLabelProps = {
+  children: ReactNode;
+  required?: boolean;
+};
+
+export function FormLabel({ children, required = false }: FormLabelProps) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span>{children}</span>
+      {required ? <span className="text-[color:var(--danger)]">*</span> : null}
+    </span>
+  );
+}

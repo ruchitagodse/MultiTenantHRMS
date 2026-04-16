@@ -56,8 +56,8 @@ Settings is a tenant-admin workspace surface, not a standalone domain module. Th
 10. memberships-users
 11. employees
 12. document-management
-13. attendance
-14. holidays
+13. holidays
+14. attendance
 15. leave
 16. notifications
 17. notification-preferences
@@ -130,6 +130,7 @@ Settings is a tenant-admin workspace surface, not a standalone domain module. Th
 | Department | `departments` |
 | Job Titles | `job-titles` |
 | Work Schedule | `work-schedules` |
+| Holidays | `holidays` |
 | Notification Preferences | `notification-preferences` |
 | Subscription | `subscription-billing` |
 | Password | `auth-session` |

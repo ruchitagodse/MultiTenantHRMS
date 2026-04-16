@@ -3,7 +3,11 @@ import {
   assertTenantSession,
   getCurrentSessionFromRequest
 } from '@/modules/auth-session';
-import { createEmployee, listEmployees } from '@/modules/employees';
+import {
+  createEmployee,
+  getEmployeeEditorOptions,
+  listEmployees
+} from '@/modules/employees';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
 import { toErrorResponse } from '@/shared/http/error-response';
 import { ValidationError } from '@/shared/errors';
@@ -57,8 +61,12 @@ export async function GET(request: NextRequest) {
       },
       session
     );
+    const options = await getEmployeeEditorOptions(tenant.tenantId, session);
 
-    return NextResponse.json(employees);
+    return NextResponse.json({
+      ...employees,
+      options
+    });
   } catch (error) {
     return toErrorResponse(error);
   }

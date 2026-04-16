@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  FormLabel,
   SectionCard,
   StatCard
 } from '@/components/ui/workspace-primitives';
@@ -12,6 +13,21 @@ type DepartmentOption = {
   name: string;
   code: string | null;
   status: 'active' | 'archived';
+};
+
+type OfficeOption = {
+  id: string;
+  name: string;
+  country: string;
+  timezone: string;
+  status: 'active';
+};
+
+type JobTitleOption = {
+  id: string;
+  title: string;
+  description: string | null;
+  status: 'active';
 };
 
 type EmployeeSummary = {
@@ -60,6 +76,11 @@ type EmployeeFiltersResponse = {
 type EmployeesResponse = {
   employees: EmployeeSummary[];
   filters: EmployeeFiltersResponse;
+  options: {
+    departments: DepartmentOption[];
+    offices: OfficeOption[];
+    jobTitles: JobTitleOption[];
+  };
 };
 
 type EmployeeFormState = {
@@ -158,6 +179,8 @@ export function EmployeeListManager() {
     employeeStatuses: []
   });
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
+  const [offices, setOffices] = useState<OfficeOption[]>([]);
+  const [jobTitles, setJobTitles] = useState<JobTitleOption[]>([]);
   const [formState, setFormState] = useState<EmployeeFormState>(DEFAULT_FORM_STATE);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
@@ -169,20 +192,15 @@ export function EmployeeListManager() {
     setError(null);
     startTransition(async () => {
       try {
-        const [employeeResponse, departmentResponse] = await Promise.all([
-          requestJson<EmployeesResponse>(
-            `/api/tenant/employees${buildQueryString(nextFilters)}`
-          ),
-          requestJson<{ departments: DepartmentOption[] }>('/api/tenant/departments')
-        ]);
+        const employeeResponse = await requestJson<EmployeesResponse>(
+          `/api/tenant/employees${buildQueryString(nextFilters)}`
+        );
 
         setEmployees(employeeResponse.employees);
         setFilterOptions(employeeResponse.filters);
-        setDepartments(
-          departmentResponse.departments.filter(
-            (department) => department.status === 'active'
-          )
-        );
+        setDepartments(employeeResponse.options.departments);
+        setOffices(employeeResponse.options.offices);
+        setJobTitles(employeeResponse.options.jobTitles);
       } catch (loadError) {
         setError(
           loadError instanceof Error
@@ -540,7 +558,7 @@ export function EmployeeListManager() {
             <div className="mt-8 space-y-5">
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  First name <span className="text-[color:var(--danger)]">*</span>
+                  <FormLabel required>First name</FormLabel>
                   <input
                     value={formState.firstName}
                     onChange={(event) => updateForm('firstName', event.target.value)}
@@ -548,7 +566,7 @@ export function EmployeeListManager() {
                   />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Last name <span className="text-[color:var(--danger)]">*</span>
+                  <FormLabel required>Last name</FormLabel>
                   <input
                     value={formState.lastName}
                     onChange={(event) => updateForm('lastName', event.target.value)}
@@ -559,7 +577,7 @@ export function EmployeeListManager() {
 
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Work email <span className="text-[color:var(--danger)]">*</span>
+                  <FormLabel required>Work email</FormLabel>
                   <input
                     value={formState.email}
                     onChange={(event) => updateForm('email', event.target.value)}
@@ -579,9 +597,9 @@ export function EmployeeListManager() {
 
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Department
-                  <select
-                    value={formState.departmentId}
+                Department
+                <select
+                  value={formState.departmentId}
                     onChange={(event) => updateForm('departmentId', event.target.value)}
                     className="control-input"
                   >
@@ -595,24 +613,36 @@ export function EmployeeListManager() {
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Job title
-                  <input
+                  <select
                     value={formState.designation}
                     onChange={(event) => updateForm('designation', event.target.value)}
                     className="control-input"
-                    placeholder="UI/UX Designer"
-                  />
+                  >
+                    <option value="">No job title linked</option>
+                    {jobTitles.map((jobTitle) => (
+                      <option key={jobTitle.id} value={jobTitle.title}>
+                        {jobTitle.title}
+                      </option>
+                    ))}
+                  </select>
                 </label>
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Office
-                  <input
+                  <select
                     value={formState.office}
                     onChange={(event) => updateForm('office', event.target.value)}
                     className="control-input"
-                    placeholder="Main office"
-                  />
+                  >
+                    <option value="">No office linked</option>
+                    {offices.map((office) => (
+                      <option key={office.id} value={office.name}>
+                        {office.name}
+                      </option>
+                    ))}
+                  </select>
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Line manager

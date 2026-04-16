@@ -30,6 +30,7 @@ Employee module supports:
 - assign department
 - maintain employment profile state needed by downstream modules
 - separate employee status and account state presentation
+- consume department, office, and job-title settings as tenant configuration sources
 
 Future-ready but deferred:
 - bulk CSV import final design
@@ -108,12 +109,15 @@ Tenant admin UI surfaces implemented:
 - employee record is tenant-scoped
 - employee record is distinct from user identity and membership
 - department assignment must reference an active department
+- office assignment must reference an active office when provided
+- job title assignment must reference an active job-title setting when provided
 - only tenant admin may create or manage employees in v1
 - employee data must remain readable historically for downstream attendance/leave/reporting even after status changes
 - employee list is the primary management surface in v1
 - add employee uses a right-side quick-create drawer in v1
 - employee detail page is the full record view in v1
 - employee create is the primary flow for optional tenant login access provisioning in v1
+- office and job-title values in employee create/edit must come from active settings catalogs in this pass
 - if login access is enabled during employee create/edit, the system must provision or reactivate Firebase identity and tenant membership, then link the employee to that membership
 - if login access is disabled later, tenant login must be blocked through membership status while the employee record remains intact
 - employee status must remain distinct from account state
@@ -152,6 +156,7 @@ Employee HR record code must follow this contract and remain distinct from ident
 
 ## 10. Implementation Notes
 - v1 implementation includes employee list + drawer + detail flow, optional `employee_code`, optional `designation`, explicit visible employee status, explicit employment status, optional active-department link, and employee-driven login access provisioning
+- employee UI in this pass consumes active `departments`, `offices`, and `job-titles` settings records as editor options; employee storage remains forward-compatible with later foreign-key migration
 - employee email and employee code are unique per tenant
 - downstream assignment rules already enforce active departments and same-tenant memberships
 - `Employees` is the primary HR workflow; `Users and access` remains a secondary admin control panel for access review and maintenance

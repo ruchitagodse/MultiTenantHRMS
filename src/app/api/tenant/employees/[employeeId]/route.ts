@@ -5,6 +5,7 @@ import {
 } from '@/modules/auth-session';
 import {
   changeEmploymentStatus,
+  getEmployeeEditorOptions,
   getEmployeeById,
   updateEmployee
 } from '@/modules/employees';
@@ -52,9 +53,11 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     const { employeeId } = await params;
     const employee = await getEmployeeById(employeeId, tenant.tenantId, session);
+    const options = await getEmployeeEditorOptions(tenant.tenantId, session);
 
     return NextResponse.json({
-      employee
+      employee,
+      options
     });
   } catch (error) {
     return toErrorResponse(error);

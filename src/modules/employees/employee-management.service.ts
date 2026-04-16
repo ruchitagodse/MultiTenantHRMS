@@ -450,6 +450,63 @@ const resolveDepartment = async (
   return department;
 };
 
+const resolveOffice = async (officeName: string | null | undefined, tenantId: string) => {
+  const normalizedOfficeName = normalizeValue(officeName);
+  if (!normalizedOfficeName) {
+    return null;
+  }
+
+  const office = await prisma.office.findFirst({
+    where: {
+      tenantId,
+      name: {
+        equals: normalizedOfficeName,
+        mode: 'insensitive'
+      }
+    }
+  });
+
+  if (!office) {
+    throw new NotFoundError('Office');
+  }
+
+  if (office.status !== 'active') {
+    throw new ConflictError('Only active offices can be assigned to employees');
+  }
+
+  return office;
+};
+
+const resolveJobTitle = async (
+  jobTitleName: string | null | undefined,
+  tenantId: string
+) => {
+  const normalizedJobTitleName = normalizeValue(jobTitleName);
+  if (!normalizedJobTitleName) {
+    return null;
+  }
+
+  const jobTitle = await prisma.jobTitle.findFirst({
+    where: {
+      tenantId,
+      title: {
+        equals: normalizedJobTitleName,
+        mode: 'insensitive'
+      }
+    }
+  });
+
+  if (!jobTitle) {
+    throw new NotFoundError('Job title');
+  }
+
+  if (jobTitle.status !== 'active') {
+    throw new ConflictError('Only active job titles can be assigned to employees');
+  }
+
+  return jobTitle;
+};
+
 const assertEmployeeUniqueness = async ({
   tenantId,
   email,
@@ -506,23 +563,121 @@ const getEmployeeRecord = async (employeeId: string, tenantId: string) => {
 };
 
 const getFilterOptions = async (tenantId: string) => {
-  const employees = await prisma.employee.findMany({
-    where: {
-      tenantId
-    },
-    select: {
-      designation: true,
-      office: true
-    }
-  });
+  const [employees, offices, jobTitles] = await Promise.all([
+    prisma.employee.findMany({
+      where: {
+        tenantId
+      },
+      select: {
+        designation: true,
+        office: true
+      }
+    }),
+    prisma.office.findMany({
+      where: {
+        tenantId,
+        status: 'active'
+      },
+      orderBy: {
+        name: 'asc'
+      },
+      select: {
+        id: true,
+        name: true
+      }
+    }),
+    prisma.jobTitle.findMany({
+      where: {
+        tenantId,
+        status: 'active'
+      },
+      orderBy: {
+        title: 'asc'
+      },
+      select: {
+        id: true,
+        title: true
+      }
+    })
+  ]);
+
+  const officeValues = offices.length
+    ? offices.map((office) => office.name)
+    : [...new Set(employees.map((employee) => employee.office).filter(Boolean))];
+  const jobTitleValues = jobTitles.length
+    ? jobTitles.map((jobTitle) => jobTitle.title)
+    : [...new Set(employees.map((employee) => employee.designation).filter(Boolean))];
 
   return {
-    offices: [...new Set(employees.map((employee) => employee.office).filter(Boolean))],
-    jobTitles: [...new Set(employees.map((employee) => employee.designation).filter(Boolean))],
+    offices: officeValues,
+    jobTitles: jobTitleValues,
     employeeStatuses: employeeStatusSchema.options.map((value) => ({
       value,
       label: formatEmployeeStatusLabel(value)
     }))
+  };
+};
+
+export const getEmployeeEditorOptions = async (
+  tenantId: string,
+  ctx: EmployeeContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(tenantId, ctx);
+
+  const [departments, offices, jobTitles] = await Promise.all([
+    prisma.department.findMany({
+      where: {
+        tenantId,
+        status: 'active'
+      },
+      orderBy: {
+        name: 'asc'
+      },
+      select: {
+        id: true,
+        name: true,
+        code: true,
+        status: true
+      }
+    }),
+    prisma.office.findMany({
+      where: {
+        tenantId,
+        status: 'active'
+      },
+      orderBy: {
+        name: 'asc'
+      },
+      select: {
+        id: true,
+        name: true,
+        country: true,
+        timezone: true,
+        status: true
+      }
+    }),
+    prisma.jobTitle.findMany({
+      where: {
+        tenantId,
+        status: 'active'
+      },
+      orderBy: {
+        title: 'asc'
+      },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        status: true
+      }
+    })
+  ]);
+
+  return {
+    departments,
+    offices,
+    jobTitles
   };
 };
 
@@ -600,8 +755,6 @@ export const createEmployee = async (
   const parsedInput = createEmployeeSchema.parse(input);
   const normalizedEmail = normalizeEmail(parsedInput.email);
   const normalizedEmployeeCode = normalizeEmployeeCode(parsedInput.employeeCode);
-  const normalizedDesignation = normalizeValue(parsedInput.designation);
-  const normalizedOffice = normalizeValue(parsedInput.office);
   const normalizedLineManagerName = normalizePersonName(parsedInput.lineManagerName);
   const normalizedPhone = normalizeValue(parsedInput.phone);
   const normalizedTimezone = normalizeValue(parsedInput.timezone);
@@ -617,6 +770,8 @@ export const createEmployee = async (
     parsedInput.departmentId,
     parsedInput.tenantId
   );
+  const office = await resolveOffice(parsedInput.office, parsedInput.tenantId);
+  const jobTitle = await resolveJobTitle(parsedInput.designation, parsedInput.tenantId);
 
   await assertEmployeeUniqueness({
     tenantId: parsedInput.tenantId,
@@ -633,8 +788,8 @@ export const createEmployee = async (
       lastName: normalizedLastName,
       displayName,
       email: normalizedEmail,
-      designation: normalizedDesignation,
-      office: normalizedOffice,
+      designation: jobTitle?.title ?? null,
+      office: office?.name ?? null,
       lineManagerName: normalizedLineManagerName,
       phone: normalizedPhone,
       timezone: normalizedTimezone,
@@ -715,11 +870,11 @@ export const updateEmployee = async (
   const nextDesignation =
     parsedInput.designation === undefined
       ? existingEmployee.designation
-      : normalizeValue(parsedInput.designation);
+      : (await resolveJobTitle(parsedInput.designation, parsedInput.tenantId))?.title ?? null;
   const nextOffice =
     parsedInput.office === undefined
       ? existingEmployee.office
-      : normalizeValue(parsedInput.office);
+      : (await resolveOffice(parsedInput.office, parsedInput.tenantId))?.name ?? null;
   const nextLineManagerName =
     parsedInput.lineManagerName === undefined
       ? existingEmployee.lineManagerName

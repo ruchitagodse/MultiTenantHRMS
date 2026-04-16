@@ -1,17 +1,18 @@
 # SSOT - holidays Module
-## Status: Draft
+## Status: Implemented
 
 **Module:** `holidays`  
 **Project:** SaaSHRMS  
 **Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_departments.md`, `04_PRD.md`
 
 ## 1. Purpose
-This module manages holiday records used by tenant setup, leave interactions, and reporting.
+This module manages holiday records used by tenant setup, leave interactions, attendance interpretation, and reporting.
 
 It owns:
 - tenant-wide holiday records
 - department-specific holiday records
 - holiday lookup for business-date classification
+- holiday settings UI inside the tenant Settings workspace
 
 It does not own:
 - leave approval workflow
@@ -53,6 +54,17 @@ Required behaviors:
 - `resolveHolidayForEmployee(employeeId, targetDate, ctx)`
 - `resolveHolidayForDepartment(departmentId, targetDate, ctx)`
 
+HTTP surfaces implemented:
+- `GET /api/tenant/holidays`
+- `POST /api/tenant/holidays`
+- `GET /api/tenant/holidays/[holidayId]`
+- `PATCH /api/tenant/holidays/[holidayId]`
+- `DELETE /api/tenant/holidays/[holidayId]`
+
+Tenant admin UI surfaces implemented:
+- `/app/settings/holidays`
+- `/app/holidays` redirects to `/app/settings/holidays`
+
 ## 5. Business Rules
 - only tenant admin may manage holiday records in v1
 - tenant-wide holidays apply to all employees in tenant unless a department-specific rule applies for the employee
@@ -81,3 +93,9 @@ Audit events required for:
 
 ## 9. SSOT Rule
 Holiday logic must implement precedence exactly as documented here. If precedence changes, update leave and reporting SSOTs in the same change.
+
+## 10. Implementation Notes
+- the first live UI keeps Holidays inside the tenant Settings workspace rather than the operations navigation
+- holiday management uses a settings-style page layout with KPI cards, right-aligned actions, and a drawer-based create/edit flow
+- duplicate holiday entries for the same tenant date and scope are rejected in the service layer
+- duplicate department-scoped entries for the same department and date are rejected in the service layer

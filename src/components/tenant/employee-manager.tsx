@@ -1,7 +1,13 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
-import { InfoCard, PageHeader, SectionCard, SplitPanel } from '@/components/ui/workspace-primitives';
+import {
+  FormLabel,
+  InfoCard,
+  PageHeader,
+  SectionCard,
+  SplitPanel
+} from '@/components/ui/workspace-primitives';
 
 type MembershipOption = {
   id: string;
@@ -280,7 +286,7 @@ export function EmployeeManager() {
             >
               <div className="space-y-4">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Display name <span className="text-[color:var(--danger)]">*</span>
+                <FormLabel required>Display name</FormLabel>
                   <input
                     value={displayName}
                     onChange={(event) => setDisplayName(event.target.value)}
@@ -289,7 +295,7 @@ export function EmployeeManager() {
                 </label>
                 <div className="grid gap-4 md:grid-cols-2">
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    Work email <span className="text-[color:var(--danger)]">*</span>
+                <FormLabel required>Work email</FormLabel>
                     <input
                       value={email}
                       onChange={(event) => setEmail(event.target.value)}
@@ -317,7 +323,7 @@ export function EmployeeManager() {
                     />
                   </label>
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    Employment status <span className="text-[color:var(--danger)]">*</span>
+                <FormLabel required>Employment status</FormLabel>
                     <select
                       value={employmentStatus}
                       onChange={(event) =>
@@ -368,7 +374,7 @@ export function EmployeeManager() {
                 {loginAccessEnabled ? (
                   <div className="surface-muted grid gap-4 p-4">
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Login email <span className="text-[color:var(--danger)]">*</span>
+                  <FormLabel required>Login email</FormLabel>
                       <input
                         value={loginEmail}
                         onChange={(event) => setLoginEmail(event.target.value)}
@@ -382,7 +388,7 @@ export function EmployeeManager() {
                     </label>
                     <div className="grid gap-4 md:grid-cols-2">
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        App role <span className="text-[color:var(--danger)]">*</span>
+                  <FormLabel required>App role</FormLabel>
                         <select
                           value={loginRole}
                           onChange={(event) =>

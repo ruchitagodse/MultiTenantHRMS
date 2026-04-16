@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
-import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 
 type JobTitle = {
   id: string;
@@ -298,7 +298,7 @@ export function JobTitleManager() {
 
             <div className="mt-8 space-y-5">
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Job title <span className="text-[color:var(--danger)]">*</span>
+                <FormLabel required>Job title</FormLabel>
                 <input
                   value={formState.title}
                   onChange={(event) => setFormState((current) => ({ ...current, title: event.target.value }))}

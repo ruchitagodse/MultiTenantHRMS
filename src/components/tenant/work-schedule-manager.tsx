@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
-import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 
 type WorkScheduleDay = {
   id: string;
@@ -516,7 +516,7 @@ export function WorkScheduleManager() {
 
             <div className="mt-8 space-y-5">
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Schedule name <span className="text-[color:var(--danger)]">*</span>
+                <FormLabel required>Schedule name</FormLabel>
                 <input
                   value={formState.name}
                   onChange={(event) =>
@@ -529,7 +529,7 @@ export function WorkScheduleManager() {
 
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Effective from <span className="text-[color:var(--danger)]">*</span>
+                  <FormLabel required>Effective from</FormLabel>
                   <input
                     type="date"
                     value={formState.effectiveFrom}
@@ -543,7 +543,7 @@ export function WorkScheduleManager() {
                   />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Standard hours/day <span className="text-[color:var(--danger)]">*</span>
+                  <FormLabel required>Standard hours/day</FormLabel>
                   <input
                     type="number"
                     min={30}

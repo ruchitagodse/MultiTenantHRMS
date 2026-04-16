@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
-import { InfoCard, PageHeader, SplitPanel } from '@/components/ui/workspace-primitives';
+import { FormLabel, InfoCard, PageHeader, SplitPanel } from '@/components/ui/workspace-primitives';
 
 const COMPANY_SIZE_OPTIONS = [
   '1-10',
@@ -215,7 +215,7 @@ export function TenantDashboard() {
                 </div>
                 <div className="grid gap-4">
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    Legal company name <span className="text-[color:var(--danger)]">*</span>
+                <FormLabel required>Legal company name</FormLabel>
                     <input
                       value={settings?.legalCompanyName ?? ''}
                       onChange={(event) =>
@@ -226,7 +226,7 @@ export function TenantDashboard() {
                   </label>
                   <div className="grid gap-4 md:grid-cols-2">
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Industry type <span className="text-[color:var(--danger)]">*</span>
+                <FormLabel required>Industry type</FormLabel>
                       <input
                         value={settings?.industryType ?? ''}
                         onChange={(event) => updateField('industryType', event.target.value)}
@@ -235,7 +235,7 @@ export function TenantDashboard() {
                       />
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Company size <span className="text-[color:var(--danger)]">*</span>
+                <FormLabel required>Company size</FormLabel>
                       <select
                         value={settings?.companySize ?? ''}
                         onChange={(event) => updateField('companySize', event.target.value)}
@@ -251,7 +251,7 @@ export function TenantDashboard() {
                     </label>
                   </div>
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    Registered address <span className="text-[color:var(--danger)]">*</span>
+                <FormLabel required>Registered address</FormLabel>
                     <textarea
                       value={settings?.registeredAddress ?? ''}
                       onChange={(event) =>
@@ -262,7 +262,7 @@ export function TenantDashboard() {
                   </label>
                   <div className="grid gap-4 md:grid-cols-2">
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Admin mobile number <span className="text-[color:var(--danger)]">*</span>
+                <FormLabel required>Admin mobile number</FormLabel>
                       <input
                         value={settings?.adminMobileNumber ?? ''}
                         onChange={(event) =>
@@ -272,7 +272,7 @@ export function TenantDashboard() {
                       />
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Business timezone <span className="text-[color:var(--danger)]">*</span>
+                <FormLabel required>Business timezone</FormLabel>
                       <select
                         value={settings?.defaultTimezone ?? 'Asia/Calcutta'}
                         onChange={(event) =>

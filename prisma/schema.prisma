@@ -56,6 +56,11 @@ enum WorkScheduleStatus {
   archived
 }
 
+enum HolidayScope {
+  tenant
+  department
+}
+
 enum WorkScheduleType {
   duration_based
   clock_based
@@ -102,6 +107,7 @@ model Tenant {
   offices     Office[]
   jobTitles   JobTitle[]
   workSchedules WorkSchedule[]
+  holidays    Holiday[]
 
   @@map("tenants")
 }
@@ -242,6 +248,7 @@ model Department {
 
   tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   employees  Employee[]
+  holidays   Holiday[]
 
   @@unique([tenantId, name])
   @@unique([tenantId, code])
@@ -321,4 +328,23 @@ model WorkScheduleDay {
   @@unique([workScheduleId, dayOfWeek])
   @@index([workScheduleId])
   @@map("work_schedule_days")
+}
+
+model Holiday {
+  id          String       @id @default(cuid())
+  tenantId    String       @map("tenant_id")
+  name        String
+  holidayDate DateTime     @map("holiday_date")
+  scope       HolidayScope
+  departmentId String?     @map("department_id")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  department  Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([departmentId])
+  @@index([tenantId, holidayDate])
+  @@map("holidays")
 }

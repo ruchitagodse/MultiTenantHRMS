@@ -26,6 +26,12 @@ Pending tasks
 - Task 3: Support richer clock-based rules such as breaks, overnight shifts, and overtime configuration.
 - Task 4: Finalize break handling design for clock-based schedules before employee-side attendance marking starts.
 
+## `05_SSOT_holidays.md`
+Pending tasks
+- Task 1: Add holiday calendar views and year-based navigation once attendance planning is locked.
+- Task 2: Reuse office metadata if holidays later expand from department scope to location-aware scope.
+- Task 3: Connect holiday resolution directly into attendance and leave business-date evaluation when those modules begin.
+
 ## `05_SSOT_notification-preferences.md`
 Pending tasks
 - Task 1: Implement settings-facing notification preference toggles.
@@ -35,3 +41,9 @@ Pending tasks
 Pending tasks
 - Task 1: Finalize the first provider-facing contract for plan visibility and billing history.
 - Task 2: Add upgrade and checkout UI once billing provider assumptions are approved.
+
+## `05_SSOT_employees.md`
+Pending tasks
+- Task 1: Migrate employee office and job-title storage from names to explicit foreign-key references when the next schema pass is approved.
+- Task 2: Add manager-selection support once reporting-line scope is finalized.
+- Task 3: Revisit employee import so it can validate against department, office, and job-title settings catalogs.

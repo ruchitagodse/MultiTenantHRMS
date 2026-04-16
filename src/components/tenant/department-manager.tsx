@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
-import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 
 type Department = {
   id: string;
@@ -300,7 +300,7 @@ export function DepartmentManager() {
 
             <div className="mt-8 space-y-5">
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Department name <span className="text-[color:var(--danger)]">*</span>
+                <FormLabel required>Department name</FormLabel>
                 <input
                   value={name}
                   onChange={(event) => setName(event.target.value)}

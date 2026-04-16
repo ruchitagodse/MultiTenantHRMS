@@ -41,6 +41,7 @@ const navigationGroups = [
           { label: 'Department', href: '/app/settings/departments' },
           { label: 'Job Titles', href: '/app/settings/job-titles' },
           { label: 'Work Schedule', href: '/app/settings/work-schedules' },
+          { label: 'Holidays', href: '/app/settings/holidays' },
           { label: 'Notification Preferences', href: '/app/settings/notifications' },
           { label: 'Subscription', href: '/app/settings/subscription' },
           { label: 'Password', href: '/app/settings/password' },
@@ -59,7 +60,6 @@ const navigationGroups = [
         children: [
           { label: 'Attendance', href: '/app/attendance' },
           { label: 'Leave', href: '/app/leave' },
-          { label: 'Holidays', href: '/app/holidays' },
           { label: 'Documents', href: '/app/documents' }
         ]
       }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
-import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 
 type Office = {
   id: string;
@@ -343,7 +343,7 @@ export function OfficeManager() {
 
             <div className="mt-8 space-y-5">
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Office name <span className="text-[color:var(--danger)]">*</span>
+                <FormLabel required>Office name</FormLabel>
                 <input
                   value={formState.name}
                   onChange={(event) => updateForm('name', event.target.value)}
@@ -354,7 +354,7 @@ export function OfficeManager() {
 
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Country <span className="text-[color:var(--danger)]">*</span>
+                  <FormLabel required>Country</FormLabel>
                   <input
                     value={formState.country}
                     onChange={(event) => updateForm('country', event.target.value)}
@@ -363,7 +363,7 @@ export function OfficeManager() {
                   />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Timezone <span className="text-[color:var(--danger)]">*</span>
+                  <FormLabel required>Timezone</FormLabel>
                   <select
                     value={formState.timezone}
                     onChange={(event) => updateForm('timezone', event.target.value)}
