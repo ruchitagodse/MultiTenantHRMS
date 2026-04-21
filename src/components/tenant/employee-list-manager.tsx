@@ -99,6 +99,13 @@ type EmployeeFormState = {
   loginPassword: string;
 };
 
+const DEFAULT_FILTERS = {
+  search: '',
+  office: '',
+  jobTitle: '',
+  employeeStatus: ''
+};
+
 const DEFAULT_FORM_STATE: EmployeeFormState = {
   firstName: '',
   lastName: '',
@@ -167,12 +174,7 @@ const toCsvValue = (value: string | null | undefined) =>
 export function EmployeeListManager() {
   const router = useRouter();
   const [employees, setEmployees] = useState<EmployeeSummary[]>([]);
-  const [filters, setFilters] = useState({
-    search: '',
-    office: '',
-    jobTitle: '',
-    employeeStatus: ''
-  });
+  const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [filterOptions, setFilterOptions] = useState<EmployeeFiltersResponse>({
     offices: [],
     jobTitles: [],
@@ -189,8 +191,8 @@ export function EmployeeListManager() {
   const [pending, startTransition] = useTransition();
 
   const loadEmployees = (nextFilters = filters) => {
-    setError(null);
     startTransition(async () => {
+      setError(null);
       try {
         const employeeResponse = await requestJson<EmployeesResponse>(
           `/api/tenant/employees${buildQueryString(nextFilters)}`
@@ -212,7 +214,26 @@ export function EmployeeListManager() {
   };
 
   useEffect(() => {
-    loadEmployees();
+    startTransition(async () => {
+      setError(null);
+      try {
+        const employeeResponse = await requestJson<EmployeesResponse>(
+          `/api/tenant/employees${buildQueryString(DEFAULT_FILTERS)}`
+        );
+
+        setEmployees(employeeResponse.employees);
+        setFilterOptions(employeeResponse.filters);
+        setDepartments(employeeResponse.options.departments);
+        setOffices(employeeResponse.options.offices);
+        setJobTitles(employeeResponse.options.jobTitles);
+      } catch (loadError) {
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : 'Unable to load employees'
+        );
+      }
+    });
   }, []);
 
   const stats = useMemo(() => {
@@ -451,10 +472,7 @@ export function EmployeeListManager() {
               type="button"
               onClick={() => {
                 const cleared = {
-                  search: '',
-                  office: '',
-                  jobTitle: '',
-                  employeeStatus: ''
+                  ...DEFAULT_FILTERS
                 };
                 setFilters(cleared);
                 loadEmployees(cleared);

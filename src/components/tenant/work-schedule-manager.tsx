@@ -146,8 +146,8 @@ export function WorkScheduleManager() {
   const [pending, startTransition] = useTransition();
 
   const loadWorkSchedules = () => {
-    setError(null);
     startTransition(async () => {
+      setError(null);
       try {
         const response = await requestJson<{ workSchedules: WorkSchedule[] }>(
           '/api/tenant/work-schedules'
@@ -162,7 +162,19 @@ export function WorkScheduleManager() {
   };
 
   useEffect(() => {
-    loadWorkSchedules();
+    startTransition(async () => {
+      setError(null);
+      try {
+        const response = await requestJson<{ workSchedules: WorkSchedule[] }>(
+          '/api/tenant/work-schedules'
+        );
+        setWorkSchedules(response.workSchedules);
+      } catch (loadError) {
+        setError(
+          loadError instanceof Error ? loadError.message : 'Unable to load work schedules'
+        );
+      }
+    });
   }, []);
 
   const visibleSchedules = workSchedules.filter((schedule) => {

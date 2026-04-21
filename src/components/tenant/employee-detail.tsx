@@ -133,7 +133,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
   const [offices, setOffices] = useState<OfficeOption[]>([]);
   const [jobTitles, setJobTitles] = useState<JobTitleOption[]>([]);
-  const [timezoneOptions, setTimezoneOptions] = useState<string[]>(['Asia/Calcutta']);
+  const [timezoneOptions] = useState<string[]>(() => getTimezoneOptions());
   const [activeTab, setActiveTab] = useState<EmployeeTab>('general');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -164,8 +164,8 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
   });
 
   const loadData = () => {
-    setError(null);
     startTransition(async () => {
+      setError(null);
       try {
         const employeeResponse = await requestJson<{
           employee: EmployeeDetailResponse;
@@ -211,12 +211,51 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
   };
 
   useEffect(() => {
-    loadData();
-  }, [employeeId]);
+    startTransition(async () => {
+      setError(null);
+      try {
+        const employeeResponse = await requestJson<{
+          employee: EmployeeDetailResponse;
+          options: EmployeeEditorOptions;
+        }>(`/api/tenant/employees/${employeeId}`);
 
-  useEffect(() => {
-    setTimezoneOptions(getTimezoneOptions());
-  }, []);
+        const nextEmployee = employeeResponse.employee;
+        setEmployee(nextEmployee);
+        setDepartments(employeeResponse.options.departments);
+        setOffices(employeeResponse.options.offices);
+        setJobTitles(employeeResponse.options.jobTitles);
+        setGeneralForm({
+          firstName: nextEmployee.general.firstName ?? '',
+          lastName: nextEmployee.general.lastName ?? '',
+          email: nextEmployee.general.workEmail,
+          phone: nextEmployee.general.phone ?? '',
+          address: nextEmployee.general.address ?? ''
+        });
+        setJobForm({
+          employeeCode: nextEmployee.job.employeeCode ?? '',
+          joinDate: nextEmployee.job.joinDate ? nextEmployee.job.joinDate.slice(0, 10) : '',
+          designation: nextEmployee.job.designation ?? '',
+          departmentId: nextEmployee.job.department?.id ?? '',
+          office: nextEmployee.job.office ?? '',
+          lineManagerName: nextEmployee.job.lineManagerName ?? '',
+          employeeStatus: nextEmployee.job.employeeStatus
+        });
+        setSettingsForm({
+          loginAccessEnabled: nextEmployee.settings.loginAccessEnabled,
+          loginEmail: nextEmployee.settings.loginEmail ?? nextEmployee.email,
+          loginRole: nextEmployee.settings.loginRole ?? 'employee',
+          loginPassword: '',
+          timezone: nextEmployee.settings.timezone ?? ''
+        });
+      } catch (loadError) {
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : 'Unable to load employee detail'
+        );
+      }
+    });
+  }, [employeeId]);
 
   const saveSection = (
     body:

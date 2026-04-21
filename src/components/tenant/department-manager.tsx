@@ -38,7 +38,7 @@ export function DepartmentManager() {
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [timezone, setTimezone] = useState('Asia/Calcutta');
-  const [timezoneOptions, setTimezoneOptions] = useState<string[]>(['Asia/Calcutta']);
+  const [timezoneOptions] = useState<string[]>(() => getTimezoneOptions());
   const [search, setSearch] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -47,8 +47,8 @@ export function DepartmentManager() {
   const [pending, startTransition] = useTransition();
 
   const loadDepartments = () => {
-    setError(null);
     startTransition(async () => {
+      setError(null);
       try {
         const response = await requestJson<{ departments: Department[] }>(
           '/api/tenant/departments'
@@ -63,11 +63,19 @@ export function DepartmentManager() {
   };
 
   useEffect(() => {
-    loadDepartments();
-  }, []);
-
-  useEffect(() => {
-    setTimezoneOptions(getTimezoneOptions());
+    startTransition(async () => {
+      setError(null);
+      try {
+        const response = await requestJson<{ departments: Department[] }>(
+          '/api/tenant/departments'
+        );
+        setDepartments(response.departments);
+      } catch (loadError) {
+        setError(
+          loadError instanceof Error ? loadError.message : 'Unable to load departments'
+        );
+      }
+    });
   }, []);
 
   const activeDepartments = departments.filter((department) => department.status === 'active');

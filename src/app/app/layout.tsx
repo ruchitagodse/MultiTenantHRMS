@@ -9,23 +9,24 @@ type TenantLayoutProps = {
 
 export default async function TenantLayout({ children }: TenantLayoutProps) {
   const session = await getCurrentServerSession();
+  let tenantSession;
 
   try {
-    const tenantSession = assertTenantSession(session);
-
-    return (
-      <TenantShell
-        user={{
-          displayName: tenantSession.displayName,
-          email: tenantSession.email,
-          tenantStatus: tenantSession.tenantStatus,
-          onboardingCompleted: tenantSession.onboardingCompleted
-        }}
-      >
-        {children}
-      </TenantShell>
-    );
+    tenantSession = assertTenantSession(session);
   } catch {
     redirect('/');
   }
+
+  return (
+    <TenantShell
+      user={{
+        displayName: tenantSession.displayName,
+        email: tenantSession.email,
+        tenantStatus: tenantSession.tenantStatus,
+        onboardingCompleted: tenantSession.onboardingCompleted
+      }}
+    >
+      {children}
+    </TenantShell>
+  );
 }

@@ -53,8 +53,8 @@ export function JobTitleManager() {
   const [pending, startTransition] = useTransition();
 
   const loadJobTitles = () => {
-    setError(null);
     startTransition(async () => {
+      setError(null);
       try {
         const response = await requestJson<{ jobTitles: JobTitle[] }>('/api/tenant/job-titles');
         setJobTitles(response.jobTitles);
@@ -65,7 +65,15 @@ export function JobTitleManager() {
   };
 
   useEffect(() => {
-    loadJobTitles();
+    startTransition(async () => {
+      setError(null);
+      try {
+        const response = await requestJson<{ jobTitles: JobTitle[] }>('/api/tenant/job-titles');
+        setJobTitles(response.jobTitles);
+      } catch (loadError) {
+        setError(loadError instanceof Error ? loadError.message : 'Unable to load job titles');
+      }
+    });
   }, []);
 
   const visibleJobTitles = jobTitles.filter((jobTitle) => {

@@ -73,9 +73,7 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 export function OfficeManager() {
   const [offices, setOffices] = useState<Office[]>([]);
   const [formState, setFormState] = useState<OfficeFormState>(DEFAULT_FORM_STATE);
-  const [timezoneOptions, setTimezoneOptions] = useState<string[]>([
-    ...DEFAULT_TIMEZONE_OPTIONS
-  ]);
+  const [timezoneOptions] = useState<string[]>(() => getTimezoneOptions());
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingOfficeId, setEditingOfficeId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -83,8 +81,8 @@ export function OfficeManager() {
   const [pending, startTransition] = useTransition();
 
   const loadOffices = () => {
-    setError(null);
     startTransition(async () => {
+      setError(null);
       try {
         const response = await requestJson<{ offices: Office[] }>('/api/tenant/offices');
         setOffices(response.offices);
@@ -95,11 +93,15 @@ export function OfficeManager() {
   };
 
   useEffect(() => {
-    loadOffices();
-  }, []);
-
-  useEffect(() => {
-    setTimezoneOptions(getTimezoneOptions());
+    startTransition(async () => {
+      setError(null);
+      try {
+        const response = await requestJson<{ offices: Office[] }>('/api/tenant/offices');
+        setOffices(response.offices);
+      } catch (loadError) {
+        setError(loadError instanceof Error ? loadError.message : 'Unable to load offices');
+      }
+    });
   }, []);
 
   const updateForm = <K extends keyof OfficeFormState>(key: K, value: OfficeFormState[K]) => {

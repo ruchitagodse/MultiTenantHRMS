@@ -86,16 +86,14 @@ export function TenantDashboard() {
   const [settings, setSettings] = useState<TenantSettingsState | null>(null);
   const [tenant, setTenant] = useState<TenantState | null>(null);
   const [session, setSession] = useState<SessionState | null>(null);
-  const [timezoneOptions, setTimezoneOptions] = useState<string[]>([
-    ...DEFAULT_TIMEZONE_OPTIONS
-  ]);
+  const [timezoneOptions] = useState<string[]>(() => getTimezoneOptions());
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   const loadData = () => {
-    setError(null);
     startTransition(async () => {
+      setError(null);
       try {
         const [sessionResponse, settingsResponse] = await Promise.all([
           requestJson<{ session: SessionState | null; tenant: TenantState | null }>('/api/auth/session'),
@@ -112,11 +110,21 @@ export function TenantDashboard() {
   };
 
   useEffect(() => {
-    loadData();
-  }, []);
+    startTransition(async () => {
+      setError(null);
+      try {
+        const [sessionResponse, settingsResponse] = await Promise.all([
+          requestJson<{ session: SessionState | null; tenant: TenantState | null }>('/api/auth/session'),
+          requestJson<{ settings: TenantSettingsState }>('/api/tenant/settings')
+        ]);
 
-  useEffect(() => {
-    setTimezoneOptions(getTimezoneOptions());
+        setTenant(sessionResponse.tenant);
+        setSession(sessionResponse.session);
+        setSettings(settingsResponse.settings);
+      } catch (loadError) {
+        setError(loadError instanceof Error ? loadError.message : 'Unable to load tenant workspace');
+      }
+    });
   }, []);
 
   const updateField = <K extends keyof TenantSettingsState>(key: K, value: TenantSettingsState[K]) => {

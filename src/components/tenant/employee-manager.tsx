@@ -87,8 +87,8 @@ export function EmployeeManager() {
   const [pending, startTransition] = useTransition();
 
   const loadData = () => {
-    setError(null);
     startTransition(async () => {
+      setError(null);
       try {
         const [employeeResponse, departmentResponse] =
           await Promise.all([
@@ -115,7 +115,31 @@ export function EmployeeManager() {
   };
 
   useEffect(() => {
-    loadData();
+    startTransition(async () => {
+      setError(null);
+      try {
+        const [employeeResponse, departmentResponse] =
+          await Promise.all([
+            requestJson<{ employees: Employee[] }>('/api/tenant/employees'),
+            requestJson<{ departments: DepartmentOption[] }>(
+              '/api/tenant/departments'
+            )
+          ]);
+
+        setEmployees(employeeResponse.employees);
+        setDepartments(
+          departmentResponse.departments.filter(
+            (department) => department.status === 'active'
+          )
+        );
+      } catch (loadError) {
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : 'Unable to load employee workspace'
+        );
+      }
+    });
   }, []);
 
   const resetForm = () => {

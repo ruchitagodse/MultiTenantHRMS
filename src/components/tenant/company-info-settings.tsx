@@ -66,17 +66,15 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 
 export function CompanyInfoSettings() {
   const [settings, setSettings] = useState<TenantSettingsState | null>(null);
-  const [timezoneOptions, setTimezoneOptions] = useState<string[]>([
-    ...DEFAULT_TIMEZONE_OPTIONS
-  ]);
+  const [timezoneOptions] = useState<string[]>(() => getTimezoneOptions());
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showGuide, setShowGuide] = useState(false);
   const [pending, startTransition] = useTransition();
 
   const loadData = () => {
-    setError(null);
     startTransition(async () => {
+      setError(null);
       try {
         const settingsResponse = await requestJson<{ settings: TenantSettingsState }>('/api/tenant/settings');
         setSettings(settingsResponse.settings);
@@ -87,11 +85,15 @@ export function CompanyInfoSettings() {
   };
 
   useEffect(() => {
-    loadData();
-  }, []);
-
-  useEffect(() => {
-    setTimezoneOptions(getTimezoneOptions());
+    startTransition(async () => {
+      setError(null);
+      try {
+        const settingsResponse = await requestJson<{ settings: TenantSettingsState }>('/api/tenant/settings');
+        setSettings(settingsResponse.settings);
+      } catch (loadError) {
+        setError(loadError instanceof Error ? loadError.message : 'Unable to load company settings');
+      }
+    });
   }, []);
 
   const updateField = <K extends keyof TenantSettingsState>(key: K, value: TenantSettingsState[K]) => {

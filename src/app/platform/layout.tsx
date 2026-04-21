@@ -11,21 +11,22 @@ export default async function PlatformLayout({
   children
 }: PlatformLayoutProps) {
   const session = await getCurrentServerSession();
+  let platformSession;
 
   try {
-    const platformSession = assertPlatformSession(session);
-
-    return (
-      <PlatformShell
-        user={{
-          displayName: platformSession.displayName,
-          email: platformSession.email
-        }}
-      >
-        {children}
-      </PlatformShell>
-    );
+    platformSession = assertPlatformSession(session);
   } catch {
     redirect('/');
   }
+
+  return (
+    <PlatformShell
+      user={{
+        displayName: platformSession.displayName,
+        email: platformSession.email
+      }}
+    >
+      {children}
+    </PlatformShell>
+  );
 }

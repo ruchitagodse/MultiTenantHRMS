@@ -68,8 +68,8 @@ export function HolidayManager() {
   const [pending, startTransition] = useTransition();
 
   const loadHolidays = () => {
-    setError(null);
     startTransition(async () => {
+      setError(null);
       try {
         const response = await requestJson<{
           holidays: Holiday[];
@@ -84,7 +84,19 @@ export function HolidayManager() {
   };
 
   useEffect(() => {
-    loadHolidays();
+    startTransition(async () => {
+      setError(null);
+      try {
+        const response = await requestJson<{
+          holidays: Holiday[];
+          departments: DepartmentOption[];
+        }>('/api/tenant/holidays');
+        setHolidays(response.holidays);
+        setDepartments(response.departments);
+      } catch (loadError) {
+        setError(loadError instanceof Error ? loadError.message : 'Unable to load holidays');
+      }
+    });
   }, []);
 
   const visibleHolidays = useMemo(() => {

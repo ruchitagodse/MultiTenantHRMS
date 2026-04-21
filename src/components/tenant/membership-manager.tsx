@@ -57,8 +57,8 @@ export function MembershipManager() {
   const [pending, startTransition] = useTransition();
 
   const loadMemberships = () => {
-    setError(null);
     startTransition(async () => {
+      setError(null);
       try {
         const response = await requestJson<{ memberships: Membership[] }>(
           '/api/tenant/memberships'
@@ -75,7 +75,21 @@ export function MembershipManager() {
   };
 
   useEffect(() => {
-    loadMemberships();
+    startTransition(async () => {
+      setError(null);
+      try {
+        const response = await requestJson<{ memberships: Membership[] }>(
+          '/api/tenant/memberships'
+        );
+        setMemberships(response.memberships);
+      } catch (loadError) {
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : 'Unable to load user access'
+        );
+      }
+    });
   }, []);
 
   const grantAccess = () => {
