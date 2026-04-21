@@ -3,7 +3,11 @@
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { InfoCard, PageHeader, SectionCard, SplitPanel } from '@/components/ui/workspace-primitives';
-import { getTimezoneOptions } from '@/shared/config/timezones';
+import {
+  DEFAULT_TIMEZONE,
+  getTimezoneOptions,
+  normalizeTimezone
+} from '@/shared/config/timezones';
 
 type DepartmentOption = {
   id: string;
@@ -27,6 +31,19 @@ type JobTitleOption = {
   status: 'active';
 };
 
+type ManagerOption = {
+  id: string;
+  displayName: string;
+  email: string;
+};
+
+type WorkScheduleOption = {
+  id: string;
+  name: string;
+  timezone: string;
+  status: 'active' | 'archived';
+};
+
 type EmployeeDetailResponse = {
   id: string;
   displayName: string;
@@ -38,6 +55,7 @@ type EmployeeDetailResponse = {
   accountStateLabel: string;
   office: string | null;
   lineManagerName: string | null;
+  manager: ManagerOption | null;
   phone: string | null;
   timezone: string | null;
   address: string | null;
@@ -95,12 +113,27 @@ type EmployeeDetailResponse = {
     loginRoleLabel: string | null;
     timezone: string | null;
   };
+  resolvedWorkSchedule: {
+    source: 'employee' | 'department' | 'office' | 'tenant';
+    sourceLabel: string;
+    assignmentId: string | null;
+    effectiveFrom: string;
+    effectiveTo: string | null;
+    workSchedule: {
+      id: string;
+      name: string;
+      timezone: string;
+      saturdayPattern: string;
+      totalWeeklyHoursLabel: string;
+    };
+  } | null;
 };
 
 type EmployeeEditorOptions = {
   departments: DepartmentOption[];
   offices: OfficeOption[];
   jobTitles: JobTitleOption[];
+  managers: ManagerOption[];
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -133,6 +166,8 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
   const [offices, setOffices] = useState<OfficeOption[]>([]);
   const [jobTitles, setJobTitles] = useState<JobTitleOption[]>([]);
+  const [managers, setManagers] = useState<ManagerOption[]>([]);
+  const [workSchedules, setWorkSchedules] = useState<WorkScheduleOption[]>([]);
   const [timezoneOptions] = useState<string[]>(() => getTimezoneOptions());
   const [activeTab, setActiveTab] = useState<EmployeeTab>('general');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -152,6 +187,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
     designation: '',
     departmentId: '',
     office: '',
+    managerEmployeeId: '',
     lineManagerName: '',
     employeeStatus: 'active' as EmployeeDetailResponse['employeeStatus']
   });
@@ -162,21 +198,32 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
     loginPassword: '',
     timezone: ''
   });
+  const [scheduleForm, setScheduleForm] = useState({
+    workScheduleId: '',
+    effectiveFrom: new Date().toISOString().slice(0, 10)
+  });
 
   const loadData = () => {
     startTransition(async () => {
       setError(null);
       try {
-        const employeeResponse = await requestJson<{
-          employee: EmployeeDetailResponse;
-          options: EmployeeEditorOptions;
-        }>(`/api/tenant/employees/${employeeId}`);
+        const [employeeResponse, scheduleResponse] = await Promise.all([
+          requestJson<{
+            employee: EmployeeDetailResponse;
+            options: EmployeeEditorOptions;
+          }>(`/api/tenant/employees/${employeeId}`),
+          requestJson<{ workSchedules: WorkScheduleOption[] }>('/api/tenant/work-schedules')
+        ]);
 
         const nextEmployee = employeeResponse.employee;
         setEmployee(nextEmployee);
         setDepartments(employeeResponse.options.departments);
         setOffices(employeeResponse.options.offices);
         setJobTitles(employeeResponse.options.jobTitles);
+        setManagers(
+          employeeResponse.options.managers.filter((manager) => manager.id !== nextEmployee.id)
+        );
+        setWorkSchedules(scheduleResponse.workSchedules.filter((schedule) => schedule.status === 'active'));
         setGeneralForm({
           firstName: nextEmployee.general.firstName ?? '',
           lastName: nextEmployee.general.lastName ?? '',
@@ -190,6 +237,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
           designation: nextEmployee.job.designation ?? '',
           departmentId: nextEmployee.job.department?.id ?? '',
           office: nextEmployee.job.office ?? '',
+          managerEmployeeId: nextEmployee.manager?.id ?? '',
           lineManagerName: nextEmployee.job.lineManagerName ?? '',
           employeeStatus: nextEmployee.job.employeeStatus
         });
@@ -198,8 +246,12 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
           loginEmail: nextEmployee.settings.loginEmail ?? nextEmployee.email,
           loginRole: nextEmployee.settings.loginRole ?? 'employee',
           loginPassword: '',
-          timezone: nextEmployee.settings.timezone ?? ''
+          timezone: normalizeTimezone(nextEmployee.settings.timezone) ?? ''
         });
+        setScheduleForm((current) => ({
+          workScheduleId: nextEmployee.resolvedWorkSchedule?.workSchedule.id ?? current.workScheduleId,
+          effectiveFrom: new Date().toISOString().slice(0, 10)
+        }));
       } catch (loadError) {
         setError(
           loadError instanceof Error
@@ -214,16 +266,25 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
     startTransition(async () => {
       setError(null);
       try {
-        const employeeResponse = await requestJson<{
-          employee: EmployeeDetailResponse;
-          options: EmployeeEditorOptions;
-        }>(`/api/tenant/employees/${employeeId}`);
+        const [employeeResponse, scheduleResponse] = await Promise.all([
+          requestJson<{
+            employee: EmployeeDetailResponse;
+            options: EmployeeEditorOptions;
+          }>(`/api/tenant/employees/${employeeId}`),
+          requestJson<{ workSchedules: WorkScheduleOption[] }>('/api/tenant/work-schedules')
+        ]);
 
         const nextEmployee = employeeResponse.employee;
         setEmployee(nextEmployee);
         setDepartments(employeeResponse.options.departments);
         setOffices(employeeResponse.options.offices);
         setJobTitles(employeeResponse.options.jobTitles);
+        setManagers(
+          employeeResponse.options.managers.filter((manager) => manager.id !== nextEmployee.id)
+        );
+        setWorkSchedules(
+          scheduleResponse.workSchedules.filter((schedule) => schedule.status === 'active')
+        );
         setGeneralForm({
           firstName: nextEmployee.general.firstName ?? '',
           lastName: nextEmployee.general.lastName ?? '',
@@ -237,6 +298,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
           designation: nextEmployee.job.designation ?? '',
           departmentId: nextEmployee.job.department?.id ?? '',
           office: nextEmployee.job.office ?? '',
+          managerEmployeeId: nextEmployee.manager?.id ?? '',
           lineManagerName: nextEmployee.job.lineManagerName ?? '',
           employeeStatus: nextEmployee.job.employeeStatus
         });
@@ -245,8 +307,13 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
           loginEmail: nextEmployee.settings.loginEmail ?? nextEmployee.email,
           loginRole: nextEmployee.settings.loginRole ?? 'employee',
           loginPassword: '',
-          timezone: nextEmployee.settings.timezone ?? ''
+          timezone: normalizeTimezone(nextEmployee.settings.timezone) ?? ''
         });
+        setScheduleForm((current) => ({
+          workScheduleId:
+            nextEmployee.resolvedWorkSchedule?.workSchedule.id ?? current.workScheduleId,
+          effectiveFrom: new Date().toISOString().slice(0, 10)
+        }));
       } catch (loadError) {
         setError(
           loadError instanceof Error
@@ -272,6 +339,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
           designation: string | null;
           departmentId: string | null;
           office: string | null;
+          managerEmployeeId: string | null;
           lineManagerName: string | null;
           employeeStatus: EmployeeDetailResponse['employeeStatus'];
         }
@@ -299,6 +367,51 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
           saveError instanceof Error
             ? saveError.message
             : 'Unable to save employee section'
+        );
+      }
+    });
+  };
+
+  const saveEmployeeScheduleOverride = (endExisting = false) => {
+    setError(null);
+    setStatusMessage(null);
+    startTransition(async () => {
+      try {
+        if (
+          endExisting &&
+          employee?.resolvedWorkSchedule?.source === 'employee' &&
+          employee.resolvedWorkSchedule.assignmentId
+        ) {
+          await requestJson(
+            `/api/tenant/work-schedule-assignments/${employee.resolvedWorkSchedule.assignmentId}`,
+            {
+              method: 'PATCH',
+              body: JSON.stringify({
+                action: 'end',
+                effectiveTo: scheduleForm.effectiveFrom
+              })
+            }
+          );
+          setStatusMessage('Employee schedule override ended.');
+        } else {
+          await requestJson('/api/tenant/work-schedule-assignments', {
+            method: 'POST',
+            body: JSON.stringify({
+              workScheduleId: scheduleForm.workScheduleId,
+              assigneeType: 'employee',
+              assigneeId: employeeId,
+              effectiveFrom: scheduleForm.effectiveFrom
+            })
+          });
+          setStatusMessage('Employee schedule override created.');
+        }
+
+        loadData();
+      } catch (saveError) {
+        setError(
+          saveError instanceof Error
+            ? saveError.message
+            : 'Unable to save employee schedule override'
         );
       }
     });
@@ -566,16 +679,26 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                       </label>
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         Line manager
-                        <input
-                          value={jobForm.lineManagerName}
+                        <select
+                          value={jobForm.managerEmployeeId}
                           onChange={(event) =>
                             setJobForm((current) => ({
                               ...current,
-                              lineManagerName: event.target.value
+                              managerEmployeeId: event.target.value,
+                              lineManagerName:
+                                managers.find((manager) => manager.id === event.target.value)
+                                  ?.displayName ?? ''
                             }))
                           }
                           className="control-input"
-                        />
+                        >
+                          <option value="">No manager linked</option>
+                          {managers.map((manager) => (
+                            <option key={manager.id} value={manager.id}>
+                              {manager.displayName}
+                            </option>
+                          ))}
+                        </select>
                       </label>
                     </div>
                     <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -607,6 +730,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                               designation: jobForm.designation || null,
                               departmentId: jobForm.departmentId || null,
                               office: jobForm.office || null,
+                              managerEmployeeId: jobForm.managerEmployeeId || null,
                               lineManagerName: jobForm.lineManagerName || null,
                               employeeStatus: jobForm.employeeStatus
                             },
@@ -642,6 +766,42 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                         </div>
                       ))}
                     </div>
+                  </SectionCard>
+
+                  <SectionCard
+                    title="Resolved work schedule"
+                    description="Attendance will use the schedule and timezone resolved for the target date instead of the employee's current static state."
+                  >
+                    {employee.resolvedWorkSchedule ? (
+                      <div className="grid gap-4 md:grid-cols-2">
+                        <div className="surface-muted p-4">
+                          <p className="text-sm font-semibold text-slate-900">
+                            {employee.resolvedWorkSchedule.workSchedule.name}
+                          </p>
+                          <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                            Source: {employee.resolvedWorkSchedule.sourceLabel}
+                          </p>
+                          <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                            Timezone: {employee.resolvedWorkSchedule.workSchedule.timezone}
+                          </p>
+                        </div>
+                        <div className="surface-muted p-4">
+                          <p className="text-sm text-[color:var(--text-muted)]">
+                            Weekly total: {employee.resolvedWorkSchedule.workSchedule.totalWeeklyHoursLabel}
+                          </p>
+                          <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                            Effective from: {employee.resolvedWorkSchedule.effectiveFrom.slice(0, 10)}
+                          </p>
+                          <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                            Saturday pattern: {employee.resolvedWorkSchedule.workSchedule.saturdayPattern}
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      <InfoCard label="No resolved schedule">
+                        No active work schedule currently resolves for this employee. Attendance should stay blocked until a tenant default or narrower assignment exists.
+                      </InfoCard>
+                    )}
                   </SectionCard>
                 </div>
               ) : null}
@@ -771,6 +931,69 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                       >
                         Save Settings
                       </button>
+                    </div>
+                  </SectionCard>
+
+                  <SectionCard
+                    title="Employee schedule override"
+                    description="Use this only when the employee needs a schedule different from department, office, or tenant fallback."
+                  >
+                    <div className="grid gap-4 md:grid-cols-2">
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        Override schedule
+                        <select
+                          value={scheduleForm.workScheduleId}
+                          onChange={(event) =>
+                            setScheduleForm((current) => ({
+                              ...current,
+                              workScheduleId: event.target.value
+                            }))
+                          }
+                          className="control-input"
+                        >
+                          <option value="">Select a work schedule</option>
+                          {workSchedules.map((schedule) => (
+                            <option key={schedule.id} value={schedule.id}>
+                              {schedule.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        Effective from
+                        <input
+                          type="date"
+                          value={scheduleForm.effectiveFrom}
+                          onChange={(event) =>
+                            setScheduleForm((current) => ({
+                              ...current,
+                              effectiveFrom: event.target.value
+                            }))
+                          }
+                          className="control-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="mt-4 flex flex-wrap gap-3">
+                      <button
+                        type="button"
+                        onClick={() => saveEmployeeScheduleOverride(false)}
+                        disabled={!scheduleForm.workScheduleId}
+                        className="btn-primary"
+                      >
+                        Save Override
+                      </button>
+                      {employee.resolvedWorkSchedule?.source === 'employee' &&
+                      employee.resolvedWorkSchedule.assignmentId ? (
+                        <button
+                          type="button"
+                          onClick={() => saveEmployeeScheduleOverride(true)}
+                          className="btn-secondary"
+                        >
+                          End Current Override
+                        </button>
+                      ) : null}
                     </div>
                   </SectionCard>
                 </div>

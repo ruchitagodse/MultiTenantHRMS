@@ -17,6 +17,10 @@ export default async function TenantLayout({ children }: TenantLayoutProps) {
     redirect('/');
   }
 
+  if (tenantSession.role !== 'tenant_admin') {
+    redirect('/ess');
+  }
+
   return (
     <TenantShell
       user={{

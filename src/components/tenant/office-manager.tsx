@@ -2,6 +2,11 @@
 
 import { useEffect, useState, useTransition } from 'react';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import {
+  DEFAULT_TIMEZONE,
+  getTimezoneOptions,
+  normalizeTimezone
+} from '@/shared/config/timezones';
 
 type Office = {
   id: string;
@@ -17,6 +22,23 @@ type Office = {
   updatedAt: string;
 };
 
+type WorkSchedule = {
+  id: string;
+  name: string;
+  timezone: string;
+  totalWeeklyHoursLabel: string;
+  status?: 'active' | 'archived';
+};
+
+type WorkScheduleAssignment = {
+  id: string;
+  assigneeType: 'employee' | 'department' | 'office' | 'tenant';
+  assigneeId: string | null;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  workSchedule: WorkSchedule;
+};
+
 type OfficeFormState = {
   name: string;
   country: string;
@@ -24,32 +46,19 @@ type OfficeFormState = {
   contactNumber: string;
   contactEmail: string;
   isHq: boolean;
+  workScheduleId: string;
+  workScheduleEffectiveFrom: string;
 };
 
 const DEFAULT_FORM_STATE: OfficeFormState = {
   name: '',
   country: '',
-  timezone: 'Asia/Calcutta',
+  timezone: DEFAULT_TIMEZONE,
   contactNumber: '',
   contactEmail: '',
-  isHq: false
-};
-
-const DEFAULT_TIMEZONE_OPTIONS = [
-  'Asia/Calcutta',
-  'Asia/Dubai',
-  'Asia/Singapore',
-  'Europe/London',
-  'America/New_York',
-  'America/Los_Angeles'
-] as const;
-
-const getTimezoneOptions = () => {
-  if (typeof Intl !== 'undefined' && 'supportedValuesOf' in Intl) {
-    return Intl.supportedValuesOf('timeZone');
-  }
-
-  return [...DEFAULT_TIMEZONE_OPTIONS];
+  isHq: false,
+  workScheduleId: '',
+  workScheduleEffectiveFrom: new Date().toISOString().slice(0, 10)
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -72,6 +81,8 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 
 export function OfficeManager() {
   const [offices, setOffices] = useState<Office[]>([]);
+  const [assignments, setAssignments] = useState<WorkScheduleAssignment[]>([]);
+  const [workSchedules, setWorkSchedules] = useState<WorkSchedule[]>([]);
   const [formState, setFormState] = useState<OfficeFormState>(DEFAULT_FORM_STATE);
   const [timezoneOptions] = useState<string[]>(() => getTimezoneOptions());
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -80,12 +91,29 @@ export function OfficeManager() {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const loadOffices = () => {
+  const loadData = () => {
     startTransition(async () => {
       setError(null);
       try {
-        const response = await requestJson<{ offices: Office[] }>('/api/tenant/offices');
-        setOffices(response.offices);
+        const [officeResponse, scheduleResponse, assignmentResponse] = await Promise.all([
+          requestJson<{ offices: Office[] }>('/api/tenant/offices'),
+          requestJson<{ workSchedules: WorkSchedule[] }>('/api/tenant/work-schedules'),
+          requestJson<{ assignments: WorkScheduleAssignment[] }>(
+            `/api/tenant/work-schedule-assignments?assigneeType=office&activeOn=${encodeURIComponent(
+              new Date().toISOString()
+            )}`
+          )
+        ]);
+        setOffices(
+          officeResponse.offices.map((office) => ({
+            ...office,
+            timezone: normalizeTimezone(office.timezone) || DEFAULT_TIMEZONE
+          }))
+        );
+        setWorkSchedules(
+          scheduleResponse.workSchedules.filter((schedule) => schedule.status !== 'archived')
+        );
+        setAssignments(assignmentResponse.assignments);
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load offices');
       }
@@ -93,15 +121,7 @@ export function OfficeManager() {
   };
 
   useEffect(() => {
-    startTransition(async () => {
-      setError(null);
-      try {
-        const response = await requestJson<{ offices: Office[] }>('/api/tenant/offices');
-        setOffices(response.offices);
-      } catch (loadError) {
-        setError(loadError instanceof Error ? loadError.message : 'Unable to load offices');
-      }
-    });
+    loadData();
   }, []);
 
   const updateForm = <K extends keyof OfficeFormState>(key: K, value: OfficeFormState[K]) => {
@@ -126,14 +146,20 @@ export function OfficeManager() {
   };
 
   const startEdit = (office: Office) => {
+    const assignment = assignments.find(
+      (item) => item.assigneeType === 'office' && item.assigneeId === office.id
+    );
     setEditingOfficeId(office.id);
     setFormState({
       name: office.name,
       country: office.country,
-      timezone: office.timezone,
+      timezone: normalizeTimezone(office.timezone) || DEFAULT_TIMEZONE,
       contactNumber: office.contactNumber ?? '',
       contactEmail: office.contactEmail ?? '',
-      isHq: office.isHq
+      isHq: office.isHq,
+      workScheduleId: assignment?.workSchedule.id ?? '',
+      workScheduleEffectiveFrom:
+        assignment?.effectiveFrom.slice(0, 10) ?? new Date().toISOString().slice(0, 10)
     });
     setStatusMessage(null);
     setError(null);
@@ -160,17 +186,64 @@ export function OfficeManager() {
             method: 'PATCH',
             body: JSON.stringify(payload)
           });
+
+          const existingAssignment = assignments.find(
+            (item) => item.assigneeType === 'office' && item.assigneeId === editingOfficeId
+          );
+
+          if (formState.workScheduleId) {
+            if (existingAssignment) {
+              await requestJson<{ assignment: WorkScheduleAssignment }>(
+                `/api/tenant/work-schedule-assignments/${existingAssignment.id}`,
+                {
+                  method: 'PATCH',
+                  body: JSON.stringify({
+                    workScheduleId: formState.workScheduleId,
+                    effectiveFrom: formState.workScheduleEffectiveFrom
+                  })
+                }
+              );
+            } else {
+              await requestJson<{ assignment: WorkScheduleAssignment }>(
+                '/api/tenant/work-schedule-assignments',
+                {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    assigneeType: 'office',
+                    assigneeId: editingOfficeId,
+                    workScheduleId: formState.workScheduleId,
+                    effectiveFrom: formState.workScheduleEffectiveFrom
+                  })
+                }
+              );
+            }
+          }
           setStatusMessage('Office updated.');
         } else {
-          await requestJson<{ office: Office }>('/api/tenant/offices', {
+          const response = await requestJson<{ office: Office }>('/api/tenant/offices', {
             method: 'POST',
             body: JSON.stringify(payload)
           });
+
+          if (formState.workScheduleId) {
+            await requestJson<{ assignment: WorkScheduleAssignment }>(
+              '/api/tenant/work-schedule-assignments',
+              {
+                method: 'POST',
+                body: JSON.stringify({
+                  assigneeType: 'office',
+                  assigneeId: response.office.id,
+                  workScheduleId: formState.workScheduleId,
+                  effectiveFrom: formState.workScheduleEffectiveFrom
+                })
+              }
+            );
+          }
           setStatusMessage('Office created.');
         }
 
         resetForm();
-        loadOffices();
+        loadData();
       } catch (saveError) {
         setError(saveError instanceof Error ? saveError.message : 'Unable to save office');
       }
@@ -190,7 +263,7 @@ export function OfficeManager() {
         if (editingOfficeId === office.id) {
           resetForm();
         }
-        loadOffices();
+        loadData();
       } catch (archiveError) {
         setError(
           archiveError instanceof Error ? archiveError.message : 'Unable to archive office'
@@ -199,8 +272,49 @@ export function OfficeManager() {
     });
   };
 
+  const removeAssignment = (officeId: string) => {
+    const assignment = assignments.find(
+      (item) => item.assigneeType === 'office' && item.assigneeId === officeId
+    );
+    if (!assignment) {
+      return;
+    }
+
+    setStatusMessage(null);
+    setError(null);
+
+    startTransition(async () => {
+      try {
+        await requestJson<{ assignment: WorkScheduleAssignment }>(
+          `/api/tenant/work-schedule-assignments/${assignment.id}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({
+              action: 'end',
+              effectiveTo: new Date().toISOString()
+            })
+          }
+        );
+        if (editingOfficeId === officeId) {
+          updateForm('workScheduleId', '');
+          updateForm('workScheduleEffectiveFrom', new Date().toISOString().slice(0, 10));
+        }
+        setStatusMessage('Office schedule assignment removed.');
+        loadData();
+      } catch (assignmentError) {
+        setError(
+          assignmentError instanceof Error
+            ? assignmentError.message
+            : 'Unable to remove office schedule assignment'
+        );
+      }
+    });
+  };
+
   const activeOffices = offices.filter((office) => office.status === 'active');
-  const hqOffice = offices.find((office) => office.isHq && office.status === 'active');
+  const assignedOffices = assignments.filter(
+    (assignment) => assignment.assigneeType === 'office'
+  ).length;
 
   return (
     <div className="space-y-6">
@@ -218,15 +332,15 @@ export function OfficeManager() {
           tone="success"
         />
         <StatCard
-          label="HQ"
-          value={hqOffice?.name ?? 'Not set'}
-          hint="Only one office can hold the HQ marker at a time."
+          label="Direct schedule"
+          value={assignedOffices}
+          hint="Offices with their own schedule assignment layer."
           tone="neutral"
         />
       </div>
 
       <div className="flex flex-wrap justify-end gap-3">
-        <button type="button" onClick={loadOffices} className="btn-secondary">
+        <button type="button" onClick={loadData} className="btn-secondary">
           Refresh
         </button>
         <button type="button" onClick={openCreateDrawer} className="btn-primary">
@@ -244,7 +358,12 @@ export function OfficeManager() {
               No offices yet. Add the first office from the drawer to start building location-aware settings.
             </div>
           ) : (
-            offices.map((office) => (
+            offices.map((office) => {
+              const assignment = assignments.find(
+                (item) => item.assigneeType === 'office' && item.assigneeId === office.id
+              );
+
+              return (
               <article key={office.id} className="surface-card p-5">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
@@ -306,15 +425,32 @@ export function OfficeManager() {
                   </div>
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-                      Updated
+                      Work schedule
                     </p>
-                    <p className="mt-2 text-sm text-slate-900">
-                      {new Date(office.updatedAt).toLocaleDateString()}
-                    </p>
+                    {assignment ? (
+                      <>
+                        <p className="mt-2 text-sm font-semibold text-slate-900">
+                          {assignment.workSchedule.name}
+                        </p>
+                        <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                          Direct from {new Date(assignment.effectiveFrom).toLocaleDateString()}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="mt-2 text-sm font-semibold text-slate-900">
+                          No direct assignment
+                        </p>
+                        <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                          Falls back to tenant default.
+                        </p>
+                      </>
+                    )}
                   </div>
                 </div>
               </article>
-            ))
+            );
+            })
           )}
         </div>
       </SectionCard>
@@ -410,6 +546,50 @@ export function OfficeManager() {
                 />
                 Mark as HQ office
               </label>
+
+              <div className="space-y-4 rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] px-4 py-4">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">Direct work schedule</p>
+                  <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                    Office schedules sit above tenant default and below department or employee overrides.
+                  </p>
+                </div>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Work schedule
+                  <select
+                    value={formState.workScheduleId}
+                    onChange={(event) => updateForm('workScheduleId', event.target.value)}
+                    className="control-input"
+                  >
+                    <option value="">No direct assignment</option>
+                    {workSchedules.map((schedule) => (
+                      <option key={schedule.id} value={schedule.id}>
+                        {schedule.name} - {schedule.totalWeeklyHoursLabel} - {schedule.timezone}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Effective from
+                  <input
+                    type="date"
+                    value={formState.workScheduleEffectiveFrom}
+                    onChange={(event) =>
+                      updateForm('workScheduleEffectiveFrom', event.target.value)
+                    }
+                    className="control-input"
+                  />
+                </label>
+                {editingOfficeId && formState.workScheduleId ? (
+                  <button
+                    type="button"
+                    onClick={() => removeAssignment(editingOfficeId)}
+                    className="btn-secondary"
+                  >
+                    Remove direct assignment
+                  </button>
+                ) : null}
+              </div>
 
               <div className="flex flex-wrap gap-3">
                 <button
