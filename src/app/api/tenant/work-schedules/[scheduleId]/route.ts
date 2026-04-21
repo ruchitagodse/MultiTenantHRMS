@@ -28,13 +28,28 @@ type WorkScheduleDayBody = {
   endTime?: string | null;
 };
 
+type WorkScheduleOccurrenceRuleBody = {
+  dayOfWeek?:
+    | 'monday'
+    | 'tuesday'
+    | 'wednesday'
+    | 'thursday'
+    | 'friday'
+    | 'saturday'
+    | 'sunday';
+  occurrenceNumber?: number;
+  enabled?: boolean;
+};
+
 type UpdateWorkScheduleBody = {
   name?: string;
   effectiveFrom?: string;
+  timezone?: string;
   standardHoursPerDayMinutes?: number;
   scheduleType?: 'duration_based' | 'clock_based';
   isDefault?: boolean;
   days?: WorkScheduleDayBody[];
+  occurrenceRules?: WorkScheduleOccurrenceRuleBody[];
   action?: 'set_default';
 };
 
@@ -91,6 +106,19 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
             : []
         )
       : undefined;
+    const occurrenceRules = Array.isArray(body.occurrenceRules)
+      ? body.occurrenceRules.flatMap((rule) =>
+          rule.dayOfWeek && typeof rule.occurrenceNumber === 'number' && typeof rule.enabled === 'boolean'
+            ? [
+                {
+                  dayOfWeek: rule.dayOfWeek,
+                  occurrenceNumber: rule.occurrenceNumber,
+                  enabled: rule.enabled
+                }
+              ]
+            : []
+        )
+      : undefined;
 
     const workSchedule =
       body.action === 'set_default'
@@ -101,10 +129,13 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
               tenantId: tenant.tenantId,
               name: body.name,
               effectiveFrom: body.effectiveFrom,
+              timezone: body.timezone,
               standardHoursPerDayMinutes: body.standardHoursPerDayMinutes,
               scheduleType: body.scheduleType,
               isDefault: body.isDefault,
               days
+              ,
+              occurrenceRules
             },
             session
           );

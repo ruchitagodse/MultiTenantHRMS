@@ -21,6 +21,7 @@ type CreateEmployeeBody = {
   email?: string;
   designation?: string | null;
   office?: string | null;
+  managerEmployeeId?: string | null;
   lineManagerName?: string | null;
   phone?: string | null;
   timezone?: string | null;
@@ -95,6 +96,7 @@ export async function POST(request: NextRequest) {
         email: body.email ?? '',
         designation: body.designation ?? null,
         office: body.office ?? null,
+        managerEmployeeId: body.managerEmployeeId ?? null,
         lineManagerName: body.lineManagerName ?? null,
         phone: body.phone ?? null,
         timezone: body.timezone ?? null,

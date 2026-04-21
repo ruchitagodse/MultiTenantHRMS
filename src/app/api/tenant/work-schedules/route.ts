@@ -26,13 +26,28 @@ type WorkScheduleDayBody = {
   endTime?: string | null;
 };
 
+type WorkScheduleOccurrenceRuleBody = {
+  dayOfWeek?:
+    | 'monday'
+    | 'tuesday'
+    | 'wednesday'
+    | 'thursday'
+    | 'friday'
+    | 'saturday'
+    | 'sunday';
+  occurrenceNumber?: number;
+  enabled?: boolean;
+};
+
 type CreateWorkScheduleBody = {
   name?: string;
   effectiveFrom?: string;
+  timezone?: string;
   standardHoursPerDayMinutes?: number;
   scheduleType?: 'duration_based' | 'clock_based';
   isDefault?: boolean;
   days?: WorkScheduleDayBody[];
+  occurrenceRules?: WorkScheduleOccurrenceRuleBody[];
 };
 
 export async function GET(request: NextRequest) {
@@ -83,16 +98,31 @@ export async function POST(request: NextRequest) {
             : []
         )
       : [];
+    const occurrenceRules = Array.isArray(body.occurrenceRules)
+      ? body.occurrenceRules.flatMap((rule) =>
+          rule.dayOfWeek && typeof rule.occurrenceNumber === 'number' && typeof rule.enabled === 'boolean'
+            ? [
+                {
+                  dayOfWeek: rule.dayOfWeek,
+                  occurrenceNumber: rule.occurrenceNumber,
+                  enabled: rule.enabled
+                }
+              ]
+            : []
+        )
+      : [];
 
     const workSchedule = await createWorkSchedule(
       {
         tenantId: tenant.tenantId,
         name: body.name ?? '',
         effectiveFrom: body.effectiveFrom ?? new Date().toISOString(),
+        timezone: body.timezone ?? 'Asia/Kolkata',
         standardHoursPerDayMinutes: body.standardHoursPerDayMinutes ?? 480,
         scheduleType: body.scheduleType ?? 'duration_based',
         isDefault: body.isDefault ?? false,
-        days
+        days,
+        occurrenceRules
       },
       session
     );

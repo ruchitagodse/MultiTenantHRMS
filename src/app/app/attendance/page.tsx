@@ -1,14 +1,24 @@
-import { ModulePlaceholder } from '@/components/ui/module-placeholder';
+import { TenantAttendanceWorkspace } from '@/components/tenant/tenant-attendance-workspace';
+import { assertTenantSession } from '@/modules/auth-session';
+import { getCurrentServerSession } from '@/modules/auth-session/request';
+import { getTenantAttendanceWorkspaceData } from '@/modules/attendance';
 
-export default function TenantAttendancePage() {
-  return (
-    <ModulePlaceholder
-      label="Attendance"
-      title="Attendance operations"
-      subtitle="Attendance will be implemented on top of the employee and timezone foundations already in place."
-      nextStep="Use the new employee and department structure as the base for explicit attendance login, logout, and reporting."
-      primaryHref="/app/employees"
-      primaryLabel="Review employees"
-    />
-  );
+type TenantAttendancePageProps = {
+  searchParams?: Promise<{
+    fromDate?: string;
+    toDate?: string;
+  }>;
+};
+
+export default async function TenantAttendancePage({
+  searchParams
+}: TenantAttendancePageProps) {
+  const session = assertTenantSession(await getCurrentServerSession());
+  const params = (await searchParams) ?? {};
+  const data = await getTenantAttendanceWorkspaceData(session, {
+    fromDate: params.fromDate,
+    toDate: params.toDate
+  });
+
+  return <TenantAttendanceWorkspace data={data} />;
 }

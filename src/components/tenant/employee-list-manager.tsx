@@ -30,6 +30,12 @@ type JobTitleOption = {
   status: 'active';
 };
 
+type ManagerOption = {
+  id: string;
+  displayName: string;
+  email: string;
+};
+
 type EmployeeSummary = {
   id: string;
   membershipId: string | null;
@@ -80,6 +86,7 @@ type EmployeesResponse = {
     departments: DepartmentOption[];
     offices: OfficeOption[];
     jobTitles: JobTitleOption[];
+    managers: ManagerOption[];
   };
 };
 
@@ -91,6 +98,7 @@ type EmployeeFormState = {
   departmentId: string;
   designation: string;
   office: string;
+  managerEmployeeId: string;
   lineManagerName: string;
   employeeStatus: 'active' | 'onboarding' | 'probation' | 'on_leave';
   loginAccessEnabled: boolean;
@@ -114,6 +122,7 @@ const DEFAULT_FORM_STATE: EmployeeFormState = {
   departmentId: '',
   designation: '',
   office: '',
+  managerEmployeeId: '',
   lineManagerName: '',
   employeeStatus: 'active',
   loginAccessEnabled: false,
@@ -183,6 +192,7 @@ export function EmployeeListManager() {
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
   const [offices, setOffices] = useState<OfficeOption[]>([]);
   const [jobTitles, setJobTitles] = useState<JobTitleOption[]>([]);
+  const [managers, setManagers] = useState<ManagerOption[]>([]);
   const [formState, setFormState] = useState<EmployeeFormState>(DEFAULT_FORM_STATE);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
@@ -203,6 +213,7 @@ export function EmployeeListManager() {
         setDepartments(employeeResponse.options.departments);
         setOffices(employeeResponse.options.offices);
         setJobTitles(employeeResponse.options.jobTitles);
+        setManagers(employeeResponse.options.managers);
       } catch (loadError) {
         setError(
           loadError instanceof Error
@@ -320,6 +331,7 @@ export function EmployeeListManager() {
             departmentId: formState.departmentId || null,
             designation: formState.designation || null,
             office: formState.office || null,
+            managerEmployeeId: formState.managerEmployeeId || null,
             lineManagerName: formState.lineManagerName || null,
             employeeStatus: formState.employeeStatus,
             loginAccessEnabled: formState.loginAccessEnabled,
@@ -664,12 +676,24 @@ export function EmployeeListManager() {
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Line manager
-                  <input
-                    value={formState.lineManagerName}
-                    onChange={(event) => updateForm('lineManagerName', event.target.value)}
+                  <select
+                    value={formState.managerEmployeeId}
+                    onChange={(event) => {
+                      const selectedManager = managers.find(
+                        (manager) => manager.id === event.target.value
+                      );
+                      updateForm('managerEmployeeId', event.target.value);
+                      updateForm('lineManagerName', selectedManager?.displayName ?? '');
+                    }}
                     className="control-input"
-                    placeholder="Reporting manager"
-                  />
+                  >
+                    <option value="">No manager linked</option>
+                    {managers.map((manager) => (
+                      <option key={manager.id} value={manager.id}>
+                        {manager.displayName}
+                      </option>
+                    ))}
+                  </select>
                 </label>
               </div>
 

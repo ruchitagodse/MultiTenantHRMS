@@ -12,6 +12,7 @@ It owns:
 - office create/update/list/archive operations
 - HQ marker and office status
 - office timezone and contact metadata
+- direct office-level work-schedule assignment controls in the settings workspace
 
 It does not own:
 - tenant lifecycle state
@@ -32,7 +33,7 @@ Later planned scope:
 - address and region metadata
 - employee counts
 - holiday calendar linkage
-- attendance and work schedule assignment
+- deeper attendance and holiday location-aware rules beyond direct assignment
 
 ## 3. Data Ownership
 
@@ -76,12 +77,14 @@ Tenant admin UI surfaces implemented:
 - office names must be unique within a tenant
 - only one office may be marked HQ within a tenant at a time
 - archived offices cannot be assigned in new downstream flows
+- archived offices cannot receive new work-schedule assignments
 - timezone must be a valid IANA timezone value
 
 ## 6. Failure Cases
 - duplicate office name in tenant -> conflict
 - invalid timezone -> validation error
 - cross-tenant office lookup -> not found
+- assigning work schedule to archived office -> conflict
 - unauthorized management attempt -> forbidden
 
 ## 7. Audit Requirements
@@ -93,6 +96,7 @@ Audit events required for:
 
 ## 8. Dependency Notes
 - employees should later consume office selection from this module
+- work schedules may be assigned directly to offices as one layer of the resolved employee schedule fallback
 - attendance and holidays should later consume office timezone and location data from this module
 
 ## 9. SSOT Rule

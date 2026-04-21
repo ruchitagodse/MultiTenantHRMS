@@ -40,8 +40,11 @@ Settings is a tenant-admin workspace surface, not a standalone domain module. Th
 18. `policies`
 19. `reports`
 
+### Experience Workspaces
+20. `ess-portal`
+
 ### Commercial and Account Modules
-20. `subscription-billing`
+21. `subscription-billing`
 
 ## 2. Build Order
 1. shared-platform
@@ -57,13 +60,14 @@ Settings is a tenant-admin workspace surface, not a standalone domain module. Th
 11. employees
 12. document-management
 13. holidays
-14. attendance
-15. leave
-16. notifications
-17. notification-preferences
-18. subscription-billing
-19. policies
-20. reports
+14. ess-portal
+15. attendance
+16. leave
+17. notifications
+18. notification-preferences
+19. subscription-billing
+20. policies
+21. reports
 
 ## 2A. Capability To Module Mapping
 
@@ -74,6 +78,7 @@ Settings is a tenant-admin workspace surface, not a standalone domain module. Th
 | Document Management | `document-management`, `policies`, employee vault, employee/leave document integrations |
 | Attendance Management | `attendance`, `work-schedules`, `offices` |
 | Leave Management | `leave`, `holidays`, `notifications` |
+| Employee Self-Service / Manager Self-Service | `ess-portal`, `attendance`, `leave`, `employees` |
 
 ## 3. Module Purpose Summary
 
@@ -90,6 +95,7 @@ Settings is a tenant-admin workspace surface, not a standalone domain module. Th
 | work-schedules | reusable tenant work schedule templates | shared-platform, tenant-resolution, tenant-settings |
 | memberships-users | users and memberships linkage | shared-platform, auth-session, tenant-resolution |
 | employees | employee HR records and invite/create flow | shared-platform, memberships-users, departments |
+| ess-portal | employee and reporting-manager self-service shell, routing, and workspace entry points | auth-session, employees, work-schedules, attendance, leave |
 | document-management | tenant-scoped document metadata, file association, and access rules | shared-platform, tenant-resolution, memberships-users, employees |
 | attendance | explicit attendance login/logout, attendance day, sessions, breaks | shared-platform, employees, tenant-resolution |
 | holidays | tenant-wide holidays and department-specific holidays | shared-platform, tenant-resolution, departments |
@@ -150,15 +156,16 @@ Current module SSOT sequence:
 9. `module/ssot/05_SSOT_work-schedules.md`
 10. `module/ssot/05_SSOT_memberships-users.md`
 11. `module/ssot/05_SSOT_employees.md`
-12. `module/ssot/05_SSOT_document-management.md`
-13. `module/ssot/05_SSOT_holidays.md`
-14. `module/ssot/05_SSOT_attendance.md`
-15. `module/ssot/05_SSOT_leave.md`
-16. `module/ssot/05_SSOT_notifications.md`
-17. `module/ssot/05_SSOT_notification-preferences.md`
-18. `module/ssot/05_SSOT_subscription-billing.md`
-19. `module/ssot/05_SSOT_policies.md`
-20. `module/ssot/05_SSOT_reports.md`
+12. `module/ssot/05_SSOT_ess-portal.md`
+13. `module/ssot/05_SSOT_document-management.md`
+14. `module/ssot/05_SSOT_holidays.md`
+15. `module/ssot/05_SSOT_attendance.md`
+16. `module/ssot/05_SSOT_leave.md`
+17. `module/ssot/05_SSOT_notifications.md`
+18. `module/ssot/05_SSOT_notification-preferences.md`
+19. `module/ssot/05_SSOT_subscription-billing.md`
+20. `module/ssot/05_SSOT_policies.md`
+21. `module/ssot/05_SSOT_reports.md`
 
 ## 7. Main Risks
 - copying `hrms` behaviors too literally into tenant-first SaaS

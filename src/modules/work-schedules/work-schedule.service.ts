@@ -8,6 +8,7 @@ import {
   ValidationError
 } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
+import { assertValidTimezone, normalizeTimezone } from '@/shared/config/timezones';
 import type {
   PlatformAdminSession,
   TenantScopedSession
@@ -44,6 +45,12 @@ const dayInputSchema = z.object({
     .nullable()
 });
 
+const occurrenceRuleInputSchema = z.object({
+  dayOfWeek: weekdaySchema,
+  occurrenceNumber: z.number().int().min(1).max(5),
+  enabled: z.boolean()
+});
+
 const createWorkScheduleSchema = z.object({
   tenantId: z.string().min(1),
   name: z
@@ -52,6 +59,7 @@ const createWorkScheduleSchema = z.object({
     .min(2, 'Schedule name must be at least 2 characters')
     .max(120, 'Schedule name must be 120 characters or fewer'),
   effectiveFrom: z.string().datetime().or(z.string().date()),
+  timezone: z.string().trim().min(2).max(120),
   standardHoursPerDayMinutes: z
     .number()
     .int()
@@ -59,7 +67,8 @@ const createWorkScheduleSchema = z.object({
     .max(1440, 'Standard hours per day cannot exceed 24 hours'),
   scheduleType: scheduleTypeSchema,
   isDefault: z.boolean().optional(),
-  days: z.array(dayInputSchema).length(7, 'All seven weekdays must be configured')
+  days: z.array(dayInputSchema).length(7, 'All seven weekdays must be configured'),
+  occurrenceRules: z.array(occurrenceRuleInputSchema).optional()
 });
 
 const updateWorkScheduleSchema = createWorkScheduleSchema
@@ -124,6 +133,70 @@ const formatMinutesAsHours = (minutes: number | null | undefined) => {
   const hours = Math.floor(minutes / 60);
   const remainingMinutes = minutes % 60;
   return `${hours}h ${remainingMinutes.toString().padStart(2, '0')}m`;
+};
+
+const normalizeOccurrenceRules = (
+  occurrenceRules: z.infer<typeof occurrenceRuleInputSchema>[] | undefined
+) => {
+  if (!occurrenceRules?.length) {
+    return [];
+  }
+
+  const uniqueKeys = new Set<string>();
+  return occurrenceRules
+    .map((rule) => ({
+      dayOfWeek: rule.dayOfWeek as Weekday,
+      occurrenceNumber: rule.occurrenceNumber,
+      enabled: rule.enabled
+    }))
+    .sort((left, right) => left.occurrenceNumber - right.occurrenceNumber)
+    .map((rule) => {
+      if (rule.dayOfWeek !== 'saturday') {
+        throw new ValidationError('Monthly occurrence rules are limited to Saturday in this pass');
+      }
+
+      const key = `${rule.dayOfWeek}:${rule.occurrenceNumber}`;
+      if (uniqueKeys.has(key)) {
+        throw new ValidationError('Occurrence rules must be unique per weekday occurrence');
+      }
+
+      uniqueKeys.add(key);
+      return rule;
+    });
+};
+
+const deriveSaturdayPattern = (
+  saturdayEnabled: boolean,
+  occurrenceRules: Array<{ occurrenceNumber: number; enabled: boolean }>
+) => {
+  const enabledOccurrences = occurrenceRules
+    .filter((rule) => rule.enabled)
+    .map((rule) => rule.occurrenceNumber)
+    .sort((a, b) => a - b)
+    .join(',');
+  const disabledOccurrences = occurrenceRules
+    .filter((rule) => !rule.enabled)
+    .map((rule) => rule.occurrenceNumber)
+    .sort((a, b) => a - b)
+    .join(',');
+
+  if (!occurrenceRules.length) {
+    return saturdayEnabled ? 'all_working' : 'all_off';
+  }
+
+  if (saturdayEnabled && disabledOccurrences === '2,4') {
+    return 'first_third_fifth';
+  }
+
+  if (!saturdayEnabled && enabledOccurrences === '2,4') {
+    return 'second_fourth';
+  }
+
+  if (!saturdayEnabled && enabledOccurrences === '2,4,5') {
+    return 'second_fourth_fifth';
+  }
+
+  return 'custom';
 };
 
 const normalizeDays = (
@@ -219,12 +292,38 @@ const ensureUniqueScheduleName = async (
   }
 };
 
-const formatWorkSchedule = (
+const createScheduleDaysPayload = ({
+  normalizedDays,
+  normalizedOccurrenceRules
+}: {
+  normalizedDays: ReturnType<typeof normalizeDays>;
+  normalizedOccurrenceRules: ReturnType<typeof normalizeOccurrenceRules>;
+}) => ({
+  create: normalizedDays.map((day) => ({
+    dayOfWeek: day.dayOfWeek,
+    enabled: day.enabled,
+    dailyMinutes: day.dailyMinutes,
+    startTime: day.startTime,
+    endTime: day.endTime,
+    occurrences:
+      day.dayOfWeek === 'saturday'
+        ? {
+            create: normalizedOccurrenceRules.map((rule) => ({
+              occurrenceNumber: rule.occurrenceNumber,
+              enabled: rule.enabled
+            }))
+          }
+        : undefined
+  }))
+});
+
+export const formatWorkSchedule = (
   schedule: {
     id: string;
     tenantId: string;
     name: string;
     effectiveFrom: Date;
+    timezone: string;
     standardHoursPerDayMinutes: number;
     scheduleType: WorkScheduleType;
     isDefault: boolean;
@@ -238,15 +337,30 @@ const formatWorkSchedule = (
       dailyMinutes: number | null;
       startTime: string | null;
       endTime: string | null;
+      occurrences: Array<{
+        id: string;
+        occurrenceNumber: number;
+        enabled: boolean;
+      }>;
     }>;
   }
 ) => {
   const orderedDays = weekdayValues.map((weekday) =>
     schedule.days.find((day) => day.dayOfWeek === weekday)!
   );
+  const saturday = orderedDays.find((day) => day.dayOfWeek === 'saturday');
   const totalWeeklyMinutes = orderedDays.reduce(
     (sum, day) => sum + (day.enabled ? day.dailyMinutes ?? 0 : 0),
     0
+  );
+  const occurrenceRules = orderedDays.flatMap((day) =>
+    day.occurrences.map((occurrence) => ({
+      id: occurrence.id,
+      dayOfWeek: day.dayOfWeek,
+      label: `${weekdayLabels[day.dayOfWeek]} ${occurrence.occurrenceNumber}`,
+      occurrenceNumber: occurrence.occurrenceNumber,
+      enabled: occurrence.enabled
+    }))
   );
 
   return {
@@ -254,6 +368,7 @@ const formatWorkSchedule = (
     tenantId: schedule.tenantId,
     name: schedule.name,
     effectiveFrom: schedule.effectiveFrom.toISOString(),
+    timezone: normalizeTimezone(schedule.timezone) ?? schedule.timezone,
     standardHoursPerDayMinutes: schedule.standardHoursPerDayMinutes,
     standardHoursPerDayLabel: formatMinutesAsHours(schedule.standardHoursPerDayMinutes),
     scheduleType: schedule.scheduleType,
@@ -262,6 +377,10 @@ const formatWorkSchedule = (
     activeDayCount: orderedDays.filter((day) => day.enabled).length,
     totalWeeklyMinutes,
     totalWeeklyHoursLabel: formatMinutesAsHours(totalWeeklyMinutes),
+    saturdayPattern: saturday
+      ? deriveSaturdayPattern(saturday.enabled, saturday.occurrences)
+      : 'all_off',
+    occurrenceRules,
     createdAt: schedule.createdAt.toISOString(),
     updatedAt: schedule.updatedAt.toISOString(),
     days: orderedDays.map((day) => ({
@@ -295,7 +414,11 @@ export const listWorkSchedules = async (tenantId: string, ctx: WorkScheduleConte
       tenantId
     },
     include: {
-      days: true
+      days: {
+        include: {
+          occurrences: true
+        }
+      }
     },
     orderBy: [{ isDefault: 'desc' }, { status: 'asc' }, { name: 'asc' }]
   });
@@ -317,7 +440,11 @@ export const getWorkScheduleById = async (
       tenantId
     },
     include: {
-      days: true
+      days: {
+        include: {
+          occurrences: true
+        }
+      }
     }
   });
 
@@ -338,6 +465,9 @@ export const createWorkSchedule = async (
   const parsedInput = createWorkScheduleSchema.parse(input);
   const normalizedName = normalizeName(parsedInput.name);
   const normalizedDays = normalizeDays(parsedInput.scheduleType, parsedInput.days);
+  const normalizedOccurrenceRules = normalizeOccurrenceRules(parsedInput.occurrenceRules);
+  const normalizedTimezone = normalizeTimezone(parsedInput.timezone) ?? parsedInput.timezone;
+  assertValidTimezone(normalizedTimezone);
   await ensureUniqueScheduleName(parsedInput.tenantId, normalizedName);
 
   const schedule = await prisma.$transaction(async (transaction) => {
@@ -358,15 +488,21 @@ export const createWorkSchedule = async (
         tenantId: parsedInput.tenantId,
         name: normalizedName,
         effectiveFrom: parseDate(parsedInput.effectiveFrom),
+        timezone: normalizedTimezone,
         standardHoursPerDayMinutes: parsedInput.standardHoursPerDayMinutes,
         scheduleType: parsedInput.scheduleType,
         isDefault: parsedInput.isDefault ?? false,
-        days: {
-          create: normalizedDays
-        }
+        days: createScheduleDaysPayload({
+          normalizedDays,
+          normalizedOccurrenceRules
+        })
       },
       include: {
-        days: true
+        days: {
+          include: {
+            occurrences: true
+          }
+        }
       }
     });
   });
@@ -394,7 +530,11 @@ export const updateWorkSchedule = async (
       tenantId: parsedInput.tenantId
     },
     include: {
-      days: true
+      days: {
+        include: {
+          occurrences: true
+        }
+      }
     }
   });
 
@@ -405,16 +545,34 @@ export const updateWorkSchedule = async (
   const nextName =
     parsedInput.name === undefined ? existing.name : normalizeName(parsedInput.name);
   const nextScheduleType = parsedInput.scheduleType ?? existing.scheduleType;
-  const nextDays =
+  const normalizedDays =
     parsedInput.days === undefined
-      ? existing.days.map((day) => ({
-          dayOfWeek: day.dayOfWeek,
-          enabled: day.enabled,
-          dailyMinutes: day.dailyMinutes,
-          startTime: day.startTime,
-          endTime: day.endTime
-        }))
+      ? normalizeDays(
+          nextScheduleType,
+          existing.days.map((day) => ({
+            dayOfWeek: day.dayOfWeek,
+            enabled: day.enabled,
+            dailyMinutes: day.dailyMinutes,
+            startTime: day.startTime,
+            endTime: day.endTime
+          }))
+        )
       : normalizeDays(nextScheduleType, parsedInput.days);
+  const normalizedOccurrenceRules =
+    parsedInput.occurrenceRules === undefined
+      ? existing.days.flatMap((day) =>
+          day.occurrences.map((occurrence) => ({
+            dayOfWeek: day.dayOfWeek,
+            occurrenceNumber: occurrence.occurrenceNumber,
+            enabled: occurrence.enabled
+          }))
+        )
+      : normalizeOccurrenceRules(parsedInput.occurrenceRules);
+  const nextTimezone =
+    parsedInput.timezone === undefined
+      ? existing.timezone
+      : normalizeTimezone(parsedInput.timezone) ?? parsedInput.timezone;
+  assertValidTimezone(nextTimezone);
 
   await ensureUniqueScheduleName(parsedInput.tenantId, nextName, existing.id);
 
@@ -451,16 +609,22 @@ export const updateWorkSchedule = async (
           parsedInput.effectiveFrom === undefined
             ? existing.effectiveFrom
             : parseDate(parsedInput.effectiveFrom),
+        timezone: nextTimezone,
         standardHoursPerDayMinutes:
           parsedInput.standardHoursPerDayMinutes ?? existing.standardHoursPerDayMinutes,
         scheduleType: nextScheduleType,
         isDefault: nextIsDefault,
-        days: {
-          create: nextDays
-        }
+        days: createScheduleDaysPayload({
+          normalizedDays,
+          normalizedOccurrenceRules
+        })
       },
       include: {
-        days: true
+        days: {
+          include: {
+            occurrences: true
+          }
+        }
       }
     });
   });
@@ -488,7 +652,11 @@ export const archiveWorkSchedule = async (
       tenantId
     },
     include: {
-      days: true
+      days: {
+        include: {
+          occurrences: true
+        }
+      }
     }
   });
 
@@ -505,7 +673,11 @@ export const archiveWorkSchedule = async (
       isDefault: false
     },
     include: {
-      days: true
+      days: {
+        include: {
+          occurrences: true
+        }
+      }
     }
   });
 
@@ -532,7 +704,11 @@ export const setDefaultWorkSchedule = async (
       tenantId
     },
     include: {
-      days: true
+      days: {
+        include: {
+          occurrences: true
+        }
+      }
     }
   });
 
@@ -563,7 +739,11 @@ export const setDefaultWorkSchedule = async (
         isDefault: true
       },
       include: {
-        days: true
+        days: {
+          include: {
+            occurrences: true
+          }
+        }
       }
     });
   });
@@ -579,5 +759,8 @@ export const setDefaultWorkSchedule = async (
 
 export const workScheduleUtils = {
   normalizeDays,
-  formatMinutesAsHours
+  normalizeOccurrenceRules,
+  deriveSaturdayPattern,
+  formatMinutesAsHours,
+  createScheduleDaysPayload
 };

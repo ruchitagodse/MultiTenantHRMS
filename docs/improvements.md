@@ -12,7 +12,7 @@ Pending tasks
 Pending tasks
 - Task 1: Add address and region metadata to offices.
 - Task 2: Connect office assignment into employee create/edit flows.
-- Task 3: Reuse office timezone and location data inside attendance and holiday modules.
+- Task 3: Reuse office timezone and location data inside attendance and holiday modules beyond direct schedule assignment.
 
 ## `05_SSOT_departments.md`
 Pending tasks
@@ -26,11 +26,10 @@ Pending tasks
 
 ## `05_SSOT_work-schedules.md`
 Pending tasks
-- Task 1: Connect schedule templates to attendance logic after the module is live.
-- Task 2: Implement layered schedule assignment in this order: employee -> department -> office -> tenant default.
-- Task 3: Support richer clock-based rules such as breaks, overnight shifts, and overtime configuration.
-- Task 4: Finalize break handling design for clock-based schedules before employee-side attendance marking starts.
-- Task 5: Require and validate a tenant default schedule before employee-side attendance marking begins.
+- Task 1: Support richer clock-based rules such as breaks, overnight shifts, and overtime configuration.
+- Task 2: Expand occurrence rules beyond Saturday if more weekday-specific monthly patterns are approved.
+- Task 3: Add manager-facing shift-change UI after employee, department, office, and tenant assignment flows are stable.
+- Task 4: Add clearer assignment-history views once attendance starts consuming effective-dated schedule changes.
 
 ## `05_SSOT_holidays.md`
 Pending tasks
@@ -51,5 +50,17 @@ Pending tasks
 ## `05_SSOT_employees.md`
 Pending tasks
 - Task 1: Migrate employee office and job-title storage from names to explicit foreign-key references when the next schema pass is approved.
-- Task 2: Add manager-selection support once reporting-line scope is finalized.
+- Task 2: Evolve direct-manager support into fuller reporting-line and dotted-line hierarchy when org-structure scope expands.
 - Task 3: Revisit employee import so it can validate against department, office, and job-title settings catalogs.
+
+## `05_SSOT_ess-portal.md`
+Pending tasks
+- Task 1: Add a workspace switcher for future mixed-role tenant users if admin and employee access must coexist in one account.
+- Task 2: Replace ESS attendance and leave placeholders with real module implementations.
+- Task 3: Expand manager dashboard cards into real team attendance and approval metrics once those modules are live.
+
+## `05_SSOT_attendance.md`
+Pending tasks
+- Task 1: Add admin correction and audit-reviewed attendance adjustment flows without weakening employee self-marking ownership.
+- Task 2: Decide whether holidays and off-days should remain informational or become rule-driven restrictions for attendance marking in later slices.
+- Task 3: Expand manager team attendance from summary-only visibility into review workflows once attendance policy and approvals are finalized.

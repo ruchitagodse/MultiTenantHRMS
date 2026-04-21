@@ -1,18 +1,22 @@
 # SSOT - work-schedules Module
-## Status: Implemented
+## Status: Implemented and Extended
 
 **Module:** `work-schedules`  
 **Project:** SaaSHRMS  
-**Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-resolution.md`, `module/ssot/05_SSOT_tenant-settings.md`, `04_PRD.md`
+**Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-resolution.md`, `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_employees.md`, `04_PRD.md`
 
 ## 1. Purpose
-This module manages reusable tenant-scoped work schedule templates used by attendance and leave logic.
+This module manages reusable tenant-scoped work schedule templates and effective-dated work-schedule assignments used by attendance and leave logic.
 
 It owns:
 - work schedule template create/update/list/archive operations
 - default schedule designation
+- schedule timezone
 - duration-based and clock-based schedule definitions
 - per-day working time configuration
+- monthly occurrence rules for alternate working Saturdays and similar recurring weekday patterns
+- effective-dated schedule assignment and resolution
+- attendance-timezone resolution through the resolved work schedule
 
 It does not own:
 - attendance punches
@@ -20,19 +24,27 @@ It does not own:
 - leave requests
 
 ## 2. Live Scope
-Work schedules in the first pass support:
+Work schedules in this slice support:
 - schedule name
 - effective from date
+- schedule timezone
 - standard hours per day
 - schedule type (`duration_based`, `clock_based`)
 - day-level enabled/disabled working time configuration
+- monthly occurrence overrides for weekday rules, starting with Saturday patterns such as:
+  - 1st/3rd/5th Saturday working
+  - 2nd/4th Saturday working
+  - all Saturdays working
+  - all Saturdays off
 - active/archived state
 - default flag
+- effective-dated schedule assignments at:
+  - employee
+  - department
+  - office
+  - tenant
 
 Later planned scope:
-- employee-level schedule assignment
-- office/location assignment
-- department assignment
 - break handling for clock-based schedules (decision pending: fixed break minutes vs multi-segment work windows)
 - overtime rule linkage
 - attendance regularization dependencies
@@ -42,16 +54,31 @@ Later planned scope:
 Primary tables:
 - `work_schedules`
 - `work_schedule_days`
+- `work_schedule_day_occurrences`
+- `work_schedule_assignments`
 
-Minimum fields:
+Minimum `work_schedules` fields:
 - `id`
 - `tenant_id`
 - `name`
 - `effective_from`
+- `timezone`
 - `standard_hours_per_day`
 - `schedule_type`
 - `is_default`
 - `status`
+- `created_at`
+- `updated_at`
+
+Minimum `work_schedule_assignments` fields:
+- `id`
+- `tenant_id`
+- `work_schedule_id`
+- `assignee_type`
+- `assignee_id`
+- `effective_from`
+- `effective_to`
+- `assigned_by_user_id`
 - `created_at`
 - `updated_at`
 
@@ -64,10 +91,18 @@ Implemented behaviors:
 - `archiveWorkSchedule(scheduleId, ctx)`
 - `setDefaultWorkSchedule(scheduleId, ctx)`
 - `getWorkScheduleById(scheduleId, tenantId, ctx)`
+- `createWorkScheduleAssignment(input, ctx)`
+- `updateWorkScheduleAssignment(input, ctx)`
+- `endWorkScheduleAssignment(assignmentId, effectiveTo, ctx)`
+- `resolveWorkScheduleForEmployee(employeeId, targetDate, ctx)`
+- `resolveAttendanceTimezone(employeeId, targetDate, ctx)`
 
 Live tenant admin UI surfaces:
 - `/app/settings/work-schedules`
 - add/edit schedule drawer in the settings workspace
+- direct assignment controls inside:
+  - `/app/settings/departments`
+  - `/app/settings/offices`
 
 Live HTTP surfaces:
 - `GET /api/tenant/work-schedules`
@@ -75,6 +110,10 @@ Live HTTP surfaces:
 - `GET /api/tenant/work-schedules/[scheduleId]`
 - `PATCH /api/tenant/work-schedules/[scheduleId]`
 - `DELETE /api/tenant/work-schedules/[scheduleId]`
+- `GET /api/tenant/work-schedules/resolve`
+- `POST /api/tenant/work-schedule-assignments`
+- `GET /api/tenant/work-schedule-assignments`
+- `PATCH /api/tenant/work-schedule-assignments/[assignmentId]`
 
 `PATCH /api/tenant/work-schedules/[scheduleId]` also supports:
 - `{ action: "set_default" }`
@@ -83,17 +122,29 @@ Live HTTP surfaces:
 - only one default work schedule may exist per tenant at a time
 - inactive schedules cannot be assigned in new downstream flows
 - schedule day rows must be consistent with the selected schedule type
-- the long-term schedule assignment model uses layered fallback in this order:
+- schedule timezone is the attendance-timezone source once schedule assignment is live
+- monthly occurrence rules may override the base weekday rule for the matching occurrence only
+- if no monthly occurrence rule matches a weekday, the normal weekday rule applies
+- schedule assignment uses layered fallback in this order:
   - employee assignment
   - department assignment
   - office assignment
   - tenant default schedule
 - the first matching assignment in that order wins
+- assignment resolution is always by target date, never by current employee state
 - attendance must not invent a schedule outside this fallback order once assignment is implemented
+- changing a shift creates a new effective-dated assignment record instead of overwriting history
+- overlapping assignments for the same assignee and date range must be rejected
+- tenant default schedule assignment must exist before employee attendance marking is enabled
+- employee-level shift changes may be managed by tenant admins and direct reporting managers only
+- department, office, and tenant assignments remain tenant-admin controlled in the first pass
 
 ## 6. Failure Cases
 - duplicate schedule name in tenant -> conflict
+- invalid schedule timezone -> validation error
 - invalid day or time payload -> validation error
+- overlapping assignment for the same assignee -> conflict
+- missing tenant default schedule for attendance resolution -> validation error
 - cross-tenant schedule lookup -> not found
 - unauthorized management attempt -> forbidden
 
@@ -103,11 +154,15 @@ Audit events required for:
 - work schedule updated
 - work schedule archived
 - default work schedule changed
+- work schedule assignment created
+- work schedule assignment updated
+- work schedule assignment ended
 
 ## 8. Dependency Notes
-- attendance should later depend on this module for work schedule assignment and interpretation
+- attendance depends on this module for work schedule assignment, timezone resolution, and target-date schedule interpretation
 - leave should later rely on these templates for business-day logic where schedule-aware leave rules are needed
-- employee, department, and office modules are the expected assignment sources for layered fallback
+- employee, department, and office modules are the assignment sources for layered fallback
+- reporting-manager authority depends on a real employee-manager relationship rather than free-text manager names
 - tenant default schedule remains the final fallback and should always exist before employee-side attendance marking starts
 
 ## 9. SSOT Rule

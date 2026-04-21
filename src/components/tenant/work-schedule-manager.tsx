@@ -2,6 +2,11 @@
 
 import { useEffect, useState, useTransition } from 'react';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import {
+  DEFAULT_TIMEZONE,
+  getTimezoneOptions,
+  normalizeTimezone
+} from '@/shared/config/timezones';
 
 type WorkScheduleDay = {
   id: string;
@@ -19,6 +24,7 @@ type WorkSchedule = {
   tenantId: string;
   name: string;
   effectiveFrom: string;
+  timezone: string;
   standardHoursPerDayMinutes: number;
   standardHoursPerDayLabel: string;
   scheduleType: 'duration_based' | 'clock_based';
@@ -27,6 +33,13 @@ type WorkSchedule = {
   activeDayCount: number;
   totalWeeklyMinutes: number;
   totalWeeklyHoursLabel: string;
+  saturdayPattern:
+    | 'all_off'
+    | 'all_working'
+    | 'first_third_fifth'
+    | 'second_fourth'
+    | 'second_fourth_fifth'
+    | 'custom';
   createdAt: string;
   updatedAt: string;
   days: WorkScheduleDay[];
@@ -44,9 +57,16 @@ type WorkScheduleDayFormState = {
 type WorkScheduleFormState = {
   name: string;
   effectiveFrom: string;
+  timezone: string;
   standardHoursPerDayMinutes: number;
   scheduleType: 'duration_based' | 'clock_based';
   isDefault: boolean;
+  saturdayPattern:
+    | 'all_off'
+    | 'all_working'
+    | 'first_third_fifth'
+    | 'second_fourth'
+    | 'second_fourth_fifth';
   days: WorkScheduleDayFormState[];
 };
 
@@ -73,9 +93,11 @@ const buildDefaultDays = (): WorkScheduleDayFormState[] =>
 const DEFAULT_FORM_STATE: WorkScheduleFormState = {
   name: '',
   effectiveFrom: new Date().toISOString().slice(0, 10),
+  timezone: DEFAULT_TIMEZONE,
   standardHoursPerDayMinutes: 480,
   scheduleType: 'duration_based',
   isDefault: false,
+  saturdayPattern: 'all_off',
   days: buildDefaultDays()
 };
 
@@ -135,8 +157,33 @@ const deriveWeeklyMinutes = (
   days: WorkScheduleDayFormState[]
 ) => days.reduce((sum, day) => sum + deriveDailyMinutes(scheduleType, day), 0);
 
+const buildOccurrenceRules = (pattern: WorkScheduleFormState['saturdayPattern']) => {
+  switch (pattern) {
+    case 'all_off':
+    case 'all_working':
+      return [];
+    case 'first_third_fifth':
+      return [
+        { dayOfWeek: 'saturday', occurrenceNumber: 2, enabled: false },
+        { dayOfWeek: 'saturday', occurrenceNumber: 4, enabled: false }
+      ];
+    case 'second_fourth':
+      return [
+        { dayOfWeek: 'saturday', occurrenceNumber: 2, enabled: true },
+        { dayOfWeek: 'saturday', occurrenceNumber: 4, enabled: true }
+      ];
+    case 'second_fourth_fifth':
+      return [
+        { dayOfWeek: 'saturday', occurrenceNumber: 2, enabled: true },
+        { dayOfWeek: 'saturday', occurrenceNumber: 4, enabled: true },
+        { dayOfWeek: 'saturday', occurrenceNumber: 5, enabled: true }
+      ];
+  }
+};
+
 export function WorkScheduleManager() {
   const [workSchedules, setWorkSchedules] = useState<WorkSchedule[]>([]);
+  const [timezoneOptions] = useState<string[]>(() => getTimezoneOptions());
   const [search, setSearch] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
@@ -152,7 +199,12 @@ export function WorkScheduleManager() {
         const response = await requestJson<{ workSchedules: WorkSchedule[] }>(
           '/api/tenant/work-schedules'
         );
-        setWorkSchedules(response.workSchedules);
+        setWorkSchedules(
+          response.workSchedules.map((schedule) => ({
+            ...schedule,
+            timezone: normalizeTimezone(schedule.timezone) ?? DEFAULT_TIMEZONE
+          }))
+        );
       } catch (loadError) {
         setError(
           loadError instanceof Error ? loadError.message : 'Unable to load work schedules'
@@ -162,19 +214,7 @@ export function WorkScheduleManager() {
   };
 
   useEffect(() => {
-    startTransition(async () => {
-      setError(null);
-      try {
-        const response = await requestJson<{ workSchedules: WorkSchedule[] }>(
-          '/api/tenant/work-schedules'
-        );
-        setWorkSchedules(response.workSchedules);
-      } catch (loadError) {
-        setError(
-          loadError instanceof Error ? loadError.message : 'Unable to load work schedules'
-        );
-      }
-    });
+    loadWorkSchedules();
   }, []);
 
   const visibleSchedules = workSchedules.filter((schedule) => {
@@ -208,9 +248,12 @@ export function WorkScheduleManager() {
     setFormState({
       name: schedule.name,
       effectiveFrom: schedule.effectiveFrom.slice(0, 10),
+      timezone: normalizeTimezone(schedule.timezone) ?? DEFAULT_TIMEZONE,
       standardHoursPerDayMinutes: schedule.standardHoursPerDayMinutes,
       scheduleType: schedule.scheduleType,
       isDefault: schedule.isDefault,
+      saturdayPattern:
+        schedule.saturdayPattern === 'custom' ? 'all_off' : schedule.saturdayPattern,
       days: schedule.days.map((day) => ({
         dayOfWeek: day.dayOfWeek,
         label: day.label,
@@ -246,9 +289,11 @@ export function WorkScheduleManager() {
         const payload = {
           name: formState.name,
           effectiveFrom: formState.effectiveFrom,
+          timezone: formState.timezone,
           standardHoursPerDayMinutes: formState.standardHoursPerDayMinutes,
           scheduleType: formState.scheduleType,
           isDefault: formState.isDefault,
+          occurrenceRules: buildOccurrenceRules(formState.saturdayPattern),
           days: formState.days.map((day) => ({
             dayOfWeek: day.dayOfWeek,
             enabled: day.enabled,
@@ -445,6 +490,12 @@ export function WorkScheduleManager() {
                   <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                        Timezone
+                      </p>
+                      <p className="mt-2 text-sm text-slate-900">{schedule.timezone}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
                         Standard hours/day
                       </p>
                       <p className="mt-2 text-sm text-slate-900">
@@ -462,6 +513,12 @@ export function WorkScheduleManager() {
                         Weekly total
                       </p>
                       <p className="mt-2 text-sm text-slate-900">{schedule.totalWeeklyHoursLabel}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                        Saturday pattern
+                      </p>
+                      <p className="mt-2 text-sm text-slate-900">{schedule.saturdayPattern}</p>
                     </div>
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
@@ -555,6 +612,25 @@ export function WorkScheduleManager() {
                   />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <FormLabel required>Timezone</FormLabel>
+                  <select
+                    value={formState.timezone}
+                    onChange={(event) =>
+                      setFormState((current) => ({
+                        ...current,
+                        timezone: event.target.value
+                      }))
+                    }
+                    className="control-input"
+                  >
+                    {timezoneOptions.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   <FormLabel required>Standard hours/day</FormLabel>
                   <input
                     type="number"
@@ -615,6 +691,36 @@ export function WorkScheduleManager() {
                   </button>
                 </div>
               </div>
+
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Saturday pattern
+                <select
+                  value={formState.saturdayPattern}
+                  onChange={(event) =>
+                    setFormState((current) => ({
+                      ...current,
+                      saturdayPattern: event.target.value as WorkScheduleFormState['saturdayPattern'],
+                      days: current.days.map((day) =>
+                        day.dayOfWeek === 'saturday'
+                          ? {
+                              ...day,
+                              enabled:
+                                event.target.value === 'all_working' ||
+                                event.target.value === 'first_third_fifth'
+                            }
+                          : day
+                      )
+                    }))
+                  }
+                  className="control-input"
+                >
+                  <option value="all_off">All Saturdays off</option>
+                  <option value="all_working">All Saturdays working</option>
+                  <option value="first_third_fifth">1st / 3rd / 5th Saturday working</option>
+                  <option value="second_fourth">2nd / 4th Saturday working</option>
+                  <option value="second_fourth_fifth">2nd / 4th / 5th Saturday working</option>
+                </select>
+              </label>
 
               <label className="flex items-center gap-3 text-sm font-semibold text-slate-900">
                 <input
