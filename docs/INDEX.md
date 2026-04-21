@@ -43,16 +43,17 @@ Implementation rule:
 19. `module/ssot/05_SSOT_work-schedules.md`
 20. `module/ssot/05_SSOT_memberships-users.md`
 21. `module/ssot/05_SSOT_employees.md`
-22. `module/ssot/05_SSOT_document-management.md`
-23. `module/ssot/05_SSOT_holidays.md`
-24. `module/ssot/05_SSOT_attendance.md`
-25. `module/ssot/05_SSOT_leave.md`
-26. `module/ssot/05_SSOT_notifications.md`
-27. `module/ssot/05_SSOT_notification-preferences.md`
-28. `module/ssot/05_SSOT_subscription-billing.md`
-29. `module/ssot/05_SSOT_policies.md`
-30. `module/ssot/05_SSOT_reports.md`
-31. `PLAN.md`
+22. `module/ssot/05_SSOT_ess-portal.md`
+23. `module/ssot/05_SSOT_document-management.md`
+24. `module/ssot/05_SSOT_holidays.md`
+25. `module/ssot/05_SSOT_attendance.md`
+26. `module/ssot/05_SSOT_leave.md`
+27. `module/ssot/05_SSOT_notifications.md`
+28. `module/ssot/05_SSOT_notification-preferences.md`
+29. `module/ssot/05_SSOT_subscription-billing.md`
+30. `module/ssot/05_SSOT_policies.md`
+31. `module/ssot/05_SSOT_reports.md`
+32. `PLAN.md`
 
 ## Reading Order
 - For project setup: `00_START_HERE.md`, `03_TECH_STACK.md`, `03B_CROSS_CUTTING.md`
@@ -63,7 +64,7 @@ Implementation rule:
 - For implementation guardrails: `06_DEV_STANDARDS.md`
 - For workspace UI rules: `07_DESIGN_SYSTEM.md`
 - For foundation implementation contracts: `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_auth-session.md`, `module/ssot/05_SSOT_tenant-resolution.md`, `module/ssot/05_SSOT_platform-admin.md`
-- For tenant and employee foundation contracts: `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_offices.md`, `module/ssot/05_SSOT_departments.md`, `module/ssot/05_SSOT_job-titles.md`, `module/ssot/05_SSOT_work-schedules.md`, `module/ssot/05_SSOT_memberships-users.md`, `module/ssot/05_SSOT_employees.md`
+- For tenant and employee foundation contracts: `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_offices.md`, `module/ssot/05_SSOT_departments.md`, `module/ssot/05_SSOT_job-titles.md`, `module/ssot/05_SSOT_work-schedules.md`, `module/ssot/05_SSOT_memberships-users.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_ess-portal.md`
 - For document and HR operations contracts: `module/ssot/05_SSOT_document-management.md`, `module/ssot/05_SSOT_holidays.md`, `module/ssot/05_SSOT_attendance.md`, `module/ssot/05_SSOT_leave.md`, `module/ssot/05_SSOT_notifications.md`, `module/ssot/05_SSOT_notification-preferences.md`, `module/ssot/05_SSOT_subscription-billing.md`
 - For policy and reporting contracts: `module/ssot/05_SSOT_policies.md`, `module/ssot/05_SSOT_reports.md`
 

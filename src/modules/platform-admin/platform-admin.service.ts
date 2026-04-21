@@ -26,6 +26,15 @@ const updateTenantStatusSchema = z.object({
   status: z.enum(['draft', 'active', 'suspended'])
 });
 
+const updateTenantSchema = z.object({
+  tenantId: z.string().min(1),
+  name: z.string().min(2).max(120),
+  slug: z.string().min(2).max(63).regex(/^[a-z0-9-]+$/),
+  subdomain: z.string().min(2).max(63).regex(/^[a-z0-9-]+$/),
+  initialAdminName: z.string().trim().min(2).max(120),
+  initialAdminEmail: z.string().email()
+});
+
 const assignInitialTenantAdminSchema = z.object({
   tenantId: z.string().min(1),
   email: z.string().email()
@@ -229,6 +238,147 @@ export const updateTenantStatus = async (
   );
 
   return updatedTenant;
+};
+
+export const getTenantById = async (
+  tenantId: string,
+  _ctx: PlatformAdminSession
+) => {
+  const tenant = await prisma.tenant.findUnique({
+    where: {
+      id: tenantId
+    },
+    include: {
+      onboardingInvite: true,
+      settings: true
+    }
+  });
+
+  if (!tenant) {
+    throw new NotFoundError('Tenant', tenantId);
+  }
+
+  return {
+    id: tenant.id,
+    name: tenant.name,
+    slug: tenant.slug,
+    subdomain: tenant.subdomain,
+    status: tenant.status,
+    createdAt: tenant.createdAt,
+    onboardingStatus: serializeTenantOnboarding({
+      status: tenant.status,
+      inviteDeliveryStatus: tenant.onboardingInvite?.deliveryStatus,
+      inviteClaimedAt: tenant.onboardingInvite?.claimedAt,
+      onboardingCompleted: tenant.settings?.onboardingCompleted
+    }),
+    invite: tenant.onboardingInvite
+      ? {
+          initialAdminName: tenant.onboardingInvite.initialAdminName,
+          initialAdminEmail: tenant.onboardingInvite.initialAdminEmail,
+          deliveryStatus: tenant.onboardingInvite.deliveryStatus,
+          emailSentAt: tenant.onboardingInvite.emailSentAt,
+          lastDeliveryError: tenant.onboardingInvite.lastDeliveryError
+        }
+      : null
+  };
+};
+
+export const updateTenant = async (
+  input: z.input<typeof updateTenantSchema>,
+  ctx: PlatformAdminSession
+) => {
+  const parsedInput = updateTenantSchema.parse({
+    ...input,
+    slug: normalizeKey(input.slug),
+    subdomain: normalizeKey(input.subdomain)
+  });
+
+  const existingTenant = await prisma.tenant.findUnique({
+    where: {
+      id: parsedInput.tenantId
+    },
+    include: {
+      onboardingInvite: true,
+      settings: true
+    }
+  });
+
+  if (!existingTenant) {
+    throw new NotFoundError('Tenant', parsedInput.tenantId);
+  }
+
+  try {
+    const updated = await prisma.$transaction(async (transaction) => {
+      const tenant = await transaction.tenant.update({
+        where: {
+          id: parsedInput.tenantId
+        },
+        data: {
+          name: parsedInput.name.trim(),
+          slug: parsedInput.slug,
+          subdomain: parsedInput.subdomain
+        }
+      });
+
+      const invite = existingTenant.onboardingInvite
+        ? await transaction.tenantOnboardingInvite.update({
+            where: {
+              tenantId: parsedInput.tenantId
+            },
+            data: {
+              initialAdminName: parsedInput.initialAdminName.trim(),
+              initialAdminEmail: parsedInput.initialAdminEmail.toLowerCase()
+            }
+          })
+        : await transaction.tenantOnboardingInvite.create({
+            data: {
+              tenantId: parsedInput.tenantId,
+              initialAdminName: parsedInput.initialAdminName.trim(),
+              initialAdminEmail: parsedInput.initialAdminEmail.toLowerCase()
+            }
+          });
+
+      return { tenant, invite };
+    });
+
+    logAuditEvent('Tenant updated', {
+      actorUserId: ctx.userId,
+      tenantId: updated.tenant.id,
+      status: updated.tenant.status
+    });
+
+    return {
+      id: updated.tenant.id,
+      name: updated.tenant.name,
+      slug: updated.tenant.slug,
+      subdomain: updated.tenant.subdomain,
+      status: updated.tenant.status,
+      createdAt: updated.tenant.createdAt,
+      onboardingStatus: serializeTenantOnboarding({
+        status: updated.tenant.status,
+        inviteDeliveryStatus: updated.invite.deliveryStatus,
+        inviteClaimedAt: updated.invite.claimedAt,
+        onboardingCompleted: existingTenant.settings?.onboardingCompleted
+      }),
+      invite: {
+        initialAdminName: updated.invite.initialAdminName,
+        initialAdminEmail: updated.invite.initialAdminEmail,
+        deliveryStatus: updated.invite.deliveryStatus,
+        emailSentAt: updated.invite.emailSentAt,
+        lastDeliveryError: updated.invite.lastDeliveryError
+      }
+    };
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      error.code === 'P2002'
+    ) {
+      throw new ConflictError('Tenant slug or subdomain already exists');
+    }
+
+    throw error;
+  }
 };
 
 export const assignInitialTenantAdmin = async (

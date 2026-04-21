@@ -101,7 +101,13 @@ export function HomePortal() {
       return;
     }
 
-    router.replace(sessionState.session.scope === 'platform' ? '/platform' : '/app');
+    router.replace(
+      sessionState.session.scope === 'platform'
+        ? '/platform'
+        : sessionState.session.role === 'tenant_admin'
+          ? '/app'
+          : '/ess'
+    );
   }, [router, sessionResolved, sessionState]);
 
   const isPlatformHost =
@@ -146,7 +152,7 @@ export function HomePortal() {
           body: JSON.stringify({ idToken })
         });
         refreshSession();
-        router.push('/app');
+        router.push('/ess');
       } catch (error) {
         setTenantError(error instanceof Error ? error.message : 'Tenant login failed');
       }
@@ -164,7 +170,7 @@ export function HomePortal() {
           body: JSON.stringify({ idToken })
         });
         refreshSession();
-        router.push('/app');
+        router.push('/ess');
       } catch (error) {
         setTenantError(error instanceof Error ? error.message : 'Tenant login failed');
       }
@@ -372,7 +378,13 @@ export function HomePortal() {
                   </div>
                   <div className="flex flex-wrap gap-3">
                     <Link
-                      href={sessionState.session.scope === 'platform' ? '/platform' : '/app'}
+                      href={
+                        sessionState.session.scope === 'platform'
+                          ? '/platform'
+                          : sessionState.session.role === 'tenant_admin'
+                            ? '/app'
+                            : '/ess'
+                      }
                       className="btn-primary !rounded-full !px-5 !py-2 no-underline"
                     >
                       Open workspace

@@ -28,6 +28,7 @@ type UpdateEmployeeBody = {
   email?: string;
   designation?: string | null;
   office?: string | null;
+  managerEmployeeId?: string | null;
   lineManagerName?: string | null;
   phone?: string | null;
   timezone?: string | null;
@@ -91,6 +92,7 @@ export async function PATCH(
       body.employeeCode === undefined &&
       body.designation === undefined &&
       body.office === undefined &&
+      body.managerEmployeeId === undefined &&
       body.lineManagerName === undefined &&
       body.phone === undefined &&
       body.timezone === undefined &&
@@ -118,6 +120,7 @@ export async function PATCH(
               email: body.email,
               designation: body.designation,
               office: body.office,
+              managerEmployeeId: body.managerEmployeeId,
               lineManagerName: body.lineManagerName,
               phone: body.phone,
               timezone: body.timezone,

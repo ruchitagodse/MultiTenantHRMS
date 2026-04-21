@@ -11,6 +11,7 @@ import type {
   TenantScopedSession
 } from '@/modules/auth-session/types';
 import { disableMembership, provisionTenantAccess } from '@/modules/memberships-users';
+import { resolveWorkScheduleForEmployee } from '@/modules/work-schedules';
 import { prisma } from '@/shared/db/prisma';
 import {
   ConflictError,
@@ -72,6 +73,7 @@ const createEmployeeSchema = z.object({
     .max(120, 'Office must be 120 characters or fewer')
     .optional()
     .nullable(),
+  managerEmployeeId: z.string().min(1).optional().nullable(),
   lineManagerName: z
     .string()
     .trim()
@@ -137,6 +139,7 @@ const updateEmployeeSchema = z.object({
     .max(120, 'Office must be 120 characters or fewer')
     .optional()
     .nullable(),
+  managerEmployeeId: z.string().min(1).optional().nullable(),
   lineManagerName: z
     .string()
     .trim()
@@ -303,7 +306,14 @@ const employeeInclude = {
       user: true
     }
   },
-  department: true
+  department: true,
+  manager: {
+    select: {
+      id: true,
+      displayName: true,
+      email: true
+    }
+  }
 } as const;
 
 type EmployeeRecord = Prisma.EmployeeGetPayload<{
@@ -326,6 +336,13 @@ const formatEmployeeSummary = (employee: NonNullable<EmployeeRecord>) => {
     designation: employee.designation,
     office: employee.office,
     lineManagerName: employee.lineManagerName,
+    manager: employee.manager
+      ? {
+          id: employee.manager.id,
+          displayName: employee.manager.displayName,
+          email: employee.manager.email
+        }
+      : null,
     employeeStatus: employee.employeeStatus,
     employeeStatusLabel: formatEmployeeStatusLabel(employee.employeeStatus),
     accountState,
@@ -355,8 +372,15 @@ const formatEmployeeSummary = (employee: NonNullable<EmployeeRecord>) => {
   };
 };
 
-const formatEmployeeDetail = (employee: NonNullable<EmployeeRecord>) => {
+const formatEmployeeDetail = async (
+  employee: NonNullable<EmployeeRecord>,
+  ctx: EmployeeContext
+) => {
   const summary = formatEmployeeSummary(employee);
+  const resolvedWorkSchedule =
+    employee.employmentStatus === 'terminated'
+      ? null
+      : await resolveWorkScheduleForEmployee(employee.id, new Date(), ctx).catch(() => null);
 
   return {
     ...summary,
@@ -408,7 +432,8 @@ const formatEmployeeDetail = (employee: NonNullable<EmployeeRecord>) => {
       loginRole: employee.membership?.role ?? null,
       loginRoleLabel: formatMembershipRoleLabel(employee.membership?.role ?? null),
       timezone: employee.timezone
-    }
+    },
+    resolvedWorkSchedule
   };
 };
 
@@ -505,6 +530,38 @@ const resolveJobTitle = async (
   }
 
   return jobTitle;
+};
+
+const resolveManager = async (
+  managerEmployeeId: string | null | undefined,
+  tenantId: string,
+  employeeIdToExclude?: string
+) => {
+  if (!managerEmployeeId) {
+    return null;
+  }
+
+  const manager = await prisma.employee.findFirst({
+    where: {
+      id: managerEmployeeId,
+      tenantId
+    },
+    select: {
+      id: true,
+      displayName: true,
+      email: true
+    }
+  });
+
+  if (!manager) {
+    throw new NotFoundError('Manager employee', managerEmployeeId);
+  }
+
+  if (employeeIdToExclude && manager.id === employeeIdToExclude) {
+    throw new ConflictError('Employee cannot be their own manager');
+  }
+
+  return manager;
 };
 
 const assertEmployeeUniqueness = async ({
@@ -625,7 +682,7 @@ export const getEmployeeEditorOptions = async (
   ensureTenantAdmin(ctx);
   ensureTenantScope(tenantId, ctx);
 
-  const [departments, offices, jobTitles] = await Promise.all([
+  const [departments, offices, jobTitles, managers] = await Promise.all([
     prisma.department.findMany({
       where: {
         tenantId,
@@ -671,13 +728,30 @@ export const getEmployeeEditorOptions = async (
         description: true,
         status: true
       }
+    }),
+    prisma.employee.findMany({
+      where: {
+        tenantId,
+        employmentStatus: {
+          not: 'terminated'
+        }
+      },
+      orderBy: {
+        displayName: 'asc'
+      },
+      select: {
+        id: true,
+        displayName: true,
+        email: true
+      }
     })
   ]);
 
   return {
     departments,
     offices,
-    jobTitles
+    jobTitles,
+    managers
   };
 };
 
@@ -742,7 +816,7 @@ export const getEmployeeById = async (
   ensureTenantAdmin(ctx);
   ensureTenantScope(tenantId, ctx);
 
-  return formatEmployeeDetail(await getEmployeeRecord(employeeId, tenantId));
+  return formatEmployeeDetail(await getEmployeeRecord(employeeId, tenantId), ctx);
 };
 
 export const createEmployee = async (
@@ -772,6 +846,7 @@ export const createEmployee = async (
   );
   const office = await resolveOffice(parsedInput.office, parsedInput.tenantId);
   const jobTitle = await resolveJobTitle(parsedInput.designation, parsedInput.tenantId);
+  const manager = await resolveManager(parsedInput.managerEmployeeId, parsedInput.tenantId);
 
   await assertEmployeeUniqueness({
     tenantId: parsedInput.tenantId,
@@ -790,7 +865,8 @@ export const createEmployee = async (
       email: normalizedEmail,
       designation: jobTitle?.title ?? null,
       office: office?.name ?? null,
-      lineManagerName: normalizedLineManagerName,
+      lineManagerName: manager?.displayName ?? normalizedLineManagerName,
+      managerEmployeeId: manager?.id ?? null,
       phone: normalizedPhone,
       timezone: normalizedTimezone,
       address: normalizedAddress,
@@ -836,7 +912,7 @@ export const createEmployee = async (
     employeeId: employee.id
   });
 
-  return formatEmployeeDetail(employee);
+  return formatEmployeeDetail(employee, ctx);
 };
 
 export const updateEmployee = async (
@@ -879,6 +955,14 @@ export const updateEmployee = async (
     parsedInput.lineManagerName === undefined
       ? existingEmployee.lineManagerName
       : normalizePersonName(parsedInput.lineManagerName);
+  const manager =
+    parsedInput.managerEmployeeId === undefined
+      ? existingEmployee.manager
+      : await resolveManager(
+          parsedInput.managerEmployeeId,
+          parsedInput.tenantId,
+          existingEmployee.id
+        );
   const nextPhone =
     parsedInput.phone === undefined
       ? existingEmployee.phone
@@ -954,7 +1038,8 @@ export const updateEmployee = async (
       email: nextEmail,
       designation: nextDesignation,
       office: nextOffice,
-      lineManagerName: nextLineManagerName,
+      lineManagerName: manager?.displayName ?? nextLineManagerName,
+      managerEmployeeId: manager?.id ?? null,
       phone: nextPhone,
       timezone: nextTimezone,
       address: nextAddress,
@@ -973,7 +1058,7 @@ export const updateEmployee = async (
     employeeId: employee.id
   });
 
-  return formatEmployeeDetail(employee);
+  return formatEmployeeDetail(employee, ctx);
 };
 
 export const assignDepartment = async (

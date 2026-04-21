@@ -2,6 +2,11 @@
 
 import { useEffect, useState, useTransition } from 'react';
 import { FormLabel, InfoCard, PageHeader, SplitPanel } from '@/components/ui/workspace-primitives';
+import {
+  DEFAULT_TIMEZONE,
+  getTimezoneOptions,
+  normalizeTimezone
+} from '@/shared/config/timezones';
 
 const COMPANY_SIZE_OPTIONS = [
   '1-10',
@@ -11,23 +16,6 @@ const COMPANY_SIZE_OPTIONS = [
   '501-1000',
   '1000+'
 ] as const;
-
-const DEFAULT_TIMEZONE_OPTIONS = [
-  'Asia/Calcutta',
-  'Asia/Dubai',
-  'Asia/Singapore',
-  'Europe/London',
-  'America/New_York',
-  'America/Los_Angeles'
-] as const;
-
-const getTimezoneOptions = () => {
-  if (typeof Intl !== 'undefined' && 'supportedValuesOf' in Intl) {
-    return Intl.supportedValuesOf('timeZone');
-  }
-
-  return [...DEFAULT_TIMEZONE_OPTIONS];
-};
 
 type TenantSettingsState = {
   tenantId: string;
@@ -86,9 +74,7 @@ export function TenantDashboard() {
   const [settings, setSettings] = useState<TenantSettingsState | null>(null);
   const [tenant, setTenant] = useState<TenantState | null>(null);
   const [session, setSession] = useState<SessionState | null>(null);
-  const [timezoneOptions, setTimezoneOptions] = useState<string[]>([
-    ...DEFAULT_TIMEZONE_OPTIONS
-  ]);
+  const [timezoneOptions, setTimezoneOptions] = useState<string[]>([DEFAULT_TIMEZONE]);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -104,7 +90,10 @@ export function TenantDashboard() {
 
         setTenant(sessionResponse.tenant);
         setSession(sessionResponse.session);
-        setSettings(settingsResponse.settings);
+        setSettings({
+          ...settingsResponse.settings,
+          defaultTimezone: normalizeTimezone(settingsResponse.settings.defaultTimezone) || DEFAULT_TIMEZONE
+        });
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load tenant workspace');
       }
@@ -274,7 +263,7 @@ export function TenantDashboard() {
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 <FormLabel required>Business timezone</FormLabel>
                       <select
-                        value={settings?.defaultTimezone ?? 'Asia/Calcutta'}
+                value={normalizeTimezone(settings?.defaultTimezone) || DEFAULT_TIMEZONE}
                         onChange={(event) =>
                           updateField('defaultTimezone', event.target.value)
                         }

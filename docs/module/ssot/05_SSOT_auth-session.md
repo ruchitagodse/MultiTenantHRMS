@@ -109,3 +109,7 @@ All auth/session code must implement this module behavior exactly unless this SS
 - employee-driven access provisioning may create Firebase password users directly from tenant admin flows
 - disabling tenant access is handled through membership status; tenant auth remains blocked without an active membership
 - password change settings must only be exposed to password-capable users; provider-only users should receive safe unsupported-state messaging
+- tenant-scoped post-login routing now defaults by workspace:
+  - `tenant_admin` -> `/app`
+  - `employee` -> `/ess`
+- all tenant-side users still use the same tenant-host login page; routing divergence happens only after session resolution

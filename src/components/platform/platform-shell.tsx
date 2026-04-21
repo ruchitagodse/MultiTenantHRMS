@@ -22,7 +22,6 @@ const navigationGroups = [
         icon: 'building' as const,
         children: [
           { label: 'List tenants', href: '/platform/tenants' },
-          { label: 'Create tenant', href: '/platform/tenants/create' },
           { label: 'Onboarding status', href: '/platform/tenants/onboarding' }
         ]
       }
@@ -49,6 +48,7 @@ export function PlatformShell({ user, children }: PlatformShellProps) {
       workspaceLabel="Platform control"
       title="Provision and govern tenant workspaces from one control plane"
       subtitle="The platform side now shares the same product language as the tenant workspace, with tenant lifecycle, onboarding, and future governance modules organized in a consistent navigation model."
+      showWorkspaceIntro={false}
       user={{
         displayName: user.displayName,
         email: user.email

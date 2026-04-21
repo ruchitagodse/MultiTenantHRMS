@@ -66,6 +66,13 @@ enum WorkScheduleType {
   clock_based
 }
 
+enum WorkScheduleAssigneeType {
+  employee
+  department
+  office
+  tenant
+}
+
 enum Weekday {
   monday
   tuesday
@@ -107,7 +114,9 @@ model Tenant {
   offices     Office[]
   jobTitles   JobTitle[]
   workSchedules WorkSchedule[]
+  workScheduleAssignments WorkScheduleAssignment[]
   holidays    Holiday[]
+  attendanceDays AttendanceDay[]
 
   @@map("tenants")
 }
@@ -148,6 +157,7 @@ model User {
   memberships   Membership[]
   platformAdmin PlatformAdmin?
   claimedOnboardingInvites TenantOnboardingInvite[] @relation("OnboardingInviteClaimedBy")
+  assignedWorkScheduleAssignments WorkScheduleAssignment[] @relation("WorkScheduleAssignmentAssignedByUser")
 
   @@map("users")
 }
@@ -220,6 +230,7 @@ model Employee {
   joinDate         DateTime?   @map("join_date")
   office           String?     @map("office")
   lineManagerName  String?     @map("line_manager_name")
+  managerEmployeeId String?    @map("manager_employee_id")
   phone            String?     @map("phone")
   timezone         String?     @map("timezone")
   address          String?     @map("address")
@@ -229,9 +240,13 @@ model Employee {
   tenant           Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   membership       Membership? @relation(fields: [membershipId], references: [id], onDelete: SetNull)
   department       Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  manager          Employee?   @relation("EmployeeManager", fields: [managerEmployeeId], references: [id], onDelete: SetNull)
+  directReports    Employee[]  @relation("EmployeeManager")
+  attendanceDays   AttendanceDay[]
 
   @@index([tenantId])
   @@index([departmentId])
+  @@index([managerEmployeeId])
   @@unique([tenantId, email])
   @@unique([tenantId, employeeCode])
   @@map("employees")
@@ -298,6 +313,7 @@ model WorkSchedule {
   tenantId                   String             @map("tenant_id")
   name                       String
   effectiveFrom              DateTime           @map("effective_from")
+  timezone                   String             @default("Asia/Kolkata")
   standardHoursPerDayMinutes Int                @map("standard_hours_per_day_minutes")
   scheduleType               WorkScheduleType   @map("schedule_type")
   isDefault                  Boolean            @default(false) @map("is_default")
@@ -307,6 +323,7 @@ model WorkSchedule {
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   days   WorkScheduleDay[]
+  assignments WorkScheduleAssignment[]
 
   @@unique([tenantId, name])
   @@index([tenantId])
@@ -325,10 +342,49 @@ model WorkScheduleDay {
   updatedAt        DateTime @updatedAt @map("updated_at")
 
   workSchedule WorkSchedule @relation(fields: [workScheduleId], references: [id], onDelete: Cascade)
+  occurrences WorkScheduleDayOccurrence[]
 
   @@unique([workScheduleId, dayOfWeek])
   @@index([workScheduleId])
   @@map("work_schedule_days")
+}
+
+model WorkScheduleDayOccurrence {
+  id                String   @id @default(cuid())
+  workScheduleDayId String   @map("work_schedule_day_id")
+  occurrenceNumber  Int      @map("occurrence_number")
+  enabled           Boolean
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  workScheduleDay WorkScheduleDay @relation(fields: [workScheduleDayId], references: [id], onDelete: Cascade)
+
+  @@unique([workScheduleDayId, occurrenceNumber])
+  @@index([workScheduleDayId])
+  @@map("work_schedule_day_occurrences")
+}
+
+model WorkScheduleAssignment {
+  id               String                   @id @default(cuid())
+  tenantId         String                   @map("tenant_id")
+  workScheduleId   String                   @map("work_schedule_id")
+  assigneeType     WorkScheduleAssigneeType @map("assignee_type")
+  assigneeId       String?                  @map("assignee_id")
+  effectiveFrom    DateTime                 @map("effective_from")
+  effectiveTo      DateTime?                @map("effective_to")
+  assignedByUserId String                   @map("assigned_by_user_id")
+  createdAt        DateTime                 @default(now()) @map("created_at")
+  updatedAt        DateTime                 @updatedAt @map("updated_at")
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  workSchedule WorkSchedule @relation(fields: [workScheduleId], references: [id], onDelete: Cascade)
+  assignedByUser User       @relation("WorkScheduleAssignmentAssignedByUser", fields: [assignedByUserId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([workScheduleId])
+  @@index([tenantId, assigneeType, assigneeId], map: "work_schedule_assignments_assignee_idx")
+  @@index([tenantId, assigneeType, assigneeId, effectiveFrom], map: "work_schedule_assignments_assignee_effective_idx")
+  @@map("work_schedule_assignments")
 }
 
 model Holiday {
@@ -343,9 +399,71 @@ model Holiday {
 
   tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   department  Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  attendanceDays AttendanceDay[]
 
   @@index([tenantId])
   @@index([departmentId])
   @@index([tenantId, holidayDate])
   @@map("holidays")
+}
+
+model AttendanceDay {
+  id                       String     @id @default(cuid())
+  tenantId                 String     @map("tenant_id")
+  employeeId               String     @map("employee_id")
+  businessDate             DateTime   @map("business_date")
+  businessDateKey          String     @map("business_date_key")
+  timezone                 String
+  workScheduleId           String?    @map("work_schedule_id")
+  workScheduleName         String?    @map("work_schedule_name")
+  workScheduleSource       WorkScheduleAssigneeType? @map("work_schedule_source")
+  workScheduleSourceLabel  String?    @map("work_schedule_source_label")
+  workScheduleAssignmentId String?    @map("work_schedule_assignment_id")
+  isHoliday                Boolean    @default(false) @map("is_holiday")
+  holidayId                String?    @map("holiday_id")
+  holidayName              String?    @map("holiday_name")
+  createdAt                DateTime   @default(now()) @map("created_at")
+  updatedAt                DateTime   @updatedAt @map("updated_at")
+
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee  Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  holiday   Holiday? @relation(fields: [holidayId], references: [id], onDelete: SetNull)
+  sessions  AttendanceSession[]
+
+  @@unique([tenantId, employeeId, businessDateKey])
+  @@index([tenantId])
+  @@index([employeeId])
+  @@index([tenantId, businessDate])
+  @@map("attendance_days")
+}
+
+model AttendanceSession {
+  id              String   @id @default(cuid())
+  attendanceDayId String   @map("attendance_day_id")
+  loginAt         DateTime @map("login_at")
+  logoutAt        DateTime? @map("logout_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  attendanceDay AttendanceDay @relation(fields: [attendanceDayId], references: [id], onDelete: Cascade)
+  breaks        AttendanceBreak[]
+
+  @@index([attendanceDayId])
+  @@index([logoutAt])
+  @@map("attendance_sessions")
+}
+
+model AttendanceBreak {
+  id                  String   @id @default(cuid())
+  attendanceSessionId String   @map("attendance_session_id")
+  breakStartAt        DateTime @map("break_start_at")
+  breakEndAt          DateTime? @map("break_end_at")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  attendanceSession AttendanceSession @relation(fields: [attendanceSessionId], references: [id], onDelete: Cascade)
+
+  @@index([attendanceSessionId])
+  @@index([breakEndAt])
+  @@map("attendance_breaks")
 }

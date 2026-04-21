@@ -13,6 +13,7 @@ It owns:
 - leave request review
 - leave request status changes
 - leave-history retrieval
+- ESS employee and manager leave entry surfaces
 
 It does not own:
 - holiday source-of-truth records
@@ -61,6 +62,10 @@ Required behaviors:
 - `approveLeaveRequest(requestId, input, ctx)`
 - `declineLeaveRequest(requestId, input, ctx)`
 - `getLeaveRequestById(requestId, ctx)`
+
+Expected ESS surfaces:
+- `/ess/leave`
+- manager approval entry point in ESS when reporting-manager capability is present
 
 ## 5. Business Rules
 - employees may submit leave only for themselves in standard flows

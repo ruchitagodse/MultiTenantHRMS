@@ -13,6 +13,10 @@ export default async function TenantLayout({ children }: TenantLayoutProps) {
   try {
     const tenantSession = assertTenantSession(session);
 
+    if (tenantSession.role !== 'tenant_admin') {
+      redirect('/ess');
+    }
+
     return (
       <TenantShell
         user={{

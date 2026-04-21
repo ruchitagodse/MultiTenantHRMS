@@ -14,6 +14,7 @@ It owns:
 - employee detail view and edit flows
 - linking employee records to memberships where applicable
 - tenant-admin employee invite/create workflows in v1
+- direct-report relationship data used to derive reporting-manager ESS capability
 
 It does not own:
 - authentication token verification
@@ -31,11 +32,11 @@ Employee module supports:
 - maintain employment profile state needed by downstream modules
 - separate employee status and account state presentation
 - consume department, office, and job-title settings as tenant configuration sources
+- provide the employee-side source record used by `/ess` capability checks and dashboard summaries
 
 Future-ready but deferred:
 - bulk CSV import final design
 - resignation workflows
-- manager hierarchy
 - payroll implementation
 - employee document implementation
 
@@ -60,6 +61,7 @@ Minimum fields:
 - `join_date`
 - `office`
 - `line_manager_name`
+- `manager_employee_id`
 - `phone`
 - `timezone`
 - `address`
@@ -87,6 +89,8 @@ Required behaviors:
 - `updateEmployee(input, ctx)`
 - `assignDepartment(employeeId, departmentId, ctx)`
 - `changeEmploymentStatus(employeeId, status, ctx)`
+- `assignManager(employeeId, managerEmployeeId, ctx)`
+- `resolveWorkScheduleForEmployee(employeeId, targetDate, ctx)`
 
 Required list-facing filters:
 - search
@@ -113,11 +117,15 @@ Tenant admin UI surfaces implemented:
 - job title assignment must reference an active job-title setting when provided
 - only tenant admin may create or manage employees in v1
 - employee data must remain readable historically for downstream attendance/leave/reporting even after status changes
+- employee detail must expose the resolved work schedule, assignment source, and schedule timezone once schedule assignment is active
 - employee list is the primary management surface in v1
 - add employee uses a right-side quick-create drawer in v1
 - employee detail page is the full record view in v1
 - employee create is the primary flow for optional tenant login access provisioning in v1
 - office and job-title values in employee create/edit must come from active settings catalogs in this pass
+- manager authority for employee-level shift changes must be based on a real employee-manager relation, not `lineManagerName` text
+- direct reporting managers may create or end employee-level work-schedule assignments for their direct reports in the schedule-assignment slice
+- reporting-manager ESS capability is derived when an employee has one or more direct reports through `manager_employee_id`
 - if login access is enabled during employee create/edit, the system must provision or reactivate Firebase identity and tenant membership, then link the employee to that membership
 - if login access is disabled later, tenant login must be blocked through membership status while the employee record remains intact
 - employee status must remain distinct from account state
@@ -150,6 +158,8 @@ Audit events required for:
 - employee detail route loads correctly
 - settings tab can disable linked login safely
 - payroll and documents tabs render placeholders without route failure
+- resolved work schedule information loads correctly in employee detail
+- direct manager authorization gates employee-level shift changes correctly once schedule assignment is live
 
 ## 9. SSOT Rule
 Employee HR record code must follow this contract and remain distinct from identity and membership logic.
@@ -160,6 +170,8 @@ Employee HR record code must follow this contract and remain distinct from ident
 - employee email and employee code are unique per tenant
 - downstream assignment rules already enforce active departments and same-tenant memberships
 - `Employees` is the primary HR workflow; `Users and access` remains a secondary admin control panel for access review and maintenance
+- manager hierarchy begins in this slice with a real `manager_employee_id` relation so schedule-assignment authority does not depend on free-text manager names
+- the same `manager_employee_id` relation is reused to derive manager-enhanced ESS navigation and dashboard capability without creating a separate manager membership role in v1
 - employee detail tabs implemented in this pass:
   - `General`
   - `Job`

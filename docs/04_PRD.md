@@ -47,9 +47,7 @@ These capability areas are represented in engineering through one or more techni
 - Platform Admin
 - Tenant Admin
 - Employee
-
-Future-ready but out of v1 core:
-- Manager
+- Reporting Manager as a derived employee capability in v1
 
 ## 5. Core User Flows
 
@@ -72,7 +70,7 @@ Future-ready but out of v1 core:
 
 ### Employee
 - sign in through tenant context
-- open daily workspace
+- open ESS workspace
 - explicitly mark attendance login
 - explicitly mark attendance logout
 - start/end breaks
@@ -80,6 +78,13 @@ Future-ready but out of v1 core:
 - receive notifications
 - access policies
 - review attendance history
+
+### Reporting Manager
+- sign in through the same tenant context login page as other tenant users
+- open the ESS workspace with manager-enhanced navigation and dashboard modules
+- review team attendance snapshot
+- review approval inbox
+- retain normal employee self-service access
 
 ## 6. Functional Requirements
 
@@ -138,8 +143,9 @@ Future-ready but out of v1 core:
 - System shall support multiple sessions per day.
 - System shall support multiple breaks per session.
 - Employee attendance shall require explicit attendance login and attendance logout actions in v1.
-- Attendance business-day evaluation shall use tenant default timezone.
+- Attendance business-day evaluation shall use the timezone from the resolved work schedule.
 - Employee shall view attendance history and current-day state.
+ - Employee attendance actions and history shall be exposed from the ESS workspace.
 
 ### FR-007 Leave Core
 - Employee shall submit leave requests.
@@ -190,6 +196,7 @@ Future-ready but out of v1 core:
 - Redis is included from the beginning.
 - Vercel remains hosting target.
 - Settings is a workspace-level navigation surface; domain contracts still live in module SSOTs.
+- ESS/MSS is a shared employee-side workspace surface; reporting manager capability is layered into it and does not create a separate manager portal in v1.
 
 ## 9. Success Criteria for Initial Milestone
 - Tenant can be provisioned by platform admin.
