@@ -147,6 +147,10 @@ export function TenantDashboard() {
   };
 
   const completeOnboarding = () => {
+    if (settings?.onboardingCompleted) {
+      return;
+    }
+
     setStatusMessage(null);
     setError(null);
     startTransition(async () => {
@@ -375,12 +379,19 @@ export function TenantDashboard() {
                 <button
                   type="button"
                   onClick={completeOnboarding}
-                  disabled={pending || !settings}
+                  disabled={pending || !settings || settings.onboardingCompleted}
                   className="btn-accent"
                 >
-                  Mark onboarding complete
+                  {settings?.onboardingCompleted
+                    ? 'Onboarding completed'
+                    : 'Mark onboarding complete'}
                 </button>
               </div>
+              {settings?.onboardingCompleted ? (
+                <p className="feedback-success">
+                  Onboarding is already completed for this tenant. The tenant stays active unless it is suspended from the platform workspace.
+                </p>
+              ) : null}
               {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
               {error ? <p className="feedback-error">{error}</p> : null}
             </div>
