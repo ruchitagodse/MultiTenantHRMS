@@ -23,6 +23,7 @@ const settingsSections: SettingsSection[] = [
   { key: 'job-titles', label: 'Job Titles', href: '/app/settings/job-titles' },
   { key: 'work-schedules', label: 'Work Schedule', href: '/app/settings/work-schedules' },
   { key: 'holidays', label: 'Holidays', href: '/app/settings/holidays' },
+  { key: 'leave', label: 'Leave', href: '/app/settings/leave' },
   { key: 'notifications', label: 'Notification Preferences', href: '/app/settings/notifications' },
   { key: 'subscription', label: 'Subscription', href: '/app/settings/subscription' },
   { key: 'password', label: 'Password', href: '/app/settings/password' },

@@ -9,6 +9,8 @@
 This module manages employee leave requests and tenant-admin leave review workflows.
 
 It owns:
+- tenant-scoped leave policy settings
+- tenant-managed leave types
 - leave request submission
 - leave request review
 - leave request status changes
@@ -30,8 +32,47 @@ It does not own:
 ## 3. Data Ownership
 
 Primary tables:
+- `leave_policy_settings`
+- `leave_types`
 - `leave_requests`
-- optional `leave_types` if modeled separately later
+
+Minimum `leave_policy_settings` fields:
+- `tenant_id`
+- `paid_leaves_per_month`
+- `accrual_enabled`
+- `accrual_starts_after_probation`
+- `carry_forward_enabled`
+- `carry_forward_limit`
+- `yearly_balance_cap`
+- `probation_leave_allowed`
+- `paid_leave_during_probation`
+- `minimum_service_days_before_leave`
+- `allow_loss_of_pay`
+- `warn_when_lop_applies`
+- `block_request_when_balance_zero`
+- `exclude_weekends`
+- `exclude_holidays`
+- `auto_calculate_days`
+- `sandwich_rule_enabled`
+- `sandwich_applies_to_weekends`
+- `sandwich_applies_to_holidays`
+- `sandwich_advance_notice_exemption_days`
+- `sandwich_mode`
+- `approval_mode`
+- `final_approval_authority`
+
+Minimum `leave_types` fields:
+- `id`
+- `tenant_id`
+- `name`
+- `code`
+- `description`
+- `status`
+- `is_paid`
+- `counts_toward_balance`
+- `default_color`
+- `created_at`
+- `updated_at`
 
 Minimum `leave_requests` fields:
 - `id`
@@ -56,6 +97,11 @@ Supported status values:
 ## 4. Interface Contracts
 
 Required behaviors:
+- `getLeaveSettings(tenantId, ctx)`
+- `upsertLeavePolicy(input, ctx)`
+- `listLeaveTypes(tenantId, ctx)`
+- `createLeaveType(input, ctx)`
+- `updateLeaveType(input, ctx)`
 - `submitLeaveRequest(input, ctx)`
 - `listEmployeeLeaveRequests(employeeId, ctx)`
 - `listTenantLeaveRequests(filters, ctx)`
@@ -63,11 +109,22 @@ Required behaviors:
 - `declineLeaveRequest(requestId, input, ctx)`
 - `getLeaveRequestById(requestId, ctx)`
 
+Settings surfaces implemented:
+- `/app/settings/leave`
+- `GET /api/tenant/leave-settings`
+- `PUT /api/tenant/leave-settings/policy`
+- `GET /api/tenant/leave-settings/types`
+- `POST /api/tenant/leave-settings/types`
+- `PATCH /api/tenant/leave-settings/types/[typeId]`
+
 Expected ESS surfaces:
 - `/ess/leave`
 - manager approval entry point in ESS when reporting-manager capability is present
 
 ## 5. Business Rules
+- leave policy defaults must resolve even when no tenant-specific policy row exists yet
+- leave types are tenant-scoped and admin-managed; archived leave types stay in history but should not be offered for new requests
+- leave request calculation must eventually consume leave policy settings rather than hardcoded tenant rules
 - employees may submit leave only for themselves in standard flows
 - tenant admin may review leave only within their tenant
 - leave dates are business dates in tenant default timezone

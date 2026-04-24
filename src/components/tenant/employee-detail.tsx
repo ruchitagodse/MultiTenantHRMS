@@ -111,6 +111,9 @@ type EmployeeDetailResponse = {
     loginEmail: string | null;
     loginRole: 'tenant_admin' | 'employee' | null;
     loginRoleLabel: string | null;
+    allowPasswordLogin: boolean;
+    allowGoogleLogin: boolean;
+    allowMicrosoftLogin: boolean;
     timezone: string | null;
   };
   resolvedWorkSchedule: {
@@ -154,6 +157,18 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
+const formatEmployeeAccessError = (message: string) => {
+  if (message === 'Temporary password is required when password login is enabled') {
+    return 'Enter a temporary password whenever Email and Password login is enabled.';
+  }
+
+  if (message === 'Select at least one login method when access is enabled') {
+    return 'Choose at least one login method before saving access.';
+  }
+
+  return message;
+};
+
 type EmployeeDetailProps = {
   employeeId: string;
 };
@@ -195,6 +210,9 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
     loginAccessEnabled: false,
     loginEmail: '',
     loginRole: 'employee' as 'tenant_admin' | 'employee',
+    allowPasswordLogin: true,
+    allowGoogleLogin: false,
+    allowMicrosoftLogin: false,
     loginPassword: '',
     timezone: ''
   });
@@ -245,17 +263,21 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
           loginAccessEnabled: nextEmployee.settings.loginAccessEnabled,
           loginEmail: nextEmployee.settings.loginEmail ?? nextEmployee.email,
           loginRole: nextEmployee.settings.loginRole ?? 'employee',
+          allowPasswordLogin: nextEmployee.settings.allowPasswordLogin,
+          allowGoogleLogin: nextEmployee.settings.allowGoogleLogin,
+          allowMicrosoftLogin: nextEmployee.settings.allowMicrosoftLogin,
           loginPassword: '',
           timezone: normalizeTimezone(nextEmployee.settings.timezone) ?? ''
         });
         setScheduleForm((current) => ({
-          workScheduleId: nextEmployee.resolvedWorkSchedule?.workSchedule.id ?? current.workScheduleId,
+          workScheduleId:
+            nextEmployee.resolvedWorkSchedule?.workSchedule.id ?? current.workScheduleId,
           effectiveFrom: new Date().toISOString().slice(0, 10)
         }));
       } catch (loadError) {
         setError(
           loadError instanceof Error
-            ? loadError.message
+            ? formatEmployeeAccessError(loadError.message)
             : 'Unable to load employee detail'
         );
       }
@@ -306,6 +328,9 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
           loginAccessEnabled: nextEmployee.settings.loginAccessEnabled,
           loginEmail: nextEmployee.settings.loginEmail ?? nextEmployee.email,
           loginRole: nextEmployee.settings.loginRole ?? 'employee',
+          allowPasswordLogin: nextEmployee.settings.allowPasswordLogin,
+          allowGoogleLogin: nextEmployee.settings.allowGoogleLogin,
+          allowMicrosoftLogin: nextEmployee.settings.allowMicrosoftLogin,
           loginPassword: '',
           timezone: normalizeTimezone(nextEmployee.settings.timezone) ?? ''
         });
@@ -317,7 +342,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
       } catch (loadError) {
         setError(
           loadError instanceof Error
-            ? loadError.message
+            ? formatEmployeeAccessError(loadError.message)
             : 'Unable to load employee detail'
         );
       }
@@ -347,6 +372,9 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
           loginAccessEnabled: boolean;
           loginEmail: string | null;
           loginRole: 'tenant_admin' | 'employee';
+          allowPasswordLogin?: boolean;
+          allowGoogleLogin?: boolean;
+          allowMicrosoftLogin?: boolean;
           loginPassword?: string;
           timezone: string | null;
         },
@@ -365,7 +393,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
       } catch (saveError) {
         setError(
           saveError instanceof Error
-            ? saveError.message
+            ? formatEmployeeAccessError(saveError.message)
             : 'Unable to save employee section'
         );
       }
@@ -410,7 +438,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
       } catch (saveError) {
         setError(
           saveError instanceof Error
-            ? saveError.message
+            ? formatEmployeeAccessError(saveError.message)
             : 'Unable to save employee schedule override'
         );
       }
@@ -748,21 +776,32 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                     title="Current job timeline"
                     description="This is the first timeline block. Full historical job and contract modeling can grow here later."
                   >
-                    <div className="table-shell">
+                    <div className="table-shell divide-y divide-[color:var(--border)]">
                       {employee.job.timeline.map((timelineEntry, index) => (
-                        <div key={`${timelineEntry.effectiveDate ?? 'none'}-${index}`} className="table-row">
+                        <div
+                          key={`${timelineEntry.effectiveDate ?? 'none'}-${index}`}
+                          className="flex flex-col gap-3 px-5 py-4 md:flex-row md:items-start md:justify-between"
+                        >
                           <div className="min-w-0 flex-1">
                             <p className="text-sm font-semibold text-slate-900">
                               {timelineEntry.jobTitle ?? 'Current job'}
                             </p>
                             <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                              Effective: {timelineEntry.effectiveDate ? timelineEntry.effectiveDate.slice(0, 10) : 'Not set'}
+                              Effective:{' '}
+                              {timelineEntry.effectiveDate
+                                ? timelineEntry.effectiveDate.slice(0, 10)
+                                : 'Not set'}
                             </p>
                             <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                              Office: {timelineEntry.office ?? 'Not set'} | Manager: {timelineEntry.lineManagerName ?? 'Not set'}
+                              Office: {timelineEntry.office ?? 'Not set'} | Manager:{' '}
+                              {timelineEntry.lineManagerName ?? 'Not set'}
                             </p>
                           </div>
-                          <span className="status-pill-neutral">{timelineEntry.employmentType}</span>
+                          <div className="flex shrink-0 md:justify-end">
+                            <span className="status-pill-neutral whitespace-nowrap">
+                              {timelineEntry.employmentType}
+                            </span>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -855,7 +894,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                         Login access enabled
                       </label>
                       <p className="mt-2 text-sm leading-7 text-[color:var(--text-muted)]">
-                        Disable access here without deleting the employee record or losing future attendance and leave history.
+                        Disable access here without deleting the employee record or losing future attendance and leave history. Email and Password creates the login immediately. Google and Microsoft approve those providers for this employee email, and the employee claims access the first time they sign in with the matching account.
                       </p>
                     </div>
 
@@ -874,6 +913,50 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                             className="control-input"
                           />
                         </label>
+                        <div className="grid gap-3 md:grid-cols-3">
+                          <label className="flex items-center gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-3 text-sm font-medium text-slate-800">
+                            <input
+                              type="checkbox"
+                              checked={settingsForm.allowPasswordLogin}
+                              onChange={(event) =>
+                                setSettingsForm((current) => ({
+                                  ...current,
+                                  allowPasswordLogin: event.target.checked
+                                }))
+                              }
+                              className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                            />
+                            Email and Password
+                          </label>
+                          <label className="flex items-center gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-3 text-sm font-medium text-slate-800">
+                            <input
+                              type="checkbox"
+                              checked={settingsForm.allowGoogleLogin}
+                              onChange={(event) =>
+                                setSettingsForm((current) => ({
+                                  ...current,
+                                  allowGoogleLogin: event.target.checked
+                                }))
+                              }
+                              className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                            />
+                            Google
+                          </label>
+                          <label className="flex items-center gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-3 text-sm font-medium text-slate-800">
+                            <input
+                              type="checkbox"
+                              checked={settingsForm.allowMicrosoftLogin}
+                              onChange={(event) =>
+                                setSettingsForm((current) => ({
+                                  ...current,
+                                  allowMicrosoftLogin: event.target.checked
+                                }))
+                              }
+                              className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                            />
+                            Microsoft
+                          </label>
+                        </div>
                         <div className="grid gap-4 md:grid-cols-2">
                           <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                             App role
@@ -903,10 +986,18 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                                 }))
                               }
                               className="control-input"
-                              placeholder="Leave blank to keep current password"
+                              placeholder={
+                                settingsForm.allowPasswordLogin
+                                  ? 'Leave blank to keep current password'
+                                  : 'Password not required unless Email and Password is enabled'
+                              }
+                              disabled={!settingsForm.allowPasswordLogin}
                             />
                           </label>
                         </div>
+                        <p className="text-sm leading-7 text-[color:var(--text-muted)]">
+                          Email and Password creates login immediately. Google and Microsoft approve those providers for this employee email, and the employee will claim access on first sign-in with the matching account.
+                        </p>
                       </div>
                     ) : null}
 
@@ -921,6 +1012,15 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                                 ? settingsForm.loginEmail || employee.email
                                 : null,
                               loginRole: settingsForm.loginRole,
+                              allowPasswordLogin: settingsForm.loginAccessEnabled
+                                ? settingsForm.allowPasswordLogin
+                                : false,
+                              allowGoogleLogin: settingsForm.loginAccessEnabled
+                                ? settingsForm.allowGoogleLogin
+                                : false,
+                              allowMicrosoftLogin: settingsForm.loginAccessEnabled
+                                ? settingsForm.allowMicrosoftLogin
+                                : false,
                               loginPassword: settingsForm.loginPassword || undefined,
                               timezone: settingsForm.timezone || null
                             },

@@ -378,6 +378,10 @@ export const createEmployee = async (
           ctx
         );
 
+        if (!membership) {
+          return provisionalEmployee;
+        }
+
         return prisma.employee.update({
           where: {
             id: provisionalEmployee.id
@@ -482,7 +486,7 @@ export const updateEmployee = async (
           ctx
     );
 
-    nextMembershipId = membership.id;
+    nextMembershipId = membership?.id ?? existingEmployee.membershipId;
   } else if (existingEmployee.membershipId) {
     await disableMembership(existingEmployee.membershipId, parsedInput.tenantId, ctx);
   }

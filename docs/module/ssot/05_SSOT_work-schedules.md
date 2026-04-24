@@ -138,6 +138,11 @@ Live HTTP surfaces:
 - tenant default schedule assignment must exist before employee attendance marking is enabled
 - employee-level shift changes may be managed by tenant admins and direct reporting managers only
 - department, office, and tenant assignments remain tenant-admin controlled in the first pass
+- work-schedule resolution must not expose arbitrary coworker schedules to normal employee sessions
+- employee sessions may resolve:
+  - their own schedule
+  - a direct report schedule when manager capability applies
+- tenant admins may resolve any employee schedule inside their tenant
 
 ## 6. Failure Cases
 - duplicate schedule name in tenant -> conflict
@@ -147,6 +152,7 @@ Live HTTP surfaces:
 - missing tenant default schedule for attendance resolution -> validation error
 - cross-tenant schedule lookup -> not found
 - unauthorized management attempt -> forbidden
+- employee attempt to resolve a non-self, non-direct-report schedule -> forbidden
 
 ## 7. Audit Requirements
 Audit events required for:

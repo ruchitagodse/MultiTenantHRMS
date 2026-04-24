@@ -5,6 +5,7 @@ import {
   getManagerTeamAttendanceSummary,
   getTodayAttendance
 } from '@/modules/attendance';
+import { getEmployeePendingLeaveCount } from '@/modules/leave';
 import { resolveWorkScheduleForEmployee } from '@/modules/work-schedules';
 
 export type EssPortalContext = {
@@ -93,9 +94,10 @@ export const getEssDashboardData = async (
   session: TenantScopedSession
 ): Promise<EssDashboardData> => {
   const employee = await getEssPortalContext(session);
-  const [schedule, attendance, team] = await Promise.all([
+  const [schedule, attendance, pendingRequests, team] = await Promise.all([
     resolveWorkScheduleForEmployee(employee.employeeId, new Date(), session).catch(() => null),
     getTodayAttendance(session),
+    getEmployeePendingLeaveCount(session.tenantId, session.membershipId),
     employee.isManager ? getManagerTeamAttendanceSummary(session) : Promise.resolve(null)
   ]);
 
@@ -104,8 +106,11 @@ export const getEssDashboardData = async (
     schedule,
     attendance,
     leave: {
-      pendingRequests: 0,
-      label: 'Leave workflows will be connected after attendance entry is live.'
+      pendingRequests,
+      label:
+        pendingRequests > 0
+          ? 'Pending leave requests are waiting for review.'
+          : 'No pending leave requests right now.'
     },
     team
   };

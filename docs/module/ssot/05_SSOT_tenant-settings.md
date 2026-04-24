@@ -19,6 +19,7 @@ It does not own:
 - department records
 - job title catalogs
 - work schedule templates
+- leave policy settings
 - notification preferences
 - subscription visibility or billing history
 - employee records

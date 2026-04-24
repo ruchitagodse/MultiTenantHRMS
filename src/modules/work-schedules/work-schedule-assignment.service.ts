@@ -153,6 +153,38 @@ const getActorEmployee = async (tenantId: string, userId: string) =>
     }
   });
 
+const ensureScheduleResolutionAuthority = async (
+  employee: {
+    id: string;
+    tenantId: string;
+    managerEmployeeId: string | null;
+  },
+  ctx: WorkScheduleContext
+) => {
+  ensureTenantScope(employee.tenantId, ctx);
+
+  if (ctx.scope === 'platform' || ctx.role === 'tenant_admin') {
+    return;
+  }
+
+  if (ctx.role !== 'employee') {
+    throw new ForbiddenError('Only tenant admins or employee ESS sessions can resolve work schedules');
+  }
+
+  const actorEmployee = await getActorEmployee(employee.tenantId, ctx.userId);
+  if (!actorEmployee) {
+    throw new ForbiddenError('Employee context required for work-schedule resolution');
+  }
+
+  if (actorEmployee.id === employee.id) {
+    return;
+  }
+
+  if (employee.managerEmployeeId !== actorEmployee.id) {
+    throw new ForbiddenError('Employees can only resolve their own schedule or a direct report schedule');
+  }
+};
+
 const ensureAssignmentAuthority = async (
   tenantId: string,
   assigneeType: z.infer<typeof assigneeTypeSchema>,
@@ -553,7 +585,8 @@ export const resolveWorkScheduleForEmployee = async (
       id: true,
       tenantId: true,
       departmentId: true,
-      office: true
+      office: true,
+      managerEmployeeId: true
     }
   });
 
@@ -561,7 +594,7 @@ export const resolveWorkScheduleForEmployee = async (
     throw new NotFoundError('Employee', employeeId);
   }
 
-  ensureTenantScope(employee.tenantId, ctx);
+  await ensureScheduleResolutionAuthority(employee, ctx);
 
   const targetDate = typeof targetDateInput === 'string' ? parseDate(targetDateInput) : targetDateInput;
   const office = employee.office

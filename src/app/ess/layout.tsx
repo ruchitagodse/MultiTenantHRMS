@@ -3,6 +3,7 @@ import { EssShell } from '@/components/ess/ess-shell';
 import { assertTenantSession } from '@/modules/auth-session';
 import { getCurrentServerSession } from '@/modules/auth-session/request';
 import { getEssPortalContext } from '@/modules/ess-portal';
+import { NotFoundError } from '@/shared/errors';
 
 type EssLayoutProps = {
   children: React.ReactNode;
@@ -10,18 +11,28 @@ type EssLayoutProps = {
 
 export default async function EssLayout({ children }: EssLayoutProps) {
   const session = await getCurrentServerSession();
+  let tenantSession;
+
+  try {
+    tenantSession = assertTenantSession(session);
+  } catch {
+    redirect('/');
+  }
+
+  if (tenantSession.role !== 'employee') {
+    redirect('/app');
+  }
+
   let portalContext;
 
   try {
-    const tenantSession = assertTenantSession(session);
-
-    if (tenantSession.role !== 'employee') {
-      redirect('/app');
+    portalContext = await getEssPortalContext(tenantSession);
+  } catch (error) {
+    if (error instanceof NotFoundError) {
+      redirect('/?tenantError=Employee%20access%20requires%20a%20linked%20HR%20employee%20record');
     }
 
-    portalContext = await getEssPortalContext(tenantSession);
-  } catch {
-    redirect('/');
+    throw error;
   }
 
   return (

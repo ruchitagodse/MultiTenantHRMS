@@ -94,6 +94,11 @@ Implemented routes:
 - `GET/PUT /api/tenant/settings`
 - `GET /api/tenant/settings/branding`
 - `POST /api/tenant/settings/onboarding-complete`
+- `GET /api/tenant/leave-settings`
+- `PUT /api/tenant/leave-settings/policy`
+- `GET /api/tenant/leave-settings/types`
+- `POST /api/tenant/leave-settings/types`
+- `PATCH /api/tenant/leave-settings/types/[typeId]`
 
 ## 6. Platform Admin Test Flow
 
@@ -224,6 +229,33 @@ Watch these tables during testing:
 - `memberships`
 - `tenant_onboarding_invites`
 - `tenant_settings`
+
+## 9A. Access And ESS Regression Checks
+
+After tenant users and employees exist, verify these cases:
+- a tenant admin without an HR employee link appears in `/app/users` but cannot be switched to `employee` from the UI
+- an employee created with login access can sign in and reach `/ess`
+- employee quick create and employee detail both offer these login-method checkboxes:
+  - Email and Password
+  - Google
+  - Microsoft
+- enabling `Email and Password` requires a temporary password and creates login immediately
+- enabling `Google` or `Microsoft` without password should still save successfully, and the employee should be able to claim access on the first matching provider sign-in
+- Google or Microsoft sign-in for an email that is not approved in tenant employee records must still be rejected
+- an employee membership without a linked HR employee record does not loop endlessly; the tenant login page shows a stable recovery error instead
+- a normal employee cannot resolve another unrelated employee's schedule through `GET /api/tenant/work-schedules/resolve`
+- a reporting manager can still access direct-report attendance views and direct-report schedule-dependent flows
+
+## 9B. Leave Settings Checks
+
+After tenant settings pages are available, verify these cases:
+- `/app/settings/leave` opens inside the standard settings workspace and highlights the Leave nav entry
+- leave policy loads effective defaults even before any custom policy is saved
+- tenant admin can save accrual, probation, LOP, sandwich, and approval settings
+- invalid approval combinations are rejected with a clear validation message
+- tenant admin can create a leave type and later archive it
+- duplicate leave type names or codes are rejected inside the same tenant
+- seed suggestions appear when no leave types exist yet and disappear after the first leave type is created
 
 ## 10. Shut Down Infrastructure
 

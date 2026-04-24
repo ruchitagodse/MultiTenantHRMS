@@ -16,7 +16,8 @@ import { prisma } from '@/shared/db/prisma';
 import {
   ConflictError,
   ForbiddenError,
-  NotFoundError
+  NotFoundError,
+  ValidationError
 } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
 
@@ -94,6 +95,9 @@ const createEmployeeSchema = z.object({
   loginAccessEnabled: z.boolean().default(false),
   loginEmail: z.string().email().optional().nullable(),
   loginRole: membershipRoleSchema.optional(),
+  allowPasswordLogin: z.boolean().optional(),
+  allowGoogleLogin: z.boolean().optional(),
+  allowMicrosoftLogin: z.boolean().optional(),
   loginPassword: z
     .string()
     .min(8, 'Temporary password must be at least 8 characters')
@@ -160,6 +164,9 @@ const updateEmployeeSchema = z.object({
   loginAccessEnabled: z.boolean().optional(),
   loginEmail: z.string().email().optional().nullable(),
   loginRole: membershipRoleSchema.optional(),
+  allowPasswordLogin: z.boolean().optional(),
+  allowGoogleLogin: z.boolean().optional(),
+  allowMicrosoftLogin: z.boolean().optional(),
   loginPassword: z
     .string()
     .min(8, 'Temporary password must be at least 8 characters')
@@ -242,18 +249,83 @@ const toSentenceCase = (value: string) =>
 
 const formatDate = (value: Date | null) => (value ? value.toISOString() : null);
 
-const resolveAccountState = (
+const resolveAllowedLoginMethods = ({
+  loginAccessEnabled,
+  allowPasswordLogin,
+  allowGoogleLogin,
+  allowMicrosoftLogin
+}: {
+  loginAccessEnabled: boolean;
+  allowPasswordLogin?: boolean;
+  allowGoogleLogin?: boolean;
+  allowMicrosoftLogin?: boolean;
+}) => {
+  if (!loginAccessEnabled) {
+    return {
+      allowPasswordLogin: false,
+      allowGoogleLogin: false,
+      allowMicrosoftLogin: false
+    };
+  }
+
+  const resolved = {
+    allowPasswordLogin: allowPasswordLogin ?? false,
+    allowGoogleLogin: allowGoogleLogin ?? false,
+    allowMicrosoftLogin: allowMicrosoftLogin ?? false
+  };
+
+  if (
+    !resolved.allowPasswordLogin &&
+    !resolved.allowGoogleLogin &&
+    !resolved.allowMicrosoftLogin
+  ) {
+    throw new ValidationError(
+      'Select at least one login method when access is enabled'
+    );
+  }
+
+  return resolved;
+};
+
+const hasAnyAllowedLoginMethod = (employee: {
+  allowPasswordLogin: boolean;
+  allowGoogleLogin: boolean;
+  allowMicrosoftLogin: boolean;
+}) =>
+  employee.allowPasswordLogin ||
+  employee.allowGoogleLogin ||
+  employee.allowMicrosoftLogin;
+
+const resolveAccountState = ({
+  membership,
+  allowPasswordLogin,
+  allowGoogleLogin,
+  allowMicrosoftLogin
+}: {
   membership:
     | {
         status: MembershipStatus;
       }
-    | null
-) => {
-  if (!membership) {
+    | null;
+  allowPasswordLogin: boolean;
+  allowGoogleLogin: boolean;
+  allowMicrosoftLogin: boolean;
+}) => {
+  if (
+    !membership &&
+    !allowPasswordLogin &&
+    !allowGoogleLogin &&
+    !allowMicrosoftLogin
+  ) {
     return 'need_invitation' as const;
   }
 
-  if (membership.status === 'disabled') {
+  if (
+    membership?.status === 'disabled' &&
+    !allowPasswordLogin &&
+    !allowGoogleLogin &&
+    !allowMicrosoftLogin
+  ) {
     return 'disabled' as const;
   }
 
@@ -262,10 +334,10 @@ const resolveAccountState = (
 
 const formatAccountStateLabel = (value: z.infer<typeof accountStateSchema>) =>
   value === 'need_invitation'
-    ? 'Need Invitation'
+    ? 'No Login Access'
     : value === 'activated'
-      ? 'Activated'
-      : 'Disabled';
+      ? 'Access Granted'
+      : 'Access Disabled';
 
 const formatEmployeeStatusLabel = (
   value: z.infer<typeof employeeStatusSchema> | EmployeeProfileStatus
@@ -321,7 +393,12 @@ type EmployeeRecord = Prisma.EmployeeGetPayload<{
 }>;
 
 const formatEmployeeSummary = (employee: NonNullable<EmployeeRecord>) => {
-  const accountState = resolveAccountState(employee.membership);
+  const accountState = resolveAccountState({
+    membership: employee.membership,
+    allowPasswordLogin: employee.allowPasswordLogin,
+    allowGoogleLogin: employee.allowGoogleLogin,
+    allowMicrosoftLogin: employee.allowMicrosoftLogin
+  });
 
   return {
     id: employee.id,
@@ -347,6 +424,10 @@ const formatEmployeeSummary = (employee: NonNullable<EmployeeRecord>) => {
     employeeStatusLabel: formatEmployeeStatusLabel(employee.employeeStatus),
     accountState,
     accountStateLabel: formatAccountStateLabel(accountState),
+    accessRole: employee.accessRole ?? 'employee',
+    allowPasswordLogin: employee.allowPasswordLogin,
+    allowGoogleLogin: employee.allowGoogleLogin,
+    allowMicrosoftLogin: employee.allowMicrosoftLogin,
     joinDate: formatDate(employee.joinDate),
     department: employee.department
       ? {
@@ -425,12 +506,17 @@ const formatEmployeeDetail = async (
       ]
     },
     settings: {
-      loginAccessEnabled: Boolean(employee.membership),
+      loginAccessEnabled: hasAnyAllowedLoginMethod(employee),
       accountState: summary.accountState,
       accountStateLabel: summary.accountStateLabel,
       loginEmail: employee.membership?.user.email ?? null,
-      loginRole: employee.membership?.role ?? null,
-      loginRoleLabel: formatMembershipRoleLabel(employee.membership?.role ?? null),
+      loginRole: employee.accessRole ?? employee.membership?.role ?? null,
+      loginRoleLabel: formatMembershipRoleLabel(
+        employee.accessRole ?? employee.membership?.role ?? null
+      ),
+      allowPasswordLogin: employee.allowPasswordLogin,
+      allowGoogleLogin: employee.allowGoogleLogin,
+      allowMicrosoftLogin: employee.allowMicrosoftLogin,
       timezone: employee.timezone
     },
     resolvedWorkSchedule
@@ -839,6 +925,12 @@ export const createEmployee = async (
     firstName: normalizedFirstName,
     lastName: normalizedLastName
   });
+  const allowedLoginMethods = resolveAllowedLoginMethods({
+    loginAccessEnabled: parsedInput.loginAccessEnabled,
+    allowPasswordLogin: parsedInput.allowPasswordLogin,
+    allowGoogleLogin: parsedInput.allowGoogleLogin,
+    allowMicrosoftLogin: parsedInput.allowMicrosoftLogin
+  });
 
   const department = await resolveDepartment(
     parsedInput.departmentId,
@@ -847,6 +939,12 @@ export const createEmployee = async (
   const office = await resolveOffice(parsedInput.office, parsedInput.tenantId);
   const jobTitle = await resolveJobTitle(parsedInput.designation, parsedInput.tenantId);
   const manager = await resolveManager(parsedInput.managerEmployeeId, parsedInput.tenantId);
+
+  if (allowedLoginMethods.allowPasswordLogin && !parsedInput.loginPassword) {
+    throw new ValidationError(
+      'Temporary password is required when password login is enabled'
+    );
+  }
 
   await assertEmployeeUniqueness({
     tenantId: parsedInput.tenantId,
@@ -858,6 +956,12 @@ export const createEmployee = async (
     data: {
       tenantId: parsedInput.tenantId,
       departmentId: department?.id ?? null,
+      accessRole: parsedInput.loginAccessEnabled
+        ? parsedInput.loginRole ?? 'employee'
+        : null,
+      allowPasswordLogin: allowedLoginMethods.allowPasswordLogin,
+      allowGoogleLogin: allowedLoginMethods.allowGoogleLogin,
+      allowMicrosoftLogin: allowedLoginMethods.allowMicrosoftLogin,
       employeeCode: normalizedEmployeeCode,
       firstName: normalizedFirstName,
       lastName: normalizedLastName,
@@ -889,10 +993,16 @@ export const createEmployee = async (
             email: loginEmail,
             displayName,
             role: parsedInput.loginRole ?? 'employee',
+            employeeId: provisionalEmployee.id,
+            allowPasswordLogin: allowedLoginMethods.allowPasswordLogin,
             password: parsedInput.loginPassword
           },
           ctx
         );
+
+        if (!membership) {
+          return provisionalEmployee;
+        }
 
         return prisma.employee.update({
           where: {
@@ -979,6 +1089,17 @@ export const updateEmployee = async (
     parsedInput.joinDate === undefined
       ? existingEmployee.joinDate
       : toNullableDate(parsedInput.joinDate);
+  const loginAccessEnabled =
+    parsedInput.loginAccessEnabled ?? hasAnyAllowedLoginMethod(existingEmployee);
+  const allowedLoginMethods = resolveAllowedLoginMethods({
+    loginAccessEnabled,
+    allowPasswordLogin:
+      parsedInput.allowPasswordLogin ?? existingEmployee.allowPasswordLogin,
+    allowGoogleLogin:
+      parsedInput.allowGoogleLogin ?? existingEmployee.allowGoogleLogin,
+    allowMicrosoftLogin:
+      parsedInput.allowMicrosoftLogin ?? existingEmployee.allowMicrosoftLogin
+  });
   const displayName = buildDisplayName({
     firstName: nextFirstName,
     lastName: nextLastName
@@ -998,9 +1119,27 @@ export const updateEmployee = async (
 
   let nextMembershipId = existingEmployee.membershipId;
   const loginEmail = normalizeEmail(parsedInput.loginEmail ?? nextEmail);
-  const loginAccessEnabled =
-    parsedInput.loginAccessEnabled ??
-    Boolean(existingEmployee.membershipId);
+  const nextAccessRole =
+    loginAccessEnabled
+      ? (() => {
+          const resolvedRole =
+            parsedInput.loginRole ??
+            existingEmployee.accessRole ??
+            existingEmployee.membership?.role;
+
+          return resolvedRole === 'tenant_admin' ? 'tenant_admin' : 'employee';
+        })()
+      : null;
+
+  if (
+    allowedLoginMethods.allowPasswordLogin &&
+    !existingEmployee.allowPasswordLogin &&
+    !parsedInput.loginPassword
+  ) {
+    throw new ValidationError(
+      'Temporary password is required when password login is enabled'
+    );
+  }
 
   if (loginAccessEnabled) {
     const membership = await provisionTenantAccess(
@@ -1008,17 +1147,15 @@ export const updateEmployee = async (
         tenantId: parsedInput.tenantId,
         email: loginEmail,
         displayName,
-        role:
-          parsedInput.loginRole ??
-          (existingEmployee.membership?.role === 'tenant_admin'
-            ? 'tenant_admin'
-            : 'employee'),
+        role: nextAccessRole ?? 'employee',
+        employeeId: existingEmployee.id,
+        allowPasswordLogin: allowedLoginMethods.allowPasswordLogin,
         password: parsedInput.loginPassword
       },
       ctx
     );
 
-    nextMembershipId = membership.id;
+    nextMembershipId = membership?.id ?? existingEmployee.membershipId;
   } else if (existingEmployee.membershipId) {
     await disableMembership(existingEmployee.membershipId, parsedInput.tenantId, ctx);
     nextMembershipId = null;
@@ -1031,6 +1168,10 @@ export const updateEmployee = async (
     data: {
       membershipId: nextMembershipId,
       departmentId: department?.id ?? null,
+      accessRole: nextAccessRole,
+      allowPasswordLogin: allowedLoginMethods.allowPasswordLogin,
+      allowGoogleLogin: allowedLoginMethods.allowGoogleLogin,
+      allowMicrosoftLogin: allowedLoginMethods.allowMicrosoftLogin,
       employeeCode: nextEmployeeCode,
       firstName: nextFirstName,
       lastName: nextLastName,
@@ -1097,5 +1238,6 @@ export const employeeUtils = {
   normalizeValue,
   buildDisplayName,
   formatAccountStateLabel,
-  formatEmployeeStatusLabel
+  formatEmployeeStatusLabel,
+  resolveAllowedLoginMethods
 };

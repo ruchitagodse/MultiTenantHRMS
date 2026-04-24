@@ -71,7 +71,7 @@ export function EssDashboard({ data }: EssDashboardProps) {
                     Start from the daily essentials
                   </h2>
                   <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                    ESS is the employee-side workspace for attendance, leave, and self-service flow. Today’s dashboard now keeps the current attendance state, schedule timezone, and next action visible without mixing attendance into sign-in.
+                    ESS is the employee-side workspace for attendance, leave, and self-service flow. The current dashboard keeps the attendance state, schedule timezone, and next action visible without mixing attendance into sign-in.
                   </p>
                   <div className="mt-6 flex flex-wrap gap-3">
                     <Link href="/ess/attendance" className="btn-primary no-underline">
@@ -139,7 +139,7 @@ export function EssDashboard({ data }: EssDashboardProps) {
               <p>{attendance.label}</p>
               <p className="mt-3">
                 <span className="font-semibold text-slate-900">Today:</span>{' '}
-                {attendance.businessDateKey ?? 'Not resolved'} · {attendance.timezone}
+                {attendance.businessDateKey ?? 'Not resolved'} - {attendance.timezone}
               </p>
               <p className="mt-3">
                 <Link href="/ess/attendance" className="text-[color:var(--brand)] no-underline">

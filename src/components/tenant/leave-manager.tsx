@@ -1,0 +1,385 @@
+'use client';
+
+import { useEffect, useMemo, useState, useTransition } from 'react';
+import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+
+type LeaveRequest = {
+  id: string;
+  employeeId: string;
+  leaveType: string;
+  startDateKey: string;
+  endDateKey: string;
+  reason: string | null;
+  status: 'pending' | 'approved' | 'declined' | 'cancelled';
+  reviewReason: string | null;
+  employee: {
+    id: string;
+    displayName: string;
+    email: string;
+  } | null;
+};
+
+type FiltersState = {
+  search: string;
+  status: '' | LeaveRequest['status'];
+  leaveType: string;
+};
+
+const DEFAULT_FILTERS: FiltersState = {
+  search: '',
+  status: '',
+  leaveType: ''
+};
+
+const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const response = await fetch(input, {
+    ...init,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {})
+    }
+  });
+  const data = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    throw new Error(data?.error?.message ?? 'Request failed');
+  }
+
+  return data as T;
+};
+
+const getStatusClassName = (status: LeaveRequest['status']) =>
+  status === 'approved'
+    ? 'status-pill-success'
+    : status === 'declined'
+      ? 'status-pill-danger'
+      : status === 'cancelled'
+        ? 'status-pill-neutral'
+        : 'status-pill-warning';
+
+const toCsvValue = (value: string | null | undefined) =>
+  `"${(value ?? '').replaceAll('"', '""')}"`;
+
+export function LeaveManager() {
+  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
+  const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [filters, setFilters] = useState<FiltersState>(DEFAULT_FILTERS);
+  const [appliedFilters, setAppliedFilters] = useState<FiltersState>(DEFAULT_FILTERS);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const loadLeaveRequests = () => {
+    startTransition(async () => {
+      setError(null);
+      try {
+        const response = await requestJson<{ leaveRequests: LeaveRequest[] }>(
+          '/api/tenant/leave-requests'
+        );
+        setLeaveRequests(response.leaveRequests);
+      } catch (loadError) {
+        setError(loadError instanceof Error ? loadError.message : 'Unable to load leave requests');
+      }
+    });
+  };
+
+  useEffect(() => {
+    loadLeaveRequests();
+  }, []);
+
+  const stats = useMemo(() => {
+    const pendingCount = leaveRequests.filter((request) => request.status === 'pending').length;
+    const approvedCount = leaveRequests.filter((request) => request.status === 'approved').length;
+    const declinedCount = leaveRequests.filter((request) => request.status === 'declined').length;
+    const cancelledCount = leaveRequests.filter((request) => request.status === 'cancelled').length;
+
+    return {
+      pendingCount,
+      approvedCount,
+      declinedCount,
+      cancelledCount
+    };
+  }, [leaveRequests]);
+
+  const leaveTypeOptions = useMemo(
+    () =>
+      [...new Set(leaveRequests.map((request) => request.leaveType))]
+        .filter(Boolean)
+        .sort((left, right) => left.localeCompare(right)),
+    [leaveRequests]
+  );
+
+  const filteredRequests = useMemo(() => {
+    const search = appliedFilters.search.trim().toLowerCase();
+
+    return leaveRequests.filter((request) => {
+      const matchesSearch =
+        !search ||
+        request.employee?.displayName.toLowerCase().includes(search) ||
+        request.employee?.email.toLowerCase().includes(search) ||
+        request.leaveType.toLowerCase().includes(search) ||
+        request.startDateKey.includes(search) ||
+        request.endDateKey.includes(search);
+
+      const matchesStatus =
+        !appliedFilters.status || request.status === appliedFilters.status;
+      const matchesLeaveType =
+        !appliedFilters.leaveType || request.leaveType === appliedFilters.leaveType;
+
+      return matchesSearch && matchesStatus && matchesLeaveType;
+    });
+  }, [appliedFilters, leaveRequests]);
+
+  const reviewLeaveRequest = (requestId: string, action: 'approve' | 'decline') => {
+    setStatusMessage(null);
+    setError(null);
+
+    startTransition(async () => {
+      try {
+        await requestJson(`/api/tenant/leave-requests/${requestId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            action,
+            reviewReason: reviewNotes[requestId] || null
+          })
+        });
+
+        setStatusMessage(
+          action === 'approve' ? 'Leave request approved.' : 'Leave request declined.'
+        );
+        loadLeaveRequests();
+      } catch (reviewError) {
+        setError(reviewError instanceof Error ? reviewError.message : 'Unable to review request');
+      }
+    });
+  };
+
+  const downloadCsv = () => {
+    const rows = [
+      ['Employee', 'Email', 'Leave Type', 'Start Date', 'End Date', 'Status', 'Reason', 'Review Note'].join(','),
+      ...filteredRequests.map((request) =>
+        [
+          toCsvValue(request.employee?.displayName),
+          toCsvValue(request.employee?.email),
+          toCsvValue(request.leaveType),
+          toCsvValue(request.startDateKey),
+          toCsvValue(request.endDateKey),
+          toCsvValue(request.status),
+          toCsvValue(request.reason),
+          toCsvValue(request.reviewReason)
+        ].join(',')
+      )
+    ];
+
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'leave-requests.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 xl:grid-cols-3">
+        <StatCard
+          label="Pending"
+          value={stats.pendingCount}
+          hint="Requests waiting for tenant-admin review."
+          tone="warning"
+        />
+        <StatCard
+          label="Approved"
+          value={stats.approvedCount}
+          hint="Requests already approved."
+          tone="success"
+        />
+        <StatCard
+          label="Declined"
+          value={stats.declinedCount}
+          hint="Requests declined and kept in history."
+          tone="neutral"
+        />
+      </div>
+
+      {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
+      {error ? <p className="feedback-error">{error}</p> : null}
+
+      <SectionCard
+        label="Leave Queue"
+        title="Leave management"
+        description="Review, filter, and act on employee leave requests from one workspace."
+        actions={
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={downloadCsv} className="btn-secondary">
+              Export
+            </button>
+            <button type="button" onClick={loadLeaveRequests} className="btn-secondary">
+              Refresh
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-5">
+          <div className="filter-bar">
+            <input
+              value={filters.search}
+              onChange={(event) =>
+                setFilters((current) => ({ ...current, search: event.target.value }))
+              }
+              className="control-input"
+              placeholder="Search employee, email, leave type"
+            />
+            <select
+              value={filters.status}
+              onChange={(event) =>
+                setFilters((current) => ({
+                  ...current,
+                  status: event.target.value as FiltersState['status']
+                }))
+              }
+              className="control-input"
+            >
+              <option value="">All Status</option>
+              <option value="pending">Pending</option>
+              <option value="approved">Approved</option>
+              <option value="declined">Declined</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+            <select
+              value={filters.leaveType}
+              onChange={(event) =>
+                setFilters((current) => ({ ...current, leaveType: event.target.value }))
+              }
+              className="control-input"
+            >
+              <option value="">All Leave Types</option>
+              {leaveTypeOptions.map((leaveType) => (
+                <option key={leaveType} value={leaveType}>
+                  {leaveType}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setAppliedFilters(filters);
+                setStatusMessage(null);
+              }}
+              className="btn-primary"
+            >
+              Apply filters
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFilters(DEFAULT_FILTERS);
+                setAppliedFilters(DEFAULT_FILTERS);
+              }}
+              className="btn-secondary"
+            >
+              Reset
+            </button>
+          </div>
+
+          <div className="table-shell">
+            <div className="table-grid-header lg:grid-cols-[1.3fr_0.9fr_0.85fr_0.85fr_0.7fr_1.4fr]">
+              <span>Employee</span>
+              <span>Leave Type</span>
+              <span>Start Date</span>
+              <span>End Date</span>
+              <span>Status</span>
+              <span>Action</span>
+            </div>
+
+            {filteredRequests.length === 0 ? (
+              <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
+                No leave requests match the current filters.
+              </div>
+            ) : (
+              filteredRequests.map((request) => (
+                <div
+                  key={request.id}
+                  className="table-grid-row items-start lg:grid-cols-[1.3fr_0.9fr_0.85fr_0.85fr_0.7fr_1.4fr]"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900">
+                      {request.employee?.displayName ?? 'Employee'}
+                    </p>
+                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                      {request.employee?.email ?? 'No email'}
+                    </p>
+                    {request.reason ? (
+                      <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                        Reason: {request.reason}
+                      </p>
+                    ) : null}
+                    {request.reviewReason ? (
+                      <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                        Review note: {request.reviewReason}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <p className="text-sm text-slate-700">{request.leaveType}</p>
+                  <p className="text-sm text-slate-700">{request.startDateKey}</p>
+                  <p className="text-sm text-slate-700">{request.endDateKey}</p>
+                  <div>
+                    <span className={getStatusClassName(request.status)}>{request.status}</span>
+                  </div>
+
+                  {request.status === 'pending' ? (
+                    <div className="w-full max-w-md space-y-3">
+                      <input
+                        value={reviewNotes[request.id] ?? ''}
+                        onChange={(event) =>
+                          setReviewNotes((current) => ({
+                            ...current,
+                            [request.id]: event.target.value
+                          }))
+                        }
+                        className="control-input"
+                        placeholder="Optional review note"
+                      />
+                      <div className="flex flex-wrap gap-3">
+                        <button
+                          type="button"
+                          onClick={() => reviewLeaveRequest(request.id, 'approve')}
+                          disabled={pending}
+                          className="btn-primary"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => reviewLeaveRequest(request.id, 'decline')}
+                          disabled={pending}
+                          className="btn-accent"
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-[color:var(--text-muted)]">
+                      {request.status === 'cancelled'
+                        ? 'Cancelled by employee'
+                        : request.reviewReason
+                          ? 'Reviewed with note'
+                          : 'No further action'}
+                    </p>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </SectionCard>
+    </div>
+  );
+}

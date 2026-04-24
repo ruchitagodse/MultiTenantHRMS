@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   signInWithGoogleProvider,
   signInWithMicrosoftProvider,
@@ -59,6 +59,7 @@ const apiRequest = async <T,>(
 
 export function HomePortal() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [sessionState, setSessionState] = useState<SessionResponse | null>(null);
   const [hostLabel, setHostLabel] = useState('localhost:3000');
   const [platformEmail, setPlatformEmail] = useState('admin@karuyaki.com');
@@ -71,6 +72,15 @@ export function HomePortal() {
   const [tenantPending, startTenantTransition] = useTransition();
   const [sessionPending, startSessionTransition] = useTransition();
   const [sessionResolved, setSessionResolved] = useState(false);
+
+  const tenantErrorFromQuery = searchParams.get('tenantError');
+
+  const resolveWorkspacePath = (session: NonNullable<SessionResponse['session']>) =>
+    session.scope === 'platform'
+      ? '/platform'
+      : session.role === 'tenant_admin'
+        ? '/app'
+        : '/ess';
 
   const refreshSession = () => {
     startSessionTransition(async () => {
@@ -97,18 +107,12 @@ export function HomePortal() {
   }, []);
 
   useEffect(() => {
-    if (!sessionResolved || !sessionState?.session) {
+    if (!sessionResolved || !sessionState?.session || tenantErrorFromQuery) {
       return;
     }
 
-    router.replace(
-      sessionState.session.scope === 'platform'
-        ? '/platform'
-        : sessionState.session.role === 'tenant_admin'
-          ? '/app'
-          : '/ess'
-    );
-  }, [router, sessionResolved, sessionState]);
+    router.replace(resolveWorkspacePath(sessionState.session));
+  }, [router, sessionResolved, sessionState, tenantErrorFromQuery]);
 
   const isPlatformHost =
     hostLabel === 'localhost:3000' ||
@@ -131,7 +135,6 @@ export function HomePortal() {
           body: JSON.stringify({ idToken })
         });
         refreshSession();
-        router.push('/platform');
       } catch (error) {
         setPlatformError(error instanceof Error ? error.message : 'Platform login failed');
       }
@@ -152,7 +155,6 @@ export function HomePortal() {
           body: JSON.stringify({ idToken })
         });
         refreshSession();
-        router.push('/ess');
       } catch (error) {
         setTenantError(error instanceof Error ? error.message : 'Tenant login failed');
       }
@@ -170,7 +172,6 @@ export function HomePortal() {
           body: JSON.stringify({ idToken })
         });
         refreshSession();
-        router.push('/ess');
       } catch (error) {
         setTenantError(error instanceof Error ? error.message : 'Tenant login failed');
       }
@@ -367,7 +368,9 @@ export function HomePortal() {
                   >
                     {tenantPending ? 'Signing in...' : 'Sign in with Microsoft'}
                   </button>
-                  {tenantError ? <p className="feedback-error">{tenantError}</p> : null}
+                  {tenantError ?? tenantErrorFromQuery ? (
+                    <p className="feedback-error">{tenantError ?? tenantErrorFromQuery}</p>
+                  ) : null}
                 </div>
               )}
 
@@ -379,11 +382,7 @@ export function HomePortal() {
                   <div className="flex flex-wrap gap-3">
                     <Link
                       href={
-                        sessionState.session.scope === 'platform'
-                          ? '/platform'
-                          : sessionState.session.role === 'tenant_admin'
-                            ? '/app'
-                            : '/ess'
+                        resolveWorkspacePath(sessionState.session)
                       }
                       className="btn-primary !rounded-full !px-5 !py-2 no-underline"
                     >

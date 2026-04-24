@@ -60,6 +60,116 @@ const findOrCreateUserFromIdentity = async (identity: VerifiedIdentity) =>
     }
   });
 
+const isProviderAllowedForEmployee = (
+  employee: {
+    allowPasswordLogin: boolean;
+    allowGoogleLogin: boolean;
+    allowMicrosoftLogin: boolean;
+  },
+  provider: IdentityProvider
+) => {
+  if (provider === 'password') {
+    return employee.allowPasswordLogin;
+  }
+
+  if (provider === 'google.com') {
+    return employee.allowGoogleLogin;
+  }
+
+  if (provider === 'microsoft.com') {
+    return employee.allowMicrosoftLogin;
+  }
+
+  return false;
+};
+
+const findEmployeeAccessByEmail = async (tenantId: string, email: string) =>
+  prisma.employee.findFirst({
+    where: {
+      tenantId,
+      email: {
+        equals: email,
+        mode: 'insensitive'
+      }
+    },
+    select: {
+      id: true,
+      membershipId: true,
+      accessRole: true,
+      employmentStatus: true,
+      allowPasswordLogin: true,
+      allowGoogleLogin: true,
+      allowMicrosoftLogin: true
+    }
+  });
+
+const activateApprovedEmployeeMembership = async ({
+  tenantId,
+  userId,
+  employeeId,
+  currentMembershipId,
+  accessRole
+}: {
+  tenantId: string;
+  userId: string;
+  employeeId: string;
+  currentMembershipId: string | null;
+  accessRole: 'tenant_admin' | 'employee';
+}) => {
+  if (currentMembershipId) {
+    const existingMembership = await prisma.membership.findUnique({
+      where: {
+        id: currentMembershipId
+      },
+      select: {
+        userId: true
+      }
+    });
+
+    if (existingMembership && existingMembership.userId !== userId) {
+      throw new ForbiddenError('Employee access is already linked to another login');
+    }
+  }
+
+  const membership = await prisma.membership.upsert({
+    where: {
+      tenantId_userId: {
+        tenantId,
+        userId
+      }
+    },
+    update: {
+      role: accessRole,
+      status: 'active'
+    },
+    create: {
+      tenantId,
+      userId,
+      role: accessRole,
+      status: 'active'
+    },
+    include: {
+      tenant: {
+        include: {
+          settings: true,
+          onboardingInvite: true
+        }
+      }
+    }
+  });
+
+  await prisma.employee.update({
+    where: {
+      id: employeeId
+    },
+    data: {
+      membershipId: membership.id
+    }
+  });
+
+  return membership;
+};
+
 export const verifyFirebaseIdToken = async (
   idToken: string
 ): Promise<VerifiedIdentity> => {
@@ -124,6 +234,7 @@ const createTenantSession = async (
 ): Promise<AppSession> => {
   const user = await findOrCreateUserFromIdentity(identity);
   let claimedAtOverride: Date | null = null;
+  let approvedEmployee = await findEmployeeAccessByEmail(tenantId, identity.email);
   let membership = await prisma.membership.findUnique({
     where: {
       tenantId_userId: {
@@ -203,6 +314,44 @@ const createTenantSession = async (
         claimedAtOverride = invite.claimedAt ?? new Date();
       }
     }
+
+    if (
+      !membership &&
+      tenant.status !== 'draft' &&
+      approvedEmployee &&
+      approvedEmployee.employmentStatus !== 'terminated' &&
+      isProviderAllowedForEmployee(approvedEmployee, identity.provider)
+    ) {
+      membership = await activateApprovedEmployeeMembership({
+        tenantId,
+        userId: user.id,
+        employeeId: approvedEmployee.id,
+        currentMembershipId: approvedEmployee.membershipId,
+        accessRole:
+          approvedEmployee.accessRole === 'tenant_admin'
+            ? 'tenant_admin'
+            : 'employee'
+      });
+    }
+  }
+
+  if (
+    membership &&
+    membership.status !== 'active' &&
+    approvedEmployee &&
+    approvedEmployee.employmentStatus !== 'terminated' &&
+    isProviderAllowedForEmployee(approvedEmployee, identity.provider)
+  ) {
+    membership = await activateApprovedEmployeeMembership({
+      tenantId,
+      userId: user.id,
+      employeeId: approvedEmployee.id,
+      currentMembershipId: approvedEmployee.membershipId,
+      accessRole:
+        approvedEmployee.accessRole === 'tenant_admin'
+          ? 'tenant_admin'
+          : 'employee'
+    });
   }
 
   if (!membership) {
@@ -218,6 +367,32 @@ const createTenantSession = async (
   }
 
   assertTenantScopeAllowed(membership.role);
+
+  approvedEmployee =
+    approvedEmployee ??
+    (await prisma.employee.findFirst({
+      where: {
+        tenantId,
+        membershipId: membership.id
+      },
+      select: {
+        id: true,
+        membershipId: true,
+        accessRole: true,
+        employmentStatus: true,
+        allowPasswordLogin: true,
+        allowGoogleLogin: true,
+        allowMicrosoftLogin: true
+      }
+    }));
+
+  if (
+    approvedEmployee &&
+    approvedEmployee.employmentStatus !== 'terminated' &&
+    !isProviderAllowedForEmployee(approvedEmployee, identity.provider)
+  ) {
+    throw new ForbiddenError('This login method is not enabled for this employee');
+  }
 
   const onboardingCompleted =
     membership.tenant.settings?.onboardingCompleted ?? false;

@@ -97,6 +97,30 @@ enum EmployeeProfileStatus {
   on_leave
 }
 
+enum LeaveRequestStatus {
+  pending
+  approved
+  declined
+  cancelled
+}
+
+enum LeaveApprovalMode {
+  manager_only
+  hr_only
+  manager_then_hr
+  manager_and_hr_parallel
+}
+
+enum LeaveSandwichMode {
+  warning_only
+  count_as_leave
+}
+
+enum LeaveTypeStatus {
+  active
+  archived
+}
+
 model Tenant {
   id        String       @id @default(cuid())
   name      String
@@ -117,6 +141,9 @@ model Tenant {
   workScheduleAssignments WorkScheduleAssignment[]
   holidays    Holiday[]
   attendanceDays AttendanceDay[]
+  leaveRequests LeaveRequest[]
+  leavePolicySettings LeavePolicySettings?
+  leaveTypes LeaveType[]
 
   @@map("tenants")
 }
@@ -195,6 +222,7 @@ model Membership {
   tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   employee  Employee?
+  reviewedLeaveRequests LeaveRequest[] @relation("LeaveRequestReviewedByMembership")
 
   @@unique([tenantId, userId])
   @@index([tenantId])
@@ -219,6 +247,10 @@ model Employee {
   tenantId         String      @map("tenant_id")
   membershipId     String?     @unique @map("membership_id")
   departmentId     String?     @map("department_id")
+  accessRole       MembershipRole? @map("access_role")
+  allowPasswordLogin Boolean   @default(false) @map("allow_password_login")
+  allowGoogleLogin Boolean     @default(false) @map("allow_google_login")
+  allowMicrosoftLogin Boolean  @default(false) @map("allow_microsoft_login")
   firstName        String?     @map("first_name")
   lastName         String?     @map("last_name")
   employeeCode     String?     @map("employee_code")
@@ -243,6 +275,7 @@ model Employee {
   manager          Employee?   @relation("EmployeeManager", fields: [managerEmployeeId], references: [id], onDelete: SetNull)
   directReports    Employee[]  @relation("EmployeeManager")
   attendanceDays   AttendanceDay[]
+  leaveRequests    LeaveRequest[]
 
   @@index([tenantId])
   @@index([departmentId])
@@ -250,6 +283,87 @@ model Employee {
   @@unique([tenantId, email])
   @@unique([tenantId, employeeCode])
   @@map("employees")
+}
+
+model LeaveRequest {
+  id                     String             @id @default(cuid())
+  tenantId               String             @map("tenant_id")
+  employeeId             String             @map("employee_id")
+  leaveType              String             @map("leave_type")
+  startDate              DateTime           @map("start_date")
+  endDate                DateTime           @map("end_date")
+  reason                 String?            @map("reason")
+  status                 LeaveRequestStatus @default(pending)
+  reviewReason           String?            @map("review_reason")
+  reviewedByMembershipId String?            @map("reviewed_by_membership_id")
+  reviewedAt             DateTime?          @map("reviewed_at")
+  createdAt              DateTime           @default(now()) @map("created_at")
+  updatedAt              DateTime           @updatedAt @map("updated_at")
+
+  tenant               Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee             Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  reviewedByMembership Membership? @relation("LeaveRequestReviewedByMembership", fields: [reviewedByMembershipId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([employeeId])
+  @@index([tenantId, status])
+  @@index([reviewedByMembershipId])
+  @@map("leave_requests")
+}
+
+model LeavePolicySettings {
+  id                                String            @id @default(cuid())
+  tenantId                          String            @unique @map("tenant_id")
+  paidLeavesPerMonth                Decimal           @default(2) @map("paid_leaves_per_month") @db.Decimal(6, 2)
+  accrualEnabled                    Boolean           @default(true) @map("accrual_enabled")
+  accrualStartsAfterProbation       Boolean           @default(true) @map("accrual_starts_after_probation")
+  carryForwardEnabled               Boolean           @default(false) @map("carry_forward_enabled")
+  carryForwardLimit                 Decimal?          @map("carry_forward_limit") @db.Decimal(6, 2)
+  yearlyBalanceCap                  Decimal?          @map("yearly_balance_cap") @db.Decimal(6, 2)
+  probationLeaveAllowed             Boolean           @default(false) @map("probation_leave_allowed")
+  paidLeaveDuringProbation          Boolean           @default(false) @map("paid_leave_during_probation")
+  minimumServiceDaysBeforeLeave     Int               @default(0) @map("minimum_service_days_before_leave")
+  allowLossOfPay                    Boolean           @default(true) @map("allow_loss_of_pay")
+  warnWhenLopApplies                Boolean           @default(true) @map("warn_when_lop_applies")
+  blockRequestWhenBalanceZero       Boolean           @default(false) @map("block_request_when_balance_zero")
+  excludeWeekends                   Boolean           @default(true) @map("exclude_weekends")
+  excludeHolidays                   Boolean           @default(true) @map("exclude_holidays")
+  autoCalculateDays                 Boolean           @default(true) @map("auto_calculate_days")
+  sandwichRuleEnabled               Boolean           @default(true) @map("sandwich_rule_enabled")
+  sandwichAppliesToWeekends         Boolean           @default(true) @map("sandwich_applies_to_weekends")
+  sandwichAppliesToHolidays         Boolean           @default(false) @map("sandwich_applies_to_holidays")
+  sandwichAdvanceNoticeExemptionDays Int              @default(15) @map("sandwich_advance_notice_exemption_days")
+  sandwichMode                      LeaveSandwichMode @default(warning_only) @map("sandwich_mode")
+  approvalMode                      LeaveApprovalMode @default(manager_then_hr) @map("approval_mode")
+  finalApprovalAuthority            String            @default("hr") @map("final_approval_authority")
+  createdAt                         DateTime          @default(now()) @map("created_at")
+  updatedAt                         DateTime          @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("leave_policy_settings")
+}
+
+model LeaveType {
+  id                  String          @id @default(cuid())
+  tenantId            String          @map("tenant_id")
+  name                String
+  code                String
+  description         String?         @map("description")
+  status              LeaveTypeStatus @default(active)
+  isPaid              Boolean         @default(true) @map("is_paid")
+  countsTowardBalance Boolean         @default(true) @map("counts_toward_balance")
+  defaultColor        String?         @map("default_color")
+  createdAt           DateTime        @default(now()) @map("created_at")
+  updatedAt           DateTime        @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, name])
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("leave_types")
 }
 
 model Department {

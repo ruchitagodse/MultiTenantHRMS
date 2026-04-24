@@ -30,6 +30,7 @@ Rules:
 - one user may belong to multiple tenants over time if product later allows it
 - memberships are tenant-scoped
 - authorization for tenant features depends on membership, not only user identity
+- employee-role access must be linked to a real HR employee record in the same tenant
 
 ## 3. Data Ownership
 
@@ -90,6 +91,16 @@ Tenant admin UI surfaces implemented:
 - disabled memberships cannot authenticate into tenant-scoped workspaces
 - role changes must be audit logged
 - platform admin membership handling may be special-cased, but must still be explicit in implementation
+- `employee` role creation or role conversion requires a matching HR employee record before access is granted
+- `/app/users` may manage tenant admins directly, but employee access must stay linked to the HR employee record
+- employee access provisioning from the employee workflow must support these explicit admin-selected methods:
+  - `Email and Password`
+  - `Google`
+  - `Microsoft`
+  - or any combination of them
+- `Email and Password` creates or updates the Firebase user immediately
+- `Google` and `Microsoft` act as pre-approved provider methods that are claimed on first sign-in with the matching email
+- provider sign-in must not create tenant access unless the email is already approved in the tenant employee records
 
 ## 6. Failure Cases
 - duplicate active membership conflict where uniqueness rules apply
@@ -117,5 +128,9 @@ Identity and membership code must preserve the separation of `users`, `membershi
 - v1 implementation resolves user identity from Firebase Admin using the provided email before creating tenant access
 - new memberships are created or reactivated as `active`
 - self-disable is blocked for tenant admins to avoid accidental tenant lockout
-- `Users and access` acts as the secondary control surface; the primary v1 provisioning flow may originate from employee creation
+- `Users and access` acts as the secondary control surface; the primary v1 provisioning flow should originate from employee creation or employee edit
 - membership records should be visibly linkable back to employee records where present
+- UI actions that would convert a user into `employee` without an HR employee link should be hidden or disabled
+- `/app/users` remains the `existing_firebase` access path
+- employee create/edit now acts as the primary path for approving employee login methods
+- `/app/users` should explain that it grants access only to identities that already exist in Firebase Authentication

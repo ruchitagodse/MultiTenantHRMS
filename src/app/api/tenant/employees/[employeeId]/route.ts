@@ -38,6 +38,9 @@ type UpdateEmployeeBody = {
   loginAccessEnabled?: boolean;
   loginEmail?: string | null;
   loginRole?: 'tenant_admin' | 'employee';
+  allowPasswordLogin?: boolean;
+  allowGoogleLogin?: boolean;
+  allowMicrosoftLogin?: boolean;
   loginPassword?: string;
 };
 
@@ -101,6 +104,9 @@ export async function PATCH(
       body.loginAccessEnabled === undefined &&
       body.loginEmail === undefined &&
       body.loginRole === undefined &&
+      body.allowPasswordLogin === undefined &&
+      body.allowGoogleLogin === undefined &&
+      body.allowMicrosoftLogin === undefined &&
       body.loginPassword === undefined
         ? await changeEmploymentStatus(
             employeeId,
@@ -130,6 +136,9 @@ export async function PATCH(
               loginAccessEnabled: body.loginAccessEnabled,
               loginEmail: body.loginEmail,
               loginRole: body.loginRole,
+              allowPasswordLogin: body.allowPasswordLogin,
+              allowGoogleLogin: body.allowGoogleLogin,
+              allowMicrosoftLogin: body.allowMicrosoftLogin,
               loginPassword: body.loginPassword
             },
             session

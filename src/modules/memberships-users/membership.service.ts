@@ -34,6 +34,8 @@ const provisionTenantAccessSchema = z.object({
   email: z.string().email(),
   displayName: z.string().trim().min(2).max(120),
   role: z.enum(['tenant_admin', 'employee']),
+  employeeId: z.string().min(1).optional(),
+  allowPasswordLogin: z.boolean().default(false),
   password: z
     .string()
     .min(8, 'Temporary password must be at least 8 characters')
@@ -84,6 +86,9 @@ const ensureTenantAdmin = (ctx: MembershipContext) => {
 };
 
 const normalizeEmail = (value: string) => value.trim().toLowerCase();
+
+const employeeAccessLinkMessage =
+  'Employee access requires a linked HR employee record. Create the employee first or grant access from the employee workspace.';
 
 const logAuditEvent = (
   message: string,
@@ -223,6 +228,94 @@ const getOrCreateFirebaseIdentity = async ({
   }
 };
 
+const findUserByEmail = async (email: string) =>
+  prisma.user.findUnique({
+    where: {
+      email
+    }
+  });
+
+const resolveEmployeeForAccessRole = async ({
+  tenantId,
+  role,
+  email,
+  employeeId
+}: {
+  tenantId: string;
+  role: 'tenant_admin' | 'employee';
+  email: string;
+  employeeId?: string;
+}) => {
+  if (role !== 'employee') {
+    return null;
+  }
+
+  const employee = employeeId
+    ? await prisma.employee.findFirst({
+        where: {
+          id: employeeId,
+          tenantId
+        },
+        select: {
+          id: true,
+          membershipId: true,
+          employmentStatus: true
+        }
+      })
+    : await prisma.employee.findFirst({
+        where: {
+          tenantId,
+          email: {
+            equals: email,
+            mode: 'insensitive'
+          }
+        },
+        select: {
+          id: true,
+          membershipId: true,
+          employmentStatus: true
+        }
+      });
+
+  if (!employee) {
+    throw new ValidationError(employeeAccessLinkMessage);
+  }
+
+  if (employee.employmentStatus === 'terminated') {
+    throw new ConflictError('Terminated employees cannot be granted employee access');
+  }
+
+  return employee;
+};
+
+const linkEmployeeMembership = async ({
+  employee,
+  membershipId
+}: {
+  employee: {
+    id: string;
+    membershipId: string | null;
+  };
+  membershipId: string;
+}) => {
+  if (employee.membershipId && employee.membershipId !== membershipId) {
+    throw new ConflictError('Employee is already linked to another tenant login');
+  }
+
+  if (employee.membershipId === membershipId) {
+    return;
+  }
+
+  await prisma.employee.update({
+    where: {
+      id: employee.id
+    },
+    data: {
+      membershipId
+    }
+  });
+};
+
 export const getMembershipForUserInTenant = async (
   userId: string,
   tenantId: string
@@ -267,6 +360,11 @@ export const createMembership = async (
     ...input,
     email: normalizeEmail(input.email)
   });
+  const employee = await resolveEmployeeForAccessRole({
+    tenantId: parsedInput.tenantId,
+    role: parsedInput.role,
+    email: parsedInput.email
+  });
 
   const identity = await resolveFirebaseIdentityByEmail(parsedInput.email);
   const user = await findOrCreateUserFromIdentity(identity);
@@ -301,6 +399,13 @@ export const createMembership = async (
       employee: true
     }
   });
+
+  if (employee) {
+    await linkEmployeeMembership({
+      employee,
+      membershipId: membership.id
+    });
+  }
 
   logAuditEvent('Membership created', {
     actorUserId: ctx.userId,
@@ -339,6 +444,12 @@ export const updateMembershipRole = async (
     throw new ConflictError('Only active memberships can be reassigned');
   }
 
+  const employee = await resolveEmployeeForAccessRole({
+    tenantId: parsedInput.tenantId,
+    role: parsedInput.role,
+    email: membership.user.email
+  });
+
   const updatedMembership = await prisma.membership.update({
     where: {
       id: membership.id
@@ -351,6 +462,13 @@ export const updateMembershipRole = async (
       employee: true
     }
   });
+
+  if (employee) {
+    await linkEmployeeMembership({
+      employee,
+      membershipId: updatedMembership.id
+    });
+  }
 
   logAuditEvent('Membership role changed', {
     actorUserId: ctx.userId,
@@ -412,7 +530,8 @@ export const disableMembership = async (
 };
 
 export const membershipUserUtils = {
-  normalizeEmail
+  normalizeEmail,
+  employeeAccessLinkMessage
 };
 
 export const provisionTenantAccess = async (
@@ -426,12 +545,36 @@ export const provisionTenantAccess = async (
     ...input,
     email: normalizeEmail(input.email)
   });
-  const identity = await getOrCreateFirebaseIdentity({
+  const employee = await resolveEmployeeForAccessRole({
+    tenantId: parsedInput.tenantId,
+    role: parsedInput.role,
     email: parsedInput.email,
-    displayName: parsedInput.displayName.trim(),
-    password: parsedInput.password
+    employeeId: parsedInput.employeeId
   });
-  const user = await findOrCreateUserFromIdentity(identity);
+  const user = parsedInput.allowPasswordLogin
+    ? await findOrCreateUserFromIdentity(
+        await getOrCreateFirebaseIdentity({
+          email: parsedInput.email,
+          displayName: parsedInput.displayName.trim(),
+          password: parsedInput.password
+        })
+      )
+    : await findUserByEmail(parsedInput.email);
+
+  if (!user) {
+    return null;
+  }
+
+  if (!parsedInput.allowPasswordLogin && user.displayName !== parsedInput.displayName.trim()) {
+    await prisma.user.update({
+      where: {
+        id: user.id
+      },
+      data: {
+        displayName: parsedInput.displayName.trim()
+      }
+    });
+  }
 
   const membership = await prisma.membership.upsert({
     where: {
@@ -455,6 +598,13 @@ export const provisionTenantAccess = async (
       employee: true
     }
   });
+
+  if (employee) {
+    await linkEmployeeMembership({
+      employee,
+      membershipId: membership.id
+    });
+  }
 
   logAuditEvent('Tenant access provisioned', {
     actorUserId: ctx.userId,

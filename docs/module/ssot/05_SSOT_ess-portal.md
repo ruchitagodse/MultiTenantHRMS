@@ -60,7 +60,7 @@ Live UI surfaces:
 - manager-only ESS routes must reject employee users without direct reports
 
 ## 5. Failure Cases
-- tenant-scoped user without an employee record -> forbidden
+- tenant-scoped employee user without a linked employee record -> redirected back to tenant login with a recoverable error message
 - employee access to manager-only ESS route without direct reports -> forbidden
 - tenant admin access to `/ess` -> redirected to `/app`
 - unauthenticated ESS access -> redirected to `/`

@@ -52,8 +52,8 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
       </div>
 
       <SectionCard
-        title="Today’s team attendance"
-        description="Attendance state is resolved employee by employee using each direct report’s schedule timezone and active schedule source."
+        title="Today's team attendance"
+        description="Attendance state is resolved employee by employee using each direct report's schedule timezone and active schedule source."
       >
         <div className="table-shell">
           {data.reports.map((report) => (
@@ -61,10 +61,10 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-slate-900">{report.displayName}</p>
                 <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                  {report.designation ?? 'Designation not set'} · {report.office ?? 'Office not linked'}
+                  {report.designation ?? 'Designation not set'} - {report.office ?? 'Office not linked'}
                 </p>
                 <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                  {report.scheduleName} · {report.timezone}
+                  {report.scheduleName} - {report.timezone}
                 </p>
               </div>
               <div className="text-right text-sm text-[color:var(--text-muted)]">

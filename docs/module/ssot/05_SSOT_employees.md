@@ -122,17 +122,30 @@ Tenant admin UI surfaces implemented:
 - add employee uses a right-side quick-create drawer in v1
 - employee detail page is the full record view in v1
 - employee create is the primary flow for optional tenant login access provisioning in v1
+- employee create/edit must let tenant admins choose the allowed login methods explicitly:
+  - Email and Password
+  - Google
+  - Microsoft
+  - or any combination of these
 - office and job-title values in employee create/edit must come from active settings catalogs in this pass
 - manager authority for employee-level shift changes must be based on a real employee-manager relation, not `lineManagerName` text
 - direct reporting managers may create or end employee-level work-schedule assignments for their direct reports in the schedule-assignment slice
 - reporting-manager ESS capability is derived when an employee has one or more direct reports through `manager_employee_id`
 - if login access is enabled during employee create/edit, the system must provision or reactivate Firebase identity and tenant membership, then link the employee to that membership
+- if `Email and Password` is enabled, employee create/edit must create or update the Firebase user immediately and require a temporary password when password login is first enabled
+- if `Google` or `Microsoft` is enabled, employee create/edit should approve that provider for the employee email even when no Firebase user exists yet
+- provider-based access must be claimed on the first successful Google or Microsoft sign-in with the approved email
+- provider sign-in must be rejected when the employee email is not pre-approved inside the tenant records
 - if login access is disabled later, tenant login must be blocked through membership status while the employee record remains intact
 - employee status must remain distinct from account state
-- account state must be represented separately as:
+- account state must be represented separately in persistence as:
   - `activated`
   - `need_invitation`
   - `disabled`
+- employee-facing labels should prefer clearer UI wording:
+  - `Access Granted`
+  - `No Login Access`
+  - `Access Disabled`
 
 ## 6. Failure Cases
 - cross-tenant employee access -> not found
@@ -170,6 +183,10 @@ Employee HR record code must follow this contract and remain distinct from ident
 - employee email and employee code are unique per tenant
 - downstream assignment rules already enforce active departments and same-tenant memberships
 - `Employees` is the primary HR workflow; `Users and access` remains a secondary admin control panel for access review and maintenance
+- employee create and employee detail now expose explicit allowed-login-method choices:
+  - Email and Password
+  - Google
+  - Microsoft
 - manager hierarchy begins in this slice with a real `manager_employee_id` relation so schedule-assignment authority does not depend on free-text manager names
 - the same `manager_employee_id` relation is reused to derive manager-enhanced ESS navigation and dashboard capability without creating a separate manager membership role in v1
 - employee detail tabs implemented in this pass:

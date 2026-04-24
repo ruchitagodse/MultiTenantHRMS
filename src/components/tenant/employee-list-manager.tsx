@@ -104,6 +104,9 @@ type EmployeeFormState = {
   loginAccessEnabled: boolean;
   loginEmail: string;
   loginRole: 'tenant_admin' | 'employee';
+  allowPasswordLogin: boolean;
+  allowGoogleLogin: boolean;
+  allowMicrosoftLogin: boolean;
   loginPassword: string;
 };
 
@@ -128,6 +131,9 @@ const DEFAULT_FORM_STATE: EmployeeFormState = {
   loginAccessEnabled: false,
   loginEmail: '',
   loginRole: 'employee',
+  allowPasswordLogin: true,
+  allowGoogleLogin: false,
+  allowMicrosoftLogin: false,
   loginPassword: ''
 };
 
@@ -147,6 +153,22 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   }
 
   return data as T;
+};
+
+const formatEmployeeAccessError = (message: string) => {
+  if (message === 'Temporary password is required when creating login access for a new Firebase user') {
+    return 'A temporary password is required the first time you create password access for an employee from this screen.';
+  }
+
+  if (message === 'Temporary password is required when password login is enabled') {
+    return 'Enter a temporary password whenever Email and Password login is enabled.';
+  }
+
+  if (message === 'Select at least one login method when access is enabled') {
+    return 'Choose at least one login method before saving access.';
+  }
+
+  return message;
 };
 
 const buildQueryString = (filters: {
@@ -217,7 +239,7 @@ export function EmployeeListManager() {
       } catch (loadError) {
         setError(
           loadError instanceof Error
-            ? loadError.message
+            ? formatEmployeeAccessError(loadError.message)
             : 'Unable to load employees'
         );
       }
@@ -240,7 +262,7 @@ export function EmployeeListManager() {
       } catch (loadError) {
         setError(
           loadError instanceof Error
-            ? loadError.message
+            ? formatEmployeeAccessError(loadError.message)
             : 'Unable to load employees'
         );
       }
@@ -290,7 +312,7 @@ export function EmployeeListManager() {
         'Department',
         'Office',
         'Employee Status',
-        'Account'
+        'Login Access'
       ].join(','),
       ...employees.map((employee) =>
         [
@@ -337,6 +359,15 @@ export function EmployeeListManager() {
             loginAccessEnabled: formState.loginAccessEnabled,
             loginEmail: formState.loginAccessEnabled ? formState.loginEmail || formState.email : null,
             loginRole: formState.loginRole,
+            allowPasswordLogin: formState.loginAccessEnabled
+              ? formState.allowPasswordLogin
+              : false,
+            allowGoogleLogin: formState.loginAccessEnabled
+              ? formState.allowGoogleLogin
+              : false,
+            allowMicrosoftLogin: formState.loginAccessEnabled
+              ? formState.allowMicrosoftLogin
+              : false,
             loginPassword:
               formState.loginAccessEnabled && formState.loginPassword
                 ? formState.loginPassword
@@ -351,7 +382,7 @@ export function EmployeeListManager() {
       } catch (submitError) {
         setError(
           submitError instanceof Error
-            ? submitError.message
+            ? formatEmployeeAccessError(submitError.message)
             : 'Unable to create employee'
         );
       }
@@ -380,9 +411,9 @@ export function EmployeeListManager() {
           tone="warning"
         />
         <StatCard
-          label="Account enabled"
+          label="Access granted"
           value={stats.accessEnabledCount}
-          hint="Linked records with active app access."
+          hint="Employees with active tenant login access."
           tone="neutral"
         />
       </div>
@@ -416,7 +447,7 @@ export function EmployeeListManager() {
         <div className="space-y-5">
           {showHelp ? (
             <div className="surface-muted p-4 text-sm leading-7 text-[color:var(--text-muted)]">
-              <strong className="text-slate-900">Employees vs users:</strong> employee status reflects HR lifecycle inside the tenant module, while account state reflects linked app access. Quick create lives here; deeper edits happen on the employee detail page.
+              <strong className="text-slate-900">Employees vs users:</strong> employee status reflects HR lifecycle inside the tenant module, while login access reflects whether the employee can enter the tenant app. Quick create lives here; deeper edits happen on the employee detail page.
             </div>
           ) : null}
 
@@ -504,7 +535,7 @@ export function EmployeeListManager() {
               <span>Department</span>
               <span>Office</span>
               <span>Employee Status</span>
-              <span>Account</span>
+              <span>Login Access</span>
               <span>Open</span>
             </div>
 
@@ -730,7 +761,7 @@ export function EmployeeListManager() {
                   Enable login access
                 </label>
                 <p className="mt-2 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Use this only when you want the employee to sign in to the tenant app immediately.
+                  Use this when you want to approve tenant login access now. Email and Password creates the account immediately. Google and Microsoft let the employee claim access the first time they sign in with that provider.
                 </p>
               </div>
 
@@ -745,6 +776,41 @@ export function EmployeeListManager() {
                       placeholder="employee@company.com"
                     />
                   </label>
+                  <div className="grid gap-3 md:grid-cols-3">
+                    <label className="flex items-center gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-3 text-sm font-medium text-slate-800">
+                      <input
+                        type="checkbox"
+                        checked={formState.allowPasswordLogin}
+                        onChange={(event) =>
+                          updateForm('allowPasswordLogin', event.target.checked)
+                        }
+                        className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                      />
+                      Email and Password
+                    </label>
+                    <label className="flex items-center gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-3 text-sm font-medium text-slate-800">
+                      <input
+                        type="checkbox"
+                        checked={formState.allowGoogleLogin}
+                        onChange={(event) =>
+                          updateForm('allowGoogleLogin', event.target.checked)
+                        }
+                        className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                      />
+                      Google
+                    </label>
+                    <label className="flex items-center gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-3 text-sm font-medium text-slate-800">
+                      <input
+                        type="checkbox"
+                        checked={formState.allowMicrosoftLogin}
+                        onChange={(event) =>
+                          updateForm('allowMicrosoftLogin', event.target.checked)
+                        }
+                        className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                      />
+                      Microsoft
+                    </label>
+                  </div>
                   <div className="grid gap-4 md:grid-cols-2">
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       App role
@@ -769,10 +835,18 @@ export function EmployeeListManager() {
                         value={formState.loginPassword}
                         onChange={(event) => updateForm('loginPassword', event.target.value)}
                         className="control-input"
-                        placeholder="Minimum 8 characters"
+                        placeholder={
+                          formState.allowPasswordLogin
+                            ? 'Minimum 8 characters'
+                            : 'Password not required unless Email and Password is enabled'
+                        }
+                        disabled={!formState.allowPasswordLogin}
                       />
                     </label>
                   </div>
+                  <p className="text-sm leading-7 text-[color:var(--text-muted)]">
+                    Email and Password creates login immediately. Google and Microsoft simply approve those providers for this email, and the employee will claim access the first time they sign in with the matching account.
+                  </p>
                 </div>
               ) : null}
 

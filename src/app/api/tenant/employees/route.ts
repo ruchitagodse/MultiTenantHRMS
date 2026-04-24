@@ -31,6 +31,9 @@ type CreateEmployeeBody = {
   loginAccessEnabled?: boolean;
   loginEmail?: string | null;
   loginRole?: 'tenant_admin' | 'employee';
+  allowPasswordLogin?: boolean;
+  allowGoogleLogin?: boolean;
+  allowMicrosoftLogin?: boolean;
   loginPassword?: string;
 };
 
@@ -106,6 +109,9 @@ export async function POST(request: NextRequest) {
         loginAccessEnabled: body.loginAccessEnabled ?? false,
         loginEmail: body.loginEmail ?? null,
         loginRole: body.loginRole ?? 'employee',
+        allowPasswordLogin: body.allowPasswordLogin ?? false,
+        allowGoogleLogin: body.allowGoogleLogin ?? false,
+        allowMicrosoftLogin: body.allowMicrosoftLogin ?? false,
         loginPassword: body.loginPassword
       },
       session
