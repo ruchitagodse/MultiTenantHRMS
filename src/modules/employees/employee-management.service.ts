@@ -30,6 +30,13 @@ const employeeStatusSchema = z.enum([
   'probation',
   'on_leave'
 ]);
+const employeeGenderSchema = z.enum([
+  'male',
+  'female',
+  'other',
+  'prefer_not_to_say'
+]);
+const employeeWorkModeSchema = z.enum(['wfo', 'wfh', 'hybrid']);
 const employmentStatusSchema = z.enum([
   'active',
   'inactive',
@@ -51,7 +58,10 @@ const createEmployeeSchema = z.object({
     .min(1, 'Last name must be at least 1 character')
     .max(80, 'Last name must be 80 characters or fewer'),
   email: z.string().email(),
+  dateOfBirth: z.string().datetime().or(z.string().date()).optional().nullable(),
+  gender: employeeGenderSchema.optional().nullable(),
   joinDate: z.string().datetime().or(z.string().date()).optional().nullable(),
+  joiningCompanyName: z.string().trim().max(160).optional().nullable(),
   departmentId: z.string().min(1).optional().nullable(),
   employeeCode: z
     .string()
@@ -88,8 +98,36 @@ const createEmployeeSchema = z.object({
     .max(32, 'Phone must be 32 characters or fewer')
     .optional()
     .nullable(),
+  workMode: employeeWorkModeSchema.optional().nullable(),
+  standardWorkingDays: z.coerce.number().int().min(0).max(31).optional().nullable(),
+  plannedConfirmationDate: z.string().datetime().or(z.string().date()).optional().nullable(),
+  actualConfirmationDate: z.string().datetime().or(z.string().date()).optional().nullable(),
+  oneYearCompletionDate: z.string().datetime().or(z.string().date()).optional().nullable(),
+  oneYearSalaryRevisionDate: z
+    .string()
+    .datetime()
+    .or(z.string().date())
+    .optional()
+    .nullable(),
   timezone: z.string().trim().min(2).max(64).optional().nullable(),
   address: z.string().trim().max(240).optional().nullable(),
+  panNumber: z.string().trim().max(32).optional().nullable(),
+  aadhaarNumber: z.string().trim().max(32).optional().nullable(),
+  uanNumber: z.string().trim().max(32).optional().nullable(),
+  epsAccountNumber: z.string().trim().max(32).optional().nullable(),
+  bankName: z.string().trim().max(120).optional().nullable(),
+  bankIfscCode: z.string().trim().max(32).optional().nullable(),
+  bankAccountNumber: z.string().trim().max(64).optional().nullable(),
+  resignationDate: z.string().datetime().or(z.string().date()).optional().nullable(),
+  lastWorkingDay: z.string().datetime().or(z.string().date()).optional().nullable(),
+  fullAndFinalSettlementDate: z
+    .string()
+    .datetime()
+    .or(z.string().date())
+    .optional()
+    .nullable(),
+  experienceLetterSerialNumber: z.string().trim().max(64).optional().nullable(),
+  relievingLetterSerialNumber: z.string().trim().max(64).optional().nullable(),
   employeeStatus: employeeStatusSchema.default('active'),
   employmentStatus: employmentStatusSchema.default('active'),
   loginAccessEnabled: z.boolean().default(false),
@@ -120,7 +158,10 @@ const updateEmployeeSchema = z.object({
     .max(80, 'Last name must be 80 characters or fewer')
     .optional(),
   email: z.string().email().optional(),
+  dateOfBirth: z.string().datetime().or(z.string().date()).optional().nullable(),
+  gender: employeeGenderSchema.optional().nullable(),
   joinDate: z.string().datetime().or(z.string().date()).optional().nullable(),
+  joiningCompanyName: z.string().trim().max(160).optional().nullable(),
   departmentId: z.string().min(1).optional().nullable(),
   employeeCode: z
     .string()
@@ -157,8 +198,36 @@ const updateEmployeeSchema = z.object({
     .max(32, 'Phone must be 32 characters or fewer')
     .optional()
     .nullable(),
+  workMode: employeeWorkModeSchema.optional().nullable(),
+  standardWorkingDays: z.coerce.number().int().min(0).max(31).optional().nullable(),
+  plannedConfirmationDate: z.string().datetime().or(z.string().date()).optional().nullable(),
+  actualConfirmationDate: z.string().datetime().or(z.string().date()).optional().nullable(),
+  oneYearCompletionDate: z.string().datetime().or(z.string().date()).optional().nullable(),
+  oneYearSalaryRevisionDate: z
+    .string()
+    .datetime()
+    .or(z.string().date())
+    .optional()
+    .nullable(),
   timezone: z.string().trim().min(2).max(64).optional().nullable(),
   address: z.string().trim().max(240).optional().nullable(),
+  panNumber: z.string().trim().max(32).optional().nullable(),
+  aadhaarNumber: z.string().trim().max(32).optional().nullable(),
+  uanNumber: z.string().trim().max(32).optional().nullable(),
+  epsAccountNumber: z.string().trim().max(32).optional().nullable(),
+  bankName: z.string().trim().max(120).optional().nullable(),
+  bankIfscCode: z.string().trim().max(32).optional().nullable(),
+  bankAccountNumber: z.string().trim().max(64).optional().nullable(),
+  resignationDate: z.string().datetime().or(z.string().date()).optional().nullable(),
+  lastWorkingDay: z.string().datetime().or(z.string().date()).optional().nullable(),
+  fullAndFinalSettlementDate: z
+    .string()
+    .datetime()
+    .or(z.string().date())
+    .optional()
+    .nullable(),
+  experienceLetterSerialNumber: z.string().trim().max(64).optional().nullable(),
+  relievingLetterSerialNumber: z.string().trim().max(64).optional().nullable(),
   employeeStatus: employeeStatusSchema.optional(),
   employmentStatus: employmentStatusSchema.optional(),
   loginAccessEnabled: z.boolean().optional(),
@@ -248,7 +317,6 @@ const toSentenceCase = (value: string) =>
     .join(' ');
 
 const formatDate = (value: Date | null) => (value ? value.toISOString() : null);
-
 const resolveAllowedLoginMethods = ({
   loginAccessEnabled,
   allowPasswordLogin,
@@ -379,6 +447,9 @@ const employeeInclude = {
     }
   },
   department: true,
+  statutoryDetails: true,
+  bankDetails: true,
+  exitDetails: true,
   manager: {
     select: {
       id: true,
@@ -468,6 +539,8 @@ const formatEmployeeDetail = async (
     phone: employee.phone,
     timezone: employee.timezone,
     address: employee.address,
+    dateOfBirth: formatDate(employee.dateOfBirth),
+    gender: employee.gender,
     employmentStatus: employee.employmentStatus,
     employmentStatusLabel: toSentenceCase(employee.employmentStatus),
     tenureLabel: calculateTenure(employee.joinDate),
@@ -477,15 +550,24 @@ const formatEmployeeDetail = async (
       displayName: employee.displayName,
       workEmail: employee.email,
       phone: employee.phone,
+      dateOfBirth: formatDate(employee.dateOfBirth),
+      gender: employee.gender,
       timezone: employee.timezone,
       address: employee.address
     },
-    job: {
+    employment: {
       employeeCode: employee.employeeCode,
       joinDate: formatDate(employee.joinDate),
       tenureLabel: calculateTenure(employee.joinDate),
+      joiningCompanyName: employee.joiningCompanyName,
       designation: employee.designation,
       office: employee.office,
+      workMode: employee.workMode,
+      standardWorkingDays: employee.standardWorkingDays,
+      plannedConfirmationDate: formatDate(employee.plannedConfirmationDate),
+      actualConfirmationDate: formatDate(employee.actualConfirmationDate),
+      oneYearCompletionDate: formatDate(employee.oneYearCompletionDate),
+      oneYearSalaryRevisionDate: formatDate(employee.oneYearSalaryRevisionDate),
       lineManagerName: employee.lineManagerName,
       department: employee.department
         ? {
@@ -504,6 +586,29 @@ const formatEmployeeDetail = async (
           employmentType: toSentenceCase(employee.employmentStatus)
         }
       ]
+    },
+    compliance: {
+      panNumber: employee.statutoryDetails?.panNumber ?? null,
+      aadhaarNumber: employee.statutoryDetails?.aadhaarNumber ?? null,
+      uanNumber: employee.statutoryDetails?.uanNumber ?? null,
+      epsAccountNumber: employee.statutoryDetails?.epsAccountNumber ?? null
+    },
+    banking: {
+      bankName: employee.bankDetails?.bankName ?? null,
+      bankIfscCode: employee.bankDetails?.bankIfscCode ?? null,
+      bankAccountNumber: employee.bankDetails?.bankAccountNumber ?? null
+    },
+    exit: {
+      employmentStatus: employee.employmentStatus,
+      resignationDate: formatDate(employee.exitDetails?.resignationDate ?? null),
+      lastWorkingDay: formatDate(employee.exitDetails?.lastWorkingDay ?? null),
+      fullAndFinalSettlementDate: formatDate(
+        employee.exitDetails?.fullAndFinalSettlementDate ?? null
+      ),
+      experienceLetterSerialNumber:
+        employee.exitDetails?.experienceLetterSerialNumber ?? null,
+      relievingLetterSerialNumber:
+        employee.exitDetails?.relievingLetterSerialNumber ?? null
     },
     settings: {
       loginAccessEnabled: hasAnyAllowedLoginMethod(employee),
@@ -919,6 +1024,20 @@ export const createEmployee = async (
   const normalizedPhone = normalizeValue(parsedInput.phone);
   const normalizedTimezone = normalizeValue(parsedInput.timezone);
   const normalizedAddress = normalizeValue(parsedInput.address);
+  const normalizedJoiningCompanyName = normalizeValue(parsedInput.joiningCompanyName);
+  const normalizedPanNumber = normalizeValue(parsedInput.panNumber);
+  const normalizedAadhaarNumber = normalizeValue(parsedInput.aadhaarNumber);
+  const normalizedUanNumber = normalizeValue(parsedInput.uanNumber);
+  const normalizedEpsAccountNumber = normalizeValue(parsedInput.epsAccountNumber);
+  const normalizedBankName = normalizeValue(parsedInput.bankName);
+  const normalizedBankIfscCode = normalizeValue(parsedInput.bankIfscCode);
+  const normalizedBankAccountNumber = normalizeValue(parsedInput.bankAccountNumber);
+  const normalizedExperienceLetterSerialNumber = normalizeValue(
+    parsedInput.experienceLetterSerialNumber
+  );
+  const normalizedRelievingLetterSerialNumber = normalizeValue(
+    parsedInput.relievingLetterSerialNumber
+  );
   const normalizedFirstName = normalizePersonName(parsedInput.firstName);
   const normalizedLastName = normalizePersonName(parsedInput.lastName);
   const displayName = buildDisplayName({
@@ -967,8 +1086,17 @@ export const createEmployee = async (
       lastName: normalizedLastName,
       displayName,
       email: normalizedEmail,
+      dateOfBirth: toNullableDate(parsedInput.dateOfBirth),
+      gender: parsedInput.gender ?? null,
+      joiningCompanyName: normalizedJoiningCompanyName,
       designation: jobTitle?.title ?? null,
       office: office?.name ?? null,
+      workMode: parsedInput.workMode ?? null,
+      standardWorkingDays: parsedInput.standardWorkingDays ?? null,
+      plannedConfirmationDate: toNullableDate(parsedInput.plannedConfirmationDate),
+      actualConfirmationDate: toNullableDate(parsedInput.actualConfirmationDate),
+      oneYearCompletionDate: toNullableDate(parsedInput.oneYearCompletionDate),
+      oneYearSalaryRevisionDate: toNullableDate(parsedInput.oneYearSalaryRevisionDate),
       lineManagerName: manager?.displayName ?? normalizedLineManagerName,
       managerEmployeeId: manager?.id ?? null,
       phone: normalizedPhone,
@@ -980,6 +1108,83 @@ export const createEmployee = async (
     },
     include: employeeInclude
   });
+
+  await Promise.all([
+    normalizedPanNumber ||
+    normalizedAadhaarNumber ||
+    normalizedUanNumber ||
+    normalizedEpsAccountNumber
+      ? prisma.employeeStatutoryDetails.upsert({
+          where: {
+            employeeId: provisionalEmployee.id
+          },
+          update: {
+            panNumber: normalizedPanNumber,
+            aadhaarNumber: normalizedAadhaarNumber,
+            uanNumber: normalizedUanNumber,
+            epsAccountNumber: normalizedEpsAccountNumber
+          },
+          create: {
+            tenantId: parsedInput.tenantId,
+            employeeId: provisionalEmployee.id,
+            panNumber: normalizedPanNumber,
+            aadhaarNumber: normalizedAadhaarNumber,
+            uanNumber: normalizedUanNumber,
+            epsAccountNumber: normalizedEpsAccountNumber
+          }
+        })
+      : Promise.resolve(),
+    normalizedBankName || normalizedBankIfscCode || normalizedBankAccountNumber
+      ? prisma.employeeBankDetails.upsert({
+          where: {
+            employeeId: provisionalEmployee.id
+          },
+          update: {
+            bankName: normalizedBankName,
+            bankIfscCode: normalizedBankIfscCode,
+            bankAccountNumber: normalizedBankAccountNumber
+          },
+          create: {
+            tenantId: parsedInput.tenantId,
+            employeeId: provisionalEmployee.id,
+            bankName: normalizedBankName,
+            bankIfscCode: normalizedBankIfscCode,
+            bankAccountNumber: normalizedBankAccountNumber
+          }
+        })
+      : Promise.resolve(),
+    parsedInput.resignationDate ||
+    parsedInput.lastWorkingDay ||
+    parsedInput.fullAndFinalSettlementDate ||
+    normalizedExperienceLetterSerialNumber ||
+    normalizedRelievingLetterSerialNumber
+      ? prisma.employeeExitDetails.upsert({
+          where: {
+            employeeId: provisionalEmployee.id
+          },
+          update: {
+            resignationDate: toNullableDate(parsedInput.resignationDate),
+            lastWorkingDay: toNullableDate(parsedInput.lastWorkingDay),
+            fullAndFinalSettlementDate: toNullableDate(
+              parsedInput.fullAndFinalSettlementDate
+            ),
+            experienceLetterSerialNumber: normalizedExperienceLetterSerialNumber,
+            relievingLetterSerialNumber: normalizedRelievingLetterSerialNumber
+          },
+          create: {
+            tenantId: parsedInput.tenantId,
+            employeeId: provisionalEmployee.id,
+            resignationDate: toNullableDate(parsedInput.resignationDate),
+            lastWorkingDay: toNullableDate(parsedInput.lastWorkingDay),
+            fullAndFinalSettlementDate: toNullableDate(
+              parsedInput.fullAndFinalSettlementDate
+            ),
+            experienceLetterSerialNumber: normalizedExperienceLetterSerialNumber,
+            relievingLetterSerialNumber: normalizedRelievingLetterSerialNumber
+          }
+        })
+      : Promise.resolve()
+  ]);
 
   const loginEmail = normalizeEmail(parsedInput.loginEmail ?? parsedInput.email);
   const shouldProvisionLogin =
@@ -1022,7 +1227,7 @@ export const createEmployee = async (
     employeeId: employee.id
   });
 
-  return formatEmployeeDetail(employee, ctx);
+  return formatEmployeeDetail(await getEmployeeRecord(employee.id, parsedInput.tenantId), ctx);
 };
 
 export const updateEmployee = async (
@@ -1049,10 +1254,20 @@ export const updateEmployee = async (
   const nextEmail = parsedInput.email
     ? normalizeEmail(parsedInput.email)
     : existingEmployee.email;
+  const nextDateOfBirth =
+    parsedInput.dateOfBirth === undefined
+      ? existingEmployee.dateOfBirth
+      : toNullableDate(parsedInput.dateOfBirth);
+  const nextGender =
+    parsedInput.gender === undefined ? existingEmployee.gender : parsedInput.gender;
   const nextEmployeeCode =
     parsedInput.employeeCode === undefined
       ? existingEmployee.employeeCode
       : normalizeEmployeeCode(parsedInput.employeeCode);
+  const nextJoiningCompanyName =
+    parsedInput.joiningCompanyName === undefined
+      ? existingEmployee.joiningCompanyName
+      : normalizeValue(parsedInput.joiningCompanyName);
   const nextDesignation =
     parsedInput.designation === undefined
       ? existingEmployee.designation
@@ -1077,6 +1292,28 @@ export const updateEmployee = async (
     parsedInput.phone === undefined
       ? existingEmployee.phone
       : normalizeValue(parsedInput.phone);
+  const nextWorkMode =
+    parsedInput.workMode === undefined ? existingEmployee.workMode : parsedInput.workMode;
+  const nextStandardWorkingDays =
+    parsedInput.standardWorkingDays === undefined
+      ? existingEmployee.standardWorkingDays
+      : parsedInput.standardWorkingDays;
+  const nextPlannedConfirmationDate =
+    parsedInput.plannedConfirmationDate === undefined
+      ? existingEmployee.plannedConfirmationDate
+      : toNullableDate(parsedInput.plannedConfirmationDate);
+  const nextActualConfirmationDate =
+    parsedInput.actualConfirmationDate === undefined
+      ? existingEmployee.actualConfirmationDate
+      : toNullableDate(parsedInput.actualConfirmationDate);
+  const nextOneYearCompletionDate =
+    parsedInput.oneYearCompletionDate === undefined
+      ? existingEmployee.oneYearCompletionDate
+      : toNullableDate(parsedInput.oneYearCompletionDate);
+  const nextOneYearSalaryRevisionDate =
+    parsedInput.oneYearSalaryRevisionDate === undefined
+      ? existingEmployee.oneYearSalaryRevisionDate
+      : toNullableDate(parsedInput.oneYearSalaryRevisionDate);
   const nextTimezone =
     parsedInput.timezone === undefined
       ? existingEmployee.timezone
@@ -1089,6 +1326,54 @@ export const updateEmployee = async (
     parsedInput.joinDate === undefined
       ? existingEmployee.joinDate
       : toNullableDate(parsedInput.joinDate);
+  const nextPanNumber =
+    parsedInput.panNumber === undefined
+      ? existingEmployee.statutoryDetails?.panNumber ?? null
+      : normalizeValue(parsedInput.panNumber);
+  const nextAadhaarNumber =
+    parsedInput.aadhaarNumber === undefined
+      ? existingEmployee.statutoryDetails?.aadhaarNumber ?? null
+      : normalizeValue(parsedInput.aadhaarNumber);
+  const nextUanNumber =
+    parsedInput.uanNumber === undefined
+      ? existingEmployee.statutoryDetails?.uanNumber ?? null
+      : normalizeValue(parsedInput.uanNumber);
+  const nextEpsAccountNumber =
+    parsedInput.epsAccountNumber === undefined
+      ? existingEmployee.statutoryDetails?.epsAccountNumber ?? null
+      : normalizeValue(parsedInput.epsAccountNumber);
+  const nextBankName =
+    parsedInput.bankName === undefined
+      ? existingEmployee.bankDetails?.bankName ?? null
+      : normalizeValue(parsedInput.bankName);
+  const nextBankIfscCode =
+    parsedInput.bankIfscCode === undefined
+      ? existingEmployee.bankDetails?.bankIfscCode ?? null
+      : normalizeValue(parsedInput.bankIfscCode);
+  const nextBankAccountNumber =
+    parsedInput.bankAccountNumber === undefined
+      ? existingEmployee.bankDetails?.bankAccountNumber ?? null
+      : normalizeValue(parsedInput.bankAccountNumber);
+  const nextResignationDate =
+    parsedInput.resignationDate === undefined
+      ? existingEmployee.exitDetails?.resignationDate ?? null
+      : toNullableDate(parsedInput.resignationDate);
+  const nextLastWorkingDay =
+    parsedInput.lastWorkingDay === undefined
+      ? existingEmployee.exitDetails?.lastWorkingDay ?? null
+      : toNullableDate(parsedInput.lastWorkingDay);
+  const nextFullAndFinalSettlementDate =
+    parsedInput.fullAndFinalSettlementDate === undefined
+      ? existingEmployee.exitDetails?.fullAndFinalSettlementDate ?? null
+      : toNullableDate(parsedInput.fullAndFinalSettlementDate);
+  const nextExperienceLetterSerialNumber =
+    parsedInput.experienceLetterSerialNumber === undefined
+      ? existingEmployee.exitDetails?.experienceLetterSerialNumber ?? null
+      : normalizeValue(parsedInput.experienceLetterSerialNumber);
+  const nextRelievingLetterSerialNumber =
+    parsedInput.relievingLetterSerialNumber === undefined
+      ? existingEmployee.exitDetails?.relievingLetterSerialNumber ?? null
+      : normalizeValue(parsedInput.relievingLetterSerialNumber);
   const loginAccessEnabled =
     parsedInput.loginAccessEnabled ?? hasAnyAllowedLoginMethod(existingEmployee);
   const allowedLoginMethods = resolveAllowedLoginMethods({
@@ -1177,8 +1462,17 @@ export const updateEmployee = async (
       lastName: nextLastName,
       displayName,
       email: nextEmail,
+      dateOfBirth: nextDateOfBirth,
+      gender: nextGender,
+      joiningCompanyName: nextJoiningCompanyName,
       designation: nextDesignation,
       office: nextOffice,
+      workMode: nextWorkMode,
+      standardWorkingDays: nextStandardWorkingDays,
+      plannedConfirmationDate: nextPlannedConfirmationDate,
+      actualConfirmationDate: nextActualConfirmationDate,
+      oneYearCompletionDate: nextOneYearCompletionDate,
+      oneYearSalaryRevisionDate: nextOneYearSalaryRevisionDate,
       lineManagerName: manager?.displayName ?? nextLineManagerName,
       managerEmployeeId: manager?.id ?? null,
       phone: nextPhone,
@@ -1193,13 +1487,103 @@ export const updateEmployee = async (
     include: employeeInclude
   });
 
+  await Promise.all([
+    nextPanNumber || nextAadhaarNumber || nextUanNumber || nextEpsAccountNumber
+      ? prisma.employeeStatutoryDetails.upsert({
+          where: {
+            employeeId: existingEmployee.id
+          },
+          update: {
+            panNumber: nextPanNumber,
+            aadhaarNumber: nextAadhaarNumber,
+            uanNumber: nextUanNumber,
+            epsAccountNumber: nextEpsAccountNumber
+          },
+          create: {
+            tenantId: parsedInput.tenantId,
+            employeeId: existingEmployee.id,
+            panNumber: nextPanNumber,
+            aadhaarNumber: nextAadhaarNumber,
+            uanNumber: nextUanNumber,
+            epsAccountNumber: nextEpsAccountNumber
+          }
+        })
+      : existingEmployee.statutoryDetails
+        ? prisma.employeeStatutoryDetails.delete({
+            where: {
+              employeeId: existingEmployee.id
+            }
+          })
+        : Promise.resolve(),
+    nextBankName || nextBankIfscCode || nextBankAccountNumber
+      ? prisma.employeeBankDetails.upsert({
+          where: {
+            employeeId: existingEmployee.id
+          },
+          update: {
+            bankName: nextBankName,
+            bankIfscCode: nextBankIfscCode,
+            bankAccountNumber: nextBankAccountNumber
+          },
+          create: {
+            tenantId: parsedInput.tenantId,
+            employeeId: existingEmployee.id,
+            bankName: nextBankName,
+            bankIfscCode: nextBankIfscCode,
+            bankAccountNumber: nextBankAccountNumber
+          }
+        })
+      : existingEmployee.bankDetails
+        ? prisma.employeeBankDetails.delete({
+            where: {
+              employeeId: existingEmployee.id
+            }
+          })
+        : Promise.resolve(),
+    nextResignationDate ||
+    nextLastWorkingDay ||
+    nextFullAndFinalSettlementDate ||
+    nextExperienceLetterSerialNumber ||
+    nextRelievingLetterSerialNumber
+      ? prisma.employeeExitDetails.upsert({
+          where: {
+            employeeId: existingEmployee.id
+          },
+          update: {
+            resignationDate: nextResignationDate,
+            lastWorkingDay: nextLastWorkingDay,
+            fullAndFinalSettlementDate: nextFullAndFinalSettlementDate,
+            experienceLetterSerialNumber: nextExperienceLetterSerialNumber,
+            relievingLetterSerialNumber: nextRelievingLetterSerialNumber
+          },
+          create: {
+            tenantId: parsedInput.tenantId,
+            employeeId: existingEmployee.id,
+            resignationDate: nextResignationDate,
+            lastWorkingDay: nextLastWorkingDay,
+            fullAndFinalSettlementDate: nextFullAndFinalSettlementDate,
+            experienceLetterSerialNumber: nextExperienceLetterSerialNumber,
+            relievingLetterSerialNumber: nextRelievingLetterSerialNumber
+          }
+        })
+      : existingEmployee.exitDetails
+        ? prisma.employeeExitDetails.delete({
+            where: {
+              employeeId: existingEmployee.id
+            }
+          })
+        : Promise.resolve()
+  ]);
+
+  const refreshedEmployee = await getEmployeeRecord(existingEmployee.id, parsedInput.tenantId);
+
   logAuditEvent('Employee updated', {
     actorUserId: ctx.userId,
     tenantId: parsedInput.tenantId,
-    employeeId: employee.id
+    employeeId: refreshedEmployee.id
   });
 
-  return formatEmployeeDetail(employee, ctx);
+  return formatEmployeeDetail(refreshedEmployee, ctx);
 };
 
 export const assignDepartment = async (

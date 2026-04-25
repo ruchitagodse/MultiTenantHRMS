@@ -21,8 +21,8 @@ const navigationGroups = [
         label: 'Tenants',
         icon: 'building' as const,
         children: [
-          { label: 'List tenants', href: '/platform/tenants' },
-          { label: 'Onboarding status', href: '/platform/tenants/onboarding' }
+          { label: 'List tenants', href: '/platform/tenants', icon: 'building' as const },
+          { label: 'Onboarding status', href: '/platform/tenants/onboarding', icon: 'clock' as const }
         ]
       }
     ]
@@ -34,8 +34,8 @@ const navigationGroups = [
         label: 'Control',
         icon: 'shield' as const,
         children: [
-          { label: 'Roles', href: '/platform/roles' },
-          { label: 'Audit and governance', href: '/platform/governance' }
+          { label: 'Roles', href: '/platform/roles', icon: 'users' as const },
+          { label: 'Audit and governance', href: '/platform/governance', icon: 'shield' as const }
         ]
       }
     ]

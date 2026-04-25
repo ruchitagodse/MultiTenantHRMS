@@ -4,7 +4,9 @@ import { useEffect, useState, useTransition } from 'react';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import {
   DEFAULT_TIMEZONE,
+  getInitialTimezoneOptions,
   getTimezoneOptions,
+  mergeTimezoneOptions,
   normalizeTimezone
 } from '@/shared/config/timezones';
 
@@ -183,7 +185,9 @@ const buildOccurrenceRules = (pattern: WorkScheduleFormState['saturdayPattern'])
 
 export function WorkScheduleManager() {
   const [workSchedules, setWorkSchedules] = useState<WorkSchedule[]>([]);
-  const [timezoneOptions] = useState<string[]>(() => getTimezoneOptions());
+  const [timezoneOptions, setTimezoneOptions] = useState<string[]>(() =>
+    getInitialTimezoneOptions()
+  );
   const [search, setSearch] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
@@ -215,6 +219,14 @@ export function WorkScheduleManager() {
 
   useEffect(() => {
     loadWorkSchedules();
+  }, []);
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setTimezoneOptions((current) => mergeTimezoneOptions(current, getTimezoneOptions()));
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
   }, []);
 
   const visibleSchedules = workSchedules.filter((schedule) => {

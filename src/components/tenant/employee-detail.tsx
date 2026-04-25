@@ -1,11 +1,17 @@
 'use client';
 
-import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
-import { InfoCard, PageHeader, SectionCard, SplitPanel } from '@/components/ui/workspace-primitives';
 import {
-  DEFAULT_TIMEZONE,
+  InfoCard,
+  PageHeader,
+  SectionCard,
+  SplitPanel
+} from '@/components/ui/workspace-primitives';
+import {
+  getInitialTimezoneOptions,
   getTimezoneOptions,
+  mergeTimezoneOptions,
   normalizeTimezone
 } from '@/shared/config/timezones';
 
@@ -44,11 +50,45 @@ type WorkScheduleOption = {
   status: 'active' | 'archived';
 };
 
+type EmployeeDocumentCategory = {
+  id: string;
+  name: string;
+  code: string;
+  description: string | null;
+  visibleToEmployeeByDefault: boolean;
+  sortOrder: number;
+};
+
+type EmployeeDocument = {
+  id: string;
+  title: string;
+  fileName: string | null;
+  fileUrl: string;
+  mimeType: string | null;
+  notes: string | null;
+  visibleToEmployee: boolean;
+  createdAt: string;
+  category: EmployeeDocumentCategory;
+};
+
+type EmployeePayslip = {
+  id: string;
+  payMonth: number;
+  payYear: number;
+  title: string;
+  fileName: string | null;
+  fileUrl: string;
+  visibleToEmployee: boolean;
+  createdAt: string;
+};
+
 type EmployeeDetailResponse = {
   id: string;
   displayName: string;
   email: string;
   designation: string | null;
+  dateOfBirth: string | null;
+  gender: 'male' | 'female' | 'other' | 'prefer_not_to_say' | null;
   employeeStatus: 'active' | 'onboarding' | 'probation' | 'on_leave';
   employeeStatusLabel: string;
   accountState: 'activated' | 'need_invitation' | 'disabled';
@@ -59,6 +99,8 @@ type EmployeeDetailResponse = {
   phone: string | null;
   timezone: string | null;
   address: string | null;
+  employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated';
+  employmentStatusLabel: string;
   employeeCode: string | null;
   tenureLabel: string | null;
   joinDate: string | null;
@@ -81,21 +123,31 @@ type EmployeeDetailResponse = {
     displayName: string;
     workEmail: string;
     phone: string | null;
+    dateOfBirth: string | null;
+    gender: 'male' | 'female' | 'other' | 'prefer_not_to_say' | null;
     timezone: string | null;
     address: string | null;
   };
-  job: {
+  employment: {
     employeeCode: string | null;
     joinDate: string | null;
     tenureLabel: string | null;
+    joiningCompanyName: string | null;
     designation: string | null;
     office: string | null;
+    workMode: 'wfo' | 'wfh' | 'hybrid' | null;
+    standardWorkingDays: number | null;
+    plannedConfirmationDate: string | null;
+    actualConfirmationDate: string | null;
+    oneYearCompletionDate: string | null;
+    oneYearSalaryRevisionDate: string | null;
     lineManagerName: string | null;
     department: {
       id: string;
       name: string;
     } | null;
     employeeStatus: 'active' | 'onboarding' | 'probation' | 'on_leave';
+    employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated';
     timeline: Array<{
       effectiveDate: string | null;
       jobTitle: string | null;
@@ -103,6 +155,25 @@ type EmployeeDetailResponse = {
       office: string | null;
       employmentType: string;
     }>;
+  };
+  compliance: {
+    panNumber: string | null;
+    aadhaarNumber: string | null;
+    uanNumber: string | null;
+    epsAccountNumber: string | null;
+  };
+  banking: {
+    bankName: string | null;
+    bankIfscCode: string | null;
+    bankAccountNumber: string | null;
+  };
+  exit: {
+    employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated';
+    resignationDate: string | null;
+    lastWorkingDay: string | null;
+    fullAndFinalSettlementDate: string | null;
+    experienceLetterSerialNumber: string | null;
+    relievingLetterSerialNumber: string | null;
   };
   settings: {
     loginAccessEnabled: boolean;
@@ -173,8 +244,18 @@ type EmployeeDetailProps = {
   employeeId: string;
 };
 
-const tabs = ['general', 'job', 'payroll', 'documents', 'settings'] as const;
-type EmployeeTab = (typeof tabs)[number];
+const tabs = [
+  { value: 'general', label: 'General' },
+  { value: 'employment', label: 'Employment' },
+  { value: 'compliance', label: 'Compliance' },
+  { value: 'banking', label: 'Banking' },
+  { value: 'documents', label: 'Documents' },
+  { value: 'payslips', label: 'Payslips' },
+  { value: 'exit', label: 'Exit' },
+  { value: 'settings', label: 'Settings' }
+] as const;
+
+type EmployeeTab = (typeof tabs)[number]['value'];
 
 export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
   const [employee, setEmployee] = useState<EmployeeDetailResponse | null>(null);
@@ -183,7 +264,12 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
   const [jobTitles, setJobTitles] = useState<JobTitleOption[]>([]);
   const [managers, setManagers] = useState<ManagerOption[]>([]);
   const [workSchedules, setWorkSchedules] = useState<WorkScheduleOption[]>([]);
-  const [timezoneOptions] = useState<string[]>(() => getTimezoneOptions());
+  const [documentCategories, setDocumentCategories] = useState<EmployeeDocumentCategory[]>([]);
+  const [documents, setDocuments] = useState<EmployeeDocument[]>([]);
+  const [payslips, setPayslips] = useState<EmployeePayslip[]>([]);
+  const [timezoneOptions, setTimezoneOptions] = useState<string[]>(() =>
+    getInitialTimezoneOptions()
+  );
   const [activeTab, setActiveTab] = useState<EmployeeTab>('general');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -194,18 +280,77 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
     lastName: '',
     email: '',
     phone: '',
+    dateOfBirth: '',
+    gender: '' as '' | 'male' | 'female' | 'other' | 'prefer_not_to_say',
     address: ''
   });
-  const [jobForm, setJobForm] = useState({
+
+  const [employmentForm, setEmploymentForm] = useState({
     employeeCode: '',
     joinDate: '',
+    joiningCompanyName: '',
     designation: '',
     departmentId: '',
     office: '',
     managerEmployeeId: '',
     lineManagerName: '',
+    workMode: '' as '' | 'wfo' | 'wfh' | 'hybrid',
+    standardWorkingDays: '',
+    plannedConfirmationDate: '',
+    actualConfirmationDate: '',
+    oneYearCompletionDate: '',
+    oneYearSalaryRevisionDate: '',
     employeeStatus: 'active' as EmployeeDetailResponse['employeeStatus']
   });
+
+  const [complianceForm, setComplianceForm] = useState({
+    panNumber: '',
+    aadhaarNumber: '',
+    uanNumber: '',
+    epsAccountNumber: ''
+  });
+
+  const [bankingForm, setBankingForm] = useState({
+    bankName: '',
+    bankIfscCode: '',
+    bankAccountNumber: ''
+  });
+
+  const [categoryForm, setCategoryForm] = useState({
+    name: '',
+    code: '',
+    description: '',
+    visibleToEmployeeByDefault: true
+  });
+
+  const [documentForm, setDocumentForm] = useState({
+    categoryId: '',
+    title: '',
+    fileName: '',
+    fileUrl: '',
+    mimeType: '',
+    notes: '',
+    visibleToEmployee: true
+  });
+
+  const [payslipForm, setPayslipForm] = useState({
+    payMonth: new Date().getMonth() + 1,
+    payYear: new Date().getFullYear(),
+    title: '',
+    fileName: '',
+    fileUrl: '',
+    visibleToEmployee: true
+  });
+
+  const [exitForm, setExitForm] = useState({
+    employmentStatus: 'active' as EmployeeDetailResponse['exit']['employmentStatus'],
+    resignationDate: '',
+    lastWorkingDay: '',
+    fullAndFinalSettlementDate: '',
+    experienceLetterSerialNumber: '',
+    relievingLetterSerialNumber: ''
+  });
+
   const [settingsForm, setSettingsForm] = useState({
     loginAccessEnabled: false,
     loginEmail: '',
@@ -216,84 +361,37 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
     loginPassword: '',
     timezone: ''
   });
+
   const [scheduleForm, setScheduleForm] = useState({
     workScheduleId: '',
     effectiveFrom: new Date().toISOString().slice(0, 10)
   });
 
-  const loadData = () => {
+  const loadData = useCallback(() => {
     startTransition(async () => {
       setError(null);
       try {
-        const [employeeResponse, scheduleResponse] = await Promise.all([
+        const [
+          employeeResponse,
+          scheduleResponse,
+          categoryResponse,
+          documentsResponse,
+          payslipsResponse
+        ] = await Promise.all([
           requestJson<{
             employee: EmployeeDetailResponse;
             options: EmployeeEditorOptions;
           }>(`/api/tenant/employees/${employeeId}`),
-          requestJson<{ workSchedules: WorkScheduleOption[] }>('/api/tenant/work-schedules')
-        ]);
-
-        const nextEmployee = employeeResponse.employee;
-        setEmployee(nextEmployee);
-        setDepartments(employeeResponse.options.departments);
-        setOffices(employeeResponse.options.offices);
-        setJobTitles(employeeResponse.options.jobTitles);
-        setManagers(
-          employeeResponse.options.managers.filter((manager) => manager.id !== nextEmployee.id)
-        );
-        setWorkSchedules(scheduleResponse.workSchedules.filter((schedule) => schedule.status === 'active'));
-        setGeneralForm({
-          firstName: nextEmployee.general.firstName ?? '',
-          lastName: nextEmployee.general.lastName ?? '',
-          email: nextEmployee.general.workEmail,
-          phone: nextEmployee.general.phone ?? '',
-          address: nextEmployee.general.address ?? ''
-        });
-        setJobForm({
-          employeeCode: nextEmployee.job.employeeCode ?? '',
-          joinDate: nextEmployee.job.joinDate ? nextEmployee.job.joinDate.slice(0, 10) : '',
-          designation: nextEmployee.job.designation ?? '',
-          departmentId: nextEmployee.job.department?.id ?? '',
-          office: nextEmployee.job.office ?? '',
-          managerEmployeeId: nextEmployee.manager?.id ?? '',
-          lineManagerName: nextEmployee.job.lineManagerName ?? '',
-          employeeStatus: nextEmployee.job.employeeStatus
-        });
-        setSettingsForm({
-          loginAccessEnabled: nextEmployee.settings.loginAccessEnabled,
-          loginEmail: nextEmployee.settings.loginEmail ?? nextEmployee.email,
-          loginRole: nextEmployee.settings.loginRole ?? 'employee',
-          allowPasswordLogin: nextEmployee.settings.allowPasswordLogin,
-          allowGoogleLogin: nextEmployee.settings.allowGoogleLogin,
-          allowMicrosoftLogin: nextEmployee.settings.allowMicrosoftLogin,
-          loginPassword: '',
-          timezone: normalizeTimezone(nextEmployee.settings.timezone) ?? ''
-        });
-        setScheduleForm((current) => ({
-          workScheduleId:
-            nextEmployee.resolvedWorkSchedule?.workSchedule.id ?? current.workScheduleId,
-          effectiveFrom: new Date().toISOString().slice(0, 10)
-        }));
-      } catch (loadError) {
-        setError(
-          loadError instanceof Error
-            ? formatEmployeeAccessError(loadError.message)
-            : 'Unable to load employee detail'
-        );
-      }
-    });
-  };
-
-  useEffect(() => {
-    startTransition(async () => {
-      setError(null);
-      try {
-        const [employeeResponse, scheduleResponse] = await Promise.all([
-          requestJson<{
-            employee: EmployeeDetailResponse;
-            options: EmployeeEditorOptions;
-          }>(`/api/tenant/employees/${employeeId}`),
-          requestJson<{ workSchedules: WorkScheduleOption[] }>('/api/tenant/work-schedules')
+          requestJson<{ workSchedules: WorkScheduleOption[] }>('/api/tenant/work-schedules'),
+          requestJson<{ categories: EmployeeDocumentCategory[] }>(
+            '/api/tenant/employee-document-categories'
+          ),
+          requestJson<{ documents: EmployeeDocument[] }>(
+            `/api/tenant/employees/${employeeId}/documents`
+          ),
+          requestJson<{ payslips: EmployeePayslip[] }>(
+            `/api/tenant/employees/${employeeId}/payslips`
+          )
         ]);
 
         const nextEmployee = employeeResponse.employee;
@@ -307,23 +405,71 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
         setWorkSchedules(
           scheduleResponse.workSchedules.filter((schedule) => schedule.status === 'active')
         );
+        setDocumentCategories(categoryResponse.categories);
+        setDocuments(documentsResponse.documents);
+        setPayslips(payslipsResponse.payslips);
+
         setGeneralForm({
           firstName: nextEmployee.general.firstName ?? '',
           lastName: nextEmployee.general.lastName ?? '',
           email: nextEmployee.general.workEmail,
           phone: nextEmployee.general.phone ?? '',
+          dateOfBirth: nextEmployee.general.dateOfBirth?.slice(0, 10) ?? '',
+          gender: nextEmployee.general.gender ?? '',
           address: nextEmployee.general.address ?? ''
         });
-        setJobForm({
-          employeeCode: nextEmployee.job.employeeCode ?? '',
-          joinDate: nextEmployee.job.joinDate ? nextEmployee.job.joinDate.slice(0, 10) : '',
-          designation: nextEmployee.job.designation ?? '',
-          departmentId: nextEmployee.job.department?.id ?? '',
-          office: nextEmployee.job.office ?? '',
+
+        setEmploymentForm({
+          employeeCode: nextEmployee.employment.employeeCode ?? '',
+          joinDate: nextEmployee.employment.joinDate?.slice(0, 10) ?? '',
+          joiningCompanyName: nextEmployee.employment.joiningCompanyName ?? '',
+          designation: nextEmployee.employment.designation ?? '',
+          departmentId: nextEmployee.employment.department?.id ?? '',
+          office: nextEmployee.employment.office ?? '',
           managerEmployeeId: nextEmployee.manager?.id ?? '',
-          lineManagerName: nextEmployee.job.lineManagerName ?? '',
-          employeeStatus: nextEmployee.job.employeeStatus
+          lineManagerName: nextEmployee.employment.lineManagerName ?? '',
+          workMode: nextEmployee.employment.workMode ?? '',
+          standardWorkingDays:
+            nextEmployee.employment.standardWorkingDays?.toString() ?? '',
+          plannedConfirmationDate:
+            nextEmployee.employment.plannedConfirmationDate?.slice(0, 10) ?? '',
+          actualConfirmationDate:
+            nextEmployee.employment.actualConfirmationDate?.slice(0, 10) ?? '',
+          oneYearCompletionDate:
+            nextEmployee.employment.oneYearCompletionDate?.slice(0, 10) ?? '',
+          oneYearSalaryRevisionDate:
+            nextEmployee.employment.oneYearSalaryRevisionDate?.slice(0, 10) ?? '',
+          employeeStatus: nextEmployee.employment.employeeStatus
         });
+
+        setComplianceForm({
+          panNumber: nextEmployee.compliance.panNumber ?? '',
+          aadhaarNumber: nextEmployee.compliance.aadhaarNumber ?? '',
+          uanNumber: nextEmployee.compliance.uanNumber ?? '',
+          epsAccountNumber: nextEmployee.compliance.epsAccountNumber ?? ''
+        });
+
+        setBankingForm({
+          bankName: nextEmployee.banking.bankName ?? '',
+          bankIfscCode: nextEmployee.banking.bankIfscCode ?? '',
+          bankAccountNumber: nextEmployee.banking.bankAccountNumber ?? ''
+        });
+        setDocumentForm((current) => ({
+          ...current,
+          categoryId: categoryResponse.categories[0]?.id ?? ''
+        }));
+
+        setExitForm({
+          employmentStatus: nextEmployee.exit.employmentStatus,
+          resignationDate: nextEmployee.exit.resignationDate?.slice(0, 10) ?? '',
+          lastWorkingDay: nextEmployee.exit.lastWorkingDay?.slice(0, 10) ?? '',
+          fullAndFinalSettlementDate:
+            nextEmployee.exit.fullAndFinalSettlementDate?.slice(0, 10) ?? '',
+          experienceLetterSerialNumber:
+            nextEmployee.exit.experienceLetterSerialNumber ?? '',
+          relievingLetterSerialNumber: nextEmployee.exit.relievingLetterSerialNumber ?? ''
+        });
+
         setSettingsForm({
           loginAccessEnabled: nextEmployee.settings.loginAccessEnabled,
           loginEmail: nextEmployee.settings.loginEmail ?? nextEmployee.email,
@@ -334,6 +480,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
           loginPassword: '',
           timezone: normalizeTimezone(nextEmployee.settings.timezone) ?? ''
         });
+
         setScheduleForm((current) => ({
           workScheduleId:
             nextEmployee.resolvedWorkSchedule?.workSchedule.id ?? current.workScheduleId,
@@ -349,37 +496,19 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
     });
   }, [employeeId]);
 
-  const saveSection = (
-    body:
-      | {
-          firstName: string;
-          lastName: string;
-          email: string;
-          phone: string | null;
-          address: string | null;
-        }
-      | {
-          employeeCode: string | null;
-          joinDate: string | null;
-          designation: string | null;
-          departmentId: string | null;
-          office: string | null;
-          managerEmployeeId: string | null;
-          lineManagerName: string | null;
-          employeeStatus: EmployeeDetailResponse['employeeStatus'];
-        }
-      | {
-          loginAccessEnabled: boolean;
-          loginEmail: string | null;
-          loginRole: 'tenant_admin' | 'employee';
-          allowPasswordLogin?: boolean;
-          allowGoogleLogin?: boolean;
-          allowMicrosoftLogin?: boolean;
-          loginPassword?: string;
-          timezone: string | null;
-        },
-    successMessage: string
-  ) => {
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setTimezoneOptions((current) => mergeTimezoneOptions(current, getTimezoneOptions()));
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
+  }, []);
+
+  const saveSection = (body: Record<string, unknown>, successMessage: string) => {
     setError(null);
     setStatusMessage(null);
     startTransition(async () => {
@@ -445,13 +574,86 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
     });
   };
 
+  const createCategory = () => {
+    setError(null);
+    setStatusMessage(null);
+    startTransition(async () => {
+      try {
+        await requestJson('/api/tenant/employee-document-categories', {
+          method: 'POST',
+          body: JSON.stringify(categoryForm)
+        });
+        setCategoryForm({
+          name: '',
+          code: '',
+          description: '',
+          visibleToEmployeeByDefault: true
+        });
+        setStatusMessage('Document category created.');
+        loadData();
+      } catch (saveError) {
+        setError(saveError instanceof Error ? saveError.message : 'Unable to create category');
+      }
+    });
+  };
+
+  const createDocument = () => {
+    setError(null);
+    setStatusMessage(null);
+    startTransition(async () => {
+      try {
+        await requestJson(`/api/tenant/employees/${employeeId}/documents`, {
+          method: 'POST',
+          body: JSON.stringify(documentForm)
+        });
+        setDocumentForm((current) => ({
+          ...current,
+          title: '',
+          fileName: '',
+          fileUrl: '',
+          mimeType: '',
+          notes: '',
+          visibleToEmployee: true
+        }));
+        setStatusMessage('Employee document saved.');
+        loadData();
+      } catch (saveError) {
+        setError(saveError instanceof Error ? saveError.message : 'Unable to save document');
+      }
+    });
+  };
+
+  const createPayslip = () => {
+    setError(null);
+    setStatusMessage(null);
+    startTransition(async () => {
+      try {
+        await requestJson(`/api/tenant/employees/${employeeId}/payslips`, {
+          method: 'POST',
+          body: JSON.stringify(payslipForm)
+        });
+        setPayslipForm((current) => ({
+          ...current,
+          title: '',
+          fileName: '',
+          fileUrl: '',
+          visibleToEmployee: true
+        }));
+        setStatusMessage('Payslip saved.');
+        loadData();
+      } catch (saveError) {
+        setError(saveError instanceof Error ? saveError.message : 'Unable to save payslip');
+      }
+    });
+  };
+
   const summaryItems = useMemo(
     () =>
       employee
         ? [
             ['Email', employee.email],
             ['Phone', employee.phone ?? 'Not set'],
-            ['Timezone', employee.timezone ?? 'Not set'],
+            ['Birth date', employee.dateOfBirth ? employee.dateOfBirth.slice(0, 10) : 'Not set'],
             ['Department', employee.department?.name ?? 'Not linked'],
             ['Office', employee.office ?? 'Not set'],
             ['Line Manager', employee.lineManagerName ?? 'Not set']
@@ -466,7 +668,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
         <PageHeader
           label="Employee detail"
           title="Loading employee"
-          subtitle="The employee detail workspace is preparing the General, Job, and Settings surfaces."
+          subtitle="The employee detail workspace is preparing the employee master surfaces."
         />
       </div>
     );
@@ -477,7 +679,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
       <PageHeader
         label="Employee detail"
         title={employee.displayName}
-        subtitle="The employee detail workspace keeps HR fields, job context, and linked access controls together without collapsing them into one long form."
+        subtitle="Maintain employee master data, compliance, banking, exit records, and linked access controls in one workspace."
         actions={
           <Link href="/app/employees" className="btn-secondary no-underline">
             Back to Employees
@@ -490,18 +692,18 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
           <SectionCard
             label="Employee workspace"
             title="Record details"
-            description="Use tabs to move between employee master data, job context, and linked access settings."
+            description="Use tabs to move between employee master sections instead of one long form."
           >
             <div className="border-b border-[color:var(--border)]">
               <div className="flex flex-wrap gap-6">
                 {tabs.map((tab) => (
                   <button
-                    key={tab}
+                    key={tab.value}
                     type="button"
-                    onClick={() => setActiveTab(tab)}
-                    className={`tab-button ${activeTab === tab ? 'tab-button-active' : ''}`}
+                    onClick={() => setActiveTab(tab.value)}
+                    className={`tab-button ${activeTab === tab.value ? 'tab-button-active' : ''}`}
                   >
-                    {tab.charAt(0).toUpperCase() + tab.slice(1)}
+                    {tab.label}
                   </button>
                 ))}
               </div>
@@ -509,117 +711,152 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
 
             <div className="mt-6 space-y-6">
               {activeTab === 'general' ? (
-                <div className="space-y-6">
-                  <SectionCard
-                    title="Personal and contact info"
-                    description="Capture the employee identity fields that make this the primary HR record."
-                  >
-                    <div className="grid gap-4 md:grid-cols-2">
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        First name
-                        <input
-                          value={generalForm.firstName}
-                          onChange={(event) =>
-                            setGeneralForm((current) => ({
-                              ...current,
-                              firstName: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        />
-                      </label>
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Last name
-                        <input
-                          value={generalForm.lastName}
-                          onChange={(event) =>
-                            setGeneralForm((current) => ({
-                              ...current,
-                              lastName: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        />
-                      </label>
-                    </div>
-                    <div className="mt-4 grid gap-4 md:grid-cols-2">
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Work email
-                        <input
-                          value={generalForm.email}
-                          onChange={(event) =>
-                            setGeneralForm((current) => ({
-                              ...current,
-                              email: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        />
-                      </label>
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Phone
-                        <input
-                          value={generalForm.phone}
-                          onChange={(event) =>
-                            setGeneralForm((current) => ({
-                              ...current,
-                              phone: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        />
-                      </label>
-                    </div>
-                    <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Address
-                      <textarea
-                        value={generalForm.address}
+                <SectionCard
+                  title="Personal and contact info"
+                  description="Capture identity and contact data, including birth date."
+                >
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      First name
+                      <input
+                        value={generalForm.firstName}
                         onChange={(event) =>
                           setGeneralForm((current) => ({
                             ...current,
-                            address: event.target.value
+                            firstName: event.target.value
                           }))
                         }
-                        className="control-textarea"
+                        className="control-input"
                       />
                     </label>
-                    <div className="mt-4">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          saveSection(
-                            {
-                              firstName: generalForm.firstName,
-                              lastName: generalForm.lastName,
-                              email: generalForm.email,
-                              phone: generalForm.phone || null,
-                              address: generalForm.address || null
-                            },
-                            'General details updated.'
-                          )
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Last name
+                      <input
+                        value={generalForm.lastName}
+                        onChange={(event) =>
+                          setGeneralForm((current) => ({
+                            ...current,
+                            lastName: event.target.value
+                          }))
                         }
-                        className="btn-primary"
+                        className="control-input"
+                      />
+                    </label>
+                  </div>
+                  <div className="mt-4 grid gap-4 md:grid-cols-2">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Work email
+                      <input
+                        value={generalForm.email}
+                        onChange={(event) =>
+                          setGeneralForm((current) => ({
+                            ...current,
+                            email: event.target.value
+                          }))
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Phone
+                      <input
+                        value={generalForm.phone}
+                        onChange={(event) =>
+                          setGeneralForm((current) => ({
+                            ...current,
+                            phone: event.target.value
+                          }))
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                  </div>
+                  <div className="mt-4 grid gap-4 md:grid-cols-2">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Birth date
+                      <input
+                        type="date"
+                        value={generalForm.dateOfBirth}
+                        onChange={(event) =>
+                          setGeneralForm((current) => ({
+                            ...current,
+                            dateOfBirth: event.target.value
+                          }))
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Gender
+                      <select
+                        value={generalForm.gender}
+                        onChange={(event) =>
+                          setGeneralForm((current) => ({
+                            ...current,
+                            gender: event.target.value as typeof current.gender
+                          }))
+                        }
+                        className="control-input"
                       >
-                        Save General
-                      </button>
-                    </div>
-                  </SectionCard>
-                </div>
+                        <option value="">Not set</option>
+                        <option value="male">Male</option>
+                        <option value="female">Female</option>
+                        <option value="other">Other</option>
+                        <option value="prefer_not_to_say">Prefer not to say</option>
+                      </select>
+                    </label>
+                  </div>
+                  <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Address
+                    <textarea
+                      value={generalForm.address}
+                      onChange={(event) =>
+                        setGeneralForm((current) => ({
+                          ...current,
+                          address: event.target.value
+                        }))
+                      }
+                      className="control-textarea"
+                    />
+                  </label>
+                  <div className="mt-4">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        saveSection(
+                          {
+                            firstName: generalForm.firstName,
+                            lastName: generalForm.lastName,
+                            email: generalForm.email,
+                            phone: generalForm.phone || null,
+                            dateOfBirth: generalForm.dateOfBirth || null,
+                            gender: generalForm.gender || null,
+                            address: generalForm.address || null
+                          },
+                          'General details updated.'
+                        )
+                      }
+                      className="btn-primary"
+                    >
+                      Save General
+                    </button>
+                  </div>
+                </SectionCard>
               ) : null}
 
-              {activeTab === 'job' ? (
+              {activeTab === 'employment' ? (
                 <div className="space-y-6">
                   <SectionCard
-                    title="Current job information"
-                    description="Track the current employee assignment while leaving room for future timeline expansion."
+                    title="Employment and assignment"
+                    description="Track assignment, lifecycle milestones, and core employment context."
                   >
                     <div className="grid gap-4 md:grid-cols-2">
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         Employee code
                         <input
-                          value={jobForm.employeeCode}
+                          value={employmentForm.employeeCode}
                           onChange={(event) =>
-                            setJobForm((current) => ({
+                            setEmploymentForm((current) => ({
                               ...current,
                               employeeCode: event.target.value
                             }))
@@ -628,14 +865,13 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                         />
                       </label>
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Join date
+                        Joining company
                         <input
-                          type="date"
-                          value={jobForm.joinDate}
+                          value={employmentForm.joiningCompanyName}
                           onChange={(event) =>
-                            setJobForm((current) => ({
+                            setEmploymentForm((current) => ({
                               ...current,
-                              joinDate: event.target.value
+                              joiningCompanyName: event.target.value
                             }))
                           }
                           className="control-input"
@@ -644,11 +880,45 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                     </div>
                     <div className="mt-4 grid gap-4 md:grid-cols-2">
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        Join date
+                        <input
+                          type="date"
+                          value={employmentForm.joinDate}
+                          onChange={(event) =>
+                            setEmploymentForm((current) => ({
+                              ...current,
+                              joinDate: event.target.value
+                            }))
+                          }
+                          className="control-input"
+                        />
+                      </label>
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        Work mode
+                        <select
+                          value={employmentForm.workMode}
+                          onChange={(event) =>
+                            setEmploymentForm((current) => ({
+                              ...current,
+                              workMode: event.target.value as typeof current.workMode
+                            }))
+                          }
+                          className="control-input"
+                        >
+                          <option value="">Not set</option>
+                          <option value="wfo">Work from office</option>
+                          <option value="wfh">Work from home</option>
+                          <option value="hybrid">Hybrid</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div className="mt-4 grid gap-4 md:grid-cols-2">
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         Job title
                         <select
-                          value={jobForm.designation}
+                          value={employmentForm.designation}
                           onChange={(event) =>
-                            setJobForm((current) => ({
+                            setEmploymentForm((current) => ({
                               ...current,
                               designation: event.target.value
                             }))
@@ -666,9 +936,9 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         Department
                         <select
-                          value={jobForm.departmentId}
+                          value={employmentForm.departmentId}
                           onChange={(event) =>
-                            setJobForm((current) => ({
+                            setEmploymentForm((current) => ({
                               ...current,
                               departmentId: event.target.value
                             }))
@@ -688,9 +958,9 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         Office
                         <select
-                          value={jobForm.office}
+                          value={employmentForm.office}
                           onChange={(event) =>
-                            setJobForm((current) => ({
+                            setEmploymentForm((current) => ({
                               ...current,
                               office: event.target.value
                             }))
@@ -708,9 +978,9 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         Line manager
                         <select
-                          value={jobForm.managerEmployeeId}
+                          value={employmentForm.managerEmployeeId}
                           onChange={(event) =>
-                            setJobForm((current) => ({
+                            setEmploymentForm((current) => ({
                               ...current,
                               managerEmployeeId: event.target.value,
                               lineManagerName:
@@ -729,55 +999,146 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                         </select>
                       </label>
                     </div>
-                    <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Employee status
-                      <select
-                        value={jobForm.employeeStatus}
-                        onChange={(event) =>
-                          setJobForm((current) => ({
-                            ...current,
-                            employeeStatus: event.target.value as EmployeeDetailResponse['employeeStatus']
-                          }))
-                        }
-                        className="control-input"
-                      >
-                        <option value="active">Active</option>
-                        <option value="onboarding">Onboarding</option>
-                        <option value="probation">Probation</option>
-                        <option value="on_leave">On Leave</option>
-                      </select>
-                    </label>
+                    <div className="mt-4 grid gap-4 md:grid-cols-2">
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        Standard working days
+                        <input
+                          type="number"
+                          min="0"
+                          max="31"
+                          value={employmentForm.standardWorkingDays}
+                          onChange={(event) =>
+                            setEmploymentForm((current) => ({
+                              ...current,
+                              standardWorkingDays: event.target.value
+                            }))
+                          }
+                          className="control-input"
+                        />
+                      </label>
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        Employee status
+                        <select
+                          value={employmentForm.employeeStatus}
+                          onChange={(event) =>
+                            setEmploymentForm((current) => ({
+                              ...current,
+                              employeeStatus: event.target.value as typeof current.employeeStatus
+                            }))
+                          }
+                          className="control-input"
+                        >
+                          <option value="active">Active</option>
+                          <option value="onboarding">Onboarding</option>
+                          <option value="probation">Probation</option>
+                          <option value="on_leave">On Leave</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div className="mt-4 grid gap-4 md:grid-cols-2">
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        Planned confirmation date
+                        <input
+                          type="date"
+                          value={employmentForm.plannedConfirmationDate}
+                          onChange={(event) =>
+                            setEmploymentForm((current) => ({
+                              ...current,
+                              plannedConfirmationDate: event.target.value
+                            }))
+                          }
+                          className="control-input"
+                        />
+                      </label>
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        Actual confirmation date
+                        <input
+                          type="date"
+                          value={employmentForm.actualConfirmationDate}
+                          onChange={(event) =>
+                            setEmploymentForm((current) => ({
+                              ...current,
+                              actualConfirmationDate: event.target.value
+                            }))
+                          }
+                          className="control-input"
+                        />
+                      </label>
+                    </div>
+                    <div className="mt-4 grid gap-4 md:grid-cols-2">
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        1-year completion date
+                        <input
+                          type="date"
+                          value={employmentForm.oneYearCompletionDate}
+                          onChange={(event) =>
+                            setEmploymentForm((current) => ({
+                              ...current,
+                              oneYearCompletionDate: event.target.value
+                            }))
+                          }
+                          className="control-input"
+                        />
+                      </label>
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        1-year salary revision date
+                        <input
+                          type="date"
+                          value={employmentForm.oneYearSalaryRevisionDate}
+                          onChange={(event) =>
+                            setEmploymentForm((current) => ({
+                              ...current,
+                              oneYearSalaryRevisionDate: event.target.value
+                            }))
+                          }
+                          className="control-input"
+                        />
+                      </label>
+                    </div>
                     <div className="mt-4">
                       <button
                         type="button"
                         onClick={() =>
                           saveSection(
                             {
-                              employeeCode: jobForm.employeeCode || null,
-                              joinDate: jobForm.joinDate || null,
-                              designation: jobForm.designation || null,
-                              departmentId: jobForm.departmentId || null,
-                              office: jobForm.office || null,
-                              managerEmployeeId: jobForm.managerEmployeeId || null,
-                              lineManagerName: jobForm.lineManagerName || null,
-                              employeeStatus: jobForm.employeeStatus
+                              employeeCode: employmentForm.employeeCode || null,
+                              joinDate: employmentForm.joinDate || null,
+                              joiningCompanyName: employmentForm.joiningCompanyName || null,
+                              designation: employmentForm.designation || null,
+                              departmentId: employmentForm.departmentId || null,
+                              office: employmentForm.office || null,
+                              managerEmployeeId: employmentForm.managerEmployeeId || null,
+                              lineManagerName: employmentForm.lineManagerName || null,
+                              workMode: employmentForm.workMode || null,
+                              standardWorkingDays: employmentForm.standardWorkingDays
+                                ? Number(employmentForm.standardWorkingDays)
+                                : null,
+                              plannedConfirmationDate:
+                                employmentForm.plannedConfirmationDate || null,
+                              actualConfirmationDate:
+                                employmentForm.actualConfirmationDate || null,
+                              oneYearCompletionDate:
+                                employmentForm.oneYearCompletionDate || null,
+                              oneYearSalaryRevisionDate:
+                                employmentForm.oneYearSalaryRevisionDate || null,
+                              employeeStatus: employmentForm.employeeStatus
                             },
-                            'Job details updated.'
+                            'Employment details updated.'
                           )
                         }
                         className="btn-primary"
                       >
-                        Save Job
+                        Save Employment
                       </button>
                     </div>
                   </SectionCard>
 
                   <SectionCard
                     title="Current job timeline"
-                    description="This is the first timeline block. Full historical job and contract modeling can grow here later."
+                    description="This first timeline row reflects the current assignment state."
                   >
                     <div className="table-shell divide-y divide-[color:var(--border)]">
-                      {employee.job.timeline.map((timelineEntry, index) => (
+                      {employee.employment.timeline.map((timelineEntry, index) => (
                         <div
                           key={`${timelineEntry.effectiveDate ?? 'none'}-${index}`}
                           className="flex flex-col gap-3 px-5 py-4 md:flex-row md:items-start md:justify-between"
@@ -809,7 +1170,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
 
                   <SectionCard
                     title="Resolved work schedule"
-                    description="Attendance will use the schedule and timezone resolved for the target date instead of the employee's current static state."
+                    description="Attendance will use the schedule and timezone resolved for the target date."
                   >
                     {employee.resolvedWorkSchedule ? (
                       <div className="grid gap-4 md:grid-cols-2">
@@ -826,23 +1187,680 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                         </div>
                         <div className="surface-muted p-4">
                           <p className="text-sm text-[color:var(--text-muted)]">
-                            Weekly total: {employee.resolvedWorkSchedule.workSchedule.totalWeeklyHoursLabel}
+                            Weekly total:{' '}
+                            {employee.resolvedWorkSchedule.workSchedule.totalWeeklyHoursLabel}
                           </p>
                           <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                            Effective from: {employee.resolvedWorkSchedule.effectiveFrom.slice(0, 10)}
+                            Effective from:{' '}
+                            {employee.resolvedWorkSchedule.effectiveFrom.slice(0, 10)}
                           </p>
                           <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                            Saturday pattern: {employee.resolvedWorkSchedule.workSchedule.saturdayPattern}
+                            Saturday pattern:{' '}
+                            {employee.resolvedWorkSchedule.workSchedule.saturdayPattern}
                           </p>
                         </div>
                       </div>
                     ) : (
                       <InfoCard label="No resolved schedule">
-                        No active work schedule currently resolves for this employee. Attendance should stay blocked until a tenant default or narrower assignment exists.
+                        No active work schedule currently resolves for this employee.
                       </InfoCard>
                     )}
                   </SectionCard>
                 </div>
+              ) : null}
+
+              {activeTab === 'compliance' ? (
+                <SectionCard
+                  title="Statutory and compliance details"
+                  description="Store statutory identifiers separately from the basic HR profile."
+                >
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      PAN number
+                      <input
+                        value={complianceForm.panNumber}
+                        onChange={(event) =>
+                          setComplianceForm((current) => ({
+                            ...current,
+                            panNumber: event.target.value
+                          }))
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Aadhaar number
+                      <input
+                        value={complianceForm.aadhaarNumber}
+                        onChange={(event) =>
+                          setComplianceForm((current) => ({
+                            ...current,
+                            aadhaarNumber: event.target.value
+                          }))
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                  </div>
+                  <div className="mt-4 grid gap-4 md:grid-cols-2">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      UAN number
+                      <input
+                        value={complianceForm.uanNumber}
+                        onChange={(event) =>
+                          setComplianceForm((current) => ({
+                            ...current,
+                            uanNumber: event.target.value
+                          }))
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      EPS account number
+                      <input
+                        value={complianceForm.epsAccountNumber}
+                        onChange={(event) =>
+                          setComplianceForm((current) => ({
+                            ...current,
+                            epsAccountNumber: event.target.value
+                          }))
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                  </div>
+                  <div className="mt-4">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        saveSection(
+                          {
+                            panNumber: complianceForm.panNumber || null,
+                            aadhaarNumber: complianceForm.aadhaarNumber || null,
+                            uanNumber: complianceForm.uanNumber || null,
+                            epsAccountNumber: complianceForm.epsAccountNumber || null
+                          },
+                          'Compliance details updated.'
+                        )
+                      }
+                      className="btn-primary"
+                    >
+                      Save Compliance
+                    </button>
+                  </div>
+                </SectionCard>
+              ) : null}
+
+              {activeTab === 'banking' ? (
+                <SectionCard
+                  title="Banking details"
+                  description="Keep payroll-facing bank fields in a dedicated section."
+                >
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Bank name
+                      <input
+                        value={bankingForm.bankName}
+                        onChange={(event) =>
+                          setBankingForm((current) => ({
+                            ...current,
+                            bankName: event.target.value
+                          }))
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      IFSC code
+                      <input
+                        value={bankingForm.bankIfscCode}
+                        onChange={(event) =>
+                          setBankingForm((current) => ({
+                            ...current,
+                            bankIfscCode: event.target.value
+                          }))
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                  </div>
+                  <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Bank account number
+                    <input
+                      value={bankingForm.bankAccountNumber}
+                      onChange={(event) =>
+                        setBankingForm((current) => ({
+                          ...current,
+                          bankAccountNumber: event.target.value
+                        }))
+                      }
+                      className="control-input"
+                    />
+                  </label>
+                  <div className="mt-4">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        saveSection(
+                          {
+                            bankName: bankingForm.bankName || null,
+                            bankIfscCode: bankingForm.bankIfscCode || null,
+                            bankAccountNumber: bankingForm.bankAccountNumber || null
+                          },
+                          'Banking details updated.'
+                        )
+                      }
+                      className="btn-primary"
+                    >
+                      Save Banking
+                    </button>
+                  </div>
+                </SectionCard>
+              ) : null}
+
+              {activeTab === 'documents' ? (
+                <div className="space-y-6">
+                  <SectionCard
+                    title="Document category master"
+                    description="Create reusable employee document categories once and reuse them across employees."
+                  >
+                    <div className="grid gap-4 md:grid-cols-2">
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        Category name
+                        <input
+                          value={categoryForm.name}
+                          onChange={(event) =>
+                            setCategoryForm((current) => ({
+                              ...current,
+                              name: event.target.value
+                            }))
+                          }
+                          className="control-input"
+                        />
+                      </label>
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        Code
+                        <input
+                          value={categoryForm.code}
+                          onChange={(event) =>
+                            setCategoryForm((current) => ({
+                              ...current,
+                              code: event.target.value
+                            }))
+                          }
+                          className="control-input"
+                        />
+                      </label>
+                    </div>
+                    <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Description
+                      <textarea
+                        value={categoryForm.description}
+                        onChange={(event) =>
+                          setCategoryForm((current) => ({
+                            ...current,
+                            description: event.target.value
+                          }))
+                        }
+                        className="control-textarea"
+                      />
+                    </label>
+                    <label className="mt-4 flex items-center gap-3 text-sm font-medium text-slate-900">
+                      <input
+                        type="checkbox"
+                        checked={categoryForm.visibleToEmployeeByDefault}
+                        onChange={(event) =>
+                          setCategoryForm((current) => ({
+                            ...current,
+                            visibleToEmployeeByDefault: event.target.checked
+                          }))
+                        }
+                        className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                      />
+                      Visible to employee by default
+                    </label>
+                    <div className="mt-4 flex flex-wrap gap-3">
+                      <button type="button" onClick={createCategory} className="btn-primary">
+                        Add Category
+                      </button>
+                    </div>
+                    <div className="mt-6 table-shell divide-y divide-[color:var(--border)]">
+                      {documentCategories.map((category) => (
+                        <div
+                          key={category.id}
+                          className="flex items-start justify-between gap-4 px-5 py-4"
+                        >
+                          <div>
+                            <p className="text-sm font-semibold text-slate-900">{category.name}</p>
+                            <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                              {category.description ?? category.code}
+                            </p>
+                          </div>
+                          <span className="status-pill-neutral">
+                            {category.visibleToEmployeeByDefault ? 'Employee visible' : 'Internal'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </SectionCard>
+
+                  <SectionCard
+                    title="Employee documents"
+                    description="Register employee documents using the category master. File URL can point to local or cloud-hosted files."
+                  >
+                    <div className="grid gap-4 md:grid-cols-2">
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        Category
+                        <select
+                          value={documentForm.categoryId}
+                          onChange={(event) =>
+                            setDocumentForm((current) => ({
+                              ...current,
+                              categoryId: event.target.value
+                            }))
+                          }
+                          className="control-input"
+                        >
+                          <option value="">Select a category</option>
+                          {documentCategories.map((category) => (
+                            <option key={category.id} value={category.id}>
+                              {category.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        Title
+                        <input
+                          value={documentForm.title}
+                          onChange={(event) =>
+                            setDocumentForm((current) => ({
+                              ...current,
+                              title: event.target.value
+                            }))
+                          }
+                          className="control-input"
+                        />
+                      </label>
+                    </div>
+                    <div className="mt-4 grid gap-4 md:grid-cols-2">
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        File name
+                        <input
+                          value={documentForm.fileName}
+                          onChange={(event) =>
+                            setDocumentForm((current) => ({
+                              ...current,
+                              fileName: event.target.value
+                            }))
+                          }
+                          className="control-input"
+                        />
+                      </label>
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        MIME type
+                        <input
+                          value={documentForm.mimeType}
+                          onChange={(event) =>
+                            setDocumentForm((current) => ({
+                              ...current,
+                              mimeType: event.target.value
+                            }))
+                          }
+                          className="control-input"
+                        />
+                      </label>
+                    </div>
+                    <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      File URL
+                      <input
+                        value={documentForm.fileUrl}
+                        onChange={(event) =>
+                          setDocumentForm((current) => ({
+                            ...current,
+                            fileUrl: event.target.value
+                          }))
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Notes
+                      <textarea
+                        value={documentForm.notes}
+                        onChange={(event) =>
+                          setDocumentForm((current) => ({
+                            ...current,
+                            notes: event.target.value
+                          }))
+                        }
+                        className="control-textarea"
+                      />
+                    </label>
+                    <label className="mt-4 flex items-center gap-3 text-sm font-medium text-slate-900">
+                      <input
+                        type="checkbox"
+                        checked={documentForm.visibleToEmployee}
+                        onChange={(event) =>
+                          setDocumentForm((current) => ({
+                            ...current,
+                            visibleToEmployee: event.target.checked
+                          }))
+                        }
+                        className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                      />
+                      Visible in ESS
+                    </label>
+                    <div className="mt-4">
+                      <button type="button" onClick={createDocument} className="btn-primary">
+                        Save Document
+                      </button>
+                    </div>
+                    <div className="mt-6 table-shell divide-y divide-[color:var(--border)]">
+                      {documents.length ? (
+                        documents.map((document) => (
+                          <div
+                            key={document.id}
+                            className="flex flex-col gap-3 px-5 py-4 md:flex-row md:items-start md:justify-between"
+                          >
+                            <div>
+                              <p className="text-sm font-semibold text-slate-900">
+                                {document.title}
+                              </p>
+                              <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                                {document.category.name} | {document.fileName ?? 'Linked file'}
+                              </p>
+                              {document.notes ? (
+                                <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                                  {document.notes}
+                                </p>
+                              ) : null}
+                            </div>
+                            <div className="flex items-center gap-3">
+                              <span className="status-pill-neutral">
+                                {document.visibleToEmployee ? 'ESS visible' : 'Internal'}
+                              </span>
+                              <a
+                                href={document.fileUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="btn-secondary no-underline"
+                              >
+                                Open
+                              </a>
+                            </div>
+                          </div>
+                        ))
+                      ) : (
+                        <div className="px-5 py-6 text-sm text-[color:var(--text-muted)]">
+                          No employee documents have been added yet.
+                        </div>
+                      )}
+                    </div>
+                  </SectionCard>
+                </div>
+              ) : null}
+
+              {activeTab === 'payslips' ? (
+                <SectionCard
+                  title="Payslips"
+                  description="Register payslips by month and year so they become available in ESS for download."
+                >
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Pay month
+                      <input
+                        type="number"
+                        min="1"
+                        max="12"
+                        value={payslipForm.payMonth}
+                        onChange={(event) =>
+                          setPayslipForm((current) => ({
+                            ...current,
+                            payMonth: Number(event.target.value)
+                          }))
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Pay year
+                      <input
+                        type="number"
+                        min="2000"
+                        max="2100"
+                        value={payslipForm.payYear}
+                        onChange={(event) =>
+                          setPayslipForm((current) => ({
+                            ...current,
+                            payYear: Number(event.target.value)
+                          }))
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                  </div>
+                  <div className="mt-4 grid gap-4 md:grid-cols-2">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Title
+                      <input
+                        value={payslipForm.title}
+                        onChange={(event) =>
+                          setPayslipForm((current) => ({
+                            ...current,
+                            title: event.target.value
+                          }))
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      File name
+                      <input
+                        value={payslipForm.fileName}
+                        onChange={(event) =>
+                          setPayslipForm((current) => ({
+                            ...current,
+                            fileName: event.target.value
+                          }))
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                  </div>
+                  <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    File URL
+                    <input
+                      value={payslipForm.fileUrl}
+                      onChange={(event) =>
+                        setPayslipForm((current) => ({
+                          ...current,
+                          fileUrl: event.target.value
+                        }))
+                      }
+                      className="control-input"
+                    />
+                  </label>
+                  <label className="mt-4 flex items-center gap-3 text-sm font-medium text-slate-900">
+                    <input
+                      type="checkbox"
+                      checked={payslipForm.visibleToEmployee}
+                      onChange={(event) =>
+                        setPayslipForm((current) => ({
+                          ...current,
+                          visibleToEmployee: event.target.checked
+                        }))
+                      }
+                      className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                    />
+                    Visible in ESS
+                  </label>
+                  <div className="mt-4">
+                    <button type="button" onClick={createPayslip} className="btn-primary">
+                      Save Payslip
+                    </button>
+                  </div>
+                  <div className="mt-6 table-shell divide-y divide-[color:var(--border)]">
+                    {payslips.length ? (
+                      payslips.map((payslip) => (
+                        <div
+                          key={payslip.id}
+                          className="flex flex-col gap-3 px-5 py-4 md:flex-row md:items-start md:justify-between"
+                        >
+                          <div>
+                            <p className="text-sm font-semibold text-slate-900">{payslip.title}</p>
+                            <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                              {String(payslip.payMonth).padStart(2, '0')}/{payslip.payYear} |{' '}
+                              {payslip.fileName ?? 'Linked file'}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <span className="status-pill-neutral">
+                              {payslip.visibleToEmployee ? 'ESS visible' : 'Internal'}
+                            </span>
+                            <a
+                              href={payslip.fileUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="btn-secondary no-underline"
+                            >
+                              Open
+                            </a>
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="px-5 py-6 text-sm text-[color:var(--text-muted)]">
+                        No payslips have been added yet.
+                      </div>
+                    )}
+                  </div>
+                </SectionCard>
+              ) : null}
+
+              {activeTab === 'exit' ? (
+                <SectionCard
+                  title="Exit and separation details"
+                  description="Track resignation, last working day, settlement, and letter references."
+                >
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Employment status
+                      <select
+                        value={exitForm.employmentStatus}
+                        onChange={(event) =>
+                          setExitForm((current) => ({
+                            ...current,
+                            employmentStatus: event.target.value as typeof current.employmentStatus
+                          }))
+                        }
+                        className="control-input"
+                      >
+                        <option value="active">Active</option>
+                        <option value="inactive">Inactive</option>
+                        <option value="resigned">Resigned</option>
+                        <option value="terminated">Terminated</option>
+                      </select>
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Resignation date
+                      <input
+                        type="date"
+                        value={exitForm.resignationDate}
+                        onChange={(event) =>
+                          setExitForm((current) => ({
+                            ...current,
+                            resignationDate: event.target.value
+                          }))
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                  </div>
+                  <div className="mt-4 grid gap-4 md:grid-cols-2">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Last working day
+                      <input
+                        type="date"
+                        value={exitForm.lastWorkingDay}
+                        onChange={(event) =>
+                          setExitForm((current) => ({
+                            ...current,
+                            lastWorkingDay: event.target.value
+                          }))
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      F&F settlement date
+                      <input
+                        type="date"
+                        value={exitForm.fullAndFinalSettlementDate}
+                        onChange={(event) =>
+                          setExitForm((current) => ({
+                            ...current,
+                            fullAndFinalSettlementDate: event.target.value
+                          }))
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                  </div>
+                  <div className="mt-4 grid gap-4 md:grid-cols-2">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Experience letter serial number
+                      <input
+                        value={exitForm.experienceLetterSerialNumber}
+                        onChange={(event) =>
+                          setExitForm((current) => ({
+                            ...current,
+                            experienceLetterSerialNumber: event.target.value
+                          }))
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Relieving letter serial number
+                      <input
+                        value={exitForm.relievingLetterSerialNumber}
+                        onChange={(event) =>
+                          setExitForm((current) => ({
+                            ...current,
+                            relievingLetterSerialNumber: event.target.value
+                          }))
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                  </div>
+                  <div className="mt-4">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        saveSection(
+                          {
+                            employmentStatus: exitForm.employmentStatus,
+                            resignationDate: exitForm.resignationDate || null,
+                            lastWorkingDay: exitForm.lastWorkingDay || null,
+                            fullAndFinalSettlementDate:
+                              exitForm.fullAndFinalSettlementDate || null,
+                            experienceLetterSerialNumber:
+                              exitForm.experienceLetterSerialNumber || null,
+                            relievingLetterSerialNumber:
+                              exitForm.relievingLetterSerialNumber || null
+                          },
+                          'Exit details updated.'
+                        )
+                      }
+                      className="btn-primary"
+                    >
+                      Save Exit
+                    </button>
+                  </div>
+                </SectionCard>
               ) : null}
 
               {activeTab === 'settings' ? (
@@ -874,7 +1892,9 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                       </label>
                       <div className="surface-muted p-4">
                         <p className="text-sm font-semibold text-slate-900">Account state</p>
-                        <p className="mt-2 text-sm text-[color:var(--text-muted)]">{employee.accountStateLabel}</p>
+                        <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                          {employee.accountStateLabel}
+                        </p>
                       </div>
                     </div>
 
@@ -893,9 +1913,6 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                         />
                         Login access enabled
                       </label>
-                      <p className="mt-2 text-sm leading-7 text-[color:var(--text-muted)]">
-                        Disable access here without deleting the employee record or losing future attendance and leave history. Email and Password creates the login immediately. Google and Microsoft approve those providers for this employee email, and the employee claims access the first time they sign in with the matching account.
-                      </p>
                     </div>
 
                     {settingsForm.loginAccessEnabled ? (
@@ -995,9 +2012,6 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                             />
                           </label>
                         </div>
-                        <p className="text-sm leading-7 text-[color:var(--text-muted)]">
-                          Email and Password creates login immediately. Google and Microsoft approve those providers for this employee email, and the employee will claim access on first sign-in with the matching account.
-                        </p>
                       </div>
                     ) : null}
 
@@ -1098,18 +2112,6 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                   </SectionCard>
                 </div>
               ) : null}
-
-              {activeTab === 'payroll' ? (
-                <InfoCard label="Payroll tab">
-                  Payroll will be implemented in the dedicated payroll module. The tab is visible now so the employee workspace structure stays stable as that module lands.
-                </InfoCard>
-              ) : null}
-
-              {activeTab === 'documents' ? (
-                <InfoCard label="Documents tab">
-                  Employee documents will connect here when the document-management module reaches employee-scoped uploads and categorised file sections.
-                </InfoCard>
-              ) : null}
             </div>
           </SectionCard>
         }
@@ -1138,7 +2140,10 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                   <span className="status-pill-neutral">{employee.accountStateLabel}</span>
                 </div>
                 {summaryItems.map(([label, value]) => (
-                  <div key={label} className="flex items-start justify-between gap-3 border-t border-[color:var(--border)] pt-3">
+                  <div
+                    key={label}
+                    className="flex items-start justify-between gap-3 border-t border-[color:var(--border)] pt-3"
+                  >
                     <p className="text-sm font-medium text-slate-500">{label}</p>
                     <p className="text-right text-sm text-slate-800">{value}</p>
                   </div>
@@ -1146,11 +2151,12 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
               </div>
             </SectionCard>
 
-            <InfoCard label="Job snapshot">
+            <InfoCard label="Employment snapshot">
               <ul className="space-y-3 pl-4">
                 <li>Join date: {employee.joinDate ? employee.joinDate.slice(0, 10) : 'Not set'}</li>
                 <li>Employee code: {employee.employeeCode ?? 'Not set'}</li>
                 <li>Tenure: {employee.tenureLabel ?? 'Not available yet'}</li>
+                <li>Employment status: {employee.employmentStatusLabel}</li>
               </ul>
             </InfoCard>
           </div>
@@ -1159,6 +2165,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
+      {pending ? <p className="text-sm text-[color:var(--text-muted)]">Saving changes…</p> : null}
     </div>
   );
 }

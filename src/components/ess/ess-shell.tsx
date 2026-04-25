@@ -15,25 +15,35 @@ type EssShellProps = {
 export function EssShell({ user, children }: EssShellProps) {
   const navigationGroups = [
     {
-      label: 'Self service',
+      label: 'Employee Self-Service',
       items: [
-        { label: 'Home', href: '/ess', icon: 'home' as const },
-        { label: 'Attendance', href: '/ess/attendance', icon: 'clock' as const },
-        { label: 'Leave', href: '/ess/leave', icon: 'calendar' as const },
-        { label: 'My Profile', href: '/ess/profile', icon: 'users' as const }
+        {
+                label: 'Employee Self-Service',
+                icon: 'home' as const,
+                children: [
+                  { label: 'Dashboard', href: '/ess', icon: 'home' as const },
+                  { label: 'Payslips', href: '/ess/payslips', icon: 'folder' as const },
+                  { label: 'Leave', href: '/ess/leave', icon: 'calendar' as const },
+                  { label: 'Attendance', href: '/ess/attendance', icon: 'clock' as const },
+                  { label: 'Profile', href: '/ess/profile', icon: 'users' as const },
+                  { label: 'Documents', href: '/ess/documents', icon: 'folder' as const },
+                  { label: 'Investments', badge: 'Soon', icon: 'grid' as const },
+                  { label: 'Help Desk', badge: 'Phase 1', icon: 'bell' as const }
+                ]
+              }
       ]
     },
     ...(user.isManager
       ? [
           {
-            label: 'Manager tools',
+            label: 'Reporting Manager',
             items: [
               {
-                label: 'Manager tools',
+                label: 'Reporting Manager',
                 icon: 'layers' as const,
                 children: [
-                  { label: 'Team Attendance', href: '/ess/team-attendance' },
-                  { label: 'Approvals', href: '/ess/approvals' }
+                  { label: 'Team Attendance', href: '/ess/team-attendance', icon: 'clock' as const },
+                  { label: 'Approvals', href: '/ess/approvals', icon: 'layers' as const }
                 ]
               }
             ]

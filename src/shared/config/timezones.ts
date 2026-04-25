@@ -13,6 +13,21 @@ const DEFAULT_TIMEZONE_OPTIONS = [
   'America/Los_Angeles'
 ] as const;
 
+const sortTimezones = (timezones: string[]) =>
+  [...timezones].sort((left, right) => left.localeCompare(right));
+
+export const mergeTimezoneOptions = (...groups: Array<Array<string> | readonly string[]>) =>
+  sortTimezones(
+    Array.from(
+      new Set(
+        groups
+          .flat()
+          .map((option) => normalizeTimezone(option))
+          .filter((option): option is string => Boolean(option))
+      )
+    )
+  );
+
 export const normalizeTimezone = (timezone: string | null | undefined) => {
   const trimmed = timezone?.trim();
 
@@ -23,17 +38,18 @@ export const normalizeTimezone = (timezone: string | null | undefined) => {
   return TIMEZONE_ALIASES[trimmed] ?? trimmed;
 };
 
+export const getInitialTimezoneOptions = () =>
+  mergeTimezoneOptions([...DEFAULT_TIMEZONE_OPTIONS]);
+
 export const getTimezoneOptions = () => {
   if (typeof Intl !== 'undefined' && 'supportedValuesOf' in Intl) {
-    const browserOptions = Intl.supportedValuesOf('timeZone').map((option) =>
-      normalizeTimezone(option)
+    return mergeTimezoneOptions(
+      [...DEFAULT_TIMEZONE_OPTIONS],
+      Intl.supportedValuesOf('timeZone')
     );
-    return Array.from(
-      new Set([...DEFAULT_TIMEZONE_OPTIONS, ...browserOptions].map((option) => normalizeTimezone(option)))
-    ).sort((left, right) => left.localeCompare(right));
   }
 
-  return [...DEFAULT_TIMEZONE_OPTIONS].map((option) => normalizeTimezone(option));
+  return getInitialTimezoneOptions();
 };
 
 export const assertValidTimezone = (timezone: string) => {

@@ -97,6 +97,19 @@ enum EmployeeProfileStatus {
   on_leave
 }
 
+enum EmployeeGender {
+  male
+  female
+  other
+  prefer_not_to_say
+}
+
+enum EmployeeWorkMode {
+  wfo
+  wfh
+  hybrid
+}
+
 enum LeaveRequestStatus {
   pending
   approved
@@ -117,6 +130,11 @@ enum LeaveSandwichMode {
 }
 
 enum LeaveTypeStatus {
+  active
+  archived
+}
+
+enum EmployeeDocumentCategoryStatus {
   active
   archived
 }
@@ -144,6 +162,12 @@ model Tenant {
   leaveRequests LeaveRequest[]
   leavePolicySettings LeavePolicySettings?
   leaveTypes LeaveType[]
+  employeeStatutoryDetails EmployeeStatutoryDetails[]
+  employeeBankDetails EmployeeBankDetails[]
+  employeeExitDetails EmployeeExitDetails[]
+  employeeDocumentCategories EmployeeDocumentCategory[]
+  employeeDocuments EmployeeDocument[]
+  employeePayslips EmployeePayslip[]
 
   @@map("tenants")
 }
@@ -256,10 +280,19 @@ model Employee {
   employeeCode     String?     @map("employee_code")
   displayName      String      @map("display_name")
   email            String
+  dateOfBirth      DateTime?   @map("date_of_birth")
+  gender           EmployeeGender? @map("gender")
+  joiningCompanyName String?   @map("joining_company_name")
   designation      String?     @map("designation")
   employeeStatus   EmployeeProfileStatus @default(active) @map("employee_status")
   employmentStatus EmploymentStatus @default(active) @map("employment_status")
   joinDate         DateTime?   @map("join_date")
+  workMode         EmployeeWorkMode? @map("work_mode")
+  standardWorkingDays Int?     @map("standard_working_days")
+  plannedConfirmationDate DateTime? @map("planned_confirmation_date")
+  actualConfirmationDate DateTime? @map("actual_confirmation_date")
+  oneYearCompletionDate DateTime? @map("one_year_completion_date")
+  oneYearSalaryRevisionDate DateTime? @map("one_year_salary_revision_date")
   office           String?     @map("office")
   lineManagerName  String?     @map("line_manager_name")
   managerEmployeeId String?    @map("manager_employee_id")
@@ -276,6 +309,11 @@ model Employee {
   directReports    Employee[]  @relation("EmployeeManager")
   attendanceDays   AttendanceDay[]
   leaveRequests    LeaveRequest[]
+  statutoryDetails EmployeeStatutoryDetails?
+  bankDetails      EmployeeBankDetails?
+  exitDetails      EmployeeExitDetails?
+  documents        EmployeeDocument[]
+  payslips         EmployeePayslip[]
 
   @@index([tenantId])
   @@index([departmentId])
@@ -283,6 +321,127 @@ model Employee {
   @@unique([tenantId, email])
   @@unique([tenantId, employeeCode])
   @@map("employees")
+}
+
+model EmployeeStatutoryDetails {
+  id               String   @id @default(cuid())
+  tenantId         String   @map("tenant_id")
+  employeeId       String   @unique @map("employee_id")
+  panNumber        String?  @map("pan_number")
+  aadhaarNumber    String?  @map("aadhaar_number")
+  uanNumber        String?  @map("uan_number")
+  epsAccountNumber String?  @map("eps_account_number")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("employee_statutory_details")
+}
+
+model EmployeeBankDetails {
+  id                String   @id @default(cuid())
+  tenantId          String   @map("tenant_id")
+  employeeId        String   @unique @map("employee_id")
+  bankName          String?  @map("bank_name")
+  bankIfscCode      String?  @map("bank_ifsc_code")
+  bankAccountNumber String?  @map("bank_account_number")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("employee_bank_details")
+}
+
+model EmployeeExitDetails {
+  id                            String   @id @default(cuid())
+  tenantId                      String   @map("tenant_id")
+  employeeId                    String   @unique @map("employee_id")
+  resignationDate               DateTime? @map("resignation_date")
+  lastWorkingDay                DateTime? @map("last_working_day")
+  fullAndFinalSettlementDate    DateTime? @map("full_and_final_settlement_date")
+  experienceLetterSerialNumber  String?  @map("experience_letter_serial_number")
+  relievingLetterSerialNumber   String?  @map("relieving_letter_serial_number")
+  createdAt                     DateTime @default(now()) @map("created_at")
+  updatedAt                     DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("employee_exit_details")
+}
+
+model EmployeeDocumentCategory {
+  id                           String                         @id @default(cuid())
+  tenantId                     String                         @map("tenant_id")
+  name                         String
+  code                         String
+  description                  String?                        @map("description")
+  status                       EmployeeDocumentCategoryStatus @default(active)
+  visibleToEmployeeByDefault   Boolean                        @default(true) @map("visible_to_employee_by_default")
+  sortOrder                    Int                            @default(0) @map("sort_order")
+  createdAt                    DateTime                       @default(now()) @map("created_at")
+  updatedAt                    DateTime                       @updatedAt @map("updated_at")
+
+  tenant    Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  documents EmployeeDocument[]
+
+  @@unique([tenantId, name])
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("employee_document_categories")
+}
+
+model EmployeeDocument {
+  id                String   @id @default(cuid())
+  tenantId          String   @map("tenant_id")
+  employeeId        String   @map("employee_id")
+  categoryId        String   @map("category_id")
+  title             String
+  fileName          String?  @map("file_name")
+  fileUrl           String   @map("file_url")
+  mimeType          String?  @map("mime_type")
+  notes             String?  @map("notes")
+  visibleToEmployee Boolean  @default(true) @map("visible_to_employee")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee Employee                 @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  category EmployeeDocumentCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
+  @@index([employeeId])
+  @@index([categoryId])
+  @@map("employee_documents")
+}
+
+model EmployeePayslip {
+  id                String   @id @default(cuid())
+  tenantId          String   @map("tenant_id")
+  employeeId        String   @map("employee_id")
+  payMonth          Int      @map("pay_month")
+  payYear           Int      @map("pay_year")
+  title             String
+  fileName          String?  @map("file_name")
+  fileUrl           String   @map("file_url")
+  visibleToEmployee Boolean  @default(true) @map("visible_to_employee")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, payMonth, payYear])
+  @@index([tenantId])
+  @@index([employeeId])
+  @@map("employee_payslips")
 }
 
 model LeaveRequest {

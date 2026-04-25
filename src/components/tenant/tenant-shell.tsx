@@ -13,54 +13,53 @@ type TenantShellProps = {
 
 const navigationGroups = [
   {
-    label: 'Overview',
-    items: [{ label: 'Workspace home', href: '/app', icon: 'home' as const }]
+    label: 'Hire',
+    items: [{ label: 'Hire', icon: 'layers' as const }]
   },
   {
-    label: 'Organization',
+    label: 'Work',
     items: [
       {
-        label: 'Organization',
-        icon: 'building' as const,
+        label: 'Work',
+        icon: 'users' as const,
         children: [
-          { label: 'Users and access', href: '/app/users' },
-          { label: 'Employees', href: '/app/employees' }
+          { label: 'Dashboard', href: '/app', icon: 'home' as const },
+          { label: 'Employees', href: '/app/employees', icon: 'users' as const },
+          { label: 'User Access', href: '/app/users', icon: 'shield' as const },
+          { label: 'Documents', href: '/app/documents', icon: 'folder' as const },
+          { label: 'Attendance', href: '/app/attendance', icon: 'clock' as const },
+          { label: 'Leave', href: '/app/leave', icon: 'calendar' as const }
         ]
       }
     ]
   },
   {
-    label: 'Setup',
+    label: 'Grow',
+    items: [{ label: 'Grow', icon: 'folder' as const }]
+  },
+  {
+    label: 'Exit',
+    items: [{ label: 'Exit', icon: 'shield' as const }]
+  },
+  {
+    label: 'System',
     items: [
       {
-        label: 'Setup',
+        label: 'System',
         icon: 'settings' as const,
         children: [
-          { label: 'Company Info', href: '/app/settings/company' },
-          { label: 'Offices', href: '/app/settings/offices' },
-          { label: 'Department', href: '/app/settings/departments' },
-          { label: 'Job Titles', href: '/app/settings/job-titles' },
-          { label: 'Work Schedule', href: '/app/settings/work-schedules' },
-          { label: 'Holidays', href: '/app/settings/holidays' },
-          { label: 'Notification Preferences', href: '/app/settings/notifications' },
-          { label: 'Subscription', href: '/app/settings/subscription' },
-          { label: 'Password', href: '/app/settings/password' },
-          { label: 'Integration', href: '/app/settings/integrations' },
-          { label: 'Permission', href: '/app/settings/permissions' }
-        ]
-      }
-    ]
-  },
-  {
-    label: 'Operations',
-    items: [
-      {
-        label: 'Operations',
-        icon: 'clock' as const,
-        children: [
-          { label: 'Attendance', href: '/app/attendance' },
-          { label: 'Leave', href: '/app/leave' },
-          { label: 'Documents', href: '/app/documents' }
+          { label: 'Notifications', href: '/app/settings/notifications', icon: 'bell' as const },
+          { label: 'Company Info', href: '/app/settings/company', icon: 'building' as const },
+          { label: 'Offices', href: '/app/settings/offices', icon: 'building' as const },
+          { label: 'Department', href: '/app/settings/departments', icon: 'layers' as const },
+          { label: 'Job Titles', href: '/app/settings/job-titles', icon: 'folder' as const },
+          { label: 'Work Schedule', href: '/app/settings/work-schedules', icon: 'clock' as const },
+          { label: 'Holidays', href: '/app/settings/holidays', icon: 'calendar' as const },
+          { label: 'Leave', href: '/app/settings/leave', icon: 'calendar' as const },
+          { label: 'Subscription', href: '/app/settings/subscription', icon: 'grid' as const },
+          { label: 'Password', href: '/app/settings/password', icon: 'shield' as const },
+          { label: 'Integration', href: '/app/settings/integrations', icon: 'layers' as const },
+          { label: 'Permission', href: '/app/settings/permissions', icon: 'shield' as const }
         ]
       }
     ]

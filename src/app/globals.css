@@ -77,11 +77,11 @@ textarea {
 
 @layer components {
   .app-shell-page {
-    @apply min-h-screen p-4 md:p-5;
+    @apply min-h-screen p-0 md:p-0;
   }
 
   .app-shell-frame {
-    @apply mx-auto grid max-w-[1600px] gap-4 xl:grid-cols-[auto_minmax(0,1fr)];
+    @apply grid w-full max-w-none gap-0 xl:grid-cols-[auto_minmax(0,1fr)];
   }
 
   .surface-panel {

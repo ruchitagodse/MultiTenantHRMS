@@ -4,7 +4,9 @@ import { useEffect, useState, useTransition } from 'react';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import {
   DEFAULT_TIMEZONE,
+  getInitialTimezoneOptions,
   getTimezoneOptions,
+  mergeTimezoneOptions,
   normalizeTimezone
 } from '@/shared/config/timezones';
 
@@ -84,7 +86,9 @@ export function OfficeManager() {
   const [assignments, setAssignments] = useState<WorkScheduleAssignment[]>([]);
   const [workSchedules, setWorkSchedules] = useState<WorkSchedule[]>([]);
   const [formState, setFormState] = useState<OfficeFormState>(DEFAULT_FORM_STATE);
-  const [timezoneOptions] = useState<string[]>(() => getTimezoneOptions());
+  const [timezoneOptions, setTimezoneOptions] = useState<string[]>(() =>
+    getInitialTimezoneOptions()
+  );
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingOfficeId, setEditingOfficeId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -122,6 +126,14 @@ export function OfficeManager() {
 
   useEffect(() => {
     loadData();
+  }, []);
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setTimezoneOptions((current) => mergeTimezoneOptions(current, getTimezoneOptions()));
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
   }, []);
 
   const updateForm = <K extends keyof OfficeFormState>(key: K, value: OfficeFormState[K]) => {

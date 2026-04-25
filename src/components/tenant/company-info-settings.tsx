@@ -4,7 +4,9 @@ import { useEffect, useState, useTransition } from 'react';
 import { FormLabel, SectionCard } from '@/components/ui/workspace-primitives';
 import {
   DEFAULT_TIMEZONE,
+  getInitialTimezoneOptions,
   getTimezoneOptions,
+  mergeTimezoneOptions,
   normalizeTimezone
 } from '@/shared/config/timezones';
 
@@ -54,7 +56,7 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 
 export function CompanyInfoSettings() {
   const [settings, setSettings] = useState<TenantSettingsState | null>(null);
-  const [timezoneOptions] = useState<string[]>(() => getTimezoneOptions());
+  const [timezoneOptions, setTimezoneOptions] = useState<string[]>(() => getInitialTimezoneOptions());
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showGuide, setShowGuide] = useState(false);
@@ -77,6 +79,14 @@ export function CompanyInfoSettings() {
 
   useEffect(() => {
     loadData();
+  }, []);
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setTimezoneOptions((current) => mergeTimezoneOptions(current, getTimezoneOptions()));
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
   }, []);
 
   const updateField = <K extends keyof TenantSettingsState>(key: K, value: TenantSettingsState[K]) => {

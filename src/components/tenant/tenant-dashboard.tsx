@@ -4,7 +4,9 @@ import { useEffect, useState, useTransition } from 'react';
 import { FormLabel, InfoCard, PageHeader, SplitPanel } from '@/components/ui/workspace-primitives';
 import {
   DEFAULT_TIMEZONE,
+  getInitialTimezoneOptions,
   getTimezoneOptions,
+  mergeTimezoneOptions,
   normalizeTimezone
 } from '@/shared/config/timezones';
 
@@ -74,7 +76,9 @@ export function TenantDashboard() {
   const [settings, setSettings] = useState<TenantSettingsState | null>(null);
   const [tenant, setTenant] = useState<TenantState | null>(null);
   const [session, setSession] = useState<SessionState | null>(null);
-  const [timezoneOptions] = useState<string[]>(() => getTimezoneOptions());
+  const [timezoneOptions, setTimezoneOptions] = useState<string[]>(() =>
+    getInitialTimezoneOptions()
+  );
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -102,6 +106,14 @@ export function TenantDashboard() {
 
   useEffect(() => {
     loadData();
+  }, []);
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setTimezoneOptions((current) => mergeTimezoneOptions(current, getTimezoneOptions()));
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
   }, []);
 
   const updateField = <K extends keyof TenantSettingsState>(key: K, value: TenantSettingsState[K]) => {

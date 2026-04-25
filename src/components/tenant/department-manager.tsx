@@ -4,7 +4,9 @@ import { useEffect, useState, useTransition } from 'react';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import {
   DEFAULT_TIMEZONE,
+  getInitialTimezoneOptions,
   getTimezoneOptions,
+  mergeTimezoneOptions,
   normalizeTimezone
 } from '@/shared/config/timezones';
 
@@ -60,7 +62,9 @@ export function DepartmentManager() {
   const [workSchedules, setWorkSchedules] = useState<WorkSchedule[]>([]);
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
-  const [timezoneOptions] = useState<string[]>(() => getTimezoneOptions());
+  const [timezoneOptions, setTimezoneOptions] = useState<string[]>(() =>
+    getInitialTimezoneOptions()
+  );
   const [timezone, setTimezone] = useState(DEFAULT_TIMEZONE);
   const [workScheduleId, setWorkScheduleId] = useState('');
   const [workScheduleEffectiveFrom, setWorkScheduleEffectiveFrom] = useState(
@@ -108,6 +112,14 @@ export function DepartmentManager() {
 
   useEffect(() => {
     loadData();
+  }, []);
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setTimezoneOptions((current) => mergeTimezoneOptions(current, getTimezoneOptions()));
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
   }, []);
 
   const findAssignment = (departmentId: string) =>

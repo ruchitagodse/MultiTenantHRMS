@@ -4,7 +4,6 @@ import {
   getCurrentSessionFromRequest
 } from '@/modules/auth-session';
 import {
-  changeEmploymentStatus,
   getEmployeeEditorOptions,
   getEmployeeById,
   updateEmployee
@@ -22,7 +21,10 @@ type RouteParams = {
 type UpdateEmployeeBody = {
   firstName?: string;
   lastName?: string;
+  dateOfBirth?: string | null;
+  gender?: 'male' | 'female' | 'other' | 'prefer_not_to_say' | null;
   joinDate?: string | null;
+  joiningCompanyName?: string | null;
   departmentId?: string | null;
   employeeCode?: string | null;
   email?: string;
@@ -31,8 +33,26 @@ type UpdateEmployeeBody = {
   managerEmployeeId?: string | null;
   lineManagerName?: string | null;
   phone?: string | null;
+  workMode?: 'wfo' | 'wfh' | 'hybrid' | null;
+  standardWorkingDays?: number | null;
+  plannedConfirmationDate?: string | null;
+  actualConfirmationDate?: string | null;
+  oneYearCompletionDate?: string | null;
+  oneYearSalaryRevisionDate?: string | null;
   timezone?: string | null;
   address?: string | null;
+  panNumber?: string | null;
+  aadhaarNumber?: string | null;
+  uanNumber?: string | null;
+  epsAccountNumber?: string | null;
+  bankName?: string | null;
+  bankIfscCode?: string | null;
+  bankAccountNumber?: string | null;
+  resignationDate?: string | null;
+  lastWorkingDay?: string | null;
+  fullAndFinalSettlementDate?: string | null;
+  experienceLetterSerialNumber?: string | null;
+  relievingLetterSerialNumber?: string | null;
   employeeStatus?: 'active' | 'onboarding' | 'probation' | 'on_leave';
   employmentStatus?: 'active' | 'inactive' | 'resigned' | 'terminated';
   loginAccessEnabled?: boolean;
@@ -85,64 +105,56 @@ export async function PATCH(
     const { employeeId } = await params;
     const body = (await request.json()) as UpdateEmployeeBody;
 
-    const employee =
-      body.employmentStatus &&
-      !body.firstName &&
-      !body.lastName &&
-      body.email === undefined &&
-      body.joinDate === undefined &&
-      body.departmentId === undefined &&
-      body.employeeCode === undefined &&
-      body.designation === undefined &&
-      body.office === undefined &&
-      body.managerEmployeeId === undefined &&
-      body.lineManagerName === undefined &&
-      body.phone === undefined &&
-      body.timezone === undefined &&
-      body.address === undefined &&
-      body.employeeStatus === undefined &&
-      body.loginAccessEnabled === undefined &&
-      body.loginEmail === undefined &&
-      body.loginRole === undefined &&
-      body.allowPasswordLogin === undefined &&
-      body.allowGoogleLogin === undefined &&
-      body.allowMicrosoftLogin === undefined &&
-      body.loginPassword === undefined
-        ? await changeEmploymentStatus(
-            employeeId,
-            body.employmentStatus,
-            tenant.tenantId,
-            session
-          )
-        : await updateEmployee(
-            {
-              employeeId,
-              tenantId: tenant.tenantId,
-              firstName: body.firstName,
-              lastName: body.lastName,
-              joinDate: body.joinDate,
-              departmentId: body.departmentId,
-              employeeCode: body.employeeCode,
-              email: body.email,
-              designation: body.designation,
-              office: body.office,
-              managerEmployeeId: body.managerEmployeeId,
-              lineManagerName: body.lineManagerName,
-              phone: body.phone,
-              timezone: body.timezone,
-              address: body.address,
-              employeeStatus: body.employeeStatus,
-              employmentStatus: body.employmentStatus,
-              loginAccessEnabled: body.loginAccessEnabled,
-              loginEmail: body.loginEmail,
-              loginRole: body.loginRole,
-              allowPasswordLogin: body.allowPasswordLogin,
-              allowGoogleLogin: body.allowGoogleLogin,
-              allowMicrosoftLogin: body.allowMicrosoftLogin,
-              loginPassword: body.loginPassword
-            },
-            session
-          );
+    const employee = await updateEmployee(
+      {
+        employeeId,
+        tenantId: tenant.tenantId,
+        firstName: body.firstName,
+        lastName: body.lastName,
+        dateOfBirth: body.dateOfBirth,
+        gender: body.gender,
+        joinDate: body.joinDate,
+        joiningCompanyName: body.joiningCompanyName,
+        departmentId: body.departmentId,
+        employeeCode: body.employeeCode,
+        email: body.email,
+        designation: body.designation,
+        office: body.office,
+        managerEmployeeId: body.managerEmployeeId,
+        lineManagerName: body.lineManagerName,
+        phone: body.phone,
+        workMode: body.workMode,
+        standardWorkingDays: body.standardWorkingDays,
+        plannedConfirmationDate: body.plannedConfirmationDate,
+        actualConfirmationDate: body.actualConfirmationDate,
+        oneYearCompletionDate: body.oneYearCompletionDate,
+        oneYearSalaryRevisionDate: body.oneYearSalaryRevisionDate,
+        timezone: body.timezone,
+        address: body.address,
+        panNumber: body.panNumber,
+        aadhaarNumber: body.aadhaarNumber,
+        uanNumber: body.uanNumber,
+        epsAccountNumber: body.epsAccountNumber,
+        bankName: body.bankName,
+        bankIfscCode: body.bankIfscCode,
+        bankAccountNumber: body.bankAccountNumber,
+        resignationDate: body.resignationDate,
+        lastWorkingDay: body.lastWorkingDay,
+        fullAndFinalSettlementDate: body.fullAndFinalSettlementDate,
+        experienceLetterSerialNumber: body.experienceLetterSerialNumber,
+        relievingLetterSerialNumber: body.relievingLetterSerialNumber,
+        employeeStatus: body.employeeStatus,
+        employmentStatus: body.employmentStatus,
+        loginAccessEnabled: body.loginAccessEnabled,
+        loginEmail: body.loginEmail,
+        loginRole: body.loginRole,
+        allowPasswordLogin: body.allowPasswordLogin,
+        allowGoogleLogin: body.allowGoogleLogin,
+        allowMicrosoftLogin: body.allowMicrosoftLogin,
+        loginPassword: body.loginPassword
+      },
+      session
+    );
 
     return NextResponse.json({
       employee
