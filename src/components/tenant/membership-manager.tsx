@@ -197,9 +197,8 @@ export function MembershipManager() {
   return (
     <div className="space-y-6">
       <PageHeader
-        label="Users and access"
         title="Users"
-        subtitle="Manage tenant login access, roles, and employee-linked accounts."
+        subtitle="Manage login access, roles, and linked employee accounts."
         actions={
           <button type="button" onClick={loadMemberships} className="btn-secondary">
             Refresh list
@@ -210,14 +209,13 @@ export function MembershipManager() {
       <SplitPanel
         main={
           <SectionCard
-            label="User list"
             title="Current access"
-            description="Review login access, role, and linked employee record."
+            description="Review each user's access, role, and linked employee record."
           >
             <div className="table-shell">
               {memberships.length === 0 ? (
                 <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
-                  No users yet. Grant access from the panel on the right.
+                  No users yet. Use the panel on the right to grant access.
                 </div>
               ) : (
                 <>
@@ -323,9 +321,8 @@ export function MembershipManager() {
         aside={
           <>
             <SectionCard
-              label="Grant access"
               title="Grant access"
-              description="Add or reactivate tenant login access."
+              description="Add new access or reactivate an existing account."
             >
               <div className="space-y-4">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -361,12 +358,12 @@ export function MembershipManager() {
                 {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
                 {error ? <p className="feedback-error">{error}</p> : null}
                 <p className="text-sm leading-7 text-[color:var(--text-muted)]">
-                  This page grants access to an existing Firebase user. If the person has never signed in before, create login access from the employee record instead.
+                  Use this form for an existing Firebase user. If the person has never signed in before, create their login access from the employee record instead.
                 </p>
               </div>
             </SectionCard>
             <InfoCard label="Note">
-              Employee access can only be granted when a matching HR employee record already exists.
+              Employee access requires a matching HR employee record.
             </InfoCard>
           </>
         }

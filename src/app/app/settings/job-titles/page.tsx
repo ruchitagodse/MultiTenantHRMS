@@ -6,7 +6,7 @@ export default function TenantSettingsJobTitlesPage() {
     <TenantSettingsWorkspace
       currentKey="job-titles"
       title="Job Titles"
-      subtitle="Manage reusable designation catalogs here first, then reconnect employees to catalog-backed titles in the next follow-up slice."
+      subtitle="Manage reusable job titles for your tenant."
       showSectionIntro={false}
     >
       <JobTitleManager />

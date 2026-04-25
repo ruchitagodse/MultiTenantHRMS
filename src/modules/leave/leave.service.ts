@@ -1,4 +1,8 @@
-import { LeaveRequestStatus, LeaveTypeStatus } from '@prisma/client';
+import {
+  LeaveApprovalStageStatus,
+  LeaveRequestStatus,
+  LeaveTypeStatus
+} from '@prisma/client';
 import { z } from 'zod';
 import type {
   PlatformAdminSession,
@@ -64,6 +68,49 @@ type EmployeeLeaveWorkspace = {
     lopPolicy: string;
   };
 };
+type ApprovalStageSummary = {
+  status: 'not_required' | 'waiting' | 'pending' | 'approved' | 'declined';
+  label: string;
+  required: boolean;
+  reviewReason: string | null;
+  reviewedAt: string | null;
+  reviewedBy: {
+    membershipId: string;
+    displayName: string;
+    email: string;
+  } | null;
+};
+type ManagerApprovalWorkspace = {
+  policy: Pick<
+    LeavePolicySummary,
+    'approvalMode' | 'finalApprovalAuthority'
+  >;
+  canManagerReview: boolean;
+  actionLabel: string;
+  summary: {
+    directReportsCount: number;
+    pendingCount: number;
+    approvedCount: number;
+    declinedCount: number;
+    cancelledCount: number;
+  };
+  leaveRequests: ReturnType<typeof formatLeaveRequest>[];
+};
+
+const getApprovalStageLabel = (status: LeaveApprovalStageStatus) => {
+  switch (status) {
+    case 'not_required':
+      return 'Not required';
+    case 'waiting':
+      return 'Waiting';
+    case 'pending':
+      return 'Pending';
+    case 'approved':
+      return 'Approved';
+    case 'declined':
+      return 'Declined';
+  }
+};
 
 const submitLeaveRequestSchema = z.object({
   tenantId: z.string().min(1),
@@ -127,6 +174,92 @@ const ensureEmployeeOrTenantAdminSession = (ctx: LeaveContext) => {
   return ctx;
 };
 
+const getManagerRecordForSession = async (session: TenantScopedSession) => {
+  const employee = await prisma.employee.findFirst({
+    where: {
+      tenantId: session.tenantId,
+      membershipId: session.membershipId,
+      employmentStatus: {
+        not: 'terminated'
+      }
+    },
+    select: {
+      id: true,
+      tenantId: true,
+      directReports: {
+        where: {
+          employmentStatus: {
+            not: 'terminated'
+          }
+        },
+        select: {
+          id: true
+        }
+      }
+    }
+  });
+
+  if (!employee) {
+    throw new NotFoundError('Employee');
+  }
+
+  return employee;
+};
+
+const getInitialApprovalStages = (policy: LeavePolicySummary) => {
+  switch (policy.approvalMode) {
+    case 'manager_only':
+      return {
+        managerApprovalStatus: 'pending' as const,
+        hrApprovalStatus: 'not_required' as const
+      };
+    case 'hr_only':
+      return {
+        managerApprovalStatus: 'not_required' as const,
+        hrApprovalStatus: 'pending' as const
+      };
+    case 'manager_then_hr':
+      return {
+        managerApprovalStatus: 'pending' as const,
+        hrApprovalStatus: 'waiting' as const
+      };
+    default:
+      return {
+        managerApprovalStatus: 'pending' as const,
+        hrApprovalStatus: 'pending' as const
+      };
+  }
+};
+
+const resolveFinalLeaveStatus = (
+  managerApprovalStatus: LeaveApprovalStageStatus,
+  hrApprovalStatus: LeaveApprovalStageStatus
+): LeaveRequestStatus => {
+  if (managerApprovalStatus === 'declined' || hrApprovalStatus === 'declined') {
+    return 'declined';
+  }
+
+  const managerDone =
+    managerApprovalStatus === 'approved' || managerApprovalStatus === 'not_required';
+  const hrDone = hrApprovalStatus === 'approved' || hrApprovalStatus === 'not_required';
+
+  if (managerDone && hrDone) {
+    return 'approved';
+  }
+
+  return 'pending';
+};
+
+const canManagerActOnRequest = (request: {
+  status: LeaveRequestStatus;
+  managerApprovalStatus: LeaveApprovalStageStatus;
+}) => request.status === 'pending' && request.managerApprovalStatus === 'pending';
+
+const canHrActOnRequest = (request: {
+  status: LeaveRequestStatus;
+  hrApprovalStatus: LeaveApprovalStageStatus;
+}) => request.status === 'pending' && request.hrApprovalStatus === 'pending';
+
 const normalizeBusinessDateInput = (value: string) => {
   const trimmed = value.trim().slice(0, 10);
   const parsed = new Date(`${trimmed}T00:00:00.000Z`);
@@ -150,6 +283,12 @@ const formatLeaveRequest = (request: {
   endDate: Date;
   reason: string | null;
   status: LeaveRequestStatus;
+  managerApprovalStatus: LeaveApprovalStageStatus;
+  managerReviewReason: string | null;
+  managerReviewedAt: Date | null;
+  hrApprovalStatus: LeaveApprovalStageStatus;
+  hrReviewReason: string | null;
+  hrReviewedAt: Date | null;
   reviewReason: string | null;
   reviewedAt: Date | null;
   createdAt: Date;
@@ -160,6 +299,22 @@ const formatLeaveRequest = (request: {
     email: string;
   } | null;
   reviewedByMembership?: {
+    id: string;
+    role: string;
+    user: {
+      displayName: string;
+      email: string;
+    };
+  } | null;
+  managerReviewedByMembership?: {
+    id: string;
+    role: string;
+    user: {
+      displayName: string;
+      email: string;
+    };
+  } | null;
+  hrReviewedByMembership?: {
     id: string;
     role: string;
     user: {
@@ -178,6 +333,36 @@ const formatLeaveRequest = (request: {
   endDateKey: request.endDate.toISOString().slice(0, 10),
   reason: request.reason,
   status: request.status,
+  approvals: {
+    manager: {
+      status: request.managerApprovalStatus,
+      label: getApprovalStageLabel(request.managerApprovalStatus),
+      required: request.managerApprovalStatus !== 'not_required',
+      reviewReason: request.managerReviewReason,
+      reviewedAt: request.managerReviewedAt?.toISOString() ?? null,
+      reviewedBy: request.managerReviewedByMembership
+        ? {
+            membershipId: request.managerReviewedByMembership.id,
+            displayName: request.managerReviewedByMembership.user.displayName,
+            email: request.managerReviewedByMembership.user.email
+          }
+        : null
+    } satisfies ApprovalStageSummary,
+    hr: {
+      status: request.hrApprovalStatus,
+      label: getApprovalStageLabel(request.hrApprovalStatus),
+      required: request.hrApprovalStatus !== 'not_required',
+      reviewReason: request.hrReviewReason,
+      reviewedAt: request.hrReviewedAt?.toISOString() ?? null,
+      reviewedBy: request.hrReviewedByMembership
+        ? {
+            membershipId: request.hrReviewedByMembership.id,
+            displayName: request.hrReviewedByMembership.user.displayName,
+            email: request.hrReviewedByMembership.user.email
+          }
+        : null
+    } satisfies ApprovalStageSummary
+  },
   reviewReason: request.reviewReason,
   reviewedAt: request.reviewedAt?.toISOString() ?? null,
   createdAt: request.createdAt.toISOString(),
@@ -197,6 +382,32 @@ const formatLeaveRequest = (request: {
       }
     : null
 });
+
+const leaveRequestInclude = {
+  employee: {
+    select: {
+      id: true,
+      displayName: true,
+      email: true,
+      membershipId: true
+    }
+  },
+  reviewedByMembership: {
+    include: {
+      user: true
+    }
+  },
+  managerReviewedByMembership: {
+    include: {
+      user: true
+    }
+  },
+  hrReviewedByMembership: {
+    include: {
+      user: true
+    }
+  }
+} as const;
 
 const getEmployeeForSession = async (session: TenantScopedSession) => {
   const employee = await prisma.employee.findFirst({
@@ -460,6 +671,19 @@ const buildEmployeeLeaveWorkspace = async (
   };
 };
 
+const getManagerApprovalActionLabel = (policy: LeavePolicySummary) => {
+  switch (policy.approvalMode) {
+    case 'manager_only':
+      return 'Manager approval is the only approval stage for this leave policy.';
+    case 'hr_only':
+      return 'HR approval is the only approval stage for this leave policy.';
+    case 'manager_then_hr':
+      return 'Manager approval happens first, then HR can act after the manager decision.';
+    default:
+      return 'Manager and HR approvals can proceed in parallel under this leave policy.';
+  }
+};
+
 const evaluateLeaveRequest = async (
   parsedInput: z.infer<typeof previewLeaveRequestSchema>,
   session: TenantScopedSession
@@ -669,10 +893,11 @@ export const submitLeaveRequest = async (
   ensureTenantScope(input.tenantId, ctx);
 
   const parsedInput = submitLeaveRequestSchema.parse(input);
-  const { employee, leaveType, preview, tenantTimezone } = await evaluateLeaveRequest(
+  const { employee, leaveType, policy, preview, tenantTimezone } = await evaluateLeaveRequest(
     parsedInput,
     session
   );
+  const initialApprovalStages = getInitialApprovalStages(policy);
 
   if (preview.blocks.length > 0) {
     throw new ValidationError(preview.blocks[0] ?? 'Leave request is blocked by current policy');
@@ -688,22 +913,11 @@ export const submitLeaveRequest = async (
       leaveType: leaveType.name,
       startDate,
       endDate,
-      reason: parsedInput.reason?.trim() || null
+      reason: parsedInput.reason?.trim() || null,
+      managerApprovalStatus: initialApprovalStages.managerApprovalStatus,
+      hrApprovalStatus: initialApprovalStages.hrApprovalStatus
     },
-    include: {
-      employee: {
-        select: {
-          id: true,
-          displayName: true,
-          email: true
-        }
-      },
-      reviewedByMembership: {
-        include: {
-          user: true
-        }
-      }
-    }
+    include: leaveRequestInclude
   });
 
   logAuditEvent('Leave request submitted', {
@@ -730,20 +944,7 @@ export const listEmployeeLeaveRequests = async (
       tenantId,
       employeeId: employee.id
     },
-    include: {
-      employee: {
-        select: {
-          id: true,
-          displayName: true,
-          email: true
-        }
-      },
-      reviewedByMembership: {
-        include: {
-          user: true
-        }
-      }
-    },
+    include: leaveRequestInclude,
     orderBy: [{ createdAt: 'desc' }, { startDate: 'desc' }]
   });
 
@@ -785,24 +986,164 @@ export const listTenantLeaveRequests = async (
       status: parsedInput.status,
       employeeId: parsedInput.employeeId
     },
-    include: {
-      employee: {
-        select: {
-          id: true,
-          displayName: true,
-          email: true
-        }
-      },
-      reviewedByMembership: {
-        include: {
-          user: true
-        }
-      }
-    },
+    include: leaveRequestInclude,
     orderBy: [{ status: 'asc' }, { createdAt: 'desc' }]
   });
 
   return requests.map(formatLeaveRequest);
+};
+
+export const getManagerApprovalWorkspace = async (
+  tenantId: string,
+  ctx: LeaveContext
+): Promise<ManagerApprovalWorkspace> => {
+  const session = ensureEmployeeSession(ctx);
+  ensureTenantScope(tenantId, ctx);
+
+  const [manager, policy] = await Promise.all([
+    getManagerRecordForSession(session),
+    getEffectiveLeavePolicy(tenantId)
+  ]);
+  const directReportIds = manager.directReports.map((report) => report.id);
+
+  if (directReportIds.length === 0) {
+    return {
+      policy: {
+        approvalMode: policy.approvalMode,
+        finalApprovalAuthority: policy.finalApprovalAuthority
+      },
+      canManagerReview: false,
+      actionLabel: 'No direct reports are assigned to this manager yet.',
+      summary: {
+        directReportsCount: 0,
+        pendingCount: 0,
+        approvedCount: 0,
+        declinedCount: 0,
+        cancelledCount: 0
+      },
+      leaveRequests: []
+    };
+  }
+
+  const requests = await prisma.leaveRequest.findMany({
+    where: {
+      tenantId,
+      employeeId: {
+        in: directReportIds
+      }
+    },
+    include: leaveRequestInclude,
+    orderBy: [{ status: 'asc' }, { createdAt: 'desc' }]
+  });
+
+  return {
+    policy: {
+      approvalMode: policy.approvalMode,
+      finalApprovalAuthority: policy.finalApprovalAuthority
+    },
+    canManagerReview: true,
+    actionLabel: getManagerApprovalActionLabel(policy),
+    summary: {
+      directReportsCount: directReportIds.length,
+      pendingCount: requests.filter((request) => request.status === 'pending').length,
+      approvedCount: requests.filter((request) => request.status === 'approved').length,
+      declinedCount: requests.filter((request) => request.status === 'declined').length,
+      cancelledCount: requests.filter((request) => request.status === 'cancelled').length
+    },
+    leaveRequests: requests.map(formatLeaveRequest)
+  };
+};
+
+export const reviewManagerApprovalRequest = async (
+  input: z.input<typeof reviewLeaveRequestSchema>,
+  ctx: LeaveContext
+) => {
+  const session = ensureEmployeeSession(ctx);
+  const parsedInput = reviewLeaveRequestSchema.parse(input);
+  ensureTenantScope(parsedInput.tenantId, ctx);
+
+  const [manager, policy] = await Promise.all([
+    getManagerRecordForSession(session),
+    getEffectiveLeavePolicy(parsedInput.tenantId)
+  ]);
+
+  if (!manager.directReports.length) {
+    throw new ForbiddenError('Manager approval is available only for users with direct reports');
+  }
+
+  const directReportIds = new Set(manager.directReports.map((report) => report.id));
+  const request = await prisma.leaveRequest.findFirst({
+    where: {
+      id: parsedInput.requestId,
+      tenantId: parsedInput.tenantId
+    },
+    include: leaveRequestInclude
+  });
+
+  if (!request) {
+    throw new NotFoundError('Leave request', parsedInput.requestId);
+  }
+
+  if (!directReportIds.has(request.employeeId)) {
+    throw new ForbiddenError('Managers can review only leave requests from their direct reports');
+  }
+
+  if (!canManagerActOnRequest(request)) {
+    throw new ConflictError('Manager approval is not pending for this leave request');
+  }
+
+  const nextManagerApprovalStatus =
+    parsedInput.status === 'approved'
+      ? LeaveApprovalStageStatus.approved
+      : LeaveApprovalStageStatus.declined;
+  const nextHrApprovalStatus =
+    parsedInput.status === 'approved' && policy.approvalMode === 'manager_then_hr'
+      ? LeaveApprovalStageStatus.pending
+      : request.hrApprovalStatus;
+  const finalStatus = resolveFinalLeaveStatus(
+    nextManagerApprovalStatus,
+    nextHrApprovalStatus
+  );
+  const managerReviewReason = parsedInput.reviewReason?.trim() || null;
+  const finalReviewReason =
+    finalStatus === 'declined'
+      ? managerReviewReason
+      : finalStatus === 'approved'
+        ? (request.hrReviewReason ?? managerReviewReason)
+        : null;
+
+  const updatedRequest = await prisma.leaveRequest.update({
+    where: {
+      id: request.id
+    },
+    data: {
+      status: finalStatus,
+      managerApprovalStatus: nextManagerApprovalStatus,
+      managerReviewReason: managerReviewReason,
+      managerReviewedAt: new Date(),
+      managerReviewedByMembershipId: session.membershipId,
+      hrApprovalStatus: nextHrApprovalStatus,
+      reviewReason: finalReviewReason,
+      reviewedAt:
+        finalStatus === 'pending'
+          ? null
+          : new Date(),
+      reviewedByMembershipId:
+        finalStatus === 'pending'
+          ? null
+          : session.membershipId
+    },
+    include: leaveRequestInclude
+  });
+
+  logAuditEvent('Leave request reviewed by manager', {
+    actorUserId: ctx.userId,
+    tenantId: parsedInput.tenantId,
+    leaveRequestId: request.id,
+    status: parsedInput.status
+  });
+
+  return formatLeaveRequest(updatedRequest);
 };
 
 export const reviewLeaveRequest = async (
@@ -818,58 +1159,51 @@ export const reviewLeaveRequest = async (
       id: parsedInput.requestId,
       tenantId: parsedInput.tenantId
     },
-    include: {
-      employee: {
-        select: {
-          id: true,
-          displayName: true,
-          email: true
-        }
-      },
-      reviewedByMembership: {
-        include: {
-          user: true
-        }
-      }
-    }
+    include: leaveRequestInclude
   });
 
   if (!request) {
     throw new NotFoundError('Leave request', parsedInput.requestId);
   }
 
-  if (request.status !== 'pending') {
-    throw new ConflictError('Only pending leave requests can be reviewed');
+  if (!canHrActOnRequest(request)) {
+    throw new ConflictError('HR approval is not pending for this leave request');
   }
 
   if (ctx.scope !== 'platform' && !ctx.membershipId) {
     throw new ForbiddenError('Reviewer membership is required');
   }
 
+  const nextHrApprovalStatus =
+    parsedInput.status === 'approved'
+      ? LeaveApprovalStageStatus.approved
+      : LeaveApprovalStageStatus.declined;
+  const finalStatus = resolveFinalLeaveStatus(
+    request.managerApprovalStatus,
+    nextHrApprovalStatus
+  );
+  const reviewReason = parsedInput.reviewReason?.trim() || null;
+
   const updatedRequest = await prisma.leaveRequest.update({
     where: {
       id: request.id
     },
     data: {
-      status: parsedInput.status,
-      reviewReason: parsedInput.reviewReason?.trim() || null,
-      reviewedAt: new Date(),
-      reviewedByMembershipId: ctx.scope === 'platform' ? null : ctx.membershipId
+      status: finalStatus,
+      hrApprovalStatus: nextHrApprovalStatus,
+      hrReviewReason: reviewReason,
+      hrReviewedAt: new Date(),
+      hrReviewedByMembershipId: ctx.scope === 'platform' ? null : ctx.membershipId,
+      reviewReason: finalStatus === 'pending' ? null : reviewReason,
+      reviewedAt: finalStatus === 'pending' ? null : new Date(),
+      reviewedByMembershipId:
+        finalStatus === 'pending'
+          ? null
+          : ctx.scope === 'platform'
+            ? null
+            : ctx.membershipId
     },
-    include: {
-      employee: {
-        select: {
-          id: true,
-          displayName: true,
-          email: true
-        }
-      },
-      reviewedByMembership: {
-        include: {
-          user: true
-        }
-      }
-    }
+    include: leaveRequestInclude
   });
 
   logAuditEvent('Leave request reviewed', {
@@ -897,21 +1231,7 @@ export const cancelLeaveRequest = async (
       id: input.requestId,
       tenantId: input.tenantId
     },
-    include: {
-      employee: {
-        select: {
-          id: true,
-          displayName: true,
-          email: true,
-          membershipId: true
-        }
-      },
-      reviewedByMembership: {
-        include: {
-          user: true
-        }
-      }
-    }
+    include: leaveRequestInclude
   });
 
   if (!request) {

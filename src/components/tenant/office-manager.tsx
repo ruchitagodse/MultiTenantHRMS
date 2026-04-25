@@ -334,19 +334,19 @@ export function OfficeManager() {
         <StatCard
           label="Total offices"
           value={offices.length}
-          hint="All configured office records in this tenant."
+          hint="All office records configured for this tenant."
           tone="brand"
         />
         <StatCard
           label="Active"
           value={activeOffices.length}
-          hint="Office records currently available for downstream use."
+          hint="Office records currently available to use."
           tone="success"
         />
         <StatCard
           label="Direct schedule"
           value={assignedOffices}
-          hint="Offices with their own schedule assignment layer."
+          hint="Offices with a direct work schedule assignment."
           tone="neutral"
         />
       </div>
@@ -356,18 +356,18 @@ export function OfficeManager() {
           Refresh
         </button>
         <button type="button" onClick={openCreateDrawer} className="btn-primary">
-          Add New
+          Add office
         </button>
       </div>
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
 
-      <SectionCard title="Office listing">
+      <SectionCard title="Office list">
         <div className="grid gap-4">
           {offices.length === 0 ? (
             <div className="surface-muted px-5 py-10 text-sm text-[color:var(--text-muted)]">
-              No offices yet. Add the first office from the drawer to start building location-aware settings.
+              No offices yet. Add your first office to get started.
             </div>
           ) : (
             offices.map((office) => {
@@ -454,7 +454,7 @@ export function OfficeManager() {
                           No direct assignment
                         </p>
                         <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                          Falls back to tenant default.
+                          Uses the tenant default schedule.
                         </p>
                       </>
                     )}
@@ -478,12 +478,12 @@ export function OfficeManager() {
           <aside className="app-drawer-panel">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="section-label">Office editor</p>
+                <p className="section-label">Office details</p>
                 <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  {editingOfficeId ? 'Update office' : 'Add new office'}
+                  {editingOfficeId ? 'Update office' : 'Add office'}
                 </h2>
                 <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Keep the first pass focused on location identity, timezone, contact information, and HQ designation.
+                  Add the office name, location, timezone, contact details, and HQ status.
                 </p>
               </div>
               <button type="button" onClick={resetForm} className="btn-secondary !px-4 !py-2">
@@ -563,7 +563,7 @@ export function OfficeManager() {
                 <div>
                   <p className="text-sm font-semibold text-slate-900">Direct work schedule</p>
                   <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                    Office schedules sit above tenant default and below department or employee overrides.
+                    Assign a work schedule if this office follows a different schedule from the tenant default.
                   </p>
                 </div>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">

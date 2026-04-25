@@ -220,7 +220,7 @@ export function HolidayManager() {
         />
         <StatCard
           label="Next holiday"
-          value={nextHoliday ? `${nextHoliday.name} · ${nextHoliday.holidayDateKey}` : 'Not set'}
+          value={nextHoliday ? `${nextHoliday.name} - ${nextHoliday.holidayDateKey}` : 'Not set'}
           hint="Nearest upcoming holiday based on the saved calendar."
           tone="neutral"
         />
@@ -231,14 +231,14 @@ export function HolidayManager() {
           Refresh
         </button>
         <button type="button" onClick={openCreateDrawer} className="btn-primary">
-          Add New
+          Add holiday
         </button>
       </div>
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
 
-      <SectionCard title="Holiday listing">
+      <SectionCard title="Holiday list">
         <div className="space-y-4">
           <div className="flex justify-end">
             <div className="control-input min-w-[16rem]">
@@ -246,7 +246,7 @@ export function HolidayManager() {
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 className="w-full bg-transparent text-sm text-[color:var(--text)] outline-none"
-                placeholder="Search holiday"
+                placeholder="Search holidays"
               />
             </div>
           </div>
@@ -275,7 +275,7 @@ export function HolidayManager() {
                       </div>
                       <p className="mt-2 text-sm text-[color:var(--text-muted)]">
                         {holiday.departmentName
-                          ? `${holiday.departmentName} · ${holiday.holidayDateKey}`
+                          ? `${holiday.departmentName} - ${holiday.holidayDateKey}`
                           : holiday.holidayDateKey}
                       </p>
                     </div>
@@ -314,13 +314,12 @@ export function HolidayManager() {
           <aside className="app-drawer-panel">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="section-label">Holiday editor</p>
+                <p className="section-label">Holiday details</p>
                 <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  {editingHolidayId ? 'Update holiday' : 'Add new holiday'}
+                  {editingHolidayId ? 'Update holiday' : 'Add holiday'}
                 </h2>
                 <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Keep this pass focused on tenant-wide and department-scoped holiday records that
-                  later feed leave and attendance logic.
+                  Add a holiday and choose whether it applies across the tenant or to a specific department.
                 </p>
               </div>
               <button type="button" onClick={resetForm} className="btn-secondary !px-4 !py-2">
@@ -449,3 +448,4 @@ export function HolidayManager() {
     </div>
   );
 }
+

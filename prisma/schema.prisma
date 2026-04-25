@@ -117,6 +117,14 @@ enum LeaveRequestStatus {
   cancelled
 }
 
+enum LeaveApprovalStageStatus {
+  not_required
+  waiting
+  pending
+  approved
+  declined
+}
+
 enum LeaveApprovalMode {
   manager_only
   hr_only
@@ -247,6 +255,8 @@ model Membership {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   employee  Employee?
   reviewedLeaveRequests LeaveRequest[] @relation("LeaveRequestReviewedByMembership")
+  managerReviewedLeaveRequests LeaveRequest[] @relation("LeaveRequestManagerReviewedByMembership")
+  hrReviewedLeaveRequests LeaveRequest[] @relation("LeaveRequestHrReviewedByMembership")
 
   @@unique([tenantId, userId])
   @@index([tenantId])
@@ -453,6 +463,14 @@ model LeaveRequest {
   endDate                DateTime           @map("end_date")
   reason                 String?            @map("reason")
   status                 LeaveRequestStatus @default(pending)
+  managerApprovalStatus  LeaveApprovalStageStatus @default(not_required) @map("manager_approval_status")
+  managerReviewReason    String?            @map("manager_review_reason")
+  managerReviewedByMembershipId String?     @map("manager_reviewed_by_membership_id")
+  managerReviewedAt      DateTime?          @map("manager_reviewed_at")
+  hrApprovalStatus       LeaveApprovalStageStatus @default(not_required) @map("hr_approval_status")
+  hrReviewReason         String?            @map("hr_review_reason")
+  hrReviewedByMembershipId String?          @map("hr_reviewed_by_membership_id")
+  hrReviewedAt           DateTime?          @map("hr_reviewed_at")
   reviewReason           String?            @map("review_reason")
   reviewedByMembershipId String?            @map("reviewed_by_membership_id")
   reviewedAt             DateTime?          @map("reviewed_at")
@@ -461,11 +479,15 @@ model LeaveRequest {
 
   tenant               Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   employee             Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  managerReviewedByMembership Membership? @relation("LeaveRequestManagerReviewedByMembership", fields: [managerReviewedByMembershipId], references: [id], onDelete: SetNull)
+  hrReviewedByMembership Membership? @relation("LeaveRequestHrReviewedByMembership", fields: [hrReviewedByMembershipId], references: [id], onDelete: SetNull)
   reviewedByMembership Membership? @relation("LeaveRequestReviewedByMembership", fields: [reviewedByMembershipId], references: [id], onDelete: SetNull)
 
   @@index([tenantId])
   @@index([employeeId])
   @@index([tenantId, status])
+  @@index([managerReviewedByMembershipId])
+  @@index([hrReviewedByMembershipId])
   @@index([reviewedByMembershipId])
   @@map("leave_requests")
 }

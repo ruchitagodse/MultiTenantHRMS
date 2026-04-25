@@ -271,6 +271,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
     getInitialTimezoneOptions()
   );
   const [activeTab, setActiveTab] = useState<EmployeeTab>('general');
+  const [showAddDocumentForm, setShowAddDocumentForm] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -314,13 +315,6 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
     bankName: '',
     bankIfscCode: '',
     bankAccountNumber: ''
-  });
-
-  const [categoryForm, setCategoryForm] = useState({
-    name: '',
-    code: '',
-    description: '',
-    visibleToEmployeeByDefault: true
   });
 
   const [documentForm, setDocumentForm] = useState({
@@ -574,29 +568,6 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
     });
   };
 
-  const createCategory = () => {
-    setError(null);
-    setStatusMessage(null);
-    startTransition(async () => {
-      try {
-        await requestJson('/api/tenant/employee-document-categories', {
-          method: 'POST',
-          body: JSON.stringify(categoryForm)
-        });
-        setCategoryForm({
-          name: '',
-          code: '',
-          description: '',
-          visibleToEmployeeByDefault: true
-        });
-        setStatusMessage('Document category created.');
-        loadData();
-      } catch (saveError) {
-        setError(saveError instanceof Error ? saveError.message : 'Unable to create category');
-      }
-    });
-  };
-
   const createDocument = () => {
     setError(null);
     setStatusMessage(null);
@@ -615,6 +586,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
           notes: '',
           visibleToEmployee: true
         }));
+        setShowAddDocumentForm(false);
         setStatusMessage('Employee document saved.');
         loadData();
       } catch (saveError) {
@@ -1362,201 +1334,138 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
               {activeTab === 'documents' ? (
                 <div className="space-y-6">
                   <SectionCard
-                    title="Document category master"
-                    description="Create reusable employee document categories once and reuse them across employees."
-                  >
-                    <div className="grid gap-4 md:grid-cols-2">
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Category name
-                        <input
-                          value={categoryForm.name}
-                          onChange={(event) =>
-                            setCategoryForm((current) => ({
-                              ...current,
-                              name: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        />
-                      </label>
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Code
-                        <input
-                          value={categoryForm.code}
-                          onChange={(event) =>
-                            setCategoryForm((current) => ({
-                              ...current,
-                              code: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        />
-                      </label>
-                    </div>
-                    <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Description
-                      <textarea
-                        value={categoryForm.description}
-                        onChange={(event) =>
-                          setCategoryForm((current) => ({
-                            ...current,
-                            description: event.target.value
-                          }))
-                        }
-                        className="control-textarea"
-                      />
-                    </label>
-                    <label className="mt-4 flex items-center gap-3 text-sm font-medium text-slate-900">
-                      <input
-                        type="checkbox"
-                        checked={categoryForm.visibleToEmployeeByDefault}
-                        onChange={(event) =>
-                          setCategoryForm((current) => ({
-                            ...current,
-                            visibleToEmployeeByDefault: event.target.checked
-                          }))
-                        }
-                        className="h-4 w-4 rounded border-[color:var(--border-strong)]"
-                      />
-                      Visible to employee by default
-                    </label>
-                    <div className="mt-4 flex flex-wrap gap-3">
-                      <button type="button" onClick={createCategory} className="btn-primary">
-                        Add Category
-                      </button>
-                    </div>
-                    <div className="mt-6 table-shell divide-y divide-[color:var(--border)]">
-                      {documentCategories.map((category) => (
-                        <div
-                          key={category.id}
-                          className="flex items-start justify-between gap-4 px-5 py-4"
-                        >
-                          <div>
-                            <p className="text-sm font-semibold text-slate-900">{category.name}</p>
-                            <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                              {category.description ?? category.code}
-                            </p>
-                          </div>
-                          <span className="status-pill-neutral">
-                            {category.visibleToEmployeeByDefault ? 'Employee visible' : 'Internal'}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </SectionCard>
-
-                  <SectionCard
                     title="Employee documents"
                     description="Register employee documents using the category master. File URL can point to local or cloud-hosted files."
-                  >
-                    <div className="grid gap-4 md:grid-cols-2">
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Category
-                        <select
-                          value={documentForm.categoryId}
-                          onChange={(event) =>
-                            setDocumentForm((current) => ({
-                              ...current,
-                              categoryId: event.target.value
-                            }))
-                          }
-                          className="control-input"
+                    actions={
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setShowAddDocumentForm((current) => !current)}
+                          className="btn-primary"
                         >
-                          <option value="">Select a category</option>
-                          {documentCategories.map((category) => (
-                            <option key={category.id} value={category.id}>
-                              {category.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Title
-                        <input
-                          value={documentForm.title}
-                          onChange={(event) =>
-                            setDocumentForm((current) => ({
-                              ...current,
-                              title: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        />
-                      </label>
-                    </div>
-                    <div className="mt-4 grid gap-4 md:grid-cols-2">
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        File name
-                        <input
-                          value={documentForm.fileName}
-                          onChange={(event) =>
-                            setDocumentForm((current) => ({
-                              ...current,
-                              fileName: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        />
-                      </label>
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        MIME type
-                        <input
-                          value={documentForm.mimeType}
-                          onChange={(event) =>
-                            setDocumentForm((current) => ({
-                              ...current,
-                              mimeType: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        />
-                      </label>
-                    </div>
-                    <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      File URL
-                      <input
-                        value={documentForm.fileUrl}
-                        onChange={(event) =>
-                          setDocumentForm((current) => ({
-                            ...current,
-                            fileUrl: event.target.value
-                          }))
-                        }
-                        className="control-input"
-                      />
-                    </label>
-                    <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Notes
-                      <textarea
-                        value={documentForm.notes}
-                        onChange={(event) =>
-                          setDocumentForm((current) => ({
-                            ...current,
-                            notes: event.target.value
-                          }))
-                        }
-                        className="control-textarea"
-                      />
-                    </label>
-                    <label className="mt-4 flex items-center gap-3 text-sm font-medium text-slate-900">
-                      <input
-                        type="checkbox"
-                        checked={documentForm.visibleToEmployee}
-                        onChange={(event) =>
-                          setDocumentForm((current) => ({
-                            ...current,
-                            visibleToEmployee: event.target.checked
-                          }))
-                        }
-                        className="h-4 w-4 rounded border-[color:var(--border-strong)]"
-                      />
-                      Visible in ESS
-                    </label>
-                    <div className="mt-4">
-                      <button type="button" onClick={createDocument} className="btn-primary">
-                        Save Document
-                      </button>
-                    </div>
+                          {showAddDocumentForm ? 'Close Add Document' : 'Add Document'}
+                        </button>
+                        <Link
+                          href="/app/settings/document-categories"
+                          className="btn-secondary no-underline"
+                        >
+                          Document Categories
+                        </Link>
+                      </>
+                    }
+                  >
+                    {showAddDocumentForm ? (
+                      <div className="mb-6 rounded-3xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-5">
+                        <div className="grid gap-4 md:grid-cols-2">
+                          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                            Category
+                            <select
+                              value={documentForm.categoryId}
+                              onChange={(event) =>
+                                setDocumentForm((current) => ({
+                                  ...current,
+                                  categoryId: event.target.value
+                                }))
+                              }
+                              className="control-input"
+                            >
+                              <option value="">Select a category</option>
+                              {documentCategories.map((category) => (
+                                <option key={category.id} value={category.id}>
+                                  {category.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                            Title
+                            <input
+                              value={documentForm.title}
+                              onChange={(event) =>
+                                setDocumentForm((current) => ({
+                                  ...current,
+                                  title: event.target.value
+                                }))
+                              }
+                              className="control-input"
+                            />
+                          </label>
+                        </div>
+                        <div className="mt-4 grid gap-4 md:grid-cols-2">
+                          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                            File name
+                            <input
+                              value={documentForm.fileName}
+                              onChange={(event) =>
+                                setDocumentForm((current) => ({
+                                  ...current,
+                                  fileName: event.target.value
+                                }))
+                              }
+                              className="control-input"
+                            />
+                          </label>
+                          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                            MIME type
+                            <input
+                              value={documentForm.mimeType}
+                              onChange={(event) =>
+                                setDocumentForm((current) => ({
+                                  ...current,
+                                  mimeType: event.target.value
+                                }))
+                              }
+                              className="control-input"
+                            />
+                          </label>
+                        </div>
+                        <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
+                          File URL
+                          <input
+                            value={documentForm.fileUrl}
+                            onChange={(event) =>
+                              setDocumentForm((current) => ({
+                                ...current,
+                                fileUrl: event.target.value
+                              }))
+                            }
+                            className="control-input"
+                          />
+                        </label>
+                        <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
+                          Notes
+                          <textarea
+                            value={documentForm.notes}
+                            onChange={(event) =>
+                              setDocumentForm((current) => ({
+                                ...current,
+                                notes: event.target.value
+                              }))
+                            }
+                            className="control-textarea"
+                          />
+                        </label>
+                        <label className="mt-4 flex items-center gap-3 text-sm font-medium text-slate-900">
+                          <input
+                            type="checkbox"
+                            checked={documentForm.visibleToEmployee}
+                            onChange={(event) =>
+                              setDocumentForm((current) => ({
+                                ...current,
+                                visibleToEmployee: event.target.checked
+                              }))
+                            }
+                            className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                          />
+                          Visible in ESS
+                        </label>
+                        <div className="mt-4">
+                          <button type="button" onClick={createDocument} className="btn-primary">
+                            Save Document
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
                     <div className="mt-6 table-shell divide-y divide-[color:var(--border)]">
                       {documents.length ? (
                         documents.map((document) => (

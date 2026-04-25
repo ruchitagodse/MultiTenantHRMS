@@ -6,7 +6,7 @@ export default function SettingsHolidaysPage() {
     <TenantSettingsWorkspace
       currentKey="holidays"
       title="Holidays"
-      subtitle="Configure tenant-wide and department-scoped holiday records that later feed leave and attendance behavior."
+      subtitle="Manage holiday calendars for your tenant and departments."
       showSectionIntro={false}
     >
       <HolidayManager />

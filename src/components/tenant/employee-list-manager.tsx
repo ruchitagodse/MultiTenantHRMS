@@ -419,8 +419,7 @@ export function EmployeeListManager() {
       </div>
 
       <SectionCard
-        label="Employee master"
-        title="Employee master"
+        title="Employees"
         actions={
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" className="btn-secondary">
@@ -447,7 +446,7 @@ export function EmployeeListManager() {
         <div className="space-y-5">
           {showHelp ? (
             <div className="surface-muted p-4 text-sm leading-7 text-[color:var(--text-muted)]">
-              <strong className="text-slate-900">Employees vs users:</strong> employee status reflects HR lifecycle inside the tenant module, while login access reflects whether the employee can enter the tenant app. Quick create lives here; deeper edits happen on the employee detail page.
+              <strong className="text-slate-900">Employees vs users:</strong> Employees are HR records. Login access controls whether that employee can sign in to the tenant app. Create a basic record here, then use the employee detail page for full updates.
             </div>
           ) : null}
 
@@ -458,7 +457,7 @@ export function EmployeeListManager() {
                 setFilters((current) => ({ ...current, search: event.target.value }))
               }
               className="control-input"
-              placeholder="Search employee"
+              placeholder="Search employees"
             />
             <select
               value={filters.office}
@@ -467,7 +466,7 @@ export function EmployeeListManager() {
               }
               className="control-input"
             >
-              <option value="">All Offices</option>
+              <option value="">All offices</option>
               {filterOptions.offices.map((office) => (
                 <option key={office} value={office}>
                   {office}
@@ -481,7 +480,7 @@ export function EmployeeListManager() {
               }
               className="control-input"
             >
-              <option value="">All Job Titles</option>
+              <option value="">All job titles</option>
               {filterOptions.jobTitles.map((jobTitle) => (
                 <option key={jobTitle} value={jobTitle}>
                   {jobTitle}
@@ -498,7 +497,7 @@ export function EmployeeListManager() {
               }
               className="control-input"
             >
-              <option value="">All Status</option>
+              <option value="">All statuses</option>
               {filterOptions.employeeStatuses.map((status) => (
                 <option key={status.value} value={status.value}>
                   {status.label}
@@ -529,19 +528,19 @@ export function EmployeeListManager() {
           <div className="table-shell">
             <div className="table-grid-header lg:grid-cols-[0.35fr_1.4fr_1fr_1fr_1fr_1fr_0.9fr_0.9fr_0.6fr]">
               <span>Select</span>
-              <span>Employee Name</span>
-              <span>Job Title</span>
-              <span>Line Manager</span>
+              <span>Employee</span>
+              <span>Job title</span>
+              <span>Manager</span>
               <span>Department</span>
               <span>Office</span>
-              <span>Employee Status</span>
-              <span>Login Access</span>
-              <span>Open</span>
+              <span>Status</span>
+              <span>Login access</span>
+              <span>View</span>
             </div>
 
             {employees.length === 0 ? (
               <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
-                No employees match the current filters.
+                No employees match your current filters.
               </div>
             ) : (
               employees.map((employee) => (
@@ -603,12 +602,12 @@ export function EmployeeListManager() {
           <aside className="app-drawer-panel">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="section-label">Quick create</p>
+                <p className="section-label">Quick add</p>
                 <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  Add new employee
+                  Add employee
                 </h2>
                 <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Capture the minimum employee record now, then use the detail workspace for General, Job, and Settings updates.
+                  Create a basic employee record here, then complete the rest from the employee detail page.
                 </p>
               </div>
               <button type="button" onClick={resetForm} className="btn-secondary !px-4 !py-2">

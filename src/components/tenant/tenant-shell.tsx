@@ -49,6 +49,7 @@ const navigationGroups = [
         icon: 'settings' as const,
         children: [
           { label: 'Notifications', href: '/app/settings/notifications', icon: 'bell' as const },
+          { label: 'Document Categories', href: '/app/settings/document-categories', icon: 'folder' as const },
           { label: 'Company Info', href: '/app/settings/company', icon: 'building' as const },
           { label: 'Offices', href: '/app/settings/offices', icon: 'building' as const },
           { label: 'Department', href: '/app/settings/departments', icon: 'layers' as const },

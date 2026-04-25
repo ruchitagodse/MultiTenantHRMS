@@ -5,8 +5,8 @@ export default function TenantSettingsDepartmentsPage() {
   return (
     <TenantSettingsWorkspace
       currentKey="departments"
-      title="Department"
-      subtitle="Manage tenant departments from settings so downstream employee and org-structure flows consume a single source of truth."
+      title="Departments"
+      subtitle="Manage departments and their timezones for your tenant."
       showSectionIntro={false}
     >
       <DepartmentManager />

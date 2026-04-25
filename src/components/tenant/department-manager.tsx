@@ -344,7 +344,7 @@ export function DepartmentManager() {
         <StatCard
           label="Direct schedule"
           value={assignedDepartments}
-          hint="Departments with their own schedule assignment layer."
+          hint="Departments with a direct work schedule assignment."
           tone="neutral"
         />
       </div>
@@ -354,14 +354,14 @@ export function DepartmentManager() {
           Refresh
         </button>
         <button type="button" onClick={openCreateDrawer} className="btn-primary">
-          Add New
+          Add department
         </button>
       </div>
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
 
-      <SectionCard title="Department listing">
+      <SectionCard title="Department list">
         <div className="space-y-4">
           <div className="flex justify-end">
             <div className="control-input min-w-[16rem]">
@@ -369,7 +369,7 @@ export function DepartmentManager() {
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 className="w-full bg-transparent text-sm text-[color:var(--text)] outline-none"
-                placeholder="Search department"
+                placeholder="Search departments"
               />
             </div>
           </div>
@@ -421,7 +421,7 @@ export function DepartmentManager() {
                           No direct assignment
                         </p>
                         <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                          Falls back to office or tenant default.
+                          Uses the office or tenant default schedule.
                         </p>
                       </>
                     )}
@@ -474,13 +474,12 @@ export function DepartmentManager() {
           <aside className="app-drawer-panel">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="section-label">Department editor</p>
+                <p className="section-label">Department details</p>
                 <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  {editingId ? 'Update department' : 'Add new department'}
+                  {editingId ? 'Update department' : 'Add department'}
                 </h2>
                 <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Keep codes optional, but consistent when used. This settings pass keeps the
-                  department source of truth and direct schedule layer together.
+                  Add the department name, optional code, timezone, and work schedule details.
                 </p>
               </div>
               <button type="button" onClick={resetForm} className="btn-secondary !px-4 !py-2">
@@ -526,7 +525,7 @@ export function DepartmentManager() {
                 <div>
                   <p className="text-sm font-semibold text-slate-900">Direct work schedule</p>
                   <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                    This sits above office and tenant fallback when employee schedules are resolved.
+                    Assign a work schedule if this department follows a different schedule from the office or tenant default.
                   </p>
                 </div>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -539,7 +538,7 @@ export function DepartmentManager() {
                     <option value="">No direct assignment</option>
                     {workSchedules.map((schedule) => (
                       <option key={schedule.id} value={schedule.id}>
-                        {schedule.name} · {schedule.totalWeeklyHoursLabel} · {schedule.timezone}
+                        {schedule.name} - {schedule.totalWeeklyHoursLabel} - {schedule.timezone}
                       </option>
                     ))}
                   </select>
@@ -591,3 +590,4 @@ export function DepartmentManager() {
     </div>
   );
 }
+

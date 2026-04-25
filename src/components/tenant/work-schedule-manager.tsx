@@ -404,13 +404,13 @@ export function WorkScheduleManager() {
         <StatCard
           label="Active"
           value={activeSchedules.length}
-          hint="Templates currently available for later attendance usage."
+          hint="Work schedules currently available to use."
           tone="success"
         />
         <StatCard
           label="Default"
           value={defaultSchedule?.name ?? 'Not set'}
-          hint="Only one active schedule can be the tenant default."
+          hint="Only one active work schedule can be the default."
           tone="neutral"
         />
       </div>
@@ -420,14 +420,14 @@ export function WorkScheduleManager() {
           Refresh
         </button>
         <button type="button" onClick={openCreateDrawer} className="btn-primary">
-          Add New
+          Add work schedule
         </button>
       </div>
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
 
-      <SectionCard title="Work schedule listing">
+      <SectionCard title="Work schedule list">
         <div className="space-y-4">
           <div className="flex justify-end">
             <div className="control-input min-w-[16rem]">
@@ -435,7 +435,7 @@ export function WorkScheduleManager() {
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 className="w-full bg-transparent text-sm text-[color:var(--text)] outline-none"
-                placeholder="Search work schedule"
+                placeholder="Search work schedules"
               />
             </div>
           </div>
@@ -581,13 +581,12 @@ export function WorkScheduleManager() {
           <aside className="app-drawer-panel">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="section-label">Work schedule editor</p>
+                <p className="section-label">Work schedule details</p>
                 <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  {editingScheduleId ? 'Update work schedule' : 'Add new work schedule'}
+                  {editingScheduleId ? 'Update work schedule' : 'Add work schedule'}
                 </h2>
                 <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Keep this pass focused on reusable schedule templates, default control, and
-                  day-level working hours.
+                  Add a reusable work schedule, choose how time is tracked, and set the working days.
                 </p>
               </div>
               <button type="button" onClick={resetForm} className="btn-secondary !px-4 !py-2">

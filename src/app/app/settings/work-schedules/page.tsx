@@ -5,8 +5,8 @@ export default function TenantSettingsWorkSchedulesPage() {
   return (
     <TenantSettingsWorkspace
       currentKey="work-schedules"
-      title="Work Schedule"
-      subtitle="Reusable schedule templates live here before attendance starts consuming them in later work-module delivery."
+      title="Work schedules"
+      subtitle="Manage reusable work schedules for your tenant."
       showSectionIntro={false}
     >
       <WorkScheduleManager />

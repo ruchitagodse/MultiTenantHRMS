@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { TenantScopedSession } from '@/modules/auth-session/types';
 import { prisma } from '@/shared/db/prisma';
-import { ForbiddenError, NotFoundError } from '@/shared/errors';
+import { ConflictError, ForbiddenError, NotFoundError } from '@/shared/errors';
 
 const createCategorySchema = z.object({
   tenantId: z.string().min(1),
@@ -10,6 +10,17 @@ const createCategorySchema = z.object({
   description: z.string().trim().max(240).optional().nullable(),
   visibleToEmployeeByDefault: z.boolean().default(true),
   sortOrder: z.coerce.number().int().min(0).max(999).default(0)
+});
+
+const updateCategorySchema = z.object({
+  categoryId: z.string().min(1),
+  tenantId: z.string().min(1),
+  name: z.string().trim().min(2).max(80).optional(),
+  code: z.string().trim().min(2).max(40).optional(),
+  description: z.string().trim().max(240).optional().nullable(),
+  visibleToEmployeeByDefault: z.boolean().optional(),
+  sortOrder: z.coerce.number().int().min(0).max(999).optional(),
+  status: z.enum(['active', 'archived']).optional()
 });
 
 const createDocumentSchema = z.object({
@@ -144,6 +155,91 @@ export const createEmployeeDocumentCategory = async (
       description: normalizeValue(parsed.description),
       visibleToEmployeeByDefault: parsed.visibleToEmployeeByDefault,
       sortOrder: parsed.sortOrder
+    }
+  });
+};
+
+export const updateEmployeeDocumentCategory = async (
+  input: z.input<typeof updateCategorySchema>,
+  session: TenantScopedSession
+) => {
+  ensureTenantAdmin(session);
+  const parsed = updateCategorySchema.parse(input);
+
+  if (session.tenantId !== parsed.tenantId) {
+    throw new NotFoundError('Tenant');
+  }
+
+  const existingCategory = await prisma.employeeDocumentCategory.findFirst({
+    where: {
+      id: parsed.categoryId,
+      tenantId: parsed.tenantId
+    }
+  });
+
+  if (!existingCategory) {
+    throw new NotFoundError('Employee document category');
+  }
+
+  return prisma.employeeDocumentCategory.update({
+    where: {
+      id: existingCategory.id
+    },
+    data: {
+      name: parsed.name?.trim() ?? existingCategory.name,
+      code:
+        parsed.code?.trim().toLowerCase().replace(/\s+/g, '_') ?? existingCategory.code,
+      description:
+        parsed.description === undefined
+          ? existingCategory.description
+          : normalizeValue(parsed.description),
+      visibleToEmployeeByDefault:
+        parsed.visibleToEmployeeByDefault ?? existingCategory.visibleToEmployeeByDefault,
+      sortOrder: parsed.sortOrder ?? existingCategory.sortOrder,
+      status: parsed.status ?? existingCategory.status
+    }
+  });
+};
+
+export const deleteEmployeeDocumentCategory = async (
+  categoryId: string,
+  tenantId: string,
+  session: TenantScopedSession
+) => {
+  ensureTenantAdmin(session);
+
+  if (session.tenantId !== tenantId) {
+    throw new NotFoundError('Tenant');
+  }
+
+  const existingCategory = await prisma.employeeDocumentCategory.findFirst({
+    where: {
+      id: categoryId,
+      tenantId
+    },
+    include: {
+      documents: {
+        select: {
+          id: true
+        },
+        take: 1
+      }
+    }
+  });
+
+  if (!existingCategory) {
+    throw new NotFoundError('Employee document category');
+  }
+
+  if (existingCategory.documents.length > 0) {
+    throw new ConflictError(
+      'This category is already used by employee documents. Remove or move those documents first.'
+    );
+  }
+
+  await prisma.employeeDocumentCategory.delete({
+    where: {
+      id: existingCategory.id
     }
   });
 };

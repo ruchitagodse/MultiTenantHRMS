@@ -496,8 +496,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
         </div>
 
         <SectionCard
-          label="Attendance master"
-          title="Attendance master"
+          title="Attendance"
           actions={
             <div className="flex flex-wrap items-center gap-3">
               <button
@@ -530,10 +529,9 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
         >
           {showHelp ? (
             <div className="surface-muted mb-6 rounded-[var(--radius-xl)] p-5 text-sm leading-7 text-[color:var(--text-muted)]">
-              Attendance is resolved employee by employee using each employee’s active
-              work schedule, timezone, and business date. HR can open a record, review
-              the full day detail, and correct login or logout timestamps when an employee
-              raises a valid attendance request.
+              Attendance is calculated using each employee&apos;s active work schedule,
+              timezone, and business date. Open a record to review the day&apos;s details
+              and correct login or logout times when needed.
             </div>
           ) : null}
 
@@ -546,7 +544,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                   search: event.target.value
                 }))
               }
-              placeholder="Search employee"
+              placeholder="Search employees"
               className="control-input"
             />
             <select
@@ -559,7 +557,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
               }
               className="control-input"
             >
-              <option value="">All Departments</option>
+              <option value="">All departments</option>
               {filterOptions.departments.map((department) => (
                 <option key={department} value={department}>
                   {department}
@@ -576,7 +574,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
               }
               className="control-input"
             >
-              <option value="">All States</option>
+              <option value="">All statuses</option>
               {filterOptions.attendanceStates.map((state) => (
                 <option key={state} value={state}>
                   {state.replaceAll('_', ' ')}
@@ -619,19 +617,19 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
           </div>
 
           <div className="table-shell mt-6">
-          <div className="table-grid-header lg:grid-cols-[1.4fr_0.9fr_0.9fr_0.8fr_0.8fr_0.9fr_0.55fr]">
-            <span>Employee Name</span>
-            <span>Department</span>
-            <span>Business Date</span>
-            <span>Login</span>
-            <span>Logout</span>
-            <span>Attendance</span>
-            <span>Open</span>
-          </div>
+            <div className="table-grid-header lg:grid-cols-[1.4fr_0.9fr_0.9fr_0.8fr_0.8fr_0.9fr_0.55fr]">
+              <span>Employee</span>
+              <span>Department</span>
+              <span>Date</span>
+              <span>Login</span>
+              <span>Logout</span>
+              <span>Status</span>
+              <span>View</span>
+            </div>
 
             {visibleReports.length === 0 ? (
               <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
-                No attendance records match the current filters.
+                No attendance records match your current filters.
               </div>
             ) : (
               visibleReports.map((report) => (
@@ -704,12 +702,12 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
             {detailError ? <div className="feedback-error mt-6">{detailError}</div> : null}
 
             {detailPending ? (
-              <div className="mt-6 text-sm text-[color:var(--text-muted)]">Loading attendance detail...</div>
+              <div className="mt-6 text-sm text-[color:var(--text-muted)]">Loading attendance details...</div>
             ) : detailData ? (
               <div className="mt-6 space-y-6">
                 {detailData.days.length === 0 ? (
                   <div className="surface-muted rounded-[var(--radius-xl)] p-5 text-sm text-[color:var(--text-muted)]">
-                    No attendance sessions were found in the selected period.
+                    No attendance sessions were found for the selected period.
                   </div>
                 ) : (
                   detailData.days.map((day) => (
@@ -734,7 +732,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                             <div key={session.id} className="rounded-[1.25rem] border border-[color:var(--border)] p-4">
                               <div className="flex flex-wrap items-center justify-between gap-3">
                                 <div>
-                                  <p className="text-sm font-semibold text-slate-900">Session detail</p>
+                                  <p className="text-sm font-semibold text-slate-900">Session</p>
                                   <p className="mt-1 text-sm text-[color:var(--text-muted)]">
                                     Worked {session.workedLabel} | Breaks {session.breakLabel}
                                   </p>

@@ -161,8 +161,7 @@ export function CompanyInfoSettings() {
   return (
     <div className="space-y-6">
       <SectionCard
-        label="Required organization details"
-        title="Maintain the company information used across the tenant"
+        title="Company information"
         actions={
           <button
             type="button"
@@ -247,7 +246,7 @@ export function CompanyInfoSettings() {
             <div>
               <p className="section-label">Branding and compliance</p>
               <h3 className="mt-2 text-xl font-semibold text-slate-900">
-                Keep editable settings here until the later modules land
+                Branding and business details
               </h3>
             </div>
             <div className="mt-5 grid gap-4">
@@ -341,7 +340,7 @@ export function CompanyInfoSettings() {
           </div>
           {settings?.onboardingCompleted ? (
             <p className="feedback-success">
-              Onboarding is already completed for this tenant. The tenant stays active unless it is suspended from the platform workspace.
+              Onboarding is already complete for this tenant.
             </p>
           ) : null}
           {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
@@ -362,10 +361,10 @@ export function CompanyInfoSettings() {
               <div>
                 <p className="section-label">User guide</p>
                 <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  Company Info guide
+                  Company information guide
                 </h2>
                 <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Use this screen only for the tenant-level company details needed before later settings modules like Offices, Job Titles, and Work Schedules take over their own data.
+                  Use this screen to manage company details, branding, and business information used across the tenant.
                 </p>
               </div>
               <button
@@ -391,7 +390,7 @@ export function CompanyInfoSettings() {
               </section>
 
               <section>
-                <p className="text-sm font-semibold text-slate-900">Optional for now</p>
+                <p className="text-sm font-semibold text-slate-900">Optional fields</p>
                 <ul className="mt-3 space-y-2 pl-4">
                   <li>Branding name</li>
                   <li>Logo URL</li>
@@ -403,14 +402,14 @@ export function CompanyInfoSettings() {
               <section>
                 <p className="text-sm font-semibold text-slate-900">When to mark onboarding complete</p>
                 <p className="mt-3">
-                  Use <strong className="text-slate-900">Mark onboarding complete</strong> only after all required company fields are correct. That action is what confirms this tenant has finished the core company setup stage.
+                  Use <strong className="text-slate-900">Mark onboarding complete</strong> only after all required company fields are correct. This confirms that the tenant has finished the core company setup.
                 </p>
               </section>
 
               <section>
-                <p className="text-sm font-semibold text-slate-900">What comes next</p>
+                <p className="text-sm font-semibold text-slate-900">What belongs here</p>
                 <p className="mt-3">
-                  Offices, Job Titles, and Work Schedules each have their own settings sections now. Keep company-only information here and move module-specific data into those sections as they go live.
+                  Use this page for company-level details such as legal information, branding, contact details, and timezone. Manage offices, job titles, and work schedules in their own settings pages.
                 </p>
               </section>
             </div>

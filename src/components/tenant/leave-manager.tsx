@@ -12,6 +12,20 @@ type LeaveRequest = {
   reason: string | null;
   status: 'pending' | 'approved' | 'declined' | 'cancelled';
   reviewReason: string | null;
+  approvals: {
+    manager: {
+      status: 'not_required' | 'waiting' | 'pending' | 'approved' | 'declined';
+      label: string;
+      required: boolean;
+      reviewReason: string | null;
+    };
+    hr: {
+      status: 'not_required' | 'waiting' | 'pending' | 'approved' | 'declined';
+      label: string;
+      required: boolean;
+      reviewReason: string | null;
+    };
+  };
   employee: {
     id: string;
     displayName: string;
@@ -57,6 +71,19 @@ const getStatusClassName = (status: LeaveRequest['status']) =>
       : status === 'cancelled'
         ? 'status-pill-neutral'
         : 'status-pill-warning';
+
+const getApprovalStageClassName = (
+  status: LeaveRequest['approvals']['manager']['status']
+) =>
+  status === 'approved'
+    ? 'status-pill-success'
+    : status === 'declined'
+      ? 'status-pill-danger'
+      : status === 'not_required'
+        ? 'status-pill-neutral'
+        : status === 'waiting'
+          ? 'status-pill-brand'
+          : 'status-pill-warning';
 
 const toCsvValue = (value: string | null | undefined) =>
   `"${(value ?? '').replaceAll('"', '""')}"`;
@@ -208,8 +235,7 @@ export function LeaveManager() {
       {error ? <p className="feedback-error">{error}</p> : null}
 
       <SectionCard
-        label="Leave Queue"
-        title="Leave management"
+        title="Leave"
         description="Review, filter, and act on employee leave requests from one workspace."
         actions={
           <div className="flex flex-wrap items-center gap-3">
@@ -230,7 +256,7 @@ export function LeaveManager() {
                 setFilters((current) => ({ ...current, search: event.target.value }))
               }
               className="control-input"
-              placeholder="Search employee, email, leave type"
+              placeholder="Search employees, email, or leave type"
             />
             <select
               value={filters.status}
@@ -242,7 +268,7 @@ export function LeaveManager() {
               }
               className="control-input"
             >
-              <option value="">All Status</option>
+              <option value="">All statuses</option>
               <option value="pending">Pending</option>
               <option value="approved">Approved</option>
               <option value="declined">Declined</option>
@@ -255,7 +281,7 @@ export function LeaveManager() {
               }
               className="control-input"
             >
-              <option value="">All Leave Types</option>
+              <option value="">All leave types</option>
               {leaveTypeOptions.map((leaveType) => (
                 <option key={leaveType} value={leaveType}>
                   {leaveType}
@@ -288,24 +314,26 @@ export function LeaveManager() {
           </div>
 
           <div className="table-shell">
-            <div className="table-grid-header lg:grid-cols-[1.3fr_0.9fr_0.85fr_0.85fr_0.7fr_1.4fr]">
+            <div className="table-grid-header lg:grid-cols-[1.2fr_0.8fr_0.75fr_0.75fr_0.8fr_0.8fr_0.7fr_1.2fr]">
               <span>Employee</span>
-              <span>Leave Type</span>
-              <span>Start Date</span>
-              <span>End Date</span>
+              <span>Leave type</span>
+              <span>Start date</span>
+              <span>End date</span>
+              <span>Manager</span>
+              <span>HR</span>
               <span>Status</span>
               <span>Action</span>
             </div>
 
             {filteredRequests.length === 0 ? (
               <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
-                No leave requests match the current filters.
+                No leave requests match your current filters.
               </div>
             ) : (
               filteredRequests.map((request) => (
                 <div
                   key={request.id}
-                  className="table-grid-row items-start lg:grid-cols-[1.3fr_0.9fr_0.85fr_0.85fr_0.7fr_1.4fr]"
+                  className="table-grid-row items-start lg:grid-cols-[1.2fr_0.8fr_0.75fr_0.75fr_0.8fr_0.8fr_0.7fr_1.2fr]"
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-slate-900">
@@ -329,11 +357,31 @@ export function LeaveManager() {
                   <p className="text-sm text-slate-700">{request.leaveType}</p>
                   <p className="text-sm text-slate-700">{request.startDateKey}</p>
                   <p className="text-sm text-slate-700">{request.endDateKey}</p>
+                  <div className="space-y-2">
+                    <span className={getApprovalStageClassName(request.approvals.manager.status)}>
+                      {request.approvals.manager.label}
+                    </span>
+                    {request.approvals.manager.reviewReason ? (
+                      <p className="text-xs text-[color:var(--text-muted)]">
+                        {request.approvals.manager.reviewReason}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="space-y-2">
+                    <span className={getApprovalStageClassName(request.approvals.hr.status)}>
+                      {request.approvals.hr.label}
+                    </span>
+                    {request.approvals.hr.reviewReason ? (
+                      <p className="text-xs text-[color:var(--text-muted)]">
+                        {request.approvals.hr.reviewReason}
+                      </p>
+                    ) : null}
+                  </div>
                   <div>
                     <span className={getStatusClassName(request.status)}>{request.status}</span>
                   </div>
 
-                  {request.status === 'pending' ? (
+                  {request.approvals.hr.status === 'pending' ? (
                     <div className="w-full max-w-md space-y-3">
                       <input
                         value={reviewNotes[request.id] ?? ''}
@@ -369,9 +417,11 @@ export function LeaveManager() {
                     <p className="text-sm text-[color:var(--text-muted)]">
                       {request.status === 'cancelled'
                         ? 'Cancelled by employee'
-                        : request.reviewReason
-                          ? 'Reviewed with note'
-                          : 'No further action'}
+                        : request.approvals.hr.status === 'waiting'
+                          ? 'Waiting for manager approval'
+                          : request.reviewReason
+                          ? 'Reviewed with a note'
+                          : 'No action needed'}
                     </p>
                   )}
                 </div>

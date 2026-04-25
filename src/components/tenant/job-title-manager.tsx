@@ -183,13 +183,13 @@ export function JobTitleManager() {
         <StatCard
           label="Active"
           value={activeTitles.length}
-          hint="Catalog records currently available for later employee assignment."
+          hint="Job titles currently available to use."
           tone="success"
         />
         <StatCard
           label="Employee assignments"
           value={totalAssignments}
-          hint="Derived from current employee designations until catalog linkage is completed."
+          hint="Employees currently assigned to these job titles."
           tone="neutral"
         />
       </div>
@@ -199,14 +199,14 @@ export function JobTitleManager() {
           Refresh
         </button>
         <button type="button" onClick={openCreateDrawer} className="btn-primary">
-          Add New
+          Add job title
         </button>
       </div>
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
 
-      <SectionCard title="Job title listing">
+      <SectionCard title="Job title list">
         <div className="space-y-4">
           <div className="flex justify-end">
             <div className="control-input min-w-[16rem]">
@@ -214,7 +214,7 @@ export function JobTitleManager() {
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 className="w-full bg-transparent text-sm text-[color:var(--text)] outline-none"
-                placeholder="Search job title"
+                placeholder="Search job titles"
               />
             </div>
           </div>
@@ -291,12 +291,12 @@ export function JobTitleManager() {
           <aside className="app-drawer-panel">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="section-label">Job title editor</p>
+                <p className="section-label">Job title details</p>
                 <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  {editingJobTitleId ? 'Update job title' : 'Add new job title'}
+                  {editingJobTitleId ? 'Update job title' : 'Add job title'}
                 </h2>
                 <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Keep this pass focused on reusable designation names and lightweight descriptions.
+                  Add a reusable job title and an optional description for internal reference.
                 </p>
               </div>
               <button type="button" onClick={resetForm} className="btn-secondary !px-4 !py-2">
@@ -322,7 +322,7 @@ export function JobTitleManager() {
                     setFormState((current) => ({ ...current, description: event.target.value }))
                   }
                   className="control-textarea"
-                  placeholder="Optional internal context for this title"
+                  placeholder="Optional description for internal reference"
                 />
               </label>
 
