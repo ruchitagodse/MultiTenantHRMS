@@ -1,0 +1,74 @@
+# SaaSHRMS SSOT Index
+
+## Purpose
+This `docs` folder is the single source of truth for the SaaSHRMS project.
+
+These documents define:
+- product scope
+- architecture and stack decisions
+- cross-cutting engineering rules
+- module boundaries and delivery order
+- requirements traceability
+- open assumptions and ambiguities
+- dependency-ordered settings and work-module ownership
+
+Reference inputs:
+- `D:\projects\hrms` is a feature and UI reference only
+- `D:\projects\dev-bundle` is the process and documentation framework
+
+Implementation rule:
+- Code in `D:\projects\saashrms` must follow these project docs.
+- If code and docs disagree, update the docs first or in the same change.
+- No feature work should be treated as approved unless it traces back to these files.
+
+## Document Map
+1. `00_START_HERE.md`
+2. `03_TECH_STACK.md`
+3. `03B_CROSS_CUTTING.md`
+4. `03C_ASSUMPTIONS_AMBIGUITY.md`
+5. `04_PRD.md`
+6. `04B_MODULE_BREAKDOWN.md`
+7. `04D_RTM.md`
+8. `05B_CURSOR_BOOTSTRAP.md`
+9. `06_DEV_STANDARDS.md`
+10. `07_DESIGN_SYSTEM.md`
+11. `module/ssot/05_SSOT_shared-platform.md`
+12. `module/ssot/05_SSOT_auth-session.md`
+13. `module/ssot/05_SSOT_tenant-resolution.md`
+14. `module/ssot/05_SSOT_platform-admin.md`
+15. `module/ssot/05_SSOT_tenant-settings.md`
+16. `module/ssot/05_SSOT_offices.md`
+17. `module/ssot/05_SSOT_departments.md`
+18. `module/ssot/05_SSOT_job-titles.md`
+19. `module/ssot/05_SSOT_work-schedules.md`
+20. `module/ssot/05_SSOT_memberships-users.md`
+21. `module/ssot/05_SSOT_employees.md`
+22. `module/ssot/05_SSOT_ess-portal.md`
+23. `module/ssot/05_SSOT_document-management.md`
+24. `module/ssot/05_SSOT_holidays.md`
+25. `module/ssot/05_SSOT_attendance.md`
+26. `module/ssot/05_SSOT_leave.md`
+27. `module/ssot/05_SSOT_notifications.md`
+28. `module/ssot/05_SSOT_notification-preferences.md`
+29. `module/ssot/05_SSOT_subscription-billing.md`
+30. `module/ssot/05_SSOT_policies.md`
+31. `module/ssot/05_SSOT_reports.md`
+32. `PLAN.md`
+
+## Reading Order
+- For project setup: `00_START_HERE.md`, `03_TECH_STACK.md`, `03B_CROSS_CUTTING.md`
+- For product scope: `04_PRD.md`
+- For build sequencing: `04B_MODULE_BREAKDOWN.md`
+- For delivery control: `04D_RTM.md`
+- For unresolved items: `03C_ASSUMPTIONS_AMBIGUITY.md`
+- For implementation guardrails: `06_DEV_STANDARDS.md`
+- For workspace UI rules: `07_DESIGN_SYSTEM.md`
+- For foundation implementation contracts: `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_auth-session.md`, `module/ssot/05_SSOT_tenant-resolution.md`, `module/ssot/05_SSOT_platform-admin.md`
+- For tenant and employee foundation contracts: `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_offices.md`, `module/ssot/05_SSOT_departments.md`, `module/ssot/05_SSOT_job-titles.md`, `module/ssot/05_SSOT_work-schedules.md`, `module/ssot/05_SSOT_memberships-users.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_ess-portal.md`
+- For document and HR operations contracts: `module/ssot/05_SSOT_document-management.md`, `module/ssot/05_SSOT_holidays.md`, `module/ssot/05_SSOT_attendance.md`, `module/ssot/05_SSOT_leave.md`, `module/ssot/05_SSOT_notifications.md`, `module/ssot/05_SSOT_notification-preferences.md`, `module/ssot/05_SSOT_subscription-billing.md`
+- For policy and reporting contracts: `module/ssot/05_SSOT_policies.md`, `module/ssot/05_SSOT_reports.md`
+
+## Status
+- Project status: Core SSOT baseline active with settings/work alignment added
+- Code status: Foundation, onboarding, departments, memberships, employees, shell redesign, and settings workspace scaffolding are active
+- Current milestone: lock settings-work SSOT boundaries first, then deliver Company Info, Offices, Job Titles, and Work Schedules one module at a time

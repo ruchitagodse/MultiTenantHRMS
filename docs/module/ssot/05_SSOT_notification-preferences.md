@@ -1,0 +1,66 @@
+# SSOT - notification-preferences Module
+## Status: Planned
+
+**Module:** `notification-preferences`  
+**Project:** SaaSHRMS  
+**Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-resolution.md`, `module/ssot/05_SSOT_notifications.md`, `04_PRD.md`
+
+## 1. Purpose
+This module manages settings-facing notification preference controls for tenant and user-facing operational communication.
+
+It owns:
+- preference toggles exposed from the settings workspace
+- persistence of preference state for supported categories
+
+It does not own:
+- notification inbox data
+- notification delivery orchestration
+- announcement content
+
+## 2. Planned Scope
+Notification preferences in the first pass will support:
+- category-level on/off controls
+- tenant-admin-facing settings UI
+- future-safe separation from notification inbox routes
+
+Preference granularity will remain minimal until more notification categories are implemented.
+
+## 3. Data Ownership
+
+Primary tables:
+- `notification_preferences`
+
+Minimum fields:
+- `id`
+- `tenant_id`
+- `user_id` or tenant-scoped preference owner reference
+- `category`
+- `enabled`
+- `created_at`
+- `updated_at`
+
+## 4. Interface Contracts
+
+Required behaviors:
+- `listNotificationPreferences(scope, ctx)`
+- `upsertNotificationPreferences(input, ctx)`
+
+Planned tenant admin UI surfaces:
+- `/app/settings/notifications`
+
+## 5. Business Rules
+- preference controls must not change historical notification records
+- notification inbox and delivery remain owned by the notifications module
+- unsupported categories should not be exposed in UI until delivery logic exists
+
+## 6. Failure Cases
+- cross-tenant preference lookup -> not found
+- invalid category key -> validation error
+- unauthorized update attempt -> forbidden
+
+## 7. Audit Requirements
+Audit events required for:
+- notification preferences updated
+
+## 8. SSOT Rule
+Notification preference code must remain distinct from notification inbox and delivery code. If preferences expand to role-based or event-based routing, update this SSOT and `05_SSOT_notifications.md` together.

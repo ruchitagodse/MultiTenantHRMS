@@ -1,0 +1,373 @@
+'use client';
+
+import { useEffect, useState, useTransition } from 'react';
+import {
+  FormLabel,
+  InfoCard,
+  PageHeader,
+  SectionCard,
+  SplitPanel
+} from '@/components/ui/workspace-primitives';
+
+type Membership = {
+  id: string;
+  tenantId: string;
+  userId: string;
+  role: 'tenant_admin' | 'employee' | 'platform_admin';
+  status: 'active' | 'invited' | 'disabled';
+  createdAt: string;
+  updatedAt: string;
+  user: {
+    id: string;
+    firebaseUid: string;
+    email: string;
+    displayName: string;
+  };
+  employee: {
+    id: string;
+    displayName: string;
+    employmentStatus: string;
+  } | null;
+};
+
+const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const response = await fetch(input, {
+    ...init,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {})
+    }
+  });
+  const data = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    throw new Error(data?.error?.message ?? 'Request failed');
+  }
+
+  return data as T;
+};
+
+const formatMembershipError = (message: string) => {
+  if (message === 'The email must exist in Firebase Authentication before access can be granted') {
+    return 'This email does not exist in Firebase yet. Create login access from the employee screen, or ask the user to sign in once with Google or Microsoft first.';
+  }
+
+  return message;
+};
+
+export function MembershipManager() {
+  const [memberships, setMemberships] = useState<Membership[]>([]);
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState<'tenant_admin' | 'employee'>('employee');
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const loadMemberships = () => {
+    startTransition(async () => {
+      setError(null);
+      try {
+        const response = await requestJson<{ memberships: Membership[] }>(
+          '/api/tenant/memberships'
+        );
+        setMemberships(response.memberships);
+      } catch (loadError) {
+        setError(
+          loadError instanceof Error
+            ? formatMembershipError(loadError.message)
+            : 'Unable to load user access'
+        );
+      }
+    });
+  };
+
+  useEffect(() => {
+    loadMemberships();
+  }, []);
+
+  const grantAccess = () => {
+    setError(null);
+    setStatusMessage(null);
+
+    startTransition(async () => {
+      try {
+        await requestJson<{ membership: Membership }>('/api/tenant/memberships', {
+          method: 'POST',
+          body: JSON.stringify({
+            email,
+            role
+          })
+        });
+
+        setEmail('');
+        setRole('employee');
+        setStatusMessage('User access granted or reactivated.');
+        loadMemberships();
+      } catch (submitError) {
+        setError(
+          submitError instanceof Error
+            ? formatMembershipError(submitError.message)
+            : 'Unable to grant access'
+        );
+      }
+    });
+  };
+
+  const changeRole = (
+    membershipId: string,
+    nextRole: 'tenant_admin' | 'employee'
+  ) => {
+    setError(null);
+    setStatusMessage(null);
+
+    startTransition(async () => {
+      try {
+        await requestJson<{ membership: Membership }>(
+          `/api/tenant/memberships/${membershipId}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({
+              role: nextRole
+            })
+          }
+        );
+
+        setStatusMessage('Membership role updated.');
+        loadMemberships();
+      } catch (updateError) {
+        setError(
+          updateError instanceof Error
+            ? formatMembershipError(updateError.message)
+            : 'Unable to update role'
+        );
+      }
+    });
+  };
+
+  const disableAccess = (membershipId: string) => {
+    setError(null);
+    setStatusMessage(null);
+
+    startTransition(async () => {
+      try {
+        await requestJson<{ membership: Membership }>(
+          `/api/tenant/memberships/${membershipId}`,
+          {
+            method: 'DELETE'
+          }
+        );
+
+        setStatusMessage('Membership disabled.');
+        loadMemberships();
+      } catch (disableError) {
+        setError(
+          disableError instanceof Error
+            ? formatMembershipError(disableError.message)
+            : 'Unable to disable access'
+        );
+      }
+    });
+  };
+
+  const getRoleToggleState = (membership: Membership) => {
+    if (membership.role === 'tenant_admin') {
+      if (!membership.employee) {
+        return {
+          nextRole: 'employee' as const,
+          label: 'Link employee first',
+          disabled: true
+        };
+      }
+
+      return {
+        nextRole: 'employee' as const,
+        label: 'Make employee',
+        disabled: false
+      };
+    }
+
+    return {
+      nextRole: 'tenant_admin' as const,
+      label: 'Make tenant admin',
+      disabled: false
+    };
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Users"
+        subtitle="Manage login access, roles, and linked employee accounts."
+        actions={
+          <button type="button" onClick={loadMemberships} className="btn-secondary">
+            Refresh list
+          </button>
+        }
+      />
+
+      <SplitPanel
+        main={
+          <SectionCard
+            title="Current access"
+            description="Review each user's access, role, and linked employee record."
+          >
+            <div className="table-shell">
+              {memberships.length === 0 ? (
+                <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
+                  No users yet. Use the panel on the right to grant access.
+                </div>
+              ) : (
+                <>
+                  <div className="table-grid-header lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_auto]">
+                    <span>User</span>
+                    <span>Employee link</span>
+                    <span className="text-right">Actions</span>
+                  </div>
+                  {memberships.map((membership) => {
+                    const toggleState = getRoleToggleState(membership);
+
+                    return (
+                      <div
+                        key={membership.id}
+                        className="table-grid-row lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_auto]"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-3">
+                            <h3 className="text-lg font-semibold text-slate-900">
+                              {membership.user.displayName}
+                            </h3>
+                            <span
+                              className={
+                                membership.status === 'active'
+                                  ? 'status-pill-success'
+                                  : membership.status === 'disabled'
+                                    ? 'status-pill-danger'
+                                    : 'status-pill-neutral'
+                              }
+                            >
+                              {membership.status}
+                            </span>
+                          </div>
+                          <p className="mt-2 break-words text-sm text-[color:var(--text-muted)]">
+                            {membership.user.email}
+                          </p>
+                          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-[color:var(--text-muted)]">
+                            <span className="rounded-full bg-[color:var(--surface-muted)] px-3 py-1 font-medium text-slate-700">
+                              {membership.role === 'tenant_admin' ? 'Tenant admin' : 'Employee'}
+                            </span>
+                            <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                              access role
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)] lg:hidden">
+                            Employee link
+                          </p>
+                          {membership.employee ? (
+                            <div className="rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                              <p className="font-semibold text-slate-900">
+                                {membership.employee.displayName}
+                              </p>
+                              <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                                {membership.employee.employmentStatus}
+                              </p>
+                            </div>
+                          ) : (
+                            <div className="rounded-2xl border border-dashed border-[color:var(--border)] bg-white p-4 text-sm text-[color:var(--text-muted)]">
+                              No HR employee linked yet.
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap gap-2 lg:justify-end">
+                          {membership.status === 'active' ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => changeRole(membership.id, toggleState.nextRole)}
+                                disabled={toggleState.disabled}
+                                className="btn-secondary !rounded-full !px-4 !py-2"
+                                title={
+                                  toggleState.disabled
+                                    ? 'Create or link the HR employee record before switching this user to employee access.'
+                                    : undefined
+                                }
+                              >
+                                {toggleState.label}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => disableAccess(membership.id)}
+                                className="btn-accent !rounded-full !px-4 !py-2"
+                              >
+                                Disable
+                              </button>
+                            </>
+                          ) : (
+                            <span className="status-pill-neutral">Disabled</span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </>
+              )}
+            </div>
+          </SectionCard>
+        }
+        aside={
+          <>
+            <SectionCard
+              title="Grant access"
+              description="Add new access or reactivate an existing account."
+            >
+              <div className="space-y-4">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <FormLabel required>Work email</FormLabel>
+                  <input
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    className="control-input"
+                    placeholder="employee@company.com"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <FormLabel required>Tenant role</FormLabel>
+                  <select
+                    value={role}
+                    onChange={(event) =>
+                      setRole(event.target.value as 'tenant_admin' | 'employee')
+                    }
+                    className="control-input"
+                  >
+                    <option value="employee">Employee</option>
+                    <option value="tenant_admin">Tenant admin</option>
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  onClick={grantAccess}
+                  disabled={pending}
+                  className="btn-primary"
+                >
+                  {pending ? 'Saving...' : 'Grant access'}
+                </button>
+                {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
+                {error ? <p className="feedback-error">{error}</p> : null}
+                <p className="text-sm leading-7 text-[color:var(--text-muted)]">
+                  Use this form for an existing Firebase user. If the person has never signed in before, create their login access from the employee record instead.
+                </p>
+              </div>
+            </SectionCard>
+            <InfoCard label="Note">
+              Employee access requires a matching HR employee record.
+            </InfoCard>
+          </>
+        }
+      />
+    </div>
+  );
+}

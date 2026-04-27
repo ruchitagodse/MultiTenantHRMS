@@ -1,0 +1,593 @@
+'use client';
+
+import { useEffect, useState, useTransition } from 'react';
+import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import {
+  DEFAULT_TIMEZONE,
+  getInitialTimezoneOptions,
+  getTimezoneOptions,
+  mergeTimezoneOptions,
+  normalizeTimezone
+} from '@/shared/config/timezones';
+
+type Department = {
+  id: string;
+  tenantId: string;
+  name: string;
+  code: string | null;
+  timezone: string;
+  status: 'active' | 'archived';
+  createdAt: string;
+  updatedAt: string;
+};
+
+type WorkSchedule = {
+  id: string;
+  name: string;
+  timezone: string;
+  totalWeeklyHoursLabel: string;
+  status?: 'active' | 'archived';
+};
+
+type WorkScheduleAssignment = {
+  id: string;
+  assigneeType: 'employee' | 'department' | 'office' | 'tenant';
+  assigneeId: string | null;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  workSchedule: WorkSchedule;
+};
+
+const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const response = await fetch(input, {
+    ...init,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {})
+    }
+  });
+  const data = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    throw new Error(data?.error?.message ?? 'Request failed');
+  }
+
+  return data as T;
+};
+
+export function DepartmentManager() {
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [assignments, setAssignments] = useState<WorkScheduleAssignment[]>([]);
+  const [workSchedules, setWorkSchedules] = useState<WorkSchedule[]>([]);
+  const [name, setName] = useState('');
+  const [code, setCode] = useState('');
+  const [timezoneOptions, setTimezoneOptions] = useState<string[]>(() =>
+    getInitialTimezoneOptions()
+  );
+  const [timezone, setTimezone] = useState(DEFAULT_TIMEZONE);
+  const [workScheduleId, setWorkScheduleId] = useState('');
+  const [workScheduleEffectiveFrom, setWorkScheduleEffectiveFrom] = useState(
+    new Date().toISOString().slice(0, 10)
+  );
+  const [search, setSearch] = useState('');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  const loadData = () => {
+    startTransition(async () => {
+      setError(null);
+      try {
+        const [departmentResponse, scheduleResponse, assignmentResponse] = await Promise.all([
+          requestJson<{ departments: Department[] }>('/api/tenant/departments'),
+          requestJson<{ workSchedules: WorkSchedule[] }>('/api/tenant/work-schedules'),
+          requestJson<{ assignments: WorkScheduleAssignment[] }>(
+            `/api/tenant/work-schedule-assignments?assigneeType=department&activeOn=${encodeURIComponent(
+              new Date().toISOString()
+            )}`
+          )
+        ]);
+        setDepartments(
+          departmentResponse.departments.map((department) => ({
+            ...department,
+            timezone: normalizeTimezone(department.timezone) || DEFAULT_TIMEZONE
+          }))
+        );
+        setWorkSchedules(
+          scheduleResponse.workSchedules.filter((schedule) => schedule.status !== 'archived')
+        );
+        setAssignments(assignmentResponse.assignments);
+      } catch (loadError) {
+        setError(
+          loadError instanceof Error ? loadError.message : 'Unable to load departments'
+        );
+      }
+    });
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setTimezoneOptions((current) => mergeTimezoneOptions(current, getTimezoneOptions()));
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
+  }, []);
+
+  const findAssignment = (departmentId: string) =>
+    assignments.find(
+      (assignment) =>
+        assignment.assigneeType === 'department' && assignment.assigneeId === departmentId
+    );
+
+  const activeDepartments = departments.filter((department) => department.status === 'active');
+  const assignedDepartments = assignments.filter(
+    (assignment) => assignment.assigneeType === 'department'
+  ).length;
+  const visibleDepartments = departments.filter((department) => {
+    if (!search.trim()) {
+      return true;
+    }
+
+    const term = search.trim().toLowerCase();
+    return (
+      department.name.toLowerCase().includes(term) ||
+      (department.code ?? '').toLowerCase().includes(term)
+    );
+  });
+
+  const resetForm = () => {
+    setEditingId(null);
+    setName('');
+    setCode('');
+    setTimezone(DEFAULT_TIMEZONE);
+    setWorkScheduleId('');
+    setWorkScheduleEffectiveFrom(todayIso);
+    setDrawerOpen(false);
+  };
+
+  const openCreateDrawer = () => {
+    setEditingId(null);
+    setName('');
+    setCode('');
+    setTimezone(DEFAULT_TIMEZONE);
+    setWorkScheduleId('');
+    setWorkScheduleEffectiveFrom(todayIso);
+    setStatusMessage(null);
+    setError(null);
+    setDrawerOpen(true);
+  };
+
+  const submitDepartment = () => {
+    setError(null);
+    setStatusMessage(null);
+
+    startTransition(async () => {
+      try {
+        if (editingId) {
+          await requestJson<{ department: Department }>(
+            `/api/tenant/departments/${editingId}`,
+            {
+              method: 'PATCH',
+              body: JSON.stringify({
+                name,
+                code,
+                timezone
+              })
+            }
+          );
+
+          const existingAssignment = findAssignment(editingId);
+          if (workScheduleId) {
+            if (existingAssignment) {
+              await requestJson<{ assignment: WorkScheduleAssignment }>(
+                `/api/tenant/work-schedule-assignments/${existingAssignment.id}`,
+                {
+                  method: 'PATCH',
+                  body: JSON.stringify({
+                    workScheduleId,
+                    effectiveFrom: workScheduleEffectiveFrom
+                  })
+                }
+              );
+            } else {
+              await requestJson<{ assignment: WorkScheduleAssignment }>(
+                '/api/tenant/work-schedule-assignments',
+                {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    assigneeType: 'department',
+                    assigneeId: editingId,
+                    workScheduleId,
+                    effectiveFrom: workScheduleEffectiveFrom
+                  })
+                }
+              );
+            }
+          }
+          setStatusMessage('Department updated.');
+        } else {
+          const response = await requestJson<{ department: Department }>('/api/tenant/departments', {
+            method: 'POST',
+            body: JSON.stringify({
+              name,
+              code,
+              timezone
+            })
+          });
+
+          if (workScheduleId) {
+            await requestJson<{ assignment: WorkScheduleAssignment }>(
+              '/api/tenant/work-schedule-assignments',
+              {
+                method: 'POST',
+                body: JSON.stringify({
+                  assigneeType: 'department',
+                  assigneeId: response.department.id,
+                  workScheduleId,
+                  effectiveFrom: workScheduleEffectiveFrom
+                })
+              }
+            );
+          }
+          setStatusMessage('Department created.');
+        }
+
+        resetForm();
+        loadData();
+      } catch (submitError) {
+        setError(
+          submitError instanceof Error ? submitError.message : 'Unable to save department'
+        );
+      }
+    });
+  };
+
+  const startEdit = (department: Department) => {
+    const assignment = findAssignment(department.id);
+    setEditingId(department.id);
+    setName(department.name);
+    setCode(department.code ?? '');
+    setTimezone(normalizeTimezone(department.timezone) || DEFAULT_TIMEZONE);
+    setWorkScheduleId(assignment?.workSchedule.id ?? '');
+    setWorkScheduleEffectiveFrom(assignment?.effectiveFrom.slice(0, 10) ?? todayIso);
+    setStatusMessage(null);
+    setError(null);
+    setDrawerOpen(true);
+  };
+
+  const archiveItem = (department: Department) => {
+    setError(null);
+    setStatusMessage(null);
+
+    startTransition(async () => {
+      try {
+        await requestJson<{ department: Department }>(
+          `/api/tenant/departments/${department.id}`,
+          {
+            method: 'DELETE'
+          }
+        );
+        setStatusMessage(`Department "${department.name}" archived.`);
+        if (editingId === department.id) {
+          resetForm();
+        }
+        loadData();
+      } catch (archiveError) {
+        setError(
+          archiveError instanceof Error ? archiveError.message : 'Unable to archive department'
+        );
+      }
+    });
+  };
+
+  const removeAssignment = (departmentId: string) => {
+    const assignment = findAssignment(departmentId);
+    if (!assignment) {
+      return;
+    }
+
+    setError(null);
+    setStatusMessage(null);
+
+    startTransition(async () => {
+      try {
+        await requestJson<{ assignment: WorkScheduleAssignment }>(
+          `/api/tenant/work-schedule-assignments/${assignment.id}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({
+              action: 'end',
+              effectiveTo: new Date().toISOString()
+            })
+          }
+        );
+        if (editingId === departmentId) {
+          setWorkScheduleId('');
+          setWorkScheduleEffectiveFrom(todayIso);
+        }
+        setStatusMessage('Department schedule assignment removed.');
+        loadData();
+      } catch (assignmentError) {
+        setError(
+          assignmentError instanceof Error
+            ? assignmentError.message
+            : 'Unable to remove department schedule assignment'
+        );
+      }
+    });
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 xl:grid-cols-3">
+        <StatCard
+          label="Total departments"
+          value={departments.length}
+          hint="All configured departments in this tenant."
+          tone="brand"
+        />
+        <StatCard
+          label="Active"
+          value={activeDepartments.length}
+          hint="Departments currently available for employee assignment."
+          tone="success"
+        />
+        <StatCard
+          label="Direct schedule"
+          value={assignedDepartments}
+          hint="Departments with a direct work schedule assignment."
+          tone="neutral"
+        />
+      </div>
+
+      <div className="flex flex-wrap justify-end gap-3">
+        <button type="button" onClick={loadData} className="btn-secondary">
+          Refresh
+        </button>
+        <button type="button" onClick={openCreateDrawer} className="btn-primary">
+          Add department
+        </button>
+      </div>
+
+      {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
+      {error ? <p className="feedback-error">{error}</p> : null}
+
+      <SectionCard title="Department list">
+        <div className="space-y-4">
+          <div className="flex justify-end">
+            <div className="control-input min-w-[16rem]">
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                className="w-full bg-transparent text-sm text-[color:var(--text)] outline-none"
+                placeholder="Search departments"
+              />
+            </div>
+          </div>
+
+          <div className="table-shell">
+            <div className="table-grid-header lg:grid-cols-[1.1fr_0.7fr_1fr_1.1fr_0.7fr_0.8fr]">
+              <span>Department</span>
+              <span>Code</span>
+              <span>Timezone</span>
+              <span>Work schedule</span>
+              <span>Status</span>
+              <span>Action</span>
+            </div>
+
+            {visibleDepartments.length === 0 ? (
+              <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
+                No departments match the current search.
+              </div>
+            ) : (
+              visibleDepartments.map((department) => {
+                const assignment = findAssignment(department.id);
+
+                return (
+                <div
+                  key={department.id}
+                  className="table-grid-row lg:grid-cols-[1.1fr_0.7fr_1fr_1.1fr_0.7fr_0.8fr]"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900">{department.name}</p>
+                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                      Updated {new Date(department.updatedAt).toLocaleDateString()}
+                    </p>
+                  </div>
+                  <p className="text-sm text-slate-700">{department.code ?? 'Not set'}</p>
+                  <p className="text-sm text-slate-700">{department.timezone}</p>
+                  <div className="min-w-0">
+                    {assignment ? (
+                      <>
+                        <p className="text-sm font-semibold text-slate-900">
+                          {assignment.workSchedule.name}
+                        </p>
+                        <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                          Direct from {new Date(assignment.effectiveFrom).toLocaleDateString()}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-sm font-semibold text-slate-900">
+                          No direct assignment
+                        </p>
+                        <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                          Uses the office or tenant default schedule.
+                        </p>
+                      </>
+                    )}
+                  </div>
+                  <div>
+                    <span
+                      className={
+                        department.status === 'active'
+                          ? 'status-pill-success'
+                          : 'status-pill-neutral'
+                      }
+                    >
+                      {department.status}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => startEdit(department)}
+                      className="btn-secondary !rounded-full !px-4 !py-2"
+                    >
+                      Edit
+                    </button>
+                    {department.status === 'active' ? (
+                      <button
+                        type="button"
+                        onClick={() => archiveItem(department)}
+                        className="btn-accent !rounded-full !px-4 !py-2"
+                      >
+                        Archive
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              );
+              })
+            )}
+          </div>
+        </div>
+      </SectionCard>
+
+      {drawerOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close department drawer"
+            className="app-drawer-backdrop"
+            onClick={resetForm}
+          />
+          <aside className="app-drawer-panel">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Department details</p>
+                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                  {editingId ? 'Update department' : 'Add department'}
+                </h2>
+                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                  Add the department name, optional code, timezone, and work schedule details.
+                </p>
+              </div>
+              <button type="button" onClick={resetForm} className="btn-secondary !px-4 !py-2">
+                Close
+              </button>
+            </div>
+
+            <div className="mt-8 space-y-5">
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                <FormLabel required>Department name</FormLabel>
+                <input
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  className="control-input"
+                  placeholder="Human Resources"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Department code
+                <input
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                  className="control-input"
+                  placeholder="HR"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                <FormLabel required>Timezone</FormLabel>
+                <select
+                  value={timezone}
+                  onChange={(event) => setTimezone(event.target.value)}
+                  className="control-input"
+                >
+                  {timezoneOptions.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="space-y-4 rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] px-4 py-4">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">Direct work schedule</p>
+                  <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                    Assign a work schedule if this department follows a different schedule from the office or tenant default.
+                  </p>
+                </div>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Work schedule
+                  <select
+                    value={workScheduleId}
+                    onChange={(event) => setWorkScheduleId(event.target.value)}
+                    className="control-input"
+                  >
+                    <option value="">No direct assignment</option>
+                    {workSchedules.map((schedule) => (
+                      <option key={schedule.id} value={schedule.id}>
+                        {schedule.name} - {schedule.totalWeeklyHoursLabel} - {schedule.timezone}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Effective from
+                  <input
+                    type="date"
+                    value={workScheduleEffectiveFrom}
+                    onChange={(event) => setWorkScheduleEffectiveFrom(event.target.value)}
+                    className="control-input"
+                  />
+                </label>
+                {editingId && workScheduleId ? (
+                  <button
+                    type="button"
+                    onClick={() => removeAssignment(editingId)}
+                    className="btn-secondary"
+                  >
+                    Remove direct assignment
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={submitDepartment}
+                  disabled={pending}
+                  className="btn-primary"
+                >
+                  {pending
+                    ? 'Saving...'
+                    : editingId
+                      ? 'Update department'
+                      : 'Create department'}
+                </button>
+                <button type="button" onClick={resetForm} className="btn-secondary">
+                  Cancel
+                </button>
+              </div>
+
+              {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
+              {error ? <p className="feedback-error">{error}</p> : null}
+            </div>
+          </aside>
+        </>
+      ) : null}
+    </div>
+  );
+}
+

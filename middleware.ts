@@ -1,0 +1,114 @@
+import { NextRequest, NextResponse } from 'next/server';
+import {
+  buildClearedSessionCookie,
+  getSessionCookieName,
+  parseSessionCookie
+} from '@/modules/auth-session/session-cookie';
+import {
+  isPlatformAdminPath,
+  isPublicPath
+} from '@/modules/tenant-resolution/route-config';
+
+const TENANT_PROTECTED_PREFIXES = ['/admin', '/employee', '/app'];
+
+const isTenantProtectedPath = (pathname: string) =>
+  TENANT_PROTECTED_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+
+const getCurrentSessionFromRequest = async (
+  request: Pick<NextRequest, 'cookies'>
+) => {
+  const rawCookie = request.cookies.get(getSessionCookieName())?.value;
+
+  if (!rawCookie) {
+    return null;
+  }
+
+  try {
+    return await parseSessionCookie(rawCookie);
+  } catch {
+    return null;
+  }
+};
+
+const getClearedSessionCookie = () => buildClearedSessionCookie();
+
+const normalizeHostname = (hostname: string) =>
+  hostname.trim().toLowerCase().replace(/:\d+$/, '');
+
+const hasTenantSubdomain = (hostname: string) => {
+  const normalizedHost = normalizeHostname(hostname);
+
+  if (!normalizedHost || normalizedHost === 'localhost' || normalizedHost === '127.0.0.1') {
+    return false;
+  }
+
+  if (normalizedHost.endsWith('.localhost')) {
+    const labels = normalizedHost.split('.');
+    return labels.length === 2 && labels[0].length > 0;
+  }
+
+  const baseDomain = process.env.APP_BASE_DOMAIN?.trim().toLowerCase();
+
+  if (!baseDomain || normalizedHost === baseDomain) {
+    return false;
+  }
+
+  return normalizedHost.endsWith(`.${baseDomain}`);
+};
+
+export async function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+
+  if (isPublicPath(pathname)) {
+    return NextResponse.next();
+  }
+
+  if (isPlatformAdminPath(pathname)) {
+    const session = await getCurrentSessionFromRequest(request);
+
+    if (!session) {
+      return NextResponse.redirect(new URL('/', request.url));
+    }
+
+    if (session.scope !== 'platform') {
+      const response = NextResponse.redirect(new URL('/', request.url));
+      response.cookies.set(getClearedSessionCookie());
+      return response;
+    }
+
+    return NextResponse.next();
+  }
+
+  if (isTenantProtectedPath(pathname)) {
+    const hostname =
+      request.headers.get('x-forwarded-host') ?? request.headers.get('host') ?? '';
+
+    if (!hasTenantSubdomain(hostname)) {
+      return new NextResponse('Not Found', {
+        status: 404
+      });
+    }
+
+    const session = await getCurrentSessionFromRequest(request);
+
+    if (!session) {
+      return NextResponse.redirect(new URL('/', request.url));
+    }
+
+    if (session.scope !== 'tenant') {
+      const response = NextResponse.redirect(new URL('/', request.url));
+      if (request.cookies.get(getSessionCookieName())) {
+        response.cookies.set(getClearedSessionCookie());
+      }
+      return response;
+    }
+
+    return NextResponse.next();
+  }
+
+  return NextResponse.next();
+}
+
+export const config = {
+  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)']
+};
