@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getCurrentSessionFromRequest, getClearedSessionCookie } from '@/modules/auth-session/request';
-import { getSessionCookieName } from '@/modules/auth-session/session-cookie';
-import { resolveTenantByHost } from '@/modules/tenant-resolution';
+import {
+  buildClearedSessionCookie,
+  getSessionCookieName,
+  parseSessionCookie
+} from '@/modules/auth-session/session-cookie';
 import {
   isPlatformAdminPath,
   isPublicPath
@@ -12,19 +14,46 @@ const TENANT_PROTECTED_PREFIXES = ['/admin', '/employee', '/app'];
 const isTenantProtectedPath = (pathname: string) =>
   TENANT_PROTECTED_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 
-const addTenantHeaders = (
-  response: NextResponse,
-  tenant: Awaited<ReturnType<typeof resolveTenantByHost>> | null
+const getCurrentSessionFromRequest = async (
+  request: Pick<NextRequest, 'cookies'>
 ) => {
-  if (!tenant) {
-    return response;
+  const rawCookie = request.cookies.get(getSessionCookieName())?.value;
+
+  if (!rawCookie) {
+    return null;
   }
 
-  response.headers.set('x-tenant-id', tenant.tenantId);
-  response.headers.set('x-tenant-slug', tenant.slug);
-  response.headers.set('x-tenant-subdomain', tenant.subdomain);
+  try {
+    return await parseSessionCookie(rawCookie);
+  } catch {
+    return null;
+  }
+};
 
-  return response;
+const getClearedSessionCookie = () => buildClearedSessionCookie();
+
+const normalizeHostname = (hostname: string) =>
+  hostname.trim().toLowerCase().replace(/:\d+$/, '');
+
+const hasTenantSubdomain = (hostname: string) => {
+  const normalizedHost = normalizeHostname(hostname);
+
+  if (!normalizedHost || normalizedHost === 'localhost' || normalizedHost === '127.0.0.1') {
+    return false;
+  }
+
+  if (normalizedHost.endsWith('.localhost')) {
+    const labels = normalizedHost.split('.');
+    return labels.length === 2 && labels[0].length > 0;
+  }
+
+  const baseDomain = process.env.APP_BASE_DOMAIN?.trim().toLowerCase();
+
+  if (!baseDomain || normalizedHost === baseDomain) {
+    return false;
+  }
+
+  return normalizedHost.endsWith(`.${baseDomain}`);
 };
 
 export async function middleware(request: NextRequest) {
@@ -50,12 +79,11 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const tenant = await resolveTenantByHost(
-    request.headers.get('x-forwarded-host') ?? request.headers.get('host') ?? ''
-  );
-
   if (isTenantProtectedPath(pathname)) {
-    if (!tenant) {
+    const hostname =
+      request.headers.get('x-forwarded-host') ?? request.headers.get('host') ?? '';
+
+    if (!hasTenantSubdomain(hostname)) {
       return new NextResponse('Not Found', {
         status: 404
       });
@@ -67,7 +95,7 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(new URL('/', request.url));
     }
 
-    if (session.scope !== 'tenant' || session.tenantId !== tenant.tenantId) {
+    if (session.scope !== 'tenant') {
       const response = NextResponse.redirect(new URL('/', request.url));
       if (request.cookies.get(getSessionCookieName())) {
         response.cookies.set(getClearedSessionCookie());
@@ -75,32 +103,10 @@ export async function middleware(request: NextRequest) {
       return response;
     }
 
-    if (tenant.status === 'draft') {
-      const isDraftOnboardingPath = pathname.startsWith('/app');
-
-      if (
-        !isDraftOnboardingPath ||
-        session.role !== 'tenant_admin' ||
-        !session.onboardingAccessAllowed
-      ) {
-        return new NextResponse('Not Found', {
-          status: 404
-        });
-      }
-
-      return addTenantHeaders(NextResponse.next(), tenant);
-    }
-
-    if (tenant.status !== 'active') {
-      return new NextResponse('Not Found', {
-        status: 404
-      });
-    }
-
-    return addTenantHeaders(NextResponse.next(), tenant);
+    return NextResponse.next();
   }
 
-  return addTenantHeaders(NextResponse.next(), tenant);
+  return NextResponse.next();
 }
 
 export const config = {

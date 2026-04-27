@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState, useTransition } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import {
   signInWithGoogleProvider,
   signInWithMicrosoftProvider,
@@ -57,9 +57,12 @@ const apiRequest = async <T,>(
   return data as T;
 };
 
-export function HomePortal() {
+type HomePortalProps = {
+  tenantErrorFromQuery?: string | null;
+};
+
+export function HomePortal({ tenantErrorFromQuery = null }: HomePortalProps) {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const [sessionState, setSessionState] = useState<SessionResponse | null>(null);
   const [hostLabel, setHostLabel] = useState('localhost:3000');
   const [platformEmail, setPlatformEmail] = useState('admin@karuyaki.com');
@@ -72,8 +75,6 @@ export function HomePortal() {
   const [tenantPending, startTenantTransition] = useTransition();
   const [sessionPending, startSessionTransition] = useTransition();
   const [sessionResolved, setSessionResolved] = useState(false);
-
-  const tenantErrorFromQuery = searchParams.get('tenantError');
 
   const resolveWorkspacePath = (session: NonNullable<SessionResponse['session']>) =>
     session.scope === 'platform'
