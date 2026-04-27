@@ -7,6 +7,10 @@ import {
 } from '@/modules/attendance';
 import { getEmployeePendingLeaveCount } from '@/modules/leave';
 import { resolveWorkScheduleForEmployee } from '@/modules/work-schedules';
+import {
+  listEssEmployeeDocuments,
+  listEssEmployeePayslips
+} from '@/modules/employees';
 
 export type EssPortalContext = {
   employeeId: string;
@@ -29,6 +33,88 @@ export type EssDashboardData = {
     label: string;
   };
   team: Awaited<ReturnType<typeof getManagerTeamAttendanceSummary>>;
+};
+
+export type EssProfileData = {
+  profile: {
+    employeeId: string;
+    displayName: string;
+    firstName: string | null;
+    lastName: string | null;
+    email: string;
+    phone: string | null;
+    address: string | null;
+    dateOfBirth: string | null;
+    gender: string | null;
+    timezone: string | null;
+    designation: string | null;
+    departmentName: string | null;
+    office: string | null;
+    lineManagerName: string | null;
+    employeeCode: string | null;
+    joinDate: string | null;
+    tenureLabel: string | null;
+    employmentStatus: string;
+    employeeStatus: string;
+    workMode: string | null;
+    standardWorkingDays: number | null;
+  };
+  schedule: Awaited<ReturnType<typeof resolveWorkScheduleForEmployee>> | null;
+  documents: Array<{
+    id: string;
+    title: string;
+    fileName: string | null;
+    fileUrl: string;
+    notes: string | null;
+    createdAt: string;
+    category: {
+      id: string;
+      name: string;
+    };
+  }>;
+  payslips: Array<{
+    id: string;
+    payMonth: number;
+    payYear: number;
+    title: string;
+    fileName: string | null;
+    fileUrl: string;
+    createdAt: string;
+  }>;
+};
+
+const toSentenceCase = (value: string) =>
+  value
+    .split('_')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+
+const formatDate = (value: Date | null) => (value ? value.toISOString() : null);
+
+const calculateTenure = (joinDate: Date | null) => {
+  if (!joinDate) {
+    return null;
+  }
+
+  const now = new Date();
+  let years = now.getUTCFullYear() - joinDate.getUTCFullYear();
+  let months = now.getUTCMonth() - joinDate.getUTCMonth();
+
+  if (months < 0) {
+    years -= 1;
+    months += 12;
+  }
+
+  if (years <= 0) {
+    return `${months || 1} month${months === 1 ? '' : 's'}`;
+  }
+
+  return `${years} year${years === 1 ? '' : 's'}${months ? ` ${months} month${months === 1 ? '' : 's'}` : ''}`;
+};
+
+const normalizeValue = (value: string | null | undefined) => {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
 };
 
 const getEssEmployeeRecord = async (session: TenantScopedSession) => {
@@ -114,4 +200,85 @@ export const getEssDashboardData = async (
     },
     team
   };
+};
+
+export const getEssProfileData = async (
+  session: TenantScopedSession
+): Promise<EssProfileData> => {
+  const employee = await getEssEmployeeRecord(session);
+  const [schedule, documents, payslips] = await Promise.all([
+    resolveWorkScheduleForEmployee(employee.id, new Date(), session).catch(() => null),
+    listEssEmployeeDocuments(session),
+    listEssEmployeePayslips(session)
+  ]);
+
+  return {
+    profile: {
+      employeeId: employee.id,
+      displayName: employee.displayName,
+      firstName: employee.firstName,
+      lastName: employee.lastName,
+      email: employee.email,
+      phone: employee.phone,
+      address: employee.address,
+      dateOfBirth: formatDate(employee.dateOfBirth),
+      gender: employee.gender ? toSentenceCase(employee.gender) : null,
+      timezone: employee.timezone,
+      designation: employee.designation,
+      departmentName: employee.department?.name ?? null,
+      office: employee.office,
+      lineManagerName: employee.lineManagerName,
+      employeeCode: employee.employeeCode,
+      joinDate: formatDate(employee.joinDate),
+      tenureLabel: calculateTenure(employee.joinDate),
+      employmentStatus: toSentenceCase(employee.employmentStatus),
+      employeeStatus: toSentenceCase(employee.employeeStatus),
+      workMode: employee.workMode ? toSentenceCase(employee.workMode) : null,
+      standardWorkingDays: employee.standardWorkingDays
+    },
+    schedule,
+    documents: documents.map((document) => ({
+      id: document.id,
+      title: document.title,
+      fileName: document.fileName,
+      fileUrl: document.fileUrl,
+      notes: document.notes,
+      createdAt: document.createdAt.toISOString(),
+      category: {
+        id: document.category.id,
+        name: document.category.name
+      }
+    })),
+    payslips: payslips.map((payslip) => ({
+      id: payslip.id,
+      payMonth: payslip.payMonth,
+      payYear: payslip.payYear,
+      title: payslip.title,
+      fileName: payslip.fileName,
+      fileUrl: payslip.fileUrl,
+      createdAt: payslip.createdAt.toISOString()
+    }))
+  };
+};
+
+export const updateEssProfile = async (
+  input: {
+    phone?: string | null;
+    address?: string | null;
+  },
+  session: TenantScopedSession
+): Promise<EssProfileData> => {
+  const employee = await getEssEmployeeRecord(session);
+
+  await prisma.employee.update({
+    where: {
+      id: employee.id
+    },
+    data: {
+      phone: normalizeValue(input.phone),
+      address: normalizeValue(input.address)
+    }
+  });
+
+  return getEssProfileData(session);
 };
