@@ -97,6 +97,32 @@ const logAuditEvent = (
   });
 };
 
+const assertInitialAdminEmailIsUnique = async (
+  email: string,
+  options?: {
+    excludeTenantId?: string;
+  }
+) => {
+  const normalizedEmail = email.trim().toLowerCase();
+  const existingInvite = await prisma.tenantOnboardingInvite.findFirst({
+    where: {
+      initialAdminEmail: normalizedEmail,
+      tenantId: options?.excludeTenantId
+        ? {
+            not: options.excludeTenantId
+          }
+        : undefined
+    },
+    select: {
+      tenantId: true
+    }
+  });
+
+  if (existingInvite) {
+    throw new ConflictError('Initial admin email is already used by another tenant');
+  }
+};
+
 export const createTenant = async (
   input: z.input<typeof createTenantSchema>,
   ctx: PlatformAdminSession
@@ -106,6 +132,7 @@ export const createTenant = async (
     slug: normalizeKey(input.slug),
     subdomain: normalizeKey(input.subdomain)
   });
+  await assertInitialAdminEmailIsUnique(parsedInput.initialAdminEmail);
 
   try {
     const { tenant, invite } = await prisma.$transaction(async (transaction) => {
@@ -291,6 +318,9 @@ export const updateTenant = async (
     ...input,
     slug: normalizeKey(input.slug),
     subdomain: normalizeKey(input.subdomain)
+  });
+  await assertInitialAdminEmailIsUnique(parsedInput.initialAdminEmail, {
+    excludeTenantId: parsedInput.tenantId
   });
 
   const existingTenant = await prisma.tenant.findUnique({

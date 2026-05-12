@@ -259,6 +259,7 @@ export function EmployeeListManager() {
         setDepartments(employeeResponse.options.departments);
         setOffices(employeeResponse.options.offices);
         setJobTitles(employeeResponse.options.jobTitles);
+        setManagers(employeeResponse.options.managers);
       } catch (loadError) {
         setError(
           loadError instanceof Error

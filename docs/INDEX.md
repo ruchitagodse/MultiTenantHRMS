@@ -69,6 +69,6 @@ Implementation rule:
 - For policy and reporting contracts: `module/ssot/05_SSOT_policies.md`, `module/ssot/05_SSOT_reports.md`
 
 ## Status
-- Project status: Core SSOT baseline active with settings/work alignment added
-- Code status: Foundation, onboarding, departments, memberships, employees, shell redesign, and settings workspace scaffolding are active
-- Current milestone: lock settings-work SSOT boundaries first, then deliver Company Info, Offices, Job Titles, and Work Schedules one module at a time
+- Project status: Core SSOT baseline active with implemented foundation, tenant/workspace, and ESS core slices
+- Code status: shared-platform, auth-session, tenant-resolution, platform-admin, tenant-settings, offices, departments, job-titles, work-schedules, memberships-users, employees, ess-portal foundation, holidays, attendance (ESS Slice 1), and leave core flows are active
+- Current milestone: continue SSOT/code alignment for remaining draft or planned modules (document-management, notifications, notification-preferences, subscription-billing, policies, reports)

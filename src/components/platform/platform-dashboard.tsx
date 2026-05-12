@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import {
   SectionCard,
   StatCard
@@ -30,6 +30,8 @@ type CreateTenantState = {
   initialAdminName: string;
   initialAdminEmail: string;
 };
+
+type TenantFormErrors = Partial<Record<keyof CreateTenantState, string>>;
 
 type TenantDetailResponse = {
   tenant: {
@@ -106,6 +108,19 @@ export function PlatformDashboard({
     onboardingStatus: '',
     deliveryStatus: ''
   });
+  const [formErrors, setFormErrors] = useState<TenantFormErrors>({});
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const slugInputRef = useRef<HTMLInputElement | null>(null);
+  const subdomainInputRef = useRef<HTMLInputElement | null>(null);
+  const initialAdminNameInputRef = useRef<HTMLInputElement | null>(null);
+  const initialAdminEmailInputRef = useRef<HTMLInputElement | null>(null);
+
+  const isTenantFormValid =
+    createState.name.trim().length >= 2 &&
+    createState.slug.trim().length >= 2 &&
+    createState.subdomain.trim().length >= 2 &&
+    createState.initialAdminName.trim().length >= 2 &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(createState.initialAdminEmail.trim());
 
   const loadTenants = () => {
     startTransition(async () => {
@@ -124,6 +139,7 @@ export function PlatformDashboard({
 
   const resetDrawer = () => {
     setCreateState(emptyTenantState);
+    setFormErrors({});
     setEditingTenantId(null);
     setDrawerOpen(false);
   };
@@ -132,6 +148,7 @@ export function PlatformDashboard({
     setError(null);
     setStatusMessage(null);
     setCreateState(emptyTenantState);
+    setFormErrors({});
     setEditingTenantId(null);
     setDrawerOpen(true);
   };
@@ -151,6 +168,7 @@ export function PlatformDashboard({
           initialAdminName: response.tenant.invite?.initialAdminName ?? '',
           initialAdminEmail: response.tenant.invite?.initialAdminEmail ?? ''
         });
+        setFormErrors({});
         setEditingTenantId(response.tenant.id);
         setDrawerOpen(true);
       } catch (loadError) {
@@ -162,6 +180,43 @@ export function PlatformDashboard({
   const saveTenant = () => {
     setError(null);
     setStatusMessage(null);
+    const nextErrors: TenantFormErrors = {};
+
+    if (createState.name.trim().length < 2) {
+      nextErrors.name = 'Tenant name is required.';
+    }
+    if (createState.slug.trim().length < 2) {
+      nextErrors.slug = 'Slug is required.';
+    }
+    if (createState.subdomain.trim().length < 2) {
+      nextErrors.subdomain = 'Subdomain is required.';
+    }
+    if (createState.initialAdminName.trim().length < 2) {
+      nextErrors.initialAdminName = 'Initial admin name is required.';
+    }
+    if (!createState.initialAdminEmail.trim()) {
+      nextErrors.initialAdminEmail = 'Initial admin email is required.';
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(createState.initialAdminEmail.trim())) {
+      nextErrors.initialAdminEmail = 'Enter a valid email address.';
+    }
+
+    setFormErrors(nextErrors);
+
+    if (Object.keys(nextErrors).length > 0) {
+      if (nextErrors.name) {
+        nameInputRef.current?.focus();
+      } else if (nextErrors.slug) {
+        slugInputRef.current?.focus();
+      } else if (nextErrors.subdomain) {
+        subdomainInputRef.current?.focus();
+      } else if (nextErrors.initialAdminName) {
+        initialAdminNameInputRef.current?.focus();
+      } else if (nextErrors.initialAdminEmail) {
+        initialAdminEmailInputRef.current?.focus();
+      }
+      return;
+    }
+
     startTransition(async () => {
       try {
         if (editingTenantId) {
@@ -177,6 +232,7 @@ export function PlatformDashboard({
           });
           setStatusMessage('Tenant created and onboarding invite processed.');
         }
+        setFormErrors({});
         resetDrawer();
         loadTenants();
       } catch (saveError) {
@@ -722,68 +778,109 @@ export function PlatformDashboard({
 
             <div className="mt-8 grid gap-4">
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Tenant name
+                <span className="inline-flex items-center gap-1">
+                  Tenant name <span className="text-[color:var(--danger)]">*</span>
+                </span>
                 <input
+                  ref={nameInputRef}
+                  required
                   value={createState.name}
-                  onChange={(event) =>
-                    setCreateState((current) => ({ ...current, name: event.target.value }))
-                  }
+                  onChange={(event) => {
+                    setCreateState((current) => ({ ...current, name: event.target.value }));
+                    setFormErrors((current) => ({ ...current, name: undefined }));
+                  }}
                   className="control-input"
                   placeholder="Tenant name"
                 />
+                {formErrors.name ? (
+                  <span className="text-xs text-[color:var(--danger)]">{formErrors.name}</span>
+                ) : null}
               </label>
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Slug
+                <span className="inline-flex items-center gap-1">
+                  Slug <span className="text-[color:var(--danger)]">*</span>
+                </span>
                 <input
+                  ref={slugInputRef}
+                  required
                   value={createState.slug}
-                  onChange={(event) =>
-                    setCreateState((current) => ({ ...current, slug: event.target.value }))
-                  }
+                  onChange={(event) => {
+                    setCreateState((current) => ({ ...current, slug: event.target.value }));
+                    setFormErrors((current) => ({ ...current, slug: undefined }));
+                  }}
                   className="control-input"
                   placeholder="acme-hr"
                 />
+                {formErrors.slug ? (
+                  <span className="text-xs text-[color:var(--danger)]">{formErrors.slug}</span>
+                ) : null}
               </label>
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Subdomain
+                <span className="inline-flex items-center gap-1">
+                  Subdomain <span className="text-[color:var(--danger)]">*</span>
+                </span>
                 <input
+                  ref={subdomainInputRef}
+                  required
                   value={createState.subdomain}
-                  onChange={(event) =>
+                  onChange={(event) => {
                     setCreateState((current) => ({
                       ...current,
                       subdomain: event.target.value
-                    }))
-                  }
+                    }));
+                    setFormErrors((current) => ({ ...current, subdomain: undefined }));
+                  }}
                   className="control-input"
                   placeholder="acme"
                 />
+                {formErrors.subdomain ? (
+                  <span className="text-xs text-[color:var(--danger)]">{formErrors.subdomain}</span>
+                ) : null}
               </label>
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Initial admin name
+                <span className="inline-flex items-center gap-1">
+                  Initial admin name <span className="text-[color:var(--danger)]">*</span>
+                </span>
                 <input
+                  ref={initialAdminNameInputRef}
+                  required
                   value={createState.initialAdminName}
-                  onChange={(event) =>
+                  onChange={(event) => {
                     setCreateState((current) => ({
                       ...current,
                       initialAdminName: event.target.value
-                    }))
-                  }
+                    }));
+                    setFormErrors((current) => ({ ...current, initialAdminName: undefined }));
+                  }}
                   className="control-input"
                   placeholder="Faisal Shaikh"
                 />
+                {formErrors.initialAdminName ? (
+                  <span className="text-xs text-[color:var(--danger)]">{formErrors.initialAdminName}</span>
+                ) : null}
               </label>
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Initial admin email
+                <span className="inline-flex items-center gap-1">
+                  Initial admin email <span className="text-[color:var(--danger)]">*</span>
+                </span>
                 <input
+                  ref={initialAdminEmailInputRef}
+                  required
+                  type="email"
                   value={createState.initialAdminEmail}
-                  onChange={(event) =>
+                  onChange={(event) => {
                     setCreateState((current) => ({
                       ...current,
                       initialAdminEmail: event.target.value
-                    }))
-                  }
+                    }));
+                    setFormErrors((current) => ({ ...current, initialAdminEmail: undefined }));
+                  }}
                   className="control-input"
                   placeholder="owner@company.com"
                 />
+                {formErrors.initialAdminEmail ? (
+                  <span className="text-xs text-[color:var(--danger)]">{formErrors.initialAdminEmail}</span>
+                ) : null}
               </label>
             </div>
 

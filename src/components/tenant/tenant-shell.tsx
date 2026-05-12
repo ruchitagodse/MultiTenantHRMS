@@ -48,8 +48,6 @@ const navigationGroups = [
         label: 'System',
         icon: 'settings' as const,
         children: [
-          { label: 'Notifications', href: '/app/settings/notifications', icon: 'bell' as const },
-          { label: 'Document Categories', href: '/app/settings/document-categories', icon: 'folder' as const },
           { label: 'Company Info', href: '/app/settings/company', icon: 'building' as const },
           { label: 'Offices', href: '/app/settings/offices', icon: 'building' as const },
           { label: 'Department', href: '/app/settings/departments', icon: 'layers' as const },
@@ -57,6 +55,8 @@ const navigationGroups = [
           { label: 'Work Schedule', href: '/app/settings/work-schedules', icon: 'clock' as const },
           { label: 'Holidays', href: '/app/settings/holidays', icon: 'calendar' as const },
           { label: 'Leave', href: '/app/settings/leave', icon: 'calendar' as const },
+          { label: 'Notifications', href: '/app/settings/notifications', icon: 'bell' as const },
+          { label: 'Document Categories', href: '/app/settings/document-categories', icon: 'folder' as const },
           { label: 'Subscription', href: '/app/settings/subscription', icon: 'grid' as const },
           { label: 'Password', href: '/app/settings/password', icon: 'shield' as const },
           { label: 'Integration', href: '/app/settings/integrations', icon: 'layers' as const },

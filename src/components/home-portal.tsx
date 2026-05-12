@@ -65,6 +65,7 @@ export function HomePortal({ tenantErrorFromQuery = null }: HomePortalProps) {
   const router = useRouter();
   const [sessionState, setSessionState] = useState<SessionResponse | null>(null);
   const [hostLabel, setHostLabel] = useState('localhost:3000');
+  const [hostname, setHostname] = useState('localhost');
   const [platformEmail, setPlatformEmail] = useState('admin@karuyaki.com');
   const [platformPassword, setPlatformPassword] = useState('');
   const [tenantEmail, setTenantEmail] = useState('');
@@ -105,6 +106,7 @@ export function HomePortal({ tenantErrorFromQuery = null }: HomePortalProps) {
 
   useEffect(() => {
     setHostLabel(window.location.host);
+    setHostname(window.location.hostname);
   }, []);
 
   useEffect(() => {
@@ -115,10 +117,7 @@ export function HomePortal({ tenantErrorFromQuery = null }: HomePortalProps) {
     router.replace(resolveWorkspacePath(sessionState.session));
   }, [router, sessionResolved, sessionState, tenantErrorFromQuery]);
 
-  const isPlatformHost =
-    hostLabel === 'localhost:3000' ||
-    hostLabel === '127.0.0.1:3000' ||
-    hostLabel === 'localhost';
+  const isPlatformHost = hostname === 'localhost' || hostname === '127.0.0.1';
   const isTenantHost = !isPlatformHost;
 
   const panelTitle = isPlatformHost ? 'Platform control, simplified.' : 'Step into your tenant workspace.';
