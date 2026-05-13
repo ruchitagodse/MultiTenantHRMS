@@ -117,6 +117,25 @@ enum LeaveRequestStatus {
   cancelled
 }
 
+enum LeaveCancellationSource {
+  employee
+  manager
+  hr_admin
+}
+
+enum EmailTemplateCategory {
+  tenant_onboarding
+  employee
+  leave_management
+}
+
+enum EmailTemplateVariant {
+  manager
+  hr
+  employee
+  cancelled
+}
+
 enum LeaveApprovalStageStatus {
   not_required
   waiting
@@ -170,6 +189,7 @@ model Tenant {
   leaveRequests LeaveRequest[]
   leavePolicySettings LeavePolicySettings?
   leaveTypes LeaveType[]
+  emailTemplates EmailTemplate[]
   employeeStatutoryDetails EmployeeStatutoryDetails[]
   employeeBankDetails EmployeeBankDetails[]
   employeeExitDetails EmployeeExitDetails[]
@@ -260,6 +280,8 @@ model Membership {
   reviewedLeaveRequests LeaveRequest[] @relation("LeaveRequestReviewedByMembership")
   managerReviewedLeaveRequests LeaveRequest[] @relation("LeaveRequestManagerReviewedByMembership")
   hrReviewedLeaveRequests LeaveRequest[] @relation("LeaveRequestHrReviewedByMembership")
+  cancelledLeaveRequests LeaveRequest[] @relation("LeaveRequestCancelledByMembership")
+  updatedEmailTemplates EmailTemplate[]
   notificationRecipients NotificationRecipient[]
 
   @@unique([tenantId, userId])
@@ -536,6 +558,10 @@ model LeaveRequest {
   reviewReason           String?            @map("review_reason")
   reviewedByMembershipId String?            @map("reviewed_by_membership_id")
   reviewedAt             DateTime?          @map("reviewed_at")
+  cancelledAt            DateTime?          @map("cancelled_at")
+  cancelledByMembershipId String?           @map("cancelled_by_membership_id")
+  cancelReason           String?            @map("cancel_reason")
+  cancelSource           LeaveCancellationSource? @map("cancel_source")
   createdAt              DateTime           @default(now()) @map("created_at")
   updatedAt              DateTime           @updatedAt @map("updated_at")
 
@@ -544,6 +570,7 @@ model LeaveRequest {
   managerReviewedByMembership Membership? @relation("LeaveRequestManagerReviewedByMembership", fields: [managerReviewedByMembershipId], references: [id], onDelete: SetNull)
   hrReviewedByMembership Membership? @relation("LeaveRequestHrReviewedByMembership", fields: [hrReviewedByMembershipId], references: [id], onDelete: SetNull)
   reviewedByMembership Membership? @relation("LeaveRequestReviewedByMembership", fields: [reviewedByMembershipId], references: [id], onDelete: SetNull)
+  cancelledByMembership Membership? @relation("LeaveRequestCancelledByMembership", fields: [cancelledByMembershipId], references: [id], onDelete: SetNull)
 
   @@index([tenantId])
   @@index([employeeId])
@@ -551,6 +578,7 @@ model LeaveRequest {
   @@index([managerReviewedByMembershipId])
   @@index([hrReviewedByMembershipId])
   @@index([reviewedByMembershipId])
+  @@index([cancelledByMembershipId])
   @@map("leave_requests")
 }
 
@@ -607,6 +635,27 @@ model LeaveType {
   @@unique([tenantId, code])
   @@index([tenantId])
   @@map("leave_types")
+}
+
+model EmailTemplate {
+  id                    String                @id @default(cuid())
+  tenantId              String                @map("tenant_id")
+  category              EmailTemplateCategory
+  variant               EmailTemplateVariant?
+  subject               String
+  bodyHtml              String                @map("body_html")
+  isActive              Boolean               @default(true) @map("is_active")
+  updatedByMembershipId String?               @map("updated_by_membership_id")
+  createdAt             DateTime              @default(now()) @map("created_at")
+  updatedAt             DateTime              @updatedAt @map("updated_at")
+
+  tenant               Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  updatedByMembership  Membership? @relation(fields: [updatedByMembershipId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, category, variant])
+  @@index([tenantId, category])
+  @@index([updatedByMembershipId])
+  @@map("email_templates")
 }
 
 model Department {

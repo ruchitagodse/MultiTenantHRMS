@@ -51,6 +51,10 @@ type TenantDetailResponse = {
   };
 };
 
+type TenantMutationResponse = {
+  tenant: TenantSummary;
+};
+
 type PlatformDashboardProps = {
   view?: 'overview' | 'list' | 'create' | 'onboarding';
 };
@@ -220,17 +224,25 @@ export function PlatformDashboard({
     startTransition(async () => {
       try {
         if (editingTenantId) {
-          await fetchJson(`/api/platform/tenants/${editingTenantId}`, {
+          const response = await fetchJson<TenantMutationResponse>(`/api/platform/tenants/${editingTenantId}`, {
             method: 'PATCH',
             body: JSON.stringify(createState)
           });
-          setStatusMessage('Tenant updated.');
+          setStatusMessage(
+            response.tenant.invite?.deliveryStatus === 'failed'
+              ? `Tenant updated, but invite email failed: ${response.tenant.invite.lastDeliveryError ?? 'unknown error'}`
+              : 'Tenant updated and onboarding invite processed.'
+          );
         } else {
-          await fetchJson('/api/platform/tenants', {
+          const response = await fetchJson<TenantMutationResponse>('/api/platform/tenants', {
             method: 'POST',
             body: JSON.stringify(createState)
           });
-          setStatusMessage('Tenant created and onboarding invite processed.');
+          setStatusMessage(
+            response.tenant.invite?.deliveryStatus === 'failed'
+              ? `Tenant created, but invite email failed: ${response.tenant.invite.lastDeliveryError ?? 'unknown error'}`
+              : 'Tenant created and onboarding invite sent.'
+          );
         }
         setFormErrors({});
         resetDrawer();
@@ -260,6 +272,23 @@ export function PlatformDashboard({
         loadTenants();
       } catch (statusError) {
         setError(statusError instanceof Error ? statusError.message : 'Unable to update tenant status');
+      }
+    });
+  };
+
+  const resendInvite = (tenantId: string) => {
+    setError(null);
+    setStatusMessage(null);
+
+    startTransition(async () => {
+      try {
+        await fetchJson(`/api/platform/tenants/${tenantId}/resend-invite`, {
+          method: 'POST'
+        });
+        setStatusMessage('Onboarding invite email resent.');
+        loadTenants();
+      } catch (resendError) {
+        setError(resendError instanceof Error ? resendError.message : 'Unable to resend invite');
       }
     });
   };
@@ -469,6 +498,13 @@ export function PlatformDashboard({
                         className="btn-secondary !rounded-full !px-4 !py-2"
                       >
                         Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => resendInvite(tenant.id)}
+                        className="btn-secondary !rounded-full !px-4 !py-2"
+                      >
+                        Resend invite
                       </button>
                       {tenant.status !== 'draft' ? (
                         <button
@@ -702,6 +738,13 @@ export function PlatformDashboard({
                       className="btn-secondary !rounded-full !px-4 !py-2"
                     >
                       Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => resendInvite(tenant.id)}
+                      className="btn-secondary !rounded-full !px-4 !py-2"
+                    >
+                      Resend invite
                     </button>
                     {tenant.status !== 'draft' ? (
                       <button

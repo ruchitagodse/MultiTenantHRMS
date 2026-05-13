@@ -123,3 +123,19 @@ export const upsertNotificationPreferences = async (
 
   return listNotificationPreferences(parsedInput.tenantId, ctx);
 };
+
+export const isTenantEmailDeliveryEnabled = async (tenantId: string) => {
+  const preference = await prisma.notificationPreference.findUnique({
+    where: {
+      tenantId_category: {
+        tenantId,
+        category: 'email_delivery'
+      }
+    },
+    select: {
+      enabled: true
+    }
+  });
+
+  return preference?.enabled ?? true;
+};

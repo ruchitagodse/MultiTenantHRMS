@@ -6,6 +6,7 @@ export {
   markNotificationRead,
   notificationUtils,
   notifyEvent,
+  notifyLeaveCancelled,
   notifyLeaveReviewed,
   notifyLeaveSubmitted
 } from './notification.service';

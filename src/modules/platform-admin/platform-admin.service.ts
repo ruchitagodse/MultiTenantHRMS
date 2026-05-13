@@ -123,6 +123,35 @@ const assertInitialAdminEmailIsUnique = async (
   }
 };
 
+const deliverTenantOnboardingInvite = async (input: {
+  tenantId: string;
+  tenantName: string;
+  tenantSubdomain: string;
+  initialAdminEmail: string;
+  initialAdminName: string | null;
+}) => {
+  const delivery = await sendTenantOnboardingInviteEmail({
+    tenantId: input.tenantId,
+    tenantName: input.tenantName,
+    tenantHostUrl: getTenantHostUrl(input.tenantSubdomain),
+    initialAdminEmail: input.initialAdminEmail,
+    initialAdminName: input.initialAdminName
+  });
+
+  const updatedInvite = await prisma.tenantOnboardingInvite.update({
+    where: {
+      tenantId: input.tenantId
+    },
+    data: {
+      deliveryStatus: delivery.status,
+      emailSentAt: delivery.status === 'sent' ? new Date() : null,
+      lastDeliveryError: delivery.errorMessage ?? null
+    }
+  });
+
+  return { delivery, updatedInvite };
+};
+
 export const createTenant = async (
   input: z.input<typeof createTenantSchema>,
   ctx: PlatformAdminSession
@@ -159,22 +188,12 @@ export const createTenant = async (
       };
     });
 
-    const delivery = await sendTenantOnboardingInviteEmail({
+    const { updatedInvite } = await deliverTenantOnboardingInvite({
+      tenantId: tenant.id,
       tenantName: tenant.name,
-      tenantHostUrl: getTenantHostUrl(tenant.subdomain),
+      tenantSubdomain: tenant.subdomain,
       initialAdminEmail: invite.initialAdminEmail,
       initialAdminName: invite.initialAdminName
-    });
-
-    const updatedInvite = await prisma.tenantOnboardingInvite.update({
-      where: {
-        tenantId: tenant.id
-      },
-      data: {
-        deliveryStatus: delivery.status,
-        emailSentAt: delivery.status === 'sent' ? new Date() : null,
-        lastDeliveryError: delivery.errorMessage ?? null
-      }
     });
 
     logAuditEvent('Tenant created', {
@@ -371,10 +390,31 @@ export const updateTenant = async (
       return { tenant, invite };
     });
 
+    const shouldResendInvite =
+      existingTenant.name !== updated.tenant.name ||
+      existingTenant.subdomain !== updated.tenant.subdomain ||
+      (existingTenant.onboardingInvite?.initialAdminEmail ?? '') !==
+        updated.invite.initialAdminEmail ||
+      (existingTenant.onboardingInvite?.initialAdminName ?? '') !==
+        (updated.invite.initialAdminName ?? '');
+
+    const invite = shouldResendInvite
+      ? (
+          await deliverTenantOnboardingInvite({
+            tenantId: updated.tenant.id,
+            tenantName: updated.tenant.name,
+            tenantSubdomain: updated.tenant.subdomain,
+            initialAdminEmail: updated.invite.initialAdminEmail,
+            initialAdminName: updated.invite.initialAdminName
+          })
+        ).updatedInvite
+      : updated.invite;
+
     logAuditEvent('Tenant updated', {
       actorUserId: ctx.userId,
       tenantId: updated.tenant.id,
-      status: updated.tenant.status
+      status: updated.tenant.status,
+      inviteResent: shouldResendInvite
     });
 
     return {
@@ -386,16 +426,16 @@ export const updateTenant = async (
       createdAt: updated.tenant.createdAt,
       onboardingStatus: serializeTenantOnboarding({
         status: updated.tenant.status,
-        inviteDeliveryStatus: updated.invite.deliveryStatus,
-        inviteClaimedAt: updated.invite.claimedAt,
+        inviteDeliveryStatus: invite.deliveryStatus,
+        inviteClaimedAt: invite.claimedAt,
         onboardingCompleted: existingTenant.settings?.onboardingCompleted
       }),
       invite: {
-        initialAdminName: updated.invite.initialAdminName,
-        initialAdminEmail: updated.invite.initialAdminEmail,
-        deliveryStatus: updated.invite.deliveryStatus,
-        emailSentAt: updated.invite.emailSentAt,
-        lastDeliveryError: updated.invite.lastDeliveryError
+        initialAdminName: invite.initialAdminName,
+        initialAdminEmail: invite.initialAdminEmail,
+        deliveryStatus: invite.deliveryStatus,
+        emailSentAt: invite.emailSentAt,
+        lastDeliveryError: invite.lastDeliveryError
       }
     };
   } catch (error) {
@@ -409,6 +449,60 @@ export const updateTenant = async (
 
     throw error;
   }
+};
+
+export const resendTenantOnboardingInvite = async (
+  tenantId: string,
+  ctx: PlatformAdminSession
+) => {
+  const tenant = await prisma.tenant.findUnique({
+    where: {
+      id: tenantId
+    },
+    include: {
+      onboardingInvite: true,
+      settings: true
+    }
+  });
+
+  if (!tenant) {
+    throw new NotFoundError('Tenant', tenantId);
+  }
+
+  if (!tenant.onboardingInvite) {
+    throw new ValidationError('No onboarding invite found for this tenant');
+  }
+
+  const { updatedInvite } = await deliverTenantOnboardingInvite({
+    tenantId: tenant.id,
+    tenantName: tenant.name,
+    tenantSubdomain: tenant.subdomain,
+    initialAdminEmail: tenant.onboardingInvite.initialAdminEmail,
+    initialAdminName: tenant.onboardingInvite.initialAdminName
+  });
+
+  logAuditEvent('Tenant onboarding invite resent', {
+    actorUserId: ctx.userId,
+    tenantId: tenant.id,
+    inviteDeliveryStatus: updatedInvite.deliveryStatus
+  });
+
+  return {
+    tenantId: tenant.id,
+    onboardingStatus: serializeTenantOnboarding({
+      status: tenant.status,
+      inviteDeliveryStatus: updatedInvite.deliveryStatus,
+      inviteClaimedAt: updatedInvite.claimedAt,
+      onboardingCompleted: tenant.settings?.onboardingCompleted
+    }),
+    invite: {
+      initialAdminName: updatedInvite.initialAdminName,
+      initialAdminEmail: updatedInvite.initialAdminEmail,
+      deliveryStatus: updatedInvite.deliveryStatus,
+      emailSentAt: updatedInvite.emailSentAt,
+      lastDeliveryError: updatedInvite.lastDeliveryError
+    }
+  };
 };
 
 export const assignInitialTenantAdmin = async (

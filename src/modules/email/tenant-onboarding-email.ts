@@ -1,105 +1,37 @@
-import { getEnv } from '@/shared/config/env';
-import { logger } from '@/shared/logging/logger';
+import { EmailTemplateCategory } from '@prisma/client';
+import { sendConfiguredEmail, type EmailDeliveryResult } from '@/modules/email/emailjs-runtime';
 
 type SendTenantOnboardingInviteInput = {
+  tenantId: string;
   tenantName: string;
   tenantHostUrl: string;
   initialAdminEmail: string;
   initialAdminName?: string | null;
 };
 
-export type EmailDeliveryResult = {
-  status: 'sent' | 'failed';
-  provider: string;
-  errorMessage?: string;
-};
-
-const buildInviteContent = ({
-  tenantName,
-  tenantHostUrl,
-  initialAdminEmail,
-  initialAdminName
-}: SendTenantOnboardingInviteInput) => ({
-  to_email: initialAdminEmail,
-  to_name: initialAdminName ?? initialAdminEmail,
-  tenant_name: tenantName,
-  tenant_url: tenantHostUrl,
-  login_guidance:
-    'Sign in from the tenant host using the enabled provider in v1, then complete the required organization setup.',
-  onboarding_note:
-    'Finish the required company details after login so the workspace can be activated.',
-  from_email: getEnv().EMAIL_FROM_ADDRESS
-});
+const buildFallbackBody = (input: SendTenantOnboardingInviteInput) =>
+  [
+    `<p>Hello ${input.initialAdminName ?? input.initialAdminEmail},</p>`,
+    `<p>Your <strong>${input.tenantName}</strong> workspace is ready.</p>`,
+    `<p>Open <a href="${input.tenantHostUrl}">${input.tenantHostUrl}</a> and complete your onboarding setup.</p>`,
+    '<p>Sign in from the tenant host using your enabled provider and finish the required company setup.</p>'
+  ].join('');
 
 export const sendTenantOnboardingInviteEmail = async (
   input: SendTenantOnboardingInviteInput
 ): Promise<EmailDeliveryResult> => {
-  const env = getEnv();
-
-  if (
-    !env.EMAILJS_SERVICE_ID ||
-    !env.EMAILJS_ONBOARDING_TEMPLATE_ID ||
-    !env.EMAILJS_PUBLIC_KEY
-  ) {
-    return {
-      status: 'failed',
-      provider: env.EMAIL_PROVIDER_NAME,
-      errorMessage: 'Email provider is not fully configured'
-    };
-  }
-
-  try {
-    const response = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        service_id: env.EMAILJS_SERVICE_ID,
-        template_id: env.EMAILJS_ONBOARDING_TEMPLATE_ID,
-        user_id: env.EMAILJS_PUBLIC_KEY,
-        template_params: buildInviteContent(input)
-      })
-    });
-
-    if (!response.ok) {
-      const errorBody = await response.text().catch(() => 'Email provider request failed');
-
-      logger.warn({
-        service: 'email',
-        message: 'Tenant onboarding email failed',
-        provider: env.EMAIL_PROVIDER_NAME,
-        statusCode: response.status
-      });
-
-      return {
-        status: 'failed',
-        provider: env.EMAIL_PROVIDER_NAME,
-        errorMessage: errorBody
-      };
+  return sendConfiguredEmail({
+    tenantId: input.tenantId,
+    category: EmailTemplateCategory.tenant_onboarding,
+    toEmail: input.initialAdminEmail,
+    subjectFallback: `Welcome to ${input.tenantName}`,
+    bodyFallbackHtml: buildFallbackBody(input),
+    bodyPlainText: `Workspace URL: ${input.tenantHostUrl}`,
+    templateData: {
+      tenant_name: input.tenantName,
+      tenant_url: input.tenantHostUrl,
+      initial_admin_name: input.initialAdminName ?? '',
+      initial_admin_email: input.initialAdminEmail
     }
-
-    logger.info({
-      service: 'email',
-      message: 'Tenant onboarding email sent',
-      provider: env.EMAIL_PROVIDER_NAME
-    });
-
-    return {
-      status: 'sent',
-      provider: env.EMAIL_PROVIDER_NAME
-    };
-  } catch (error) {
-    logger.warn({
-      service: 'email',
-      message: 'Tenant onboarding email threw',
-      provider: env.EMAIL_PROVIDER_NAME
-    });
-
-    return {
-      status: 'failed',
-      provider: env.EMAIL_PROVIDER_NAME,
-      errorMessage: error instanceof Error ? error.message : 'Unknown email error'
-    };
-  }
+  });
 };

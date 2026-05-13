@@ -1,5 +1,5 @@
 import { FieldValue } from 'firebase-admin/firestore';
-import { Prisma } from '@prisma/client';
+import { LeaveCancellationSource, Prisma } from '@prisma/client';
 import { z } from 'zod';
 import type {
   PlatformAdminSession,
@@ -528,6 +528,93 @@ export const notifyLeaveReviewed = async (input: {
       status: leaveRequest.status,
       managerApprovalStatus: leaveRequest.managerApprovalStatus,
       hrApprovalStatus: leaveRequest.hrApprovalStatus
+    }
+  });
+};
+
+export const notifyLeaveCancelled = async (input: {
+  tenantId: string;
+  leaveRequestId: string;
+  actorMembershipId: string;
+  cancelSource: LeaveCancellationSource;
+}) => {
+  const leaveRequest = await prisma.leaveRequest.findFirst({
+    where: {
+      id: input.leaveRequestId,
+      tenantId: input.tenantId
+    },
+    include: {
+      employee: {
+        select: {
+          displayName: true,
+          membershipId: true,
+          manager: {
+            select: {
+              membershipId: true
+            }
+          }
+        }
+      }
+    }
+  });
+
+  if (!leaveRequest) {
+    return null;
+  }
+
+  if (input.cancelSource === LeaveCancellationSource.employee) {
+    const tenantAdmins = await prisma.membership.findMany({
+      where: {
+        tenantId: input.tenantId,
+        role: 'tenant_admin',
+        status: 'active'
+      },
+      select: {
+        id: true
+      }
+    });
+
+    const recipientMembershipIds = dedupe([
+      ...tenantAdmins.map((membership) => membership.id),
+      leaveRequest.employee.manager?.membershipId ?? ''
+    ]);
+
+    return notifyEvent({
+      tenantId: input.tenantId,
+      eventType: 'leave.request.cancelled',
+      actorMembershipId: input.actorMembershipId,
+      recipientMembershipIds,
+      entityType: 'leave_request',
+      entityId: leaveRequest.id,
+      title: 'Leave request cancelled',
+      message: `${leaveRequest.employee.displayName} cancelled a ${leaveRequest.leaveType} leave request.`,
+      actionUrl: '/app/leave',
+      metadata: {
+        leaveRequestId: leaveRequest.id,
+        employeeId: leaveRequest.employeeId,
+        cancelSource: input.cancelSource
+      }
+    });
+  }
+
+  if (!leaveRequest.employee.membershipId) {
+    return null;
+  }
+
+  return notifyEvent({
+    tenantId: input.tenantId,
+    eventType: 'leave.request.cancelled',
+    actorMembershipId: input.actorMembershipId,
+    recipientMembershipIds: [leaveRequest.employee.membershipId],
+    entityType: 'leave_request',
+    entityId: leaveRequest.id,
+    title: 'Leave request cancelled',
+    message: `Your ${leaveRequest.leaveType} leave request was cancelled.`,
+    actionUrl: '/app/leave',
+    metadata: {
+      leaveRequestId: leaveRequest.id,
+      employeeId: leaveRequest.employeeId,
+      cancelSource: input.cancelSource
     }
   });
 };

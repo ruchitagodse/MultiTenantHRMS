@@ -831,6 +831,14 @@ const getMonthBounds = (monthKey: string) => {
   };
 };
 
+const buildBusinessDateKeysInRange = (start: Date, end: Date) => {
+  const keys: string[] = [];
+  for (let cursor = start; cursor <= end; cursor = addUtcDays(cursor, 1)) {
+    keys.push(getBusinessDateKey(cursor, 'UTC'));
+  }
+  return keys;
+};
+
 const formatMonthData = async (
   employee: Awaited<ReturnType<typeof getEmployeeBySession>>,
   session: EmployeeEssSession,
@@ -881,11 +889,45 @@ const formatMonthData = async (
   const attendanceEntries = attendanceDays.map((day) =>
     formatAttendanceDayFromSnapshot(employee.tenantId, day, referenceNow)
   );
+  const approvedLeaveRequests = await prisma.leaveRequest.findMany({
+    where: {
+      tenantId: employee.tenantId,
+      employeeId: employee.id,
+      status: 'approved',
+      startDate: {
+        lte: monthEnd
+      },
+      endDate: {
+        gte: monthStart
+      }
+    },
+    select: {
+      leaveType: true,
+      startDate: true,
+      endDate: true
+    }
+  });
+  const leaveByBusinessDateKey = new Map<string, { leaveType: string }>();
+
+  for (const leaveRequest of approvedLeaveRequests) {
+    const clampedStart =
+      leaveRequest.startDate < monthStart ? monthStart : leaveRequest.startDate;
+    const clampedEnd = leaveRequest.endDate > monthEnd ? monthEnd : leaveRequest.endDate;
+    const leaveKeys = buildBusinessDateKeysInRange(clampedStart, clampedEnd);
+
+    for (const key of leaveKeys) {
+      if (!leaveByBusinessDateKey.has(key)) {
+        leaveByBusinessDateKey.set(key, { leaveType: leaveRequest.leaveType });
+      }
+    }
+  }
 
   const calendarDays: Array<{
     businessDateKey: string;
     holidayName: string | null;
     isHoliday: boolean;
+    hasApprovedLeave: boolean;
+    leaveType: string | null;
     isWorkingDay: boolean;
     scheduleDay: {
       weekday: string;
@@ -913,6 +955,8 @@ const formatMonthData = async (
       businessDateKey,
       holidayName: holiday?.name ?? null,
       isHoliday: Boolean(holiday),
+      hasApprovedLeave: leaveByBusinessDateKey.has(businessDateKey),
+      leaveType: leaveByBusinessDateKey.get(businessDateKey)?.leaveType ?? null,
       isWorkingDay: scheduleDay.enabled,
       scheduleDay: {
         weekday: scheduleDay.weekday,
