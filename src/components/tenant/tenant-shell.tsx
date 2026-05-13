@@ -7,6 +7,8 @@ type TenantShellProps = {
     email: string;
     tenantStatus: string;
     onboardingCompleted: boolean;
+    tenantId: string;
+    membershipId: string;
   };
   children: ReactNode;
 };
@@ -80,6 +82,11 @@ export function TenantShell({ user, children }: TenantShellProps) {
         tertiary: `${user.tenantStatus} / ${user.onboardingCompleted ? 'ready' : 'setup pending'}`
       }}
       navGroups={navigationGroups}
+      notificationContext={{
+        tenantId: user.tenantId,
+        membershipId: user.membershipId,
+        href: '/app/notifications'
+      }}
     >
       {children}
     </UnifiedShell>

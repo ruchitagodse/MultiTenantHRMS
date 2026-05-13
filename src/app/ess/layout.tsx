@@ -42,7 +42,9 @@ export default async function EssLayout({ children }: EssLayoutProps) {
         email: portalContext.email,
         designation: portalContext.designation,
         isManager: portalContext.isManager,
-        directReportsCount: portalContext.directReportsCount
+        directReportsCount: portalContext.directReportsCount,
+        tenantId: tenantSession.tenantId,
+        membershipId: tenantSession.membershipId
       }}
     >
       {children}

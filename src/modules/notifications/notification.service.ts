@@ -1,0 +1,538 @@
+import { FieldValue } from 'firebase-admin/firestore';
+import { Prisma } from '@prisma/client';
+import { z } from 'zod';
+import type {
+  PlatformAdminSession,
+  TenantScopedSession
+} from '@/modules/auth-session/types';
+import { getFirebaseAdminFirestore } from '@/modules/auth-session/firebase-admin';
+import { prisma } from '@/shared/db/prisma';
+import { ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
+import { logger } from '@/shared/logging/logger';
+
+type NotificationContext = TenantScopedSession | PlatformAdminSession;
+
+const NOTIFICATION_RETENTION_DAYS = 60;
+const DEFAULT_PAGE_SIZE = 10;
+const MAX_PAGE_SIZE = 50;
+
+const listNotificationsSchema = z.object({
+  tenantId: z.string().min(1),
+  status: z.enum(['all', 'read', 'unread']).default('all'),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE)
+});
+
+const notifyEventSchema = z.object({
+  tenantId: z.string().min(1),
+  eventType: z.string().min(1).max(120),
+  actorMembershipId: z.string().min(1).optional().nullable(),
+  recipientMembershipIds: z.array(z.string().min(1)).default([]),
+  recipientEmployeeIds: z.array(z.string().min(1)).default([]),
+  entityType: z.string().min(1).max(80).optional().nullable(),
+  entityId: z.string().min(1).max(120).optional().nullable(),
+  title: z.string().trim().min(1).max(160),
+  message: z.string().trim().min(1).max(500),
+  actionUrl: z.string().trim().min(1).max(240).optional().nullable(),
+  metadata: z.record(z.unknown()).optional().default({})
+});
+
+const ensureTenantScope = (tenantId: string, ctx: NotificationContext) => {
+  if (ctx.scope !== 'tenant' || ctx.tenantId !== tenantId) {
+    throw new NotFoundError('Notification');
+  }
+};
+
+const getExpiryDate = () => {
+  const expiresAt = new Date();
+  expiresAt.setUTCDate(expiresAt.getUTCDate() + NOTIFICATION_RETENTION_DAYS);
+  return expiresAt;
+};
+
+const dedupe = (values: string[]) => Array.from(new Set(values.filter(Boolean)));
+
+const serializeNotificationRecipient = (recipient: {
+  id: string;
+  readAt: Date | null;
+  createdAt: Date;
+  notification: {
+    id: string;
+    type: string;
+    title: string;
+    message: string;
+    entityType: string | null;
+    entityId: string | null;
+    actionUrl: string | null;
+    createdAt: Date;
+  };
+}) => ({
+  id: recipient.notification.id,
+  recipientId: recipient.id,
+  type: recipient.notification.type,
+  title: recipient.notification.title,
+  message: recipient.notification.message,
+  entityType: recipient.notification.entityType,
+  entityId: recipient.notification.entityId,
+  actionUrl: recipient.notification.actionUrl,
+  readAt: recipient.readAt?.toISOString() ?? null,
+  createdAt: recipient.notification.createdAt.toISOString()
+});
+
+const getCurrentEmployeeId = async (ctx: TenantScopedSession) =>
+  (
+    await prisma.employee.findFirst({
+      where: {
+        tenantId: ctx.tenantId,
+        membershipId: ctx.membershipId
+      },
+      select: {
+        id: true
+      }
+    })
+  )?.id ?? null;
+
+const publishRealtimeUpdate = async (input: {
+  tenantId: string;
+  membershipId: string;
+  notificationId?: string;
+}) => {
+  try {
+    const unreadCount = await prisma.notificationRecipient.count({
+      where: {
+        tenantId: input.tenantId,
+        membershipId: input.membershipId,
+        readAt: null,
+        notification: {
+          expiresAt: {
+            gt: new Date()
+          }
+        }
+      }
+    });
+
+    await getFirebaseAdminFirestore()
+      .collection('tenants')
+      .doc(input.tenantId)
+      .collection('notificationRecipients')
+      .doc(input.membershipId)
+      .collection('events')
+      .doc('latest')
+      .set(
+        {
+          notificationId: input.notificationId ?? null,
+          unreadCount,
+          updatedAt: FieldValue.serverTimestamp()
+        },
+        { merge: true }
+      );
+  } catch (error) {
+    logger.warn({
+      service: 'notifications',
+      message: 'Firebase notification fanout failed',
+      tenantId: input.tenantId,
+      membershipId: input.membershipId,
+      error: error instanceof Error ? error.message : 'Unknown Firebase error'
+    });
+  }
+};
+
+export const listNotificationsForRecipient = async (
+  input: z.input<typeof listNotificationsSchema>,
+  ctx: NotificationContext
+) => {
+  const session = ctx.scope === 'tenant' ? ctx : null;
+  if (!session) {
+    throw new ForbiddenError('Tenant session required for notifications');
+  }
+
+  const parsedInput = listNotificationsSchema.parse(input);
+  ensureTenantScope(parsedInput.tenantId, session);
+
+  const where = {
+    tenantId: parsedInput.tenantId,
+    membershipId: session.membershipId,
+    ...(parsedInput.status === 'read'
+      ? { readAt: { not: null } }
+      : parsedInput.status === 'unread'
+        ? { readAt: null }
+        : {}),
+    notification: {
+      expiresAt: {
+        gt: new Date()
+      }
+    }
+  };
+  const skip = (parsedInput.page - 1) * parsedInput.pageSize;
+  const [recipients, total, unreadCount] = await Promise.all([
+    prisma.notificationRecipient.findMany({
+      where,
+      include: {
+        notification: true
+      },
+      orderBy: [{ notification: { createdAt: 'desc' } }, { createdAt: 'desc' }],
+      skip,
+      take: parsedInput.pageSize
+    }),
+    prisma.notificationRecipient.count({ where }),
+    getUnreadNotificationCount(parsedInput.tenantId, session)
+  ]);
+
+  return {
+    notifications: recipients.map(serializeNotificationRecipient),
+    unreadCount,
+    pagination: {
+      page: parsedInput.page,
+      pageSize: parsedInput.pageSize,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / parsedInput.pageSize))
+    }
+  };
+};
+
+export const getUnreadNotificationCount = async (
+  tenantId: string,
+  ctx: TenantScopedSession
+) => {
+  ensureTenantScope(tenantId, ctx);
+
+  return prisma.notificationRecipient.count({
+    where: {
+      tenantId,
+      membershipId: ctx.membershipId,
+      readAt: null,
+      notification: {
+        expiresAt: {
+          gt: new Date()
+        }
+      }
+    }
+  });
+};
+
+export const markNotificationRead = async (
+  notificationId: string,
+  tenantId: string,
+  ctx: TenantScopedSession
+) => {
+  ensureTenantScope(tenantId, ctx);
+
+  const recipient = await prisma.notificationRecipient.findFirst({
+    where: {
+      tenantId,
+      membershipId: ctx.membershipId,
+      notificationId
+    },
+    include: {
+      notification: true
+    }
+  });
+
+  if (!recipient) {
+    throw new NotFoundError('Notification', notificationId);
+  }
+
+  const updatedRecipient = await prisma.notificationRecipient.update({
+    where: {
+      id: recipient.id
+    },
+    data: {
+      readAt: recipient.readAt ?? new Date()
+    },
+    include: {
+      notification: true
+    }
+  });
+
+  await publishRealtimeUpdate({ tenantId, membershipId: ctx.membershipId });
+
+  return serializeNotificationRecipient(updatedRecipient);
+};
+
+export const markAllNotificationsRead = async (
+  tenantId: string,
+  ctx: TenantScopedSession
+) => {
+  ensureTenantScope(tenantId, ctx);
+
+  await prisma.notificationRecipient.updateMany({
+    where: {
+      tenantId,
+      membershipId: ctx.membershipId,
+      readAt: null
+    },
+    data: {
+      readAt: new Date()
+    }
+  });
+
+  await publishRealtimeUpdate({ tenantId, membershipId: ctx.membershipId });
+
+  return {
+    unreadCount: 0
+  };
+};
+
+export const notifyEvent = async (
+  input: z.input<typeof notifyEventSchema>,
+  _ctx?: NotificationContext
+) => {
+  const parsedInput = notifyEventSchema.parse(input);
+  const employeeRecipients = parsedInput.recipientEmployeeIds.length
+    ? await prisma.employee.findMany({
+        where: {
+          tenantId: parsedInput.tenantId,
+          id: {
+            in: parsedInput.recipientEmployeeIds
+          },
+          membershipId: {
+            not: null
+          }
+        },
+        select: {
+          id: true,
+          membershipId: true
+        }
+      })
+    : [];
+
+  const recipientMembershipIds = dedupe([
+    ...parsedInput.recipientMembershipIds,
+    ...employeeRecipients.map((employee) => employee.membershipId).filter(Boolean)
+  ] as string[]);
+
+  if (recipientMembershipIds.length === 0) {
+    return null;
+  }
+
+  const memberships = await prisma.membership.findMany({
+    where: {
+      tenantId: parsedInput.tenantId,
+      id: {
+        in: recipientMembershipIds
+      },
+      status: 'active'
+    },
+    include: {
+      employee: {
+        select: {
+          id: true
+        }
+      }
+    }
+  });
+
+  if (memberships.length === 0) {
+    return null;
+  }
+
+  const channelRecord = {
+    inApp: true,
+    email: false,
+    metadata: parsedInput.metadata
+  } as Prisma.InputJsonObject;
+
+  const notification = await prisma.notification.create({
+    data: {
+      tenantId: parsedInput.tenantId,
+      type: parsedInput.eventType,
+      title: parsedInput.title.trim(),
+      message: parsedInput.message.trim(),
+      entityType: parsedInput.entityType ?? null,
+      entityId: parsedInput.entityId ?? null,
+      actionUrl: parsedInput.actionUrl ?? null,
+      channelRecord,
+      expiresAt: getExpiryDate(),
+      recipients: {
+        create: memberships.map((membership) => ({
+          tenantId: parsedInput.tenantId,
+          membershipId: membership.id,
+          employeeId: membership.employee?.id ?? null
+        }))
+      }
+    },
+    include: {
+      recipients: true
+    }
+  });
+
+  const recipients = await prisma.notificationRecipient.findMany({
+    where: {
+      notificationId: notification.id
+    },
+    select: {
+      membershipId: true
+    }
+  });
+
+  await Promise.all(
+    recipients.map((recipient) =>
+      publishRealtimeUpdate({
+        tenantId: parsedInput.tenantId,
+        membershipId: recipient.membershipId,
+        notificationId: notification.id
+      })
+    )
+  );
+
+  return notification;
+};
+
+export const cleanupExpiredNotifications = async () => {
+  const deleted = await prisma.notification.deleteMany({
+    where: {
+      expiresAt: {
+        lt: new Date()
+      }
+    }
+  });
+
+  logger.info({
+    service: 'notifications',
+    auditEvent: true,
+    message: 'Notification retention cleanup completed',
+    deletedCount: deleted.count
+  });
+
+  return deleted;
+};
+
+export const notifyLeaveSubmitted = async (input: {
+  tenantId: string;
+  leaveRequestId: string;
+  actorMembershipId: string;
+}) => {
+  const leaveRequest = await prisma.leaveRequest.findFirst({
+    where: {
+      id: input.leaveRequestId,
+      tenantId: input.tenantId
+    },
+    include: {
+      employee: {
+        select: {
+          displayName: true,
+          manager: {
+            select: {
+              membershipId: true
+            }
+          }
+        }
+      }
+    }
+  });
+
+  if (!leaveRequest) {
+    return null;
+  }
+
+  const tenantAdmins = await prisma.membership.findMany({
+    where: {
+      tenantId: input.tenantId,
+      role: 'tenant_admin',
+      status: 'active'
+    },
+    select: {
+      id: true
+    }
+  });
+
+  const recipientMembershipIds = dedupe([
+    ...tenantAdmins.map((membership) => membership.id),
+    leaveRequest.employee.manager?.membershipId ?? ''
+  ]);
+
+  return notifyEvent({
+    tenantId: input.tenantId,
+    eventType: 'leave.request.submitted',
+    actorMembershipId: input.actorMembershipId,
+    recipientMembershipIds,
+    entityType: 'leave_request',
+    entityId: leaveRequest.id,
+    title: 'Leave request submitted',
+    message: `${leaveRequest.employee.displayName} submitted a ${leaveRequest.leaveType} leave request.`,
+    actionUrl: '/app/leave',
+    metadata: {
+      leaveRequestId: leaveRequest.id,
+      employeeId: leaveRequest.employeeId,
+      startDate: leaveRequest.startDate.toISOString(),
+      endDate: leaveRequest.endDate.toISOString()
+    }
+  });
+};
+
+export const notifyLeaveReviewed = async (input: {
+  tenantId: string;
+  leaveRequestId: string;
+  actorMembershipId: string | null;
+  reviewerRole: 'manager' | 'tenant_admin';
+}) => {
+  const leaveRequest = await prisma.leaveRequest.findFirst({
+    where: {
+      id: input.leaveRequestId,
+      tenantId: input.tenantId
+    },
+    include: {
+      employee: {
+        select: {
+          displayName: true,
+          membershipId: true
+        }
+      }
+    }
+  });
+
+  if (!leaveRequest || !leaveRequest.employee.membershipId) {
+    return null;
+  }
+
+  const recipientMembershipIds = [leaveRequest.employee.membershipId];
+
+  if (
+    input.reviewerRole === 'manager' &&
+    leaveRequest.status === 'pending' &&
+    leaveRequest.hrApprovalStatus === 'pending'
+  ) {
+    const tenantAdmins = await prisma.membership.findMany({
+      where: {
+        tenantId: input.tenantId,
+        role: 'tenant_admin',
+        status: 'active'
+      },
+      select: {
+        id: true
+      }
+    });
+    recipientMembershipIds.push(...tenantAdmins.map((membership) => membership.id));
+  }
+
+  const reviewLabel =
+    leaveRequest.status === 'approved'
+      ? 'approved'
+      : leaveRequest.status === 'declined'
+        ? 'declined'
+        : 'reviewed';
+
+  return notifyEvent({
+    tenantId: input.tenantId,
+    eventType: 'leave.request.reviewed',
+    actorMembershipId: input.actorMembershipId,
+    recipientMembershipIds: dedupe(recipientMembershipIds),
+    entityType: 'leave_request',
+    entityId: leaveRequest.id,
+    title: 'Leave request updated',
+    message: `Your ${leaveRequest.leaveType} leave request was ${reviewLabel}.`,
+    actionUrl: '/app/leave',
+    metadata: {
+      leaveRequestId: leaveRequest.id,
+      employeeId: leaveRequest.employeeId,
+      reviewerRole: input.reviewerRole,
+      status: leaveRequest.status,
+      managerApprovalStatus: leaveRequest.managerApprovalStatus,
+      hrApprovalStatus: leaveRequest.hrApprovalStatus
+    }
+  });
+};
+
+export const notificationUtils = {
+  getCurrentEmployeeId,
+  NOTIFICATION_RETENTION_DAYS
+};

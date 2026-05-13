@@ -10,6 +10,7 @@ import type {
 } from '@/modules/auth-session/types';
 import { resolveHolidayForDepartment } from '@/modules/holidays';
 import { leaveSettingsUtils } from '@/modules/leave-settings/leave-settings.service';
+import { notifyLeaveReviewed, notifyLeaveSubmitted } from '@/modules/notifications';
 import { prisma } from '@/shared/db/prisma';
 import {
   ConflictError,
@@ -928,6 +929,12 @@ export const submitLeaveRequest = async (
     tenantTimezone
   });
 
+  await notifyLeaveSubmitted({
+    tenantId: parsedInput.tenantId,
+    leaveRequestId: request.id,
+    actorMembershipId: session.membershipId
+  });
+
   return formatLeaveRequest(request);
 };
 
@@ -1143,6 +1150,13 @@ export const reviewManagerApprovalRequest = async (
     status: parsedInput.status
   });
 
+  await notifyLeaveReviewed({
+    tenantId: parsedInput.tenantId,
+    leaveRequestId: updatedRequest.id,
+    actorMembershipId: session.membershipId,
+    reviewerRole: 'manager'
+  });
+
   return formatLeaveRequest(updatedRequest);
 };
 
@@ -1211,6 +1225,13 @@ export const reviewLeaveRequest = async (
     tenantId: parsedInput.tenantId,
     leaveRequestId: request.id,
     status: parsedInput.status
+  });
+
+  await notifyLeaveReviewed({
+    tenantId: parsedInput.tenantId,
+    leaveRequestId: updatedRequest.id,
+    actorMembershipId: ctx.scope === 'platform' ? null : ctx.membershipId,
+    reviewerRole: 'tenant_admin'
   });
 
   return formatLeaveRequest(updatedRequest);

@@ -8,6 +8,8 @@ type EssShellProps = {
     designation: string | null;
     isManager: boolean;
     directReportsCount: number;
+    tenantId: string;
+    membershipId: string;
   };
   children: ReactNode;
 };
@@ -66,6 +68,11 @@ export function EssShell({ user, children }: EssShellProps) {
           : user.designation ?? 'Employee'
       }}
       navGroups={navigationGroups}
+      notificationContext={{
+        tenantId: user.tenantId,
+        membershipId: user.membershipId,
+        href: '/ess/notifications'
+      }}
     >
       {children}
     </UnifiedShell>

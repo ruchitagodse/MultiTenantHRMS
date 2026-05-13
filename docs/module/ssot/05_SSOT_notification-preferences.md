@@ -52,6 +52,8 @@ Planned tenant admin UI surfaces:
 - preference controls must not change historical notification records
 - notification inbox and delivery remain owned by the notifications module
 - unsupported categories should not be exposed in UI until delivery logic exists
+- required workflow notifications, such as leave submission and approval updates, must remain visible in-app even if optional preferences are later disabled
+- preferences may later control non-critical announcements or email-capable delivery channels, but they must not suppress mandatory in-app workflow notifications
 
 ## 6. Failure Cases
 - cross-tenant preference lookup -> not found

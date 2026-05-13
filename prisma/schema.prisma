@@ -176,6 +176,9 @@ model Tenant {
   employeeDocumentCategories EmployeeDocumentCategory[]
   employeeDocuments EmployeeDocument[]
   employeePayslips EmployeePayslip[]
+  notifications Notification[]
+  notificationRecipients NotificationRecipient[]
+  notificationPreferences NotificationPreference[]
 
   @@map("tenants")
 }
@@ -257,6 +260,7 @@ model Membership {
   reviewedLeaveRequests LeaveRequest[] @relation("LeaveRequestReviewedByMembership")
   managerReviewedLeaveRequests LeaveRequest[] @relation("LeaveRequestManagerReviewedByMembership")
   hrReviewedLeaveRequests LeaveRequest[] @relation("LeaveRequestHrReviewedByMembership")
+  notificationRecipients NotificationRecipient[]
 
   @@unique([tenantId, userId])
   @@index([tenantId])
@@ -324,6 +328,7 @@ model Employee {
   exitDetails      EmployeeExitDetails?
   documents        EmployeeDocument[]
   payslips         EmployeePayslip[]
+  notificationRecipients NotificationRecipient[]
 
   @@index([tenantId])
   @@index([departmentId])
@@ -331,6 +336,63 @@ model Employee {
   @@unique([tenantId, email])
   @@unique([tenantId, employeeCode])
   @@map("employees")
+}
+
+model Notification {
+  id            String   @id @default(cuid())
+  tenantId      String   @map("tenant_id")
+  type          String
+  title         String
+  message       String
+  entityType    String?  @map("entity_type")
+  entityId      String?  @map("entity_id")
+  actionUrl     String?  @map("action_url")
+  channelRecord Json?    @map("channel_record")
+  expiresAt     DateTime @map("expires_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  tenant     Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  recipients NotificationRecipient[]
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, expiresAt])
+  @@map("notifications")
+}
+
+model NotificationRecipient {
+  id             String    @id @default(cuid())
+  tenantId       String    @map("tenant_id")
+  notificationId String    @map("notification_id")
+  membershipId   String    @map("membership_id")
+  employeeId     String?   @map("employee_id")
+  readAt         DateTime? @map("read_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  membership   Membership   @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  employee     Employee?    @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+
+  @@unique([notificationId, membershipId])
+  @@index([tenantId, membershipId, createdAt])
+  @@index([tenantId, membershipId, readAt])
+  @@index([tenantId, employeeId])
+  @@map("notification_recipients")
+}
+
+model NotificationPreference {
+  id        String   @id @default(cuid())
+  tenantId  String   @map("tenant_id")
+  category  String
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, category])
+  @@index([tenantId])
+  @@map("notification_preferences")
 }
 
 model EmployeeStatutoryDetails {
