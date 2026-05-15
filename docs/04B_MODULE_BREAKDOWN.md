@@ -39,12 +39,13 @@ Settings is a tenant-admin workspace surface, not a standalone domain module. Th
 17. `notification-preferences`
 18. `policies`
 19. `reports`
+20. `scrum-task-management`
 
 ### Experience Workspaces
-20. `ess-portal`
+21. `ess-portal`
 
 ### Commercial and Account Modules
-21. `subscription-billing`
+22. `subscription-billing`
 
 ## 2. Build Order
 1. shared-platform
@@ -68,6 +69,7 @@ Settings is a tenant-admin workspace surface, not a standalone domain module. Th
 19. subscription-billing
 20. policies
 21. reports
+22. scrum-task-management
 
 ## 2A. Capability To Module Mapping
 
@@ -79,6 +81,7 @@ Settings is a tenant-admin workspace surface, not a standalone domain module. Th
 | Attendance Management | `attendance`, `work-schedules`, `offices` |
 | Leave Management | `leave`, `holidays`, `notifications` |
 | Employee Self-Service / Manager Self-Service | `ess-portal`, `attendance`, `leave`, `employees` |
+| Scrum Project Execution | `scrum-task-management`, `employees`, `memberships-users`, `work-schedules`, `holidays`, `leave`, `notifications`, `reports` |
 
 ## 3. Module Purpose Summary
 
@@ -105,6 +108,7 @@ Settings is a tenant-admin workspace surface, not a standalone domain module. Th
 | subscription-billing | tenant-visible plan, billing history, and upgrade/checkout surfaces | shared-platform, tenant-resolution |
 | policies | policy metadata and file links | shared-platform, tenant-resolution, document-management |
 | reports | attendance and leave summaries | attendance, leave, holidays, employees |
+| scrum-task-management | tenant-scoped Scrum projects, backlog, sprints, boards, tasks, time logs, capacity, and Scrum reports | shared-platform, auth-session, tenant-resolution, memberships-users, employees, work-schedules, holidays, leave, notifications, reports |
 
 ## 4. Reuse vs Rewrite Guidance from `hrms`
 
@@ -166,9 +170,11 @@ Current module SSOT sequence:
 19. `module/ssot/05_SSOT_subscription-billing.md`
 20. `module/ssot/05_SSOT_policies.md`
 21. `module/ssot/05_SSOT_reports.md`
+22. `module/ssot/05_SSOT_scrum-task-management.md`
 
 ## 7. Main Risks
 - copying `hrms` behaviors too literally into tenant-first SaaS
 - under-specifying platform admin vs tenant admin boundaries
 - storage/provider decisions still pending for some document flows
 - delayed decisions around attachments/storage
+- letting Scrum project roles bypass tenant membership and employee-source-of-truth rules

@@ -166,6 +166,96 @@ enum EmployeeDocumentCategoryStatus {
   archived
 }
 
+enum ScrumProjectCreatorPolicy {
+  managers_and_tenant_admins
+  tenant_admin_only
+  selected_employees
+}
+
+enum ScrumProjectStatus {
+  active
+  on_hold
+  completed
+  archived
+}
+
+enum ScrumStoryPointScale {
+  fibonacci
+  linear
+}
+
+enum ScrumProjectRole {
+  product_owner
+  scrum_master
+  developer
+  qa
+  designer
+}
+
+enum ScrumProjectMemberStatus {
+  active
+  inactive
+  removed
+}
+
+enum ScrumEpicStatus {
+  planning
+  in_progress
+  completed
+  archived
+}
+
+enum ScrumSprintStatus {
+  planned
+  active
+  completed
+  cancelled
+}
+
+enum ScrumStoryType {
+  user_story
+  technical_story
+  bug
+  spike
+}
+
+enum ScrumPriority {
+  critical
+  high
+  medium
+  low
+}
+
+enum ScrumStoryStatus {
+  backlog
+  sprint_ready
+  in_sprint
+  done
+  archived
+}
+
+enum ScrumTaskType {
+  development
+  testing
+  design
+  documentation
+  devops
+}
+
+enum ScrumTaskStatus {
+  to_do
+  in_progress
+  in_review
+  done
+  blocked
+}
+
+enum ScrumTaskLinkType {
+  blocks
+  blocked_by
+  related_to
+}
+
 model Tenant {
   id        String       @id @default(cuid())
   name      String
@@ -199,6 +289,16 @@ model Tenant {
   notifications Notification[]
   notificationRecipients NotificationRecipient[]
   notificationPreferences NotificationPreference[]
+  scrumSettings ScrumSettings?
+  scrumProjects ScrumProject[]
+  scrumProjectMembers ScrumProjectMember[]
+  scrumEpics ScrumEpic[]
+  scrumSprints ScrumSprint[]
+  scrumStories ScrumStory[]
+  scrumTasks ScrumTask[]
+  scrumTaskLinks ScrumTaskLink[]
+  scrumTimeLogs ScrumTimeLog[]
+  scrumActivityEvents ScrumActivityEvent[]
 
   @@map("tenants")
 }
@@ -283,6 +383,12 @@ model Membership {
   cancelledLeaveRequests LeaveRequest[] @relation("LeaveRequestCancelledByMembership")
   updatedEmailTemplates EmailTemplate[]
   notificationRecipients NotificationRecipient[]
+  createdScrumProjects ScrumProject[] @relation("ScrumProjectCreatedByMembership")
+  scrumProjectMembers ScrumProjectMember[]
+  createdScrumStories ScrumStory[] @relation("ScrumStoryCreatedByMembership")
+  createdScrumTasks ScrumTask[] @relation("ScrumTaskCreatedByMembership")
+  scrumTimeLogs ScrumTimeLog[]
+  scrumActivityEvents ScrumActivityEvent[]
 
   @@unique([tenantId, userId])
   @@index([tenantId])
@@ -351,6 +457,8 @@ model Employee {
   documents        EmployeeDocument[]
   payslips         EmployeePayslip[]
   notificationRecipients NotificationRecipient[]
+  scrumProjectMembers ScrumProjectMember[]
+  scrumTimeLogs ScrumTimeLog[]
 
   @@index([tenantId])
   @@index([departmentId])
@@ -415,6 +523,278 @@ model NotificationPreference {
   @@unique([tenantId, category])
   @@index([tenantId])
   @@map("notification_preferences")
+}
+
+model ScrumSettings {
+  id                   String                    @id @default(cuid())
+  tenantId             String                    @unique @map("tenant_id")
+  projectCreatorPolicy ScrumProjectCreatorPolicy @default(managers_and_tenant_admins) @map("project_creator_policy")
+  createdAt            DateTime                  @default(now()) @map("created_at")
+  updatedAt            DateTime                  @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("scrum_settings")
+}
+
+model ScrumProject {
+  id                    String                @id @default(cuid())
+  tenantId              String                @map("tenant_id")
+  projectKey            String                @map("project_key")
+  name                  String
+  description           String?
+  status                ScrumProjectStatus    @default(active)
+  sprintDurationWeeks   Int                   @default(2) @map("sprint_duration_weeks")
+  storyPointScale       ScrumStoryPointScale  @default(fibonacci) @map("story_point_scale")
+  definitionOfDone      Json                  @default("[]") @map("definition_of_done")
+  workingDays           Json                  @default("[]") @map("working_days")
+  defaultHoursPerDay    Float                 @default(8) @map("default_hours_per_day")
+  createdByMembershipId String                @map("created_by_membership_id")
+  createdAt             DateTime              @default(now()) @map("created_at")
+  updatedAt             DateTime              @updatedAt @map("updated_at")
+  archivedAt            DateTime?             @map("archived_at")
+
+  tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdByMembership Membership           @relation("ScrumProjectCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
+  members             ScrumProjectMember[]
+  epics               ScrumEpic[]
+  sprints             ScrumSprint[]
+  stories             ScrumStory[]
+  tasks               ScrumTask[]
+  taskLinks           ScrumTaskLink[]
+  timeLogs            ScrumTimeLog[]
+  activityEvents      ScrumActivityEvent[]
+
+  @@unique([tenantId, projectKey])
+  @@index([tenantId, status])
+  @@index([createdByMembershipId])
+  @@map("scrum_projects")
+}
+
+model ScrumProjectMember {
+  id                String                   @id @default(cuid())
+  tenantId          String                   @map("tenant_id")
+  projectId         String                   @map("project_id")
+  membershipId      String                   @map("membership_id")
+  employeeId        String                   @map("employee_id")
+  role              ScrumProjectRole
+  allocationPercent Int                      @default(100) @map("allocation_percent")
+  hoursPerDay       Float                    @default(8) @map("hours_per_day")
+  status            ScrumProjectMemberStatus @default(active)
+  joinedAt          DateTime                 @default(now()) @map("joined_at")
+  removedAt         DateTime?                @map("removed_at")
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project     ScrumProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  membership  Membership   @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  employee    Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  assignedStories ScrumStory[] @relation("ScrumStoryAssignedProjectMember")
+  assignedTasks   ScrumTask[]  @relation("ScrumTaskAssignedProjectMember")
+  timeLogs        ScrumTimeLog[]
+
+  @@unique([tenantId, projectId, membershipId])
+  @@index([tenantId, projectId, status])
+  @@index([tenantId, membershipId])
+  @@index([tenantId, employeeId])
+  @@map("scrum_project_members")
+}
+
+model ScrumEpic {
+  id          String          @id @default(cuid())
+  tenantId    String          @map("tenant_id")
+  projectId   String          @map("project_id")
+  name        String
+  description String?
+  startDate   DateTime?       @map("start_date")
+  targetDate  DateTime?       @map("target_date")
+  status      ScrumEpicStatus @default(planning)
+  sortOrder   Int             @default(0) @map("sort_order")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  tenant  Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project ScrumProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  stories ScrumStory[]
+
+  @@index([tenantId, projectId, status])
+  @@map("scrum_epics")
+}
+
+model ScrumSprint {
+  id              String             @id @default(cuid())
+  tenantId        String             @map("tenant_id")
+  projectId       String             @map("project_id")
+  sprintNumber    Int                @map("sprint_number")
+  name            String
+  goal            String
+  startDate       DateTime           @map("start_date")
+  endDate         DateTime           @map("end_date")
+  status          ScrumSprintStatus  @default(planned)
+  capacityHours   Float              @default(0) @map("capacity_hours")
+  committedPoints Int                @default(0) @map("committed_points")
+  completedPoints Int                @default(0) @map("completed_points")
+  startedAt       DateTime?          @map("started_at")
+  completedAt     DateTime?          @map("completed_at")
+  createdAt       DateTime           @default(now()) @map("created_at")
+  updatedAt       DateTime           @updatedAt @map("updated_at")
+
+  tenant  Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project ScrumProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  stories ScrumStory[]
+
+  @@unique([tenantId, projectId, sprintNumber])
+  @@index([tenantId, projectId, status])
+  @@index([tenantId, startDate])
+  @@map("scrum_sprints")
+}
+
+model ScrumStory {
+  id                       String           @id @default(cuid())
+  tenantId                 String           @map("tenant_id")
+  projectId                String           @map("project_id")
+  epicId                   String?          @map("epic_id")
+  sprintId                 String?          @map("sprint_id")
+  storyKey                 String           @map("story_key")
+  title                    String
+  description              String?
+  storyType                ScrumStoryType   @default(user_story) @map("story_type")
+  priority                 ScrumPriority    @default(medium)
+  storyPoints              Int?             @map("story_points")
+  status                   ScrumStoryStatus @default(backlog)
+  acceptanceCriteria       Json             @default("[]") @map("acceptance_criteria")
+  labels                   Json             @default("[]")
+  sortOrder                Int              @default(0) @map("sort_order")
+  assignedProjectMemberId  String?          @map("assigned_project_member_id")
+  createdByMembershipId    String           @map("created_by_membership_id")
+  createdAt                DateTime         @default(now()) @map("created_at")
+  updatedAt                DateTime         @updatedAt @map("updated_at")
+
+  tenant                Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project               ScrumProject        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  epic                  ScrumEpic?          @relation(fields: [epicId], references: [id], onDelete: SetNull)
+  sprint                ScrumSprint?        @relation(fields: [sprintId], references: [id], onDelete: SetNull)
+  assignedProjectMember ScrumProjectMember? @relation("ScrumStoryAssignedProjectMember", fields: [assignedProjectMemberId], references: [id], onDelete: SetNull)
+  createdByMembership   Membership          @relation("ScrumStoryCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
+  tasks                 ScrumTask[]
+
+  @@unique([tenantId, storyKey])
+  @@index([tenantId, projectId, sprintId, status])
+  @@index([tenantId, projectId, sortOrder])
+  @@index([assignedProjectMemberId])
+  @@index([createdByMembershipId])
+  @@map("scrum_stories")
+}
+
+model ScrumTask {
+  id                       String          @id @default(cuid())
+  tenantId                 String          @map("tenant_id")
+  projectId                String          @map("project_id")
+  storyId                  String          @map("story_id")
+  parentTaskId             String?         @map("parent_task_id")
+  taskKey                  String          @map("task_key")
+  title                    String
+  description              String?
+  taskType                 ScrumTaskType   @default(development) @map("task_type")
+  status                   ScrumTaskStatus @default(to_do)
+  assigneeProjectMemberId  String?         @map("assignee_project_member_id")
+  originalEstimateHours    Float           @default(0) @map("original_estimate_hours")
+  remainingEstimateHours   Float           @default(0) @map("remaining_estimate_hours")
+  timeLoggedHours          Float           @default(0) @map("time_logged_hours")
+  priority                 ScrumPriority   @default(medium)
+  dueDate                  DateTime?       @map("due_date")
+  isBlocked                Boolean         @default(false) @map("is_blocked")
+  blockerDescription       String?         @map("blocker_description")
+  createdByMembershipId    String          @map("created_by_membership_id")
+  createdAt                DateTime        @default(now()) @map("created_at")
+  updatedAt                DateTime        @updatedAt @map("updated_at")
+
+  tenant                Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project               ScrumProject        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  story                 ScrumStory          @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  parentTask            ScrumTask?          @relation("ScrumTaskHierarchy", fields: [parentTaskId], references: [id], onDelete: SetNull)
+  subtasks              ScrumTask[]         @relation("ScrumTaskHierarchy")
+  assigneeProjectMember ScrumProjectMember? @relation("ScrumTaskAssignedProjectMember", fields: [assigneeProjectMemberId], references: [id], onDelete: SetNull)
+  createdByMembership   Membership          @relation("ScrumTaskCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
+  outgoingLinks         ScrumTaskLink[]     @relation("ScrumTaskSourceLinks")
+  incomingLinks         ScrumTaskLink[]     @relation("ScrumTaskTargetLinks")
+  timeLogs              ScrumTimeLog[]
+
+  @@unique([tenantId, taskKey])
+  @@index([tenantId, projectId, storyId, status])
+  @@index([tenantId, assigneeProjectMemberId, status])
+  @@index([parentTaskId])
+  @@index([createdByMembershipId])
+  @@map("scrum_tasks")
+}
+
+model ScrumTaskLink {
+  id           String            @id @default(cuid())
+  tenantId     String            @map("tenant_id")
+  projectId    String            @map("project_id")
+  sourceTaskId String            @map("source_task_id")
+  targetTaskId String            @map("target_task_id")
+  linkType     ScrumTaskLinkType @map("link_type")
+  createdAt    DateTime          @default(now()) @map("created_at")
+
+  tenant     Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project    ScrumProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sourceTask ScrumTask    @relation("ScrumTaskSourceLinks", fields: [sourceTaskId], references: [id], onDelete: Cascade)
+  targetTask ScrumTask    @relation("ScrumTaskTargetLinks", fields: [targetTaskId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, sourceTaskId, targetTaskId, linkType])
+  @@index([tenantId, projectId])
+  @@index([sourceTaskId])
+  @@index([targetTaskId])
+  @@map("scrum_task_links")
+}
+
+model ScrumTimeLog {
+  id              String   @id @default(cuid())
+  tenantId        String   @map("tenant_id")
+  projectId       String   @map("project_id")
+  taskId          String   @map("task_id")
+  projectMemberId String   @map("project_member_id")
+  membershipId    String   @map("membership_id")
+  employeeId      String   @map("employee_id")
+  hours           Float
+  logDate         DateTime @map("log_date")
+  description     String?
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  tenant        Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project       ScrumProject       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  task          ScrumTask          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  projectMember ScrumProjectMember @relation(fields: [projectMemberId], references: [id], onDelete: Cascade)
+  membership    Membership         @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  employee      Employee           @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, projectId, taskId, logDate])
+  @@index([tenantId, membershipId])
+  @@index([tenantId, employeeId])
+  @@map("scrum_time_logs")
+}
+
+model ScrumActivityEvent {
+  id                String   @id @default(cuid())
+  tenantId          String   @map("tenant_id")
+  projectId         String   @map("project_id")
+  entityType        String   @map("entity_type")
+  entityId          String   @map("entity_id")
+  actorMembershipId String   @map("actor_membership_id")
+  eventType         String   @map("event_type")
+  metadata          Json?
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  tenant          Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project         ScrumProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  actorMembership Membership   @relation(fields: [actorMembershipId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, projectId, createdAt])
+  @@index([tenantId, entityType, entityId])
+  @@index([actorMembershipId])
+  @@map("scrum_activity_events")
 }
 
 model EmployeeStatutoryDetails {
