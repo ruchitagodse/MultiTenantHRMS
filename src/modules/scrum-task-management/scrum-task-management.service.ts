@@ -46,7 +46,7 @@ const BROAD_TASK_ROLES: ScrumProjectRole[] = [
 const projectConfigSchema = z.object({
   projectKey: z.string().trim().toUpperCase().regex(PROJECT_KEY_PATTERN),
   name: z.string().trim().min(1).max(100),
-  description: z.string().trim().max(2000).optional().nullable(),
+  description: z.string().trim().max(20000).optional().nullable(),
   sprintDurationWeeks: z.coerce.number().int().min(1).max(4).default(2),
   storyPointScale: z.nativeEnum(ScrumStoryPointScale).default('fibonacci'),
   definitionOfDone: z.array(z.string().trim().min(1).max(160)).max(20).default([]),
@@ -69,7 +69,7 @@ const addMemberSchema = z.object({
 
 const updateProjectSchema = z.object({
   name: z.string().trim().min(1).max(100),
-  description: z.string().trim().max(2000).optional().nullable(),
+  description: z.string().trim().max(20000).optional().nullable(),
   sprintDurationWeeks: z.coerce.number().int().min(1).max(4).default(2),
   storyPointScale: z.nativeEnum(ScrumStoryPointScale).default('fibonacci'),
   definitionOfDone: z.array(z.string().trim().min(1).max(160)).max(20).default([]),
@@ -115,7 +115,7 @@ const storyEstimateSchema = z.object({
 const storySchema = z.object({
   epicId: z.string().min(1).optional().nullable(),
   title: z.string().trim().min(1).max(200),
-  description: z.string().trim().max(5000).optional().nullable(),
+  description: z.string().trim().optional().nullable(),
   storyType: z.nativeEnum(ScrumStoryType).default('user_story'),
   priority: z.nativeEnum(ScrumPriority).default('medium'),
   storyPoints: z.coerce.number().int().min(1).max(21).optional().nullable(),
@@ -184,6 +184,23 @@ const parseDate = (value: string | null | undefined, field: string) => {
   }
 
   return date;
+};
+
+const stripRichText = (value: string | null | undefined) =>
+  (value ?? '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const ensureDescriptionTextLength = (
+  value: string | null | undefined,
+  fieldLabel = 'Description',
+  maxCharacters = 2000
+) => {
+  if (stripRichText(value).length > maxCharacters) {
+    throw new ValidationError(`${fieldLabel} must be ${maxCharacters} characters or fewer.`);
+  }
 };
 
 const isTenantAdmin = (ctx: ScrumContext) => ctx.role === 'tenant_admin';
@@ -660,13 +677,25 @@ const buildSprintBurndown = (
 };
 
 const getNextStoryKey = async (tenantId: string, projectId: string, projectKey: string) => {
-  const count = await prisma.scrumStory.count({
+  const stories = await prisma.scrumStory.findMany({
     where: {
       tenantId,
-      projectId
+      projectId,
+      storyKey: {
+        startsWith: `${projectKey}-`
+      }
+    },
+    select: {
+      storyKey: true
     }
   });
-  return `${projectKey}-${count + 1}`;
+
+  const maxSuffix = stories.reduce((max, story) => {
+    const suffix = Number(story.storyKey.slice(projectKey.length + 1));
+    return Number.isInteger(suffix) && suffix > max ? suffix : max;
+  }, 0);
+
+  return `${projectKey}-${maxSuffix + 1}`;
 };
 
 const getNextTaskKey = async (tenantId: string, storyId: string, storyKey: string) => {
@@ -767,6 +796,7 @@ export const createScrumProject = async (
   await ensureCanCreateProject(tenantId, ctx);
 
   const parsed = projectConfigSchema.parse(input);
+  ensureDescriptionTextLength(parsed.description);
   const employee = await getCurrentEmployee(ctx).catch(() => null);
 
   try {
@@ -838,6 +868,7 @@ export const updateScrumProject = async (
 ) => {
   await ensureProjectRole(projectId, ctx, PROJECT_LEAD_ROLES);
   const parsed = updateProjectSchema.parse(input);
+  ensureDescriptionTextLength(parsed.description);
 
   const project = await prisma.scrumProject.update({
     where: {
@@ -1490,6 +1521,7 @@ export const createScrumStory = async (
 ) => {
   const { project } = await ensureProjectRole(projectId, ctx, PROJECT_LEAD_ROLES);
   const parsed = storySchema.parse(input);
+  ensureDescriptionTextLength(parsed.description, 'Description', 5000);
   validateStoryPoints(project.storyPointScale, parsed.storyPoints);
 
   if (parsed.epicId) {
@@ -1505,7 +1537,6 @@ export const createScrumStory = async (
     }
   }
 
-  const storyKey = await getNextStoryKey(ctx.tenantId, projectId, project.projectKey);
   const sortOrder = await prisma.scrumStory.count({
     where: {
       tenantId: ctx.tenantId,
@@ -1513,35 +1544,59 @@ export const createScrumStory = async (
     }
   });
 
-  const story = await prisma.scrumStory.create({
-    data: {
-      tenantId: ctx.tenantId,
-      projectId,
-      epicId: parsed.epicId ?? null,
-      storyKey,
-      title: parsed.title,
-      description: parsed.description ?? null,
-      storyType: parsed.storyType,
-      priority: parsed.priority,
-      storyPoints: parsed.storyPoints ?? null,
-      acceptanceCriteria: parsed.acceptanceCriteria,
-      labels: parsed.labels,
-      sortOrder,
-      assignedProjectMemberId: parsed.assignedProjectMemberId ?? null,
-      createdByMembershipId: ctx.membershipId,
-      status:
-        parsed.storyPoints && parsed.acceptanceCriteria.length > 0
-          ? 'sprint_ready'
-          : 'backlog'
-    },
-    include: {
-      _count: {
-        select: {
-          tasks: true
+  let story;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const storyKey = await getNextStoryKey(ctx.tenantId, projectId, project.projectKey);
+    try {
+      story = await prisma.scrumStory.create({
+        data: {
+          tenantId: ctx.tenantId,
+          projectId,
+          epicId: parsed.epicId ?? null,
+          storyKey,
+          title: parsed.title,
+          description: parsed.description ?? null,
+          storyType: parsed.storyType,
+          priority: parsed.priority,
+          storyPoints: parsed.storyPoints ?? null,
+          acceptanceCriteria: parsed.acceptanceCriteria,
+          labels: parsed.labels,
+          sortOrder,
+          assignedProjectMemberId: parsed.assignedProjectMemberId ?? null,
+          createdByMembershipId: ctx.membershipId,
+          status:
+            parsed.storyPoints && parsed.acceptanceCriteria.length > 0
+              ? 'sprint_ready'
+              : 'backlog'
+        },
+        include: {
+          _count: {
+            select: {
+              tasks: true
+            }
+          }
+        }
+      });
+      break;
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2002') {
+          continue;
+        }
+        if (error.code === 'P2003') {
+          throw new ValidationError('Story references an invalid project relation (epic/member/user).');
+        }
+        if (error.code === 'P2025') {
+          throw new NotFoundError('Related Scrum resource');
         }
       }
+      throw error;
     }
-  });
+  }
+
+  if (!story) {
+    throw new ConflictError('Story key conflict. Please try again.');
+  }
 
   await createActivity({
     tenantId: ctx.tenantId,
@@ -1577,6 +1632,7 @@ export const updateScrumStory = async (
 
   const { project } = await ensureProjectRole(existing.projectId, ctx, PROJECT_LEAD_ROLES);
   const parsed = storySchema.parse(input);
+  ensureDescriptionTextLength(parsed.description, 'Description', 5000);
   validateStoryPoints(project.storyPointScale, parsed.storyPoints);
 
   if (parsed.epicId) {
@@ -1592,35 +1648,48 @@ export const updateScrumStory = async (
     }
   }
 
-  const story = await prisma.scrumStory.update({
-    where: {
-      id: storyId
-    },
-    data: {
-      epicId: parsed.epicId ?? null,
-      title: parsed.title,
-      description: parsed.description ?? null,
-      storyType: parsed.storyType,
-      priority: parsed.priority,
-      storyPoints: parsed.storyPoints ?? null,
-      acceptanceCriteria: parsed.acceptanceCriteria,
-      labels: parsed.labels,
-      assignedProjectMemberId: parsed.assignedProjectMemberId ?? null,
-      status:
-        existing.status === 'done' || existing.status === 'in_sprint'
-          ? existing.status
-          : parsed.storyPoints && parsed.acceptanceCriteria.length > 0
-            ? 'sprint_ready'
-            : 'backlog'
-    },
-    include: {
-      _count: {
-        select: {
-          tasks: true
+  let story;
+  try {
+    story = await prisma.scrumStory.update({
+      where: {
+        id: storyId
+      },
+      data: {
+        epicId: parsed.epicId ?? null,
+        title: parsed.title,
+        description: parsed.description ?? null,
+        storyType: parsed.storyType,
+        priority: parsed.priority,
+        storyPoints: parsed.storyPoints ?? null,
+        acceptanceCriteria: parsed.acceptanceCriteria,
+        labels: parsed.labels,
+        assignedProjectMemberId: parsed.assignedProjectMemberId ?? null,
+        status:
+          existing.status === 'done' || existing.status === 'in_sprint'
+            ? existing.status
+            : parsed.storyPoints && parsed.acceptanceCriteria.length > 0
+              ? 'sprint_ready'
+              : 'backlog'
+      },
+      include: {
+        _count: {
+          select: {
+            tasks: true
+          }
         }
       }
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      if (error.code === 'P2003') {
+        throw new ValidationError('Story references an invalid project relation (epic/member/user).');
+      }
+      if (error.code === 'P2025') {
+        throw new NotFoundError('Scrum story', storyId);
+      }
     }
-  });
+    throw error;
+  }
 
   await createActivity({
     tenantId: ctx.tenantId,

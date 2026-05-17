@@ -1,4 +1,4 @@
-import { ScrumProjectsWorkspace } from '@/components/scrum/scrum-projects-workspace';
+import { ScrumProjectsWorkspaceView } from '@/components/scrum/scrum-projects-workspace';
 
 type ProjectPageProps = {
   params: Promise<{
@@ -8,5 +8,5 @@ type ProjectPageProps = {
 
 export default async function EssProjectSprintsPage({ params }: ProjectPageProps) {
   const { projectId } = await params;
-  return <ScrumProjectsWorkspace initialProjectId={projectId} mode="sprints" />;
+  return <ScrumProjectsWorkspaceView initialProjectId={projectId} mode="sprints" />;
 }

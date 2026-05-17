@@ -1,5 +1,5 @@
-import { ScrumProjectsWorkspace } from '@/components/scrum/scrum-projects-workspace';
+import { ScrumProjectsWorkspaceView } from '@/components/scrum/scrum-projects-workspace';
 
 export default function NewEssProjectPage() {
-  return <ScrumProjectsWorkspace mode="new" />;
+  return <ScrumProjectsWorkspaceView mode="new" />;
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FormLabel, PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 
 type ScrumProjectSummary = {
@@ -238,6 +238,38 @@ const storyTypeOptions = ['user_story', 'technical_story', 'bug', 'spike'];
 const priorityOptions = ['critical', 'high', 'medium', 'low'];
 const taskStatusOptions = ['to_do', 'in_progress', 'in_review', 'done', 'blocked'];
 const workingDayOptions = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+const definitionOfDoneHelpItems = [
+  'Development completed',
+  'Code reviewed and approved',
+  'Unit & QA testing passed',
+  'No critical bugs open',
+  'Documentation updated',
+  'Successfully deployed on UAT',
+  'Accepted by Product Owner'
+];
+const projectSettingsHelpCopy = {
+  sprint_duration: {
+    title: 'Sprint duration',
+    whatIsThis:
+      'This is the default sprint length used when your team creates new sprints for the project.',
+    howItWorks:
+      'If this is set to 2 weeks, new sprint windows and planning cadence follow that rhythm. Teams can estimate backlog slices, set realistic goals, and review progress in predictable cycles.'
+  },
+  story_point_scale: {
+    title: 'Story point scale',
+    whatIsThis:
+      'This defines the estimation method your project uses for story effort.',
+    howItWorks:
+      'Fibonacci is better for uncertainty and complexity spread, while Linear works for simpler, more uniform work. The selected scale guides planning conversations, sprint commitment, and velocity trends throughout execution.'
+  },
+  hours_per_day: {
+    title: 'Hours per day',
+    whatIsThis:
+      'This sets the default daily capacity per person for sprint planning.',
+    howItWorks:
+      'The project uses this value to calculate available effort and help balance workload. For example, 6 hours/day leaves room for meetings and interruptions, which makes sprint commitments more realistic during delivery.'
+  }
+} as const;
 const projectTabs = [
   ['detail', 'Overview', ''],
   ['settings', 'Settings', '/settings'],
@@ -291,11 +323,25 @@ const pageCopy: Record<ScrumProjectsWorkspaceProps['mode'] & string, { title: st
   }
 };
 
-const labelize = (value: string) =>
-  value
+const labelize = (value?: string | null) =>
+  (value ?? '')
     .split('_')
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ');
+    .join(' ')
+    .trim() || 'Unknown';
+
+const priorityPillClassName = (priority: string) => {
+  if (priority === 'critical') {
+    return 'status-pill-danger';
+  }
+  if (priority === 'high') {
+    return 'status-pill-warning';
+  }
+  if (priority === 'low') {
+    return 'status-pill-neutral';
+  }
+  return 'status-pill-brand';
+};
 
 const stripHtml = (value?: string | null) =>
   value
@@ -322,6 +368,46 @@ const richTextToLines = (value: string) => {
     .slice(0, 10);
 };
 
+const richTextToPlainText = (value: string) => {
+  if (!value) {
+    return '';
+  }
+
+  return value
+    .replace(/<\/(li|p|div|h[1-6])>/gi, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n');
+};
+
+const plainTextToRichText = (value: string) => {
+  const normalized = value.replace(/\r\n/g, '\n').trim();
+  if (!normalized) {
+    return '';
+  }
+
+  if (normalized.includes('<') && normalized.includes('>')) {
+    return normalized;
+  }
+
+  const escapeHtml = (input: string) =>
+    input
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+  return normalized
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => `<p>${escapeHtml(line)}</p>`)
+    .join('');
+};
+
 type RichTextEditorProps = {
   label: string;
   value: string;
@@ -330,6 +416,9 @@ type RichTextEditorProps = {
   helperText?: string;
   minHeightClassName?: string;
   disabled?: boolean;
+  errorText?: string | null;
+  characterCount?: number;
+  maxCharacters?: number;
 };
 
 function RichTextEditor({
@@ -339,7 +428,10 @@ function RichTextEditor({
   placeholder,
   helperText = 'Add the project goal, scope, and important delivery notes. Formatting is saved with the project.',
   minHeightClassName = 'min-h-[11rem]',
-  disabled = false
+  disabled = false,
+  errorText = null,
+  characterCount,
+  maxCharacters
 }: RichTextEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null);
   const plainValue = stripHtml(value);
@@ -372,7 +464,10 @@ function RichTextEditor({
   return (
     <div className="space-y-2">
       <FormLabel>{label}</FormLabel>
-      <div className="overflow-hidden rounded-[1.35rem] border bg-white" style={{ borderColor: 'var(--border-strong)' }}>
+      <div
+        className="overflow-hidden rounded-[1.35rem] border bg-white"
+        style={{ borderColor: errorText ? 'var(--danger)' : 'var(--border-strong)' }}
+      >
         <div className="flex flex-wrap items-center gap-2 border-b bg-slate-50 px-3 py-2" style={{ borderColor: 'var(--border)' }}>
           {[
             ['bold', 'Bold'],
@@ -421,14 +516,21 @@ function RichTextEditor({
           />
         </div>
       </div>
-      <p className="text-xs leading-5 text-[color:var(--text-muted)]">
-        {helperText}
-      </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <p className={`text-xs leading-5 ${errorText ? 'text-[color:var(--danger)]' : 'text-[color:var(--text-muted)]'}`}>
+          {errorText ?? helperText}
+        </p>
+        {typeof characterCount === 'number' && typeof maxCharacters === 'number' ? (
+          <p className={`text-xs leading-5 ${characterCount > maxCharacters ? 'text-[color:var(--danger)]' : 'text-[color:var(--text-muted)]'}`}>
+            {characterCount}/{maxCharacters}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }
 
-export function ScrumProjectsWorkspace({
+export function ScrumProjectsWorkspaceView({
   initialProjectId,
   initialTaskId,
   mode = 'list'
@@ -443,11 +545,27 @@ export function ScrumProjectsWorkspace({
   const [selectedProjectId, setSelectedProjectId] = useState(initialProjectId ?? '');
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [settingsInlineError, setSettingsInlineError] = useState<string | null>(null);
+  const [storyInlineError, setStoryInlineError] = useState<string | null>(null);
+  const [memberFormMessage, setMemberFormMessage] = useState<string | null>(null);
+  const [memberFormMessageTone, setMemberFormMessageTone] = useState<'success' | 'warning'>('success');
+  const [activeProjectSettingHelp, setActiveProjectSettingHelp] = useState<keyof typeof projectSettingsHelpCopy | null>(null);
+  const [showDefinitionOfDoneHelp, setShowDefinitionOfDoneHelp] = useState(false);
   const [editingStoryId, setEditingStoryId] = useState<string | null>(null);
   const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
   const [editingEpicId, setEditingEpicId] = useState<string | null>(null);
+  const [isStoryComposerOpen, setIsStoryComposerOpen] = useState(false);
+  const [isEpicComposerOpen, setIsEpicComposerOpen] = useState(false);
+  const [storyComposerMode, setStoryComposerMode] = useState<'create' | 'edit' | 'estimate'>('create');
   const [editingSprintId, setEditingSprintId] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, setPending] = useState(false);
+
+  const runAsync = (task: () => Promise<void>) => {
+    setPending(true);
+    void task().finally(() => {
+      setPending(false);
+    });
+  };
 
   const [projectForm, setProjectForm] = useState({
     projectKey: '',
@@ -492,6 +610,8 @@ export function ScrumProjectsWorkspace({
     acceptanceCriteria: ''
   });
   const [backlogQuery, setBacklogQuery] = useState('');
+  const [memberSearchQuery, setMemberSearchQuery] = useState('');
+  const [isMemberEmployeePickerOpen, setIsMemberEmployeePickerOpen] = useState(false);
   const [sprintForm, setSprintForm] = useState({
     goal: '',
     startDate: '',
@@ -533,6 +653,7 @@ export function ScrumProjectsWorkspace({
     blocked: 'all',
     due: 'all'
   });
+  const memberEmployeePickerRef = useRef<HTMLDivElement>(null);
 
   const activeProjectId =
     mode === 'list' || mode === 'new'
@@ -636,6 +757,46 @@ export function ScrumProjectsWorkspace({
         .includes(query)
     );
   }, [backlogQuery, workspace]);
+  const filteredEmployees = useMemo(() => {
+    const query = memberSearchQuery.trim().toLowerCase();
+    if (!query) {
+      return employees;
+    }
+
+    return employees.filter((employee) =>
+      [employee.displayName, employee.email].join(' ').toLowerCase().includes(query)
+    );
+  }, [employees, memberSearchQuery]);
+  const selectedMemberEmployeeLabel = useMemo(() => {
+    const selected = employees.find((employee) => employee.id === memberForm.employeeId);
+    return selected ? `${selected.displayName} / ${selected.email}` : 'Choose employee';
+  }, [employees, memberForm.employeeId]);
+  const sprintStoriesBySprint = useMemo(() => {
+    if (!workspace) {
+      return [];
+    }
+
+    return workspace.sprints.map((sprint) => {
+      const stories = workspace.stories.filter((story) => story.sprintId === sprint.id);
+      const toDoCount = stories.filter((story) =>
+        ['to_do', 'backlog', 'sprint_ready', 'planned'].includes((story.status ?? '').toLowerCase())
+      ).length;
+      const inProgressCount = stories.filter((story) =>
+        ['in_progress', 'in_review', 'blocked'].includes((story.status ?? '').toLowerCase())
+      ).length;
+      const doneCount = stories.filter((story) =>
+        ['done', 'completed', 'closed'].includes((story.status ?? '').toLowerCase())
+      ).length;
+
+      return {
+        sprint,
+        stories,
+        toDoCount,
+        inProgressCount,
+        doneCount
+      };
+    });
+  }, [workspace]);
   const planningSprint =
     workspace?.activeSprint ??
     workspace?.sprints.find((sprint) => sprint.status === 'planned') ??
@@ -646,12 +807,14 @@ export function ScrumProjectsWorkspace({
   const normalizedMode = mode === 'list' ? 'detail' : mode;
   const activeTabMode = normalizedMode === 'task' ? 'board' : normalizedMode;
   const currentPageCopy = pageCopy[mode];
+  const settingsDescriptionCount = stripHtml(settingsForm.description).length;
+  const storyDescriptionCount = richTextToPlainText(storyForm.acceptanceCriteria).length;
   const shouldShowCreateForm = mode === 'new' || (!projects.length && canCreateProject);
   const shouldShowProjectLanding = mode === 'list';
   const shouldShowProjectWorkspace = mode !== 'list' && mode !== 'new';
 
   const loadProjects = () => {
-    startTransition(async () => {
+    runAsync(async () => {
       setError(null);
       try {
         const response = await requestJson<{
@@ -678,7 +841,7 @@ export function ScrumProjectsWorkspace({
       return;
     }
 
-    startTransition(async () => {
+    runAsync(async () => {
       setError(null);
       try {
         const response = await requestJson<ProjectWorkspace>(`/api/v1/scrum/projects/${projectId}`);
@@ -701,7 +864,7 @@ export function ScrumProjectsWorkspace({
       return;
     }
 
-    startTransition(async () => {
+    runAsync(async () => {
       setError(null);
       try {
         const response = await requestJson<TaskDetail>(`/api/v1/scrum/tasks/${taskId}`);
@@ -729,7 +892,7 @@ export function ScrumProjectsWorkspace({
       return;
     }
 
-    startTransition(async () => {
+    runAsync(async () => {
       setError(null);
       try {
         const velocity = await requestJson<VelocityReport>(`/api/v1/scrum/projects/${projectId}/velocity`);
@@ -787,8 +950,28 @@ export function ScrumProjectsWorkspace({
     }
   }, [activeProjectId, mode, workspace?.activeSprint?.id, planningSprint?.id]);
 
+  useEffect(() => {
+    if (!isMemberEmployeePickerOpen) {
+      return;
+    }
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        memberEmployeePickerRef.current &&
+        !memberEmployeePickerRef.current.contains(event.target as Node)
+      ) {
+        setIsMemberEmployeePickerOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [isMemberEmployeePickerOpen]);
+
   const submitProject = () => {
-    startTransition(async () => {
+    runAsync(async () => {
       setError(null);
       setStatusMessage(null);
       try {
@@ -823,9 +1006,10 @@ export function ScrumProjectsWorkspace({
       return;
     }
 
-    startTransition(async () => {
+    runAsync(async () => {
       setError(null);
       setStatusMessage(null);
+      setSettingsInlineError(null);
       try {
         await requestJson(`/api/v1/scrum/projects/${activeProjectId}`, {
           method: 'PATCH',
@@ -846,7 +1030,13 @@ export function ScrumProjectsWorkspace({
         loadWorkspace(activeProjectId);
         loadProjects();
       } catch (submitError) {
-        setError(submitError instanceof Error ? submitError.message : 'Unable to update project settings');
+        const message =
+          submitError instanceof Error ? submitError.message : 'Unable to update project settings';
+        if (message.toLowerCase().includes('description')) {
+          setSettingsInlineError(message);
+        } else {
+          setError(message);
+        }
       }
     });
   };
@@ -861,7 +1051,7 @@ export function ScrumProjectsWorkspace({
       return;
     }
 
-    startTransition(async () => {
+    runAsync(async () => {
       setError(null);
       setStatusMessage(null);
       try {
@@ -883,19 +1073,36 @@ export function ScrumProjectsWorkspace({
       return;
     }
 
-    startTransition(async () => {
+    if (!memberForm.employeeId) {
+      setMemberFormMessageTone('warning');
+      setMemberFormMessage('Choose an employee before adding a member.');
+      return;
+    }
+
+    if (workspace?.members.some((member) => member.employee.id === memberForm.employeeId)) {
+      setMemberFormMessageTone('warning');
+      setMemberFormMessage('This employee is already added to the project.');
+      return;
+    }
+
+    runAsync(async () => {
       setError(null);
       setStatusMessage(null);
+      setMemberFormMessage(null);
       try {
         await requestJson(`/api/v1/scrum/projects/${activeProjectId}/members`, {
           method: 'POST',
           body: JSON.stringify(memberForm)
         });
-        setStatusMessage('Project member saved.');
+        setMemberFormMessageTone('success');
+        setMemberFormMessage('Project member saved.');
         setMemberForm({ employeeId: '', role: 'developer' });
+        setMemberSearchQuery('');
+        setIsMemberEmployeePickerOpen(false);
         loadWorkspace(activeProjectId);
       } catch (submitError) {
-        setError(submitError instanceof Error ? submitError.message : 'Unable to save project member');
+        setMemberFormMessageTone('warning');
+        setMemberFormMessage(submitError instanceof Error ? submitError.message : 'Unable to save project member');
       }
     });
   };
@@ -925,7 +1132,7 @@ export function ScrumProjectsWorkspace({
       return;
     }
 
-    startTransition(async () => {
+    runAsync(async () => {
       setError(null);
       setStatusMessage(null);
       try {
@@ -952,7 +1159,7 @@ export function ScrumProjectsWorkspace({
       return;
     }
 
-    startTransition(async () => {
+    runAsync(async () => {
       setError(null);
       setStatusMessage(null);
       try {
@@ -976,9 +1183,15 @@ export function ScrumProjectsWorkspace({
       return;
     }
 
-    startTransition(async () => {
+    if (storyDescriptionCount > 5000) {
+      setStoryInlineError('Description must be 5000 characters or fewer.');
+      return;
+    }
+
+    runAsync(async () => {
       setError(null);
       setStatusMessage(null);
+      setStoryInlineError(null);
       try {
         const storyPayload = {
           epicId: storyForm.epicId || null,
@@ -1005,6 +1218,9 @@ export function ScrumProjectsWorkspace({
         );
         setStatusMessage(editingStoryId ? 'Story updated.' : 'Story added to backlog.');
         setEditingStoryId(null);
+        setIsStoryComposerOpen(false);
+        setStoryComposerMode('create');
+        setStoryInlineError(null);
         setStoryForm({
           epicId: '',
           title: '',
@@ -1017,12 +1233,20 @@ export function ScrumProjectsWorkspace({
         });
         loadWorkspace(activeProjectId);
       } catch (submitError) {
-        setError(submitError instanceof Error ? submitError.message : 'Unable to save story');
+        const message = submitError instanceof Error ? submitError.message : 'Unable to save story';
+        if (message.toLowerCase().includes('description')) {
+          setStoryInlineError(message);
+        } else {
+          setError(message);
+        }
       }
     });
   };
 
   const editStory = (story: Story) => {
+    setStoryComposerMode('edit');
+    setIsStoryComposerOpen(true);
+    setStoryInlineError(null);
     setEditingStoryId(story.id);
     setStoryForm({
       epicId: story.epicId ?? '',
@@ -1033,7 +1257,7 @@ export function ScrumProjectsWorkspace({
       labels: story.labels.join(', '),
       assignedProjectMemberId: story.assignedProjectMemberId ?? '',
       acceptanceCriteria:
-        story.description ||
+        (story.description ? plainTextToRichText(story.description) : '') ||
         story.acceptanceCriteria.map((criteria) => `<p>${criteria}</p>`).join('')
     });
     setStatusMessage(null);
@@ -1042,6 +1266,9 @@ export function ScrumProjectsWorkspace({
 
   const cancelStoryEdit = () => {
     setEditingStoryId(null);
+    setIsStoryComposerOpen(false);
+    setStoryComposerMode('create');
+    setStoryInlineError(null);
     setStoryForm({
       epicId: '',
       title: '',
@@ -1059,7 +1286,7 @@ export function ScrumProjectsWorkspace({
       return;
     }
 
-    startTransition(async () => {
+    runAsync(async () => {
       setError(null);
       setStatusMessage(null);
       try {
@@ -1079,6 +1306,7 @@ export function ScrumProjectsWorkspace({
         );
         setStatusMessage(editingEpicId ? 'Epic updated.' : 'Epic created.');
         setEditingEpicId(null);
+        setIsEpicComposerOpen(false);
         setEpicForm({
           name: '',
           description: '',
@@ -1093,6 +1321,7 @@ export function ScrumProjectsWorkspace({
   };
 
   const editEpic = (epic: Epic) => {
+    setIsEpicComposerOpen(true);
     setEditingEpicId(epic.id);
     setEpicForm({
       name: epic.name,
@@ -1106,6 +1335,7 @@ export function ScrumProjectsWorkspace({
 
   const cancelEpicEdit = () => {
     setEditingEpicId(null);
+    setIsEpicComposerOpen(false);
     setEpicForm({
       name: '',
       description: '',
@@ -1115,28 +1345,28 @@ export function ScrumProjectsWorkspace({
   };
 
   const estimateStory = (story: Story) => {
-    const nextValue = window.prompt('Enter story points', story.storyPoints ? String(story.storyPoints) : '');
-    if (!nextValue?.trim()) {
-      return;
-    }
-
-    startTransition(async () => {
-      setError(null);
-      try {
-        await requestJson(`/api/v1/scrum/stories/${story.id}/estimate`, {
-          method: 'POST',
-          body: JSON.stringify({ storyPoints: Number(nextValue) })
-        });
-        setStatusMessage('Story estimate updated.');
-        loadWorkspace(activeProjectId);
-      } catch (submitError) {
-        setError(submitError instanceof Error ? submitError.message : 'Unable to estimate story');
-      }
+    setStoryComposerMode('estimate');
+    setIsStoryComposerOpen(true);
+    setStoryInlineError(null);
+    setEditingStoryId(story.id);
+    setStoryForm({
+      epicId: story.epicId ?? '',
+      title: story.title,
+      storyType: story.storyType,
+      priority: story.priority,
+      storyPoints: story.storyPoints ? String(story.storyPoints) : '',
+      labels: story.labels.join(', '),
+      assignedProjectMemberId: story.assignedProjectMemberId ?? '',
+      acceptanceCriteria:
+        (story.description ? plainTextToRichText(story.description) : '') ||
+        story.acceptanceCriteria.map((criteria) => `<p>${criteria}</p>`).join('')
     });
+    setStatusMessage(null);
+    setError(null);
   };
 
   const removeStoryFromSprintAction = (storyId: string) => {
-    startTransition(async () => {
+    runAsync(async () => {
       setError(null);
       try {
         await requestJson(`/api/v1/scrum/stories/${storyId}/remove-from-sprint`, {
@@ -1155,7 +1385,7 @@ export function ScrumProjectsWorkspace({
       return;
     }
 
-    startTransition(async () => {
+    runAsync(async () => {
       setError(null);
       setStatusMessage(null);
       try {
@@ -1165,6 +1395,7 @@ export function ScrumProjectsWorkspace({
         });
         setStatusMessage('Sprint planned.');
         setSprintForm({ goal: '', startDate: '', endDate: '' });
+        setEditingSprintId(null);
         loadWorkspace(activeProjectId);
       } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : 'Unable to create sprint');
@@ -1187,11 +1418,11 @@ export function ScrumProjectsWorkspace({
   };
 
   const saveSprintEdit = () => {
-    if (!editingSprintId || !activeProjectId) {
+    if (!editingSprintId || editingSprintId === '__new__' || !activeProjectId) {
       return;
     }
 
-    startTransition(async () => {
+    runAsync(async () => {
       setError(null);
       setStatusMessage(null);
       try {
@@ -1219,7 +1450,7 @@ export function ScrumProjectsWorkspace({
       return;
     }
 
-    startTransition(async () => {
+    runAsync(async () => {
       setError(null);
       try {
         await requestJson(`/api/v1/scrum/stories/${storyId}/move-to-sprint`, {
@@ -1239,7 +1470,7 @@ export function ScrumProjectsWorkspace({
       return;
     }
 
-    startTransition(async () => {
+    runAsync(async () => {
       setError(null);
       setStatusMessage(null);
       try {
@@ -1277,7 +1508,7 @@ export function ScrumProjectsWorkspace({
         ? window.prompt('What is blocking this task?') ?? ''
         : null;
 
-    startTransition(async () => {
+    runAsync(async () => {
       setError(null);
       try {
         await requestJson(`/api/v1/scrum/tasks/${taskId}/status`, {
@@ -1302,7 +1533,7 @@ export function ScrumProjectsWorkspace({
       return;
     }
 
-    startTransition(async () => {
+    runAsync(async () => {
       setError(null);
       setStatusMessage(null);
       try {
@@ -1326,15 +1557,42 @@ export function ScrumProjectsWorkspace({
     });
   };
 
-  const startSprint = () => {
-    if (!planningSprint) {
+  const startSprint = (sprintId?: string) => {
+    const targetSprintId = sprintId ?? planningSprint?.id ?? null;
+    if (!targetSprintId) {
       setError('Create a sprint and add stories before starting it.');
       return;
     }
+    if (!workspace) {
+      setError('Project workspace is not ready. Please refresh and try again.');
+      return;
+    }
+    const targetSprint = workspace.sprints.find((sprint) => sprint.id === targetSprintId);
+    if (!targetSprint) {
+      setError('Sprint not found.');
+      return;
+    }
+    if (targetSprint.status !== 'planned') {
+      setError('Only planned sprints can be started.');
+      return;
+    }
+    if (workspace.activeSprint && workspace.activeSprint.id !== targetSprintId) {
+      setError('Complete the current active sprint before starting another one.');
+      return;
+    }
+    if (new Date(targetSprint.startDate).getTime() > new Date(targetSprint.endDate).getTime()) {
+      setError('Sprint start date cannot be after end date.');
+      return;
+    }
+    const sprintStoryCount = workspace.stories.filter((story) => story.sprintId === targetSprintId).length;
+    if (sprintStoryCount === 0) {
+      setError('Add at least one story to the sprint before starting it.');
+      return;
+    }
 
-    startTransition(async () => {
+    runAsync(async () => {
       try {
-        await requestJson(`/api/v1/scrum/sprints/${planningSprint.id}/start`, {
+        await requestJson(`/api/v1/scrum/sprints/${targetSprintId}/start`, {
           method: 'POST'
         });
         loadWorkspace(activeProjectId);
@@ -1344,14 +1602,44 @@ export function ScrumProjectsWorkspace({
     });
   };
 
-  const completeSprint = () => {
-    if (!workspace?.activeSprint) {
+  const completeSprint = (sprintId?: string) => {
+    const targetSprintId = sprintId ?? workspace?.activeSprint?.id ?? null;
+    if (!targetSprintId) {
+      return;
+    }
+    if (!workspace) {
+      setError('Project workspace is not ready. Please refresh and try again.');
+      return;
+    }
+    const targetSprint = workspace.sprints.find((sprint) => sprint.id === targetSprintId);
+    if (!targetSprint) {
+      setError('Sprint not found.');
+      return;
+    }
+    if (targetSprint.status !== 'active') {
+      setError('Only active sprints can be completed.');
+      return;
+    }
+    const sprintStories = workspace.stories.filter((story) => story.sprintId === targetSprintId);
+    const unfinishedStories = sprintStories.filter(
+      (story) => !['done', 'completed', 'closed'].includes((story.status ?? '').toLowerCase())
+    );
+    if (
+      unfinishedStories.length > 0 &&
+      sprintCompletionForm.incompleteAction === 'move_to_sprint' &&
+      !sprintCompletionForm.targetSprintId
+    ) {
+      setError('Choose a target sprint for unfinished stories before completing this sprint.');
+      return;
+    }
+    if (sprintCompletionForm.targetSprintId === targetSprintId) {
+      setError('Target sprint for unfinished stories cannot be the same sprint.');
       return;
     }
 
-    startTransition(async () => {
+    runAsync(async () => {
       try {
-        await requestJson(`/api/v1/scrum/sprints/${workspace.activeSprint?.id}/complete`, {
+        await requestJson(`/api/v1/scrum/sprints/${targetSprintId}/complete`, {
           method: 'POST',
           body: JSON.stringify({
             incompleteAction: sprintCompletionForm.incompleteAction,
@@ -1374,7 +1662,7 @@ export function ScrumProjectsWorkspace({
       return;
     }
 
-    startTransition(async () => {
+    runAsync(async () => {
       setError(null);
       setStatusMessage(null);
       try {
@@ -1401,7 +1689,7 @@ export function ScrumProjectsWorkspace({
   };
 
   const assignTask = (taskId: string, assigneeProjectMemberId: string) => {
-    startTransition(async () => {
+    runAsync(async () => {
       setError(null);
       try {
         await requestJson(`/api/v1/scrum/tasks/${taskId}/assign`, {
@@ -1425,7 +1713,7 @@ export function ScrumProjectsWorkspace({
       return;
     }
 
-    startTransition(async () => {
+    runAsync(async () => {
       setError(null);
       try {
         await requestJson(`/api/v1/scrum/tasks/${taskId}/block`, {
@@ -1444,7 +1732,7 @@ export function ScrumProjectsWorkspace({
   };
 
   const unblockTask = (taskId: string) => {
-    startTransition(async () => {
+    runAsync(async () => {
       setError(null);
       try {
         await requestJson(`/api/v1/scrum/tasks/${taskId}/unblock`, {
@@ -1463,18 +1751,20 @@ export function ScrumProjectsWorkspace({
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        label="Scrum"
-        title={currentPageCopy.title}
-        subtitle={currentPageCopy.subtitle}
-        actions={
-          canCreateProject && mode !== 'new' ? (
-            <Link className="btn-primary" href="/ess/projects/new">
-              New project
-            </Link>
-          ) : null
-        }
-      />
+      {!shouldShowProjectWorkspace ? (
+        <PageHeader
+          label="Scrum"
+          title={currentPageCopy.title}
+          subtitle={currentPageCopy.subtitle}
+          actions={
+            canCreateProject && mode !== 'new' ? (
+              <Link className="btn-primary" href="/ess/projects/new">
+                New project
+              </Link>
+            ) : null
+          }
+        />
+      ) : null}
 
       {error ? <div className="status-pill-warning">{error}</div> : null}
       {statusMessage ? <div className="status-pill-success">{statusMessage}</div> : null}
@@ -1655,94 +1945,93 @@ export function ScrumProjectsWorkspace({
 
       {shouldShowProjectWorkspace ? (
         workspace ? (
-          <div className="grid gap-6 xl:grid-cols-[18rem_minmax(0,1fr)]">
-            <aside className="space-y-4 xl:sticky xl:top-6 xl:self-start">
-              <SectionCard
-                title={workspace.project.projectKey}
-                description={workspace.project.name}
-              >
-                <div className="space-y-2">
-                  {projectTabs.map(([tabMode, label, suffix]) => (
-                    <Link
-                      key={tabMode}
-                      className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-semibold transition ${
-                        activeTabMode === tabMode
-                          ? 'border-[color:var(--brand)] bg-[color:var(--brand-soft)] text-[color:var(--brand-deep)]'
-                          : 'border-[color:var(--border)] bg-white text-[color:var(--text-muted)] hover:bg-slate-50'
-                      }`}
-                      href={`/ess/projects/${workspace.project.id}${suffix}`}
-                    >
-                      <span>{label}</span>
-                      <span aria-hidden="true">&gt;</span>
-                    </Link>
-                  ))}
+          <div className="space-y-6">
+            <div className="surface-card p-6">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="max-w-3xl">
+                  <h2 className="text-2xl font-semibold tracking-tight text-slate-900">
+                    {workspace.project.projectKey} / {workspace.project.name}
+                  </h2>
                 </div>
-                <div className="mt-5 grid grid-cols-2 gap-3 text-center">
-                  <div className="rounded-2xl bg-slate-50 p-3">
-                    <p className="text-lg font-semibold text-slate-900">{workspace.dashboard.totalStories}</p>
-                    <p className="text-[11px] text-[color:var(--text-muted)]">Stories</p>
-                  </div>
-                  <div className="rounded-2xl bg-slate-50 p-3">
-                    <p className="text-lg font-semibold text-slate-900">{workspace.dashboard.blockedTasks}</p>
-                    <p className="text-[11px] text-[color:var(--text-muted)]">Blocked</p>
+                <div className="flex flex-wrap gap-3">
+                  <Link className="btn-secondary" href="/ess/projects">
+                    Back to projects
+                  </Link>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid gap-6 xl:grid-cols-[18rem_minmax(0,1fr)]">
+              <aside className="space-y-4 xl:sticky xl:top-6 xl:self-start">
+                <div className="surface-card p-6">
+                  <div className="space-y-2">
+                    {projectTabs.map(([tabMode, label, suffix]) => (
+                      <Link
+                        key={tabMode}
+                        className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-semibold transition ${
+                          activeTabMode === tabMode
+                            ? 'border-[color:var(--brand)] bg-[color:var(--brand-soft)] text-[color:var(--brand-deep)]'
+                            : 'border-[color:var(--border)] bg-white text-[color:var(--text-muted)] hover:bg-slate-50'
+                        }`}
+                        href={`/ess/projects/${workspace.project.id}${suffix}`}
+                      >
+                        <span>{label}</span>
+                        <span aria-hidden="true">&gt;</span>
+                      </Link>
+                    ))}
                   </div>
                 </div>
-              </SectionCard>
-            </aside>
+              </aside>
 
-            <div className="space-y-6">
-            <SectionCard
-              title={`${workspace.project.projectKey} / ${workspace.project.name}`}
-              description={stripHtml(workspace.project.description) || 'Project workspace'}
-            >
-              <div className="grid gap-4 md:grid-cols-4">
-                <StatCard label="Stories" value={workspace.dashboard.totalStories} hint="Total project stories" />
-                <StatCard label="Tasks" value={workspace.dashboard.totalTasks} hint="Total project tasks" />
-                <StatCard label="Blocked" value={workspace.dashboard.blockedTasks} hint="Tasks needing help" tone="warning" />
-                <StatCard label="Points" value={`${workspace.dashboard.completedPoints}/${workspace.dashboard.committedPoints}`} hint="Completed vs committed" tone="success" />
-              </div>
-            </SectionCard>
-
-            {normalizedMode === 'detail' ? (
-              <div className="grid gap-6 lg:grid-cols-3">
-                <SectionCard title="Active sprint" description="Current sprint health and commitment.">
-                  {workspace.activeSprint ? (
-                    <div className="space-y-3 text-sm text-[color:var(--text-muted)]">
-                      <p className="text-base font-semibold text-slate-900">{workspace.activeSprint.name}</p>
-                      <p>{workspace.activeSprint.goal || 'No sprint goal recorded yet.'}</p>
-                      <p>
-                        {workspace.activeSprint.startDate.slice(0, 10)} to {workspace.activeSprint.endDate.slice(0, 10)}
-                      </p>
-                      <p>
-                        {workspace.activeSprint.completedPoints}/{workspace.activeSprint.committedPoints} points completed
-                      </p>
-                    </div>
-                  ) : (
-                    <p className="text-sm text-[color:var(--text-muted)]">
-                      No active sprint yet. Open Sprints to create one.
-                    </p>
-                  )}
-                </SectionCard>
-                <SectionCard title="Attention needed" description="Fast signals for managers and team leads.">
-                  <div className="space-y-3">
-                    <p className="text-3xl font-semibold text-slate-900">{workspace.dashboard.blockedTasks}</p>
-                    <p className="text-sm text-[color:var(--text-muted)]">Blocked tasks need review.</p>
-                    <Link className="btn-secondary w-full" href={`/ess/projects/${workspace.project.id}/board`}>
-                      Open board
-                    </Link>
+              <div className="space-y-6">
+              {normalizedMode === 'detail' ? (
+                <>
+                  <div className="grid gap-4 md:grid-cols-4">
+                    <StatCard label="Stories" value={workspace.dashboard.totalStories} hint="Total project stories" />
+                    <StatCard label="Tasks" value={workspace.dashboard.totalTasks} hint="Total project tasks" />
+                    <StatCard label="Blocked" value={workspace.dashboard.blockedTasks} hint="Tasks needing help" tone="warning" />
+                    <StatCard label="Points" value={`${workspace.dashboard.completedPoints}/${workspace.dashboard.committedPoints}`} hint="Completed vs committed" tone="success" />
                   </div>
-                </SectionCard>
-                <SectionCard title="Team setup" description="Project roles and access summary.">
-                  <div className="space-y-3">
-                    <p className="text-3xl font-semibold text-slate-900">{workspace.members.length}</p>
-                    <p className="text-sm text-[color:var(--text-muted)]">Members assigned to this project.</p>
-                    <Link className="btn-secondary w-full" href={`/ess/projects/${workspace.project.id}/members`}>
-                      Open members
-                    </Link>
+                  <div className="grid gap-6 lg:grid-cols-3">
+                    <SectionCard title="Active sprint" description="Current sprint health and commitment.">
+                      {workspace.activeSprint ? (
+                        <div className="space-y-3 text-sm text-[color:var(--text-muted)]">
+                          <p className="text-base font-semibold text-slate-900">{workspace.activeSprint.name}</p>
+                          <p>{workspace.activeSprint.goal || 'No sprint goal recorded yet.'}</p>
+                          <p>
+                            {workspace.activeSprint.startDate.slice(0, 10)} to {workspace.activeSprint.endDate.slice(0, 10)}
+                          </p>
+                          <p>
+                            {workspace.activeSprint.completedPoints}/{workspace.activeSprint.committedPoints} points completed
+                          </p>
+                        </div>
+                      ) : (
+                        <p className="text-sm text-[color:var(--text-muted)]">
+                          No active sprint yet. Open Sprints to create one.
+                        </p>
+                      )}
+                    </SectionCard>
+                    <SectionCard title="Attention needed" description="Fast signals for managers and team leads.">
+                      <div className="space-y-3">
+                        <p className="text-3xl font-semibold text-slate-900">{workspace.dashboard.blockedTasks}</p>
+                        <p className="text-sm text-[color:var(--text-muted)]">Blocked tasks need review.</p>
+                        <Link className="btn-secondary w-full" href={`/ess/projects/${workspace.project.id}/board`}>
+                          Open board
+                        </Link>
+                      </div>
+                    </SectionCard>
+                    <SectionCard title="Team setup" description="Project roles and access summary.">
+                      <div className="space-y-3">
+                        <p className="text-3xl font-semibold text-slate-900">{workspace.members.length}</p>
+                        <p className="text-sm text-[color:var(--text-muted)]">Members assigned to this project.</p>
+                        <Link className="btn-secondary w-full" href={`/ess/projects/${workspace.project.id}/members`}>
+                          Open members
+                        </Link>
+                      </div>
+                    </SectionCard>
                   </div>
-                </SectionCard>
-              </div>
-            ) : null}
+                </>
+              ) : null}
 
             {normalizedMode === 'settings' && workspace.permissions.canManageSettings ? (
               <SectionCard title="Project settings" description="Update planning defaults and governance-friendly project details.">
@@ -1767,15 +2056,30 @@ export function ScrumProjectsWorkspace({
                   <RichTextEditor
                     label="Description"
                     value={settingsForm.description}
-                    onChange={(description) =>
-                      setSettingsForm((current) => ({ ...current, description }))
-                    }
+                    onChange={(description) => {
+                      setSettingsInlineError(null);
+                      setSettingsForm((current) => ({ ...current, description }));
+                    }}
                     placeholder="Describe the product scope, team mission, and planning notes."
-                    helperText="This description appears in the project workspace and helps team members understand the project."
+                    helperText="Saved with the project for internal context."
+                    errorText={settingsInlineError}
+                    characterCount={settingsDescriptionCount}
+                    maxCharacters={2000}
                   />
                   <div className="grid gap-4 lg:grid-cols-3">
-                    <label className="space-y-2 text-sm font-medium">
-                      <FormLabel>Sprint duration</FormLabel>
+                    <div className="space-y-2 text-sm font-medium">
+                      <div className="flex items-center gap-2">
+                        <FormLabel>Sprint duration</FormLabel>
+                        <button
+                          type="button"
+                          title="Sprint duration"
+                          aria-label="Open Sprint duration help"
+                          onClick={() => setActiveProjectSettingHelp('sprint_duration')}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-sm font-semibold text-[color:var(--brand-deep)] transition hover:border-[color:var(--brand)] hover:bg-[color:var(--brand-soft)] focus:outline-none focus:ring-2 focus:ring-[color:var(--brand)] focus:ring-offset-2"
+                        >
+                          ?
+                        </button>
+                      </div>
                       <select
                         className="input-field"
                         value={settingsForm.sprintDurationWeeks}
@@ -1792,9 +2096,20 @@ export function ScrumProjectsWorkspace({
                           </option>
                         ))}
                       </select>
-                    </label>
-                    <label className="space-y-2 text-sm font-medium">
-                      <FormLabel>Story point scale</FormLabel>
+                    </div>
+                    <div className="space-y-2 text-sm font-medium">
+                      <div className="flex items-center gap-2">
+                        <FormLabel>Story point scale</FormLabel>
+                        <button
+                          type="button"
+                          title="Story point scale"
+                          aria-label="Open Story point scale help"
+                          onClick={() => setActiveProjectSettingHelp('story_point_scale')}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-sm font-semibold text-[color:var(--brand-deep)] transition hover:border-[color:var(--brand)] hover:bg-[color:var(--brand-soft)] focus:outline-none focus:ring-2 focus:ring-[color:var(--brand)] focus:ring-offset-2"
+                        >
+                          ?
+                        </button>
+                      </div>
                       <select
                         className="input-field"
                         value={settingsForm.storyPointScale}
@@ -1808,9 +2123,20 @@ export function ScrumProjectsWorkspace({
                         <option value="fibonacci">Fibonacci</option>
                         <option value="linear">Linear</option>
                       </select>
-                    </label>
-                    <label className="space-y-2 text-sm font-medium">
-                      <FormLabel>Hours per day</FormLabel>
+                    </div>
+                    <div className="space-y-2 text-sm font-medium">
+                      <div className="flex items-center gap-2">
+                        <FormLabel>Hours per day</FormLabel>
+                        <button
+                          type="button"
+                          title="Hours per day"
+                          aria-label="Open Hours per day help"
+                          onClick={() => setActiveProjectSettingHelp('hours_per_day')}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-sm font-semibold text-[color:var(--brand-deep)] transition hover:border-[color:var(--brand)] hover:bg-[color:var(--brand-soft)] focus:outline-none focus:ring-2 focus:ring-[color:var(--brand)] focus:ring-offset-2"
+                        >
+                          ?
+                        </button>
+                      </div>
                       <input
                         className="input-field"
                         type="number"
@@ -1824,12 +2150,24 @@ export function ScrumProjectsWorkspace({
                           }))
                         }
                       />
-                    </label>
+                    </div>
                   </div>
                   <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-                    <label className="space-y-2 text-sm font-medium">
-                      <FormLabel>Definition of done</FormLabel>
+                    <div className="space-y-2 text-sm font-medium">
+                      <div className="flex items-center gap-2">
+                        <FormLabel>Definition of done</FormLabel>
+                        <button
+                          type="button"
+                          title="Definition of done"
+                          aria-label="Open Definition of done help"
+                          onClick={() => setShowDefinitionOfDoneHelp(true)}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-sm font-semibold text-[color:var(--brand-deep)] transition hover:border-[color:var(--brand)] hover:bg-[color:var(--brand-soft)] focus:outline-none focus:ring-2 focus:ring-[color:var(--brand)] focus:ring-offset-2"
+                        >
+                          ?
+                        </button>
+                      </div>
                       <textarea
+                        aria-label="Definition of done"
                         className="input-field min-h-40"
                         value={settingsForm.definitionOfDone}
                         onChange={(event) =>
@@ -1840,7 +2178,7 @@ export function ScrumProjectsWorkspace({
                         }
                         placeholder="One item per line"
                       />
-                    </label>
+                    </div>
                     <div className="space-y-2 text-sm font-medium">
                       <FormLabel>Working days</FormLabel>
                       <div className="grid gap-3 rounded-[1.35rem] border bg-white p-4 sm:grid-cols-2" style={{ borderColor: 'var(--border-strong)' }}>
@@ -1907,27 +2245,62 @@ export function ScrumProjectsWorkspace({
 
             {normalizedMode === 'members' && workspace.permissions.canManageMembers ? (
               <SectionCard title="Team and roles" description="Add employees, adjust Scrum roles, and remove access when needed.">
-                <div className="grid gap-4 md:grid-cols-[1fr_12rem_auto]">
-                  <select
-                    className="input-field"
-                    value={memberForm.employeeId}
-                    onChange={(event) =>
-                      setMemberForm((current) => ({ ...current, employeeId: event.target.value }))
-                    }
-                  >
-                    <option value="">Choose employee</option>
-                    {employees.map((employee) => (
-                      <option key={employee.id} value={employee.id}>
-                        {employee.displayName} / {employee.email}
-                      </option>
-                    ))}
-                  </select>
+                <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_12rem_auto]">
+                  <div className="relative" ref={memberEmployeePickerRef}>
+                    <button
+                      type="button"
+                      aria-haspopup="listbox"
+                      aria-expanded={isMemberEmployeePickerOpen}
+                      onClick={() => setIsMemberEmployeePickerOpen((current) => !current)}
+                      className="input-field flex w-full items-center justify-between text-left"
+                    >
+                      <span className="truncate">{selectedMemberEmployeeLabel}</span>
+                      <span aria-hidden="true" className="ml-3 shrink-0 text-xs text-[color:var(--text-muted)]">
+                        {isMemberEmployeePickerOpen ? '▲' : '▼'}
+                      </span>
+                    </button>
+                    {isMemberEmployeePickerOpen ? (
+                      <div className="absolute z-40 mt-2 w-full rounded-[1.1rem] border bg-white p-3 shadow-[0_16px_40px_rgba(15,23,42,0.12)]" style={{ borderColor: 'var(--border)' }}>
+                        <input
+                          autoFocus
+                          className="input-field"
+                          value={memberSearchQuery}
+                          onChange={(event) => setMemberSearchQuery(event.target.value)}
+                          placeholder="Search employee by name or email"
+                          aria-label="Search employee in dropdown"
+                        />
+                        <div className="mt-2 max-h-64 overflow-y-auto rounded-xl border" style={{ borderColor: 'var(--border)' }}>
+                          {filteredEmployees.length ? (
+                            filteredEmployees.map((employee) => (
+                              <button
+                                key={employee.id}
+                                type="button"
+                                onClick={() => {
+                                  setMemberForm((current) => ({ ...current, employeeId: employee.id }));
+                                  setMemberFormMessage(null);
+                                  setIsMemberEmployeePickerOpen(false);
+                                }}
+                                className={`block w-full px-3 py-2 text-left text-sm hover:bg-slate-50 ${
+                                  memberForm.employeeId === employee.id ? 'bg-[color:var(--brand-soft)] text-[color:var(--brand-deep)]' : 'text-slate-700'
+                                }`}
+                              >
+                                {employee.displayName} / {employee.email}
+                              </button>
+                            ))
+                          ) : (
+                            <p className="px-3 py-3 text-sm text-[color:var(--text-muted)]">No employees found.</p>
+                          )}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
                   <select
                     className="input-field"
                     value={memberForm.role}
-                    onChange={(event) =>
-                      setMemberForm((current) => ({ ...current, role: event.target.value }))
-                    }
+                    onChange={(event) => {
+                      setMemberFormMessage(null);
+                      setMemberForm((current) => ({ ...current, role: event.target.value }));
+                    }}
                   >
                     {roleOptions.map((role) => (
                       <option key={role} value={role}>
@@ -1939,6 +2312,11 @@ export function ScrumProjectsWorkspace({
                     Add member
                   </button>
                 </div>
+                {memberFormMessage ? (
+                  <div className={memberFormMessageTone === 'success' ? 'status-pill-success mt-3' : 'status-pill-warning mt-3'}>
+                    {memberFormMessage}
+                  </div>
+                ) : null}
                 <div className="mt-5 grid gap-3 md:grid-cols-2">
                   {workspace.members.map((member) => (
                     <div key={member.id} className="surface-panel p-4">
@@ -2036,228 +2414,10 @@ export function ScrumProjectsWorkspace({
 
             {normalizedMode === 'backlog' && workspace.permissions.canManageBacklog ? (
               <SectionCard
-                title={editingStoryId ? 'Edit story' : 'Backlog'}
-                description={
-                  editingStoryId
-                    ? 'Update story details, priority, points, and acceptance criteria.'
-                    : 'Create stories with enough context for the team to estimate, plan, and move into sprint.'
-                }
+                title="Backlog"
+                description="Create stories and epics only when needed, while keeping backlog review compact."
               >
-                <div className="space-y-6">
-                  <div className="space-y-5 rounded-[1.5rem] border bg-white p-5" style={{ borderColor: 'var(--border)' }}>
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <p className="section-label">{editingEpicId ? 'Edit epic' : 'Epic planning'}</p>
-                        <p className="mt-2 text-sm text-[color:var(--text-muted)]">
-                          Group related stories under an epic before sprint planning.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_11rem_11rem]">
-                      <input
-                        className="input-field"
-                        value={epicForm.name}
-                        onChange={(event) =>
-                          setEpicForm((current) => ({ ...current, name: event.target.value }))
-                        }
-                        placeholder="Epic name"
-                      />
-                      <input
-                        className="input-field"
-                        value={epicForm.description}
-                        onChange={(event) =>
-                          setEpicForm((current) => ({ ...current, description: event.target.value }))
-                        }
-                        placeholder="Epic description"
-                      />
-                      <input
-                        className="input-field"
-                        type="date"
-                        value={epicForm.startDate}
-                        onChange={(event) =>
-                          setEpicForm((current) => ({ ...current, startDate: event.target.value }))
-                        }
-                      />
-                      <input
-                        className="input-field"
-                        type="date"
-                        value={epicForm.targetDate}
-                        onChange={(event) =>
-                          setEpicForm((current) => ({ ...current, targetDate: event.target.value }))
-                        }
-                      />
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex flex-wrap gap-2">
-                        {workspace.epics.map((epic) => (
-                          <button
-                            key={epic.id}
-                            className="btn-secondary"
-                            type="button"
-                            onClick={() => editEpic(epic)}
-                          >
-                            {epic.name}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="flex flex-wrap gap-3">
-                        {editingEpicId ? (
-                          <button className="btn-secondary" type="button" onClick={cancelEpicEdit}>
-                            Cancel epic edit
-                          </button>
-                        ) : null}
-                        <button className="btn-primary" type="button" disabled={pending} onClick={submitEpic}>
-                          {pending ? 'Saving...' : editingEpicId ? 'Update epic' : 'Add epic'}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-5 rounded-[1.5rem] border bg-slate-50/70 p-5" style={{ borderColor: 'var(--border)' }}>
-                    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_12rem_11rem_8rem]">
-                      <label className="space-y-2 text-sm font-medium">
-                        <FormLabel>Epic</FormLabel>
-                        <select
-                          className="input-field"
-                          value={storyForm.epicId}
-                          onChange={(event) =>
-                            setStoryForm((current) => ({ ...current, epicId: event.target.value }))
-                          }
-                        >
-                          <option value="">No epic</option>
-                          {workspace.epics.map((epic) => (
-                            <option key={epic.id} value={epic.id}>
-                              {epic.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="space-y-2 text-sm font-medium">
-                        <FormLabel>Story type</FormLabel>
-                        <select
-                          className="input-field"
-                          value={storyForm.storyType}
-                          onChange={(event) =>
-                            setStoryForm((current) => ({ ...current, storyType: event.target.value }))
-                          }
-                        >
-                          {storyTypeOptions.map((storyType) => (
-                            <option key={storyType} value={storyType}>
-                              {labelize(storyType)}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="space-y-2 text-sm font-medium">
-                        <FormLabel>Assignee</FormLabel>
-                        <select
-                          className="input-field"
-                          value={storyForm.assignedProjectMemberId}
-                          onChange={(event) =>
-                            setStoryForm((current) => ({
-                              ...current,
-                              assignedProjectMemberId: event.target.value
-                            }))
-                          }
-                        >
-                          <option value="">Unassigned</option>
-                          {workspace.members.map((member) => (
-                            <option key={member.id} value={member.id}>
-                              {member.employee.displayName}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="space-y-2 text-sm font-medium">
-                        <FormLabel>Points</FormLabel>
-                        <input
-                          className="input-field"
-                          value={storyForm.storyPoints}
-                          onChange={(event) =>
-                            setStoryForm((current) => ({ ...current, storyPoints: event.target.value }))
-                          }
-                          placeholder="3"
-                        />
-                      </label>
-                    </div>
-                    <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_11rem]">
-                      <label className="space-y-2 text-sm font-medium">
-                        <FormLabel required>Story title</FormLabel>
-                        <input
-                          className="input-field"
-                          value={storyForm.title}
-                          onChange={(event) =>
-                            setStoryForm((current) => ({ ...current, title: event.target.value }))
-                          }
-                          placeholder="As an employee, I can apply for leave from mobile"
-                        />
-                      </label>
-                      <label className="space-y-2 text-sm font-medium">
-                        <FormLabel>Priority</FormLabel>
-                        <select
-                          className="input-field"
-                          value={storyForm.priority}
-                          onChange={(event) =>
-                            setStoryForm((current) => ({ ...current, priority: event.target.value }))
-                          }
-                        >
-                          {priorityOptions.map((priority) => (
-                            <option key={priority} value={priority}>
-                              {labelize(priority)}
-                            </option>
-                            ))}
-                          </select>
-                        </label>
-                      <label className="space-y-2 text-sm font-medium">
-                        <FormLabel>Labels</FormLabel>
-                        <input
-                          className="input-field"
-                          value={storyForm.labels}
-                          onChange={(event) =>
-                            setStoryForm((current) => ({ ...current, labels: event.target.value }))
-                          }
-                          placeholder="mobile, leave, approval"
-                        />
-                      </label>
-                    </div>
-                    <RichTextEditor
-                      label="Acceptance criteria / story details"
-                      value={storyForm.acceptanceCriteria}
-                      onChange={(acceptanceCriteria) =>
-                        setStoryForm((current) => ({ ...current, acceptanceCriteria }))
-                      }
-                      placeholder="Example: Employee can select leave type, dates are validated, manager receives request, and balance is shown before submit."
-                      helperText="Use bullets or numbered points. The first 10 clear lines become acceptance criteria for sprint readiness."
-                      minHeightClassName="min-h-[12rem]"
-                    />
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-5" style={{ borderColor: 'var(--border)' }}>
-                      <p className="text-sm leading-6 text-[color:var(--text-muted)]">
-                        {editingStoryId
-                          ? 'Save changes when the story is updated.'
-                          : 'Add points and criteria when this story is ready for sprint planning.'}
-                      </p>
-                      <div className="flex flex-wrap gap-3">
-                        {editingStoryId ? (
-                          <button
-                            className="btn-secondary min-w-32"
-                            type="button"
-                            onClick={cancelStoryEdit}
-                          >
-                            Cancel
-                          </button>
-                        ) : null}
-                        <button
-                          className="btn-primary min-w-40"
-                          type="button"
-                          disabled={pending}
-                          onClick={submitStory}
-                        >
-                          {pending ? 'Saving...' : editingStoryId ? 'Update story' : 'Add story'}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                <></>
               </SectionCard>
             ) : null}
 
@@ -2269,85 +2429,252 @@ export function ScrumProjectsWorkspace({
               </SectionCard>
             ) : null}
 
-            {normalizedMode === 'sprints' && workspace.permissions.canManageSprints ? (
-              <SectionCard title="Sprint planning" description="Plan sprints and commit ready backlog items.">
-                <div className="space-y-5 rounded-[1.5rem] border bg-slate-50/70 p-5" style={{ borderColor: 'var(--border)' }}>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="section-label">{editingSprintId ? 'Edit sprint' : 'Create sprint'}</p>
-                      <p className="mt-2 text-sm text-[color:var(--text-muted)]">
-                        Capture the sprint goal, dates, and then commit ready backlog work.
-                      </p>
-                    </div>
-                    {editingSprintId ? (
-                      <button className="btn-secondary" type="button" onClick={cancelSprintEdit}>
-                        Cancel edit
-                      </button>
-                    ) : null}
-                  </div>
-                  <div className="grid gap-4 lg:grid-cols-2">
-                    <label className="space-y-2 text-sm font-medium">
-                      <FormLabel required>Start date</FormLabel>
-                      <input
-                        className="input-field"
-                        type="date"
-                        value={sprintForm.startDate}
-                        onChange={(event) =>
-                          setSprintForm((current) => ({ ...current, startDate: event.target.value }))
-                        }
-                      />
-                    </label>
-                    <label className="space-y-2 text-sm font-medium">
-                      <FormLabel required>End date</FormLabel>
-                      <input
-                        className="input-field"
-                        type="date"
-                        value={sprintForm.endDate}
-                        onChange={(event) =>
-                          setSprintForm((current) => ({ ...current, endDate: event.target.value }))
-                        }
-                      />
-                    </label>
-                  </div>
-                  <RichTextEditor
-                    label="Sprint goal / planning notes"
-                    value={sprintForm.goal}
-                    onChange={(goal) =>
-                      setSprintForm((current) => ({ ...current, goal }))
+            {normalizedMode === 'backlog' &&
+            workspace.permissions.canManageBacklog &&
+            (isStoryComposerOpen || isEpicComposerOpen) ? (
+              <>
+                <button
+                  type="button"
+                  aria-label="Close backlog drawer"
+                  className="app-drawer-backdrop"
+                  onClick={() => {
+                    if (isStoryComposerOpen) {
+                      cancelStoryEdit();
+                    } else {
+                      cancelEpicEdit();
                     }
-                    placeholder="Example: Complete leave request workflow, manager approval, notifications, and acceptance testing."
-                    helperText="Use this to capture the sprint goal, scope notes, risks, or planning decisions."
-                    minHeightClassName="min-h-[10rem]"
-                  />
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-5" style={{ borderColor: 'var(--border)' }}>
-                    <p className="text-sm leading-6 text-[color:var(--text-muted)]">
-                      {editingSprintId
-                        ? 'Update the sprint dates or goal here.'
-                        : 'Create the sprint first, then move ready stories into it from the list below.'}
-                    </p>
-                    <div className="flex flex-wrap gap-3">
-                      {editingSprintId ? (
-                        <button
-                          className="btn-primary min-w-40"
-                          type="button"
-                          disabled={pending}
-                          onClick={saveSprintEdit}
-                        >
-                          {pending ? 'Saving...' : 'Save sprint'}
-                        </button>
-                      ) : (
-                        <button
-                          className="btn-primary min-w-40"
-                          type="button"
-                          disabled={pending}
-                          onClick={submitSprint}
-                        >
-                          {pending ? 'Saving...' : 'Create sprint'}
-                        </button>
-                      )}
+                  }}
+                />
+                <aside className="app-drawer-panel">
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                        {isStoryComposerOpen
+                          ? storyComposerMode === 'estimate'
+                            ? 'Update story points'
+                            : editingStoryId
+                              ? 'Edit story'
+                              : 'Add story'
+                          : editingEpicId
+                            ? 'Edit epic'
+                            : 'Add epic'}
+                      </h2>
                     </div>
+                    <button
+                      type="button"
+                      className="btn-secondary !px-4 !py-2"
+                      onClick={() => {
+                        if (isStoryComposerOpen) {
+                          cancelStoryEdit();
+                        } else {
+                          cancelEpicEdit();
+                        }
+                      }}
+                    >
+                      Close
+                    </button>
                   </div>
-                </div>
+
+                  {isEpicComposerOpen ? (
+                    <div className="mt-8 space-y-5">
+                      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_11rem_11rem]">
+                        <input
+                          className="input-field"
+                          value={epicForm.name}
+                          onChange={(event) =>
+                            setEpicForm((current) => ({ ...current, name: event.target.value }))
+                          }
+                          placeholder="Epic name"
+                        />
+                        <input
+                          className="input-field"
+                          value={epicForm.description}
+                          onChange={(event) =>
+                            setEpicForm((current) => ({ ...current, description: event.target.value }))
+                          }
+                          placeholder="Epic description"
+                        />
+                        <input
+                          className="input-field"
+                          type="date"
+                          value={epicForm.startDate}
+                          onChange={(event) =>
+                            setEpicForm((current) => ({ ...current, startDate: event.target.value }))
+                          }
+                        />
+                        <input
+                          className="input-field"
+                          type="date"
+                          value={epicForm.targetDate}
+                          onChange={(event) =>
+                            setEpicForm((current) => ({ ...current, targetDate: event.target.value }))
+                          }
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center justify-end gap-3">
+                        <button className="btn-primary" type="button" disabled={pending} onClick={submitEpic}>
+                          {pending ? 'Saving...' : editingEpicId ? 'Update epic' : 'Add epic'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {isStoryComposerOpen ? (
+                    <div className="mt-8 space-y-5">
+                      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_12rem_11rem_8rem]">
+                        <label className="space-y-2 text-sm font-medium">
+                          <FormLabel>Epic</FormLabel>
+                          <select
+                            className="input-field"
+                            value={storyForm.epicId}
+                            onChange={(event) =>
+                              setStoryForm((current) => ({ ...current, epicId: event.target.value }))
+                            }
+                          >
+                            <option value="">No epic</option>
+                            {workspace.epics.map((epic) => (
+                              <option key={epic.id} value={epic.id}>
+                                {epic.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="space-y-2 text-sm font-medium">
+                          <FormLabel>Story type</FormLabel>
+                          <select
+                            className="input-field"
+                            value={storyForm.storyType}
+                            onChange={(event) =>
+                              setStoryForm((current) => ({ ...current, storyType: event.target.value }))
+                            }
+                          >
+                            {storyTypeOptions.map((storyType) => (
+                              <option key={storyType} value={storyType}>
+                                {labelize(storyType)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="space-y-2 text-sm font-medium">
+                          <FormLabel>Assignee</FormLabel>
+                          <select
+                            className="input-field"
+                            value={storyForm.assignedProjectMemberId}
+                            onChange={(event) =>
+                              setStoryForm((current) => ({
+                                ...current,
+                                assignedProjectMemberId: event.target.value
+                              }))
+                            }
+                          >
+                            <option value="">Unassigned</option>
+                            {workspace.members.map((member) => (
+                              <option key={member.id} value={member.id}>
+                                {member.employee.displayName}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="space-y-2 text-sm font-medium">
+                          <FormLabel>Points</FormLabel>
+                          <input
+                            className="input-field"
+                            value={storyForm.storyPoints}
+                            onChange={(event) =>
+                              setStoryForm((current) => ({ ...current, storyPoints: event.target.value }))
+                            }
+                            placeholder="3"
+                          />
+                        </label>
+                      </div>
+                      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_11rem]">
+                        <label className="space-y-2 text-sm font-medium">
+                          <FormLabel required>Story title</FormLabel>
+                          <input
+                            className="input-field"
+                            value={storyForm.title}
+                            onChange={(event) =>
+                              setStoryForm((current) => ({ ...current, title: event.target.value }))
+                            }
+                            placeholder="As an employee, I can apply for leave from mobile"
+                          />
+                        </label>
+                        <label className="space-y-2 text-sm font-medium">
+                          <FormLabel>Priority</FormLabel>
+                          <select
+                            className="input-field"
+                            value={storyForm.priority}
+                            onChange={(event) =>
+                              setStoryForm((current) => ({ ...current, priority: event.target.value }))
+                            }
+                          >
+                            {priorityOptions.map((priority) => (
+                              <option key={priority} value={priority}>
+                                {labelize(priority)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="space-y-2 text-sm font-medium">
+                          <FormLabel>Labels</FormLabel>
+                          <input
+                            className="input-field"
+                            value={storyForm.labels}
+                            onChange={(event) =>
+                              setStoryForm((current) => ({ ...current, labels: event.target.value }))
+                            }
+                            placeholder="mobile, leave, approval"
+                          />
+                        </label>
+                      </div>
+                      <RichTextEditor
+                        label="Acceptance criteria / story details"
+                        value={storyForm.acceptanceCriteria}
+                        onChange={(acceptanceCriteria) => {
+                          setStoryInlineError(null);
+                          setStoryForm((current) => ({ ...current, acceptanceCriteria }));
+                        }}
+                        placeholder="Example: Employee can select leave type, dates are validated, manager receives request, and balance is shown before submit."
+                        helperText="Use bullets or numbered points. The first 10 clear lines become acceptance criteria for sprint readiness."
+                        minHeightClassName="min-h-[12rem]"
+                        errorText={storyInlineError}
+                        characterCount={storyDescriptionCount}
+                        maxCharacters={5000}
+                      />
+                      <div className="flex justify-end">
+                        <button className="btn-primary min-w-40" type="button" disabled={pending} onClick={submitStory}>
+                          {pending
+                            ? 'Saving...'
+                            : storyComposerMode === 'estimate'
+                              ? 'Update story points'
+                              : editingStoryId
+                                ? 'Update story'
+                                : 'Add story'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </aside>
+              </>
+            ) : null}
+
+            {normalizedMode === 'sprints' && workspace.permissions.canManageSprints ? (
+              <SectionCard
+                title="Sprint planning"
+                description="Plan sprints and commit ready backlog items."
+                actions={
+                  <button
+                    className="btn-primary"
+                    type="button"
+                    onClick={() => {
+                      setEditingSprintId('__new__');
+                      setSprintForm({ goal: '', startDate: '', endDate: '' });
+                    }}
+                  >
+                    Add sprint
+                  </button>
+                }
+              >
                 {planningSprint ? (
                   <div className="mt-5 rounded-[1.5rem] border bg-white p-5" style={{ borderColor: 'var(--border)' }}>
                     <div className="flex flex-wrap items-start justify-between gap-4">
@@ -2371,7 +2698,7 @@ export function ScrumProjectsWorkspace({
                             <button className="btn-secondary" type="button" onClick={() => startEditSprint(planningSprint)}>
                               Edit sprint
                             </button>
-                            <button className="btn-secondary" type="button" onClick={startSprint}>
+                            <button className="btn-secondary" type="button" onClick={() => startSprint()}>
                               Start sprint
                             </button>
                           </>
@@ -2381,7 +2708,7 @@ export function ScrumProjectsWorkspace({
                             <button className="btn-secondary" type="button" onClick={() => startEditSprint(planningSprint)}>
                               Edit sprint
                             </button>
-                            <button className="btn-secondary" type="button" onClick={completeSprint}>
+                            <button className="btn-secondary" type="button" onClick={() => completeSprint()}>
                               Complete sprint
                             </button>
                           </>
@@ -2432,7 +2759,7 @@ export function ScrumProjectsWorkspace({
                             </select>
                           ) : null}
                         </div>
-                        <button className="btn-primary self-start" type="button" onClick={completeSprint}>
+                        <button className="btn-primary self-start" type="button" onClick={() => completeSprint()}>
                           Complete sprint
                         </button>
                       </div>
@@ -2477,20 +2804,84 @@ export function ScrumProjectsWorkspace({
                 ) : null}
                 {workspace.sprints.length ? (
                   <div className="mt-5 space-y-3">
-                    <p className="section-label">Sprint list</p>
-                    {workspace.sprints.map((sprint) => (
+                    <p className="section-label">Sprint board view</p>
+                    {sprintStoriesBySprint.map(({ sprint, stories, toDoCount, inProgressCount, doneCount }) => (
                       <div
                         key={sprint.id}
-                        className="surface-panel flex flex-wrap items-center justify-between gap-3 p-4"
+                        className="surface-panel space-y-3 p-4"
                       >
-                        <div>
-                          <p className="font-semibold text-slate-900">
-                            {sprint.name} / {labelize(sprint.status)}
-                          </p>
-                          <p className="text-sm text-[color:var(--text-muted)]">
-                            {sprint.startDate.slice(0, 10)} to {sprint.endDate.slice(0, 10)} / {stripHtml(sprint.goal) || 'No goal'}
-                          </p>
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <p className="font-semibold text-slate-900">
+                              {sprint.name} ({stories.length} work items)
+                            </p>
+                            <p className="text-sm text-[color:var(--text-muted)]">
+                              Start: {sprint.startDate.slice(0, 10)} / End: {sprint.endDate.slice(0, 10)} / {labelize(sprint.status)}
+                            </p>
+                            <p className="text-sm text-[color:var(--text-muted)]">
+                              {stripHtml(sprint.goal) || 'No goal'}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="status-pill-neutral !rounded-md !px-2 !py-1 !tracking-[0.08em]">To do {toDoCount}</span>
+                            <span className="status-pill-brand !rounded-md !px-2 !py-1 !tracking-[0.08em]">In progress {inProgressCount}</span>
+                            <span className="status-pill-success !rounded-md !px-2 !py-1 !tracking-[0.08em]">Done {doneCount}</span>
+                            {workspace.permissions.canManageSprints && sprint.status === 'planned' ? (
+                              <button className="btn-secondary" type="button" onClick={() => startSprint(sprint.id)}>
+                                Start sprint
+                              </button>
+                            ) : null}
+                            {workspace.permissions.canManageSprints && sprint.status === 'active' ? (
+                              <button className="btn-secondary" type="button" onClick={() => completeSprint(sprint.id)}>
+                                Complete sprint
+                              </button>
+                            ) : null}
+                          </div>
                         </div>
+
+                        {stories.length ? (
+                          <div className="overflow-hidden rounded-2xl border" style={{ borderColor: 'var(--border)' }}>
+                            {stories.map((story) => (
+                              <div
+                                key={story.id}
+                                className="grid items-center gap-3 border-b p-3 last:border-b-0 lg:grid-cols-[minmax(0,1fr)_10rem_auto]"
+                                style={{ borderColor: 'var(--border)' }}
+                              >
+                                <div>
+                                  <p className="font-medium text-slate-900">
+                                    {story.storyKey} / {story.title}
+                                  </p>
+                                  <p className="text-xs text-[color:var(--text-muted)]">
+                                    {labelize(story.storyType)} / {labelize(story.status)} / {story.storyPoints ?? 'Unestimated'} points
+                                  </p>
+                                </div>
+                                <div>
+                                  <span className={priorityPillClassName(story.priority)}>{labelize(story.priority)}</span>
+                                </div>
+                                <div className="flex flex-wrap justify-start gap-2 lg:justify-end">
+                                  {workspace.permissions.canManageBacklog ? (
+                                    <button className="btn-secondary" type="button" onClick={() => editStory(story)}>
+                                      Edit
+                                    </button>
+                                  ) : null}
+                                  {workspace.permissions.canManageBacklog ? (
+                                    <button className="btn-secondary" type="button" onClick={() => estimateStory(story)}>
+                                      Estimate
+                                    </button>
+                                  ) : null}
+                                  {workspace.permissions.canManageBacklog && story.sprintId ? (
+                                    <button className="btn-secondary" type="button" onClick={() => removeStoryFromSprintAction(story.id)}>
+                                      Remove
+                                    </button>
+                                  ) : null}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-sm text-[color:var(--text-muted)]">No stories in this sprint yet.</p>
+                        )}
+
                         <div className="text-right text-sm text-[color:var(--text-muted)]">
                           <p>{sprint.completedPoints}/{sprint.committedPoints} points</p>
                           <p>{Math.round(sprint.capacityHours)} capacity hours</p>
@@ -2509,6 +2900,82 @@ export function ScrumProjectsWorkspace({
                   </p>
                 )}
               </SectionCard>
+            ) : null}
+
+            {normalizedMode === 'sprints' &&
+            workspace.permissions.canManageSprints &&
+            editingSprintId ? (
+              <>
+                <button
+                  type="button"
+                  aria-label="Close sprint drawer"
+                  className="app-drawer-backdrop"
+                  onClick={cancelSprintEdit}
+                />
+                <aside className="app-drawer-panel">
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                        {editingSprintId === '__new__' ? 'Add sprint' : 'Edit sprint'}
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-secondary !px-4 !py-2"
+                      onClick={cancelSprintEdit}
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  <div className="mt-8 space-y-5">
+                    <div className="grid gap-4 lg:grid-cols-2">
+                      <label className="space-y-2 text-sm font-medium">
+                        <FormLabel required>Start date</FormLabel>
+                        <input
+                          className="input-field"
+                          type="date"
+                          value={sprintForm.startDate}
+                          onChange={(event) =>
+                            setSprintForm((current) => ({ ...current, startDate: event.target.value }))
+                          }
+                        />
+                      </label>
+                      <label className="space-y-2 text-sm font-medium">
+                        <FormLabel required>End date</FormLabel>
+                        <input
+                          className="input-field"
+                          type="date"
+                          value={sprintForm.endDate}
+                          onChange={(event) =>
+                            setSprintForm((current) => ({ ...current, endDate: event.target.value }))
+                          }
+                        />
+                      </label>
+                    </div>
+                    <RichTextEditor
+                      label="Sprint goal / planning notes"
+                      value={sprintForm.goal}
+                      onChange={(goal) =>
+                        setSprintForm((current) => ({ ...current, goal }))
+                      }
+                      placeholder="Example: Complete leave request workflow, manager approval, notifications, and acceptance testing."
+                      helperText="Use this to capture the sprint goal, scope notes, risks, or planning decisions."
+                      minHeightClassName="min-h-[10rem]"
+                    />
+                    <div className="flex flex-wrap items-center justify-end gap-3">
+                      <button
+                        className="btn-primary min-w-40"
+                        type="button"
+                        disabled={pending}
+                        onClick={editingSprintId === '__new__' ? submitSprint : saveSprintEdit}
+                      >
+                        {pending ? 'Saving...' : editingSprintId === '__new__' ? 'Create sprint' : 'Save sprint'}
+                      </button>
+                    </div>
+                  </div>
+                </aside>
+              </>
             ) : null}
 
             {normalizedMode === 'sprints' && !workspace.permissions.canManageSprints ? (
@@ -2536,10 +3003,84 @@ export function ScrumProjectsWorkspace({
               </SectionCard>
             ) : null}
 
+            {normalizedMode === 'backlog' ? (
+            <SectionCard
+              title="Epics"
+              actions={
+                workspace.permissions.canManageBacklog ? (
+                  <button
+                    className="btn-primary"
+                    type="button"
+                    onClick={() => {
+                      setIsEpicComposerOpen(true);
+                      setEditingEpicId(null);
+                      setEpicForm({
+                        name: '',
+                        description: '',
+                        startDate: '',
+                        targetDate: ''
+                      });
+                    }}
+                  >
+                    Add epic
+                  </button>
+                ) : null
+              }
+            >
+              <div className="space-y-3">
+                {workspace.epics.length ? (
+                  workspace.epics.map((epic) => (
+                    <div key={epic.id} className="surface-panel flex flex-wrap items-center justify-between gap-3 p-4">
+                      <div>
+                        <p className="font-semibold text-slate-900">{epic.name}</p>
+                        <p className="text-sm text-[color:var(--text-muted)]">
+                          {(epic.startDate ? epic.startDate.slice(0, 10) : 'No start date')} / {(epic.targetDate ? epic.targetDate.slice(0, 10) : 'No target date')}
+                        </p>
+                        <p className="text-xs text-[color:var(--text-muted)]">{epic.description || 'No description'}</p>
+                      </div>
+                      {workspace.permissions.canManageBacklog ? (
+                        <button className="btn-secondary" type="button" onClick={() => editEpic(epic)}>
+                          Edit
+                        </button>
+                      ) : null}
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-sm text-[color:var(--text-muted)]">No epics added yet.</p>
+                )}
+              </div>
+            </SectionCard>
+            ) : null}
+
             {normalizedMode === 'backlog' || normalizedMode === 'sprints' ? (
             <SectionCard
               title={normalizedMode === 'sprints' ? 'Sprint stories' : 'Stories'}
               description={normalizedMode === 'sprints' ? 'Stories committed to the active sprint.' : 'Backlog and sprint stories.'}
+              actions={
+                normalizedMode === 'backlog' && workspace.permissions.canManageBacklog ? (
+                  <button
+                    className="btn-primary"
+                    type="button"
+                    onClick={() => {
+                      setIsStoryComposerOpen(true);
+                      setStoryComposerMode('create');
+                      setEditingStoryId(null);
+                      setStoryForm({
+                        epicId: '',
+                        title: '',
+                        storyType: 'user_story',
+                        priority: 'medium',
+                        storyPoints: '',
+                        labels: '',
+                        assignedProjectMemberId: '',
+                        acceptanceCriteria: ''
+                      });
+                    }}
+                  >
+                    Add story
+                  </button>
+                ) : null
+              }
             >
               {normalizedMode === 'backlog' ? (
                 <div className="mb-4">
@@ -2558,9 +3099,14 @@ export function ScrumProjectsWorkspace({
                 ).map((story) => (
                   <div key={story.id} className="surface-panel flex flex-wrap items-center justify-between gap-3 p-4">
                     <div>
-                      <p className="font-semibold text-slate-900">
-                        {story.storyKey} / {story.title}
-                      </p>
+                      <div className="mb-1 flex flex-wrap items-center gap-2">
+                        <p className="font-semibold text-slate-900">
+                          {story.storyKey} / {story.title}
+                        </p>
+                        <span className={priorityPillClassName(story.priority)}>
+                          {labelize(story.priority)}
+                        </span>
+                      </div>
                       <p className="text-sm text-[color:var(--text-muted)]">
                         {labelize(story.storyType)} / {labelize(story.status)} / {story.storyPoints ?? 'Unestimated'} points / {story.taskCount} tasks
                       </p>
@@ -3159,6 +3705,7 @@ export function ScrumProjectsWorkspace({
             ) : null}
             </div>
           </div>
+        </div>
         ) : (
           <SectionCard title="Choose a project" description="Select a project to open its backlog, sprint board, and reports.">
             <p className="text-sm text-[color:var(--text-muted)]">
@@ -3166,6 +3713,115 @@ export function ScrumProjectsWorkspace({
             </p>
           </SectionCard>
         )
+      ) : null}
+      {showDefinitionOfDoneHelp ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="definition-of-done-title"
+        >
+          <div className="relative w-full max-w-lg overflow-hidden rounded-[2rem] border border-white/60 bg-white shadow-[0_32px_80px_rgba(15,23,42,0.18)]">
+            <div className="absolute inset-x-0 top-0 h-1.5 bg-[linear-gradient(90deg,var(--brand),#14b8a6)]" />
+            <div className="p-7 sm:p-8">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="section-label">Help</p>
+                  <h3 id="definition-of-done-title" className="mt-3 text-2xl font-semibold tracking-tight text-slate-900">
+                    Definition of done
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close Definition of done help"
+                  onClick={() => setShowDefinitionOfDoneHelp(false)}
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-slate-500 transition hover:border-[color:var(--brand)] hover:text-[color:var(--brand-deep)]"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 stroke-current">
+                    <path d="M5 5l10 10M15 5L5 15" strokeWidth="1.75" strokeLinecap="round" />
+                  </svg>
+                </button>
+              </div>
+
+              <div className="mt-6 rounded-3xl border border-[color:var(--border)] bg-slate-50/80 p-5">
+                <p className="text-sm leading-7 text-slate-700">
+                  A story is considered Done when:
+                </p>
+                <ul className="mt-4 space-y-3 text-sm leading-6 text-[color:var(--text-muted)]">
+                  {definitionOfDoneHelpItems.map((item) => (
+                    <li key={item} className="flex gap-3">
+                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[color:var(--brand)]" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Close Definition of done help"
+            onClick={() => setShowDefinitionOfDoneHelp(false)}
+            className="absolute inset-0 -z-10"
+          />
+        </div>
+      ) : null}
+      {activeProjectSettingHelp ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="project-settings-help-title"
+        >
+          <div className="relative w-full max-w-lg overflow-hidden rounded-[2rem] border border-white/60 bg-white shadow-[0_32px_80px_rgba(15,23,42,0.18)]">
+            <div className="absolute inset-x-0 top-0 h-1.5 bg-[linear-gradient(90deg,var(--brand),#14b8a6)]" />
+            <div className="p-7 sm:p-8">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="section-label">Help</p>
+                  <h3 id="project-settings-help-title" className="mt-3 text-2xl font-semibold tracking-tight text-slate-900">
+                    {projectSettingsHelpCopy[activeProjectSettingHelp].title}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close project setting help"
+                  onClick={() => setActiveProjectSettingHelp(null)}
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-slate-500 transition hover:border-[color:var(--brand)] hover:text-[color:var(--brand-deep)]"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 stroke-current">
+                    <path d="M5 5l10 10M15 5L5 15" strokeWidth="1.75" strokeLinecap="round" />
+                  </svg>
+                </button>
+              </div>
+
+              <div className="mt-6 space-y-4">
+                <div className="rounded-3xl border border-[color:var(--border)] bg-slate-50/80 p-5">
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--brand-deep)]">
+                    What this is
+                  </p>
+                  <p className="mt-3 text-sm leading-7 text-slate-700">
+                    {projectSettingsHelpCopy[activeProjectSettingHelp].whatIsThis}
+                  </p>
+                </div>
+                <div className="rounded-3xl border border-[color:var(--border)] bg-white p-5">
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--brand-deep)]">
+                    How this works during project execution
+                  </p>
+                  <p className="mt-3 text-sm leading-7 text-slate-700">
+                    {projectSettingsHelpCopy[activeProjectSettingHelp].howItWorks}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Close project setting help"
+            onClick={() => setActiveProjectSettingHelp(null)}
+            className="absolute inset-0 -z-10"
+          />
+        </div>
       ) : null}
     </div>
   );
