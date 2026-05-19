@@ -1,7 +1,7 @@
 ﻿'use client';
 
 import Link from 'next/link';
-import { useEffect, useState, useTransition } from 'react';
+import { useCallback, useEffect, useState, useTransition } from 'react';
 import { SectionCard } from '@/components/ui/workspace-primitives';
 
 type NotificationItem = {
@@ -57,7 +57,7 @@ export function NotificationsWorkspace() {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const loadNotifications = (nextStatus = status, nextPage = page) => {
+  const loadNotifications = useCallback((nextStatus = status, nextPage = page) => {
     startTransition(async () => {
       setError(null);
       try {
@@ -69,11 +69,11 @@ export function NotificationsWorkspace() {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load notifications');
       }
     });
-  };
+  }, [page, startTransition, status]);
 
   useEffect(() => {
     loadNotifications(status, page);
-  }, [page, status]);
+  }, [loadNotifications, page, status]);
 
   const markRead = (notificationId: string) => {
     startTransition(async () => {

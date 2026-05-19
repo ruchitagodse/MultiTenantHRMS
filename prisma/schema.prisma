@@ -286,6 +286,7 @@ model Tenant {
   employeeDocumentCategories EmployeeDocumentCategory[]
   employeeDocuments EmployeeDocument[]
   employeePayslips EmployeePayslip[]
+  tenantDocuments TenantDocument[]
   notifications Notification[]
   notificationRecipients NotificationRecipient[]
   notificationPreferences NotificationPreference[]
@@ -383,6 +384,7 @@ model Membership {
   cancelledLeaveRequests LeaveRequest[] @relation("LeaveRequestCancelledByMembership")
   updatedEmailTemplates EmailTemplate[]
   notificationRecipients NotificationRecipient[]
+  createdTenantDocuments TenantDocument[] @relation("TenantDocumentCreatedByMembership")
   createdScrumProjects ScrumProject[] @relation("ScrumProjectCreatedByMembership")
   scrumProjectMembers ScrumProjectMember[]
   createdScrumStories ScrumStory[] @relation("ScrumStoryCreatedByMembership")
@@ -916,6 +918,31 @@ model EmployeePayslip {
   @@index([tenantId])
   @@index([employeeId])
   @@map("employee_payslips")
+}
+
+model TenantDocument {
+  id                    String    @id @default(cuid())
+  tenantId              String    @map("tenant_id")
+  title                 String
+  description           String?   @map("description")
+  fileName              String    @map("file_name")
+  fileUrl               String    @map("file_url")
+  storagePath           String    @map("storage_path")
+  mimeType              String?   @map("mime_type")
+  fileSizeBytes         Int       @map("file_size_bytes")
+  visibleToEmployee     Boolean   @default(true) @map("visible_to_employee")
+  createdByMembershipId String    @map("created_by_membership_id")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+  archivedAt            DateTime? @map("archived_at")
+
+  tenant              Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdByMembership Membership @relation("TenantDocumentCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, visibleToEmployee, archivedAt])
+  @@index([createdByMembershipId])
+  @@map("tenant_documents")
 }
 
 model LeaveRequest {

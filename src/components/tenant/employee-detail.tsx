@@ -331,10 +331,9 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
     payMonth: new Date().getMonth() + 1,
     payYear: new Date().getFullYear(),
     title: '',
-    fileName: '',
-    fileUrl: '',
     visibleToEmployee: true
   });
+  const [payslipUploadFile, setPayslipUploadFile] = useState<File | null>(null);
 
   const [exitForm, setExitForm] = useState({
     employmentStatus: 'active' as EmployeeDetailResponse['exit']['employmentStatus'],
@@ -598,19 +597,38 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
   const createPayslip = () => {
     setError(null);
     setStatusMessage(null);
+
+    if (!payslipUploadFile) {
+      setError('Select a payslip file before saving.');
+      return;
+    }
+
     startTransition(async () => {
       try {
-        await requestJson(`/api/tenant/employees/${employeeId}/payslips`, {
+        const formData = new FormData();
+        formData.set('payMonth', String(payslipForm.payMonth));
+        formData.set('payYear', String(payslipForm.payYear));
+        formData.set('title', payslipForm.title);
+        formData.set('visibleToEmployee', String(payslipForm.visibleToEmployee));
+        formData.set('file', payslipUploadFile);
+
+        const response = await fetch(`/api/tenant/employees/${employeeId}/payslips`, {
           method: 'POST',
-          body: JSON.stringify(payslipForm)
+          body: formData,
+          credentials: 'include'
         });
+
+        const data = await response.json().catch(() => null);
+        if (!response.ok) {
+          throw new Error(data?.error?.message ?? 'Request failed');
+        }
+
         setPayslipForm((current) => ({
           ...current,
           title: '',
-          fileName: '',
-          fileUrl: '',
           visibleToEmployee: true
         }));
+        setPayslipUploadFile(null);
         setStatusMessage('Payslip saved.');
         loadData();
       } catch (saveError) {
@@ -1565,32 +1583,22 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                       />
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      File name
+                      Payslip file
                       <input
-                        value={payslipForm.fileName}
+                        type="file"
+                        accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx"
                         onChange={(event) =>
-                          setPayslipForm((current) => ({
-                            ...current,
-                            fileName: event.target.value
-                          }))
+                          setPayslipUploadFile(event.target.files?.[0] ?? null)
                         }
                         className="control-input"
                       />
                     </label>
                   </div>
-                  <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    File URL
-                    <input
-                      value={payslipForm.fileUrl}
-                      onChange={(event) =>
-                        setPayslipForm((current) => ({
-                          ...current,
-                          fileUrl: event.target.value
-                        }))
-                      }
-                      className="control-input"
-                    />
-                  </label>
+                  {payslipUploadFile ? (
+                    <p className="mt-3 text-sm text-[color:var(--text-muted)]">
+                      Selected file: {payslipUploadFile.name}
+                    </p>
+                  ) : null}
                   <label className="mt-4 flex items-center gap-3 text-sm font-medium text-slate-900">
                     <input
                       type="checkbox"

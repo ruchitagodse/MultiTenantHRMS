@@ -1,5 +1,5 @@
 # SSOT - document-management Module
-## Status: Draft
+## Status: Implemented (Company Documents + Employee Documents)
 
 **Module:** `document-management`  
 **Project:** SaaSHRMS  
@@ -25,6 +25,8 @@ This module is the engineering realization of the stakeholder capability area:
 - Document Management
 
 v1 scope includes:
+- tenant-admin-managed company documents uploaded from `/app/documents`
+- employee access to tenant-visible company documents from `/ess/documents`
 - employee-linked documents
 - HR operational document references
 - policy-file metadata support patterns
@@ -34,6 +36,7 @@ v1 scope includes:
 
 Primary tables:
 - `documents`
+- `tenant_documents`
 - optional link tables or polymorphic references depending on implementation style
 
 Minimum fields:
@@ -59,6 +62,9 @@ Required behaviors:
 - `listDocumentsForOwner(ownerType, ownerId, ctx)`
 - `archiveDocument(documentId, ctx)`
 - `assertDocumentAccess(documentId, ctx)`
+- `listTenantDocuments(tenantId, ctx)`
+- `createTenantDocumentRecord(input, ctx)`
+- `listEssTenantDocuments(ctx)`
 
 ## 5. Business Rules
 - documents are always tenant-scoped

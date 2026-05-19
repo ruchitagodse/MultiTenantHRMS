@@ -47,8 +47,15 @@ const hasTenantSubdomain = (hostname: string) => {
     return labels.length === 2 && labels[0].length > 0;
   }
 
-  const baseDomain = process.env.APP_BASE_DOMAIN?.trim().toLowerCase();
-
+  const baseDomain = (
+    process.env.APP_BASE_DOMAIN ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    (process.env.VERCEL_URL
+      ? `https://${process.env.VERCEL_URL}`
+      : "http://localhost:3000")
+  )
+    .trim()
+    .toLowerCase();
   if (!baseDomain || normalizedHost === baseDomain) {
     return false;
   }

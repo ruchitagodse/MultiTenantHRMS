@@ -512,9 +512,22 @@ export function UnifiedShell({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSelectedRailLabel(null)}
+                  onClick={() => {
+                    setCollapsed((current) => {
+                      if (current) {
+                        if (!selectedRailLabel) {
+                          setSelectedRailLabel(
+                            activeGroupLabel ?? railItems.find((item) => !item.disabled)?.label ?? null
+                          );
+                        }
+                        return false;
+                      }
+
+                      return true;
+                    });
+                  }}
                   className="hidden h-11 w-11 items-center justify-center rounded-2xl border border-[color:var(--border)] bg-white text-[color:var(--sidebar-muted)] transition hover:bg-slate-50 xl:flex"
-                  aria-label="Collapse menu"
+                  aria-label={collapsed ? 'Expand menu' : 'Collapse menu'}
                 >
                   <ShellIcon icon="menu" />
                 </button>
@@ -534,11 +547,13 @@ export function UnifiedShell({
                         }
 
                         if (!item.expandable && item.href) {
+                          setCollapsed(false);
                           setSelectedRailLabel(null);
                           router.push(item.href);
                           return;
                         }
 
+                        setCollapsed(false);
                         setSelectedRailLabel((current) =>
                           current === item.label ? null : item.label
                         );

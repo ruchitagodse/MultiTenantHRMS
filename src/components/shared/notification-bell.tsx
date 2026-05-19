@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { getFirebaseFirestore } from '@/lib/firebase-client';
 
@@ -76,7 +76,7 @@ export function NotificationBell({
   const [loadFailed, setLoadFailed] = useState(false);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
 
-  const loadNotifications = async () => {
+  const loadNotifications = useCallback(async () => {
     try {
       const response = await requestJson<NotificationsResponse>(
         '/api/tenant/notifications?page=1&pageSize=5'
@@ -87,14 +87,19 @@ export function NotificationBell({
     } catch {
       setLoadFailed(true);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadNotifications();
+    const initialLoadId = window.setTimeout(() => {
+      void loadNotifications();
+    }, 0);
     const intervalId = window.setInterval(loadNotifications, 60_000);
 
-    return () => window.clearInterval(intervalId);
-  }, []);
+    return () => {
+      window.clearTimeout(initialLoadId);
+      window.clearInterval(intervalId);
+    };
+  }, [loadNotifications]);
 
   useEffect(() => {
     if (!tenantId || !membershipId) {
@@ -130,7 +135,7 @@ export function NotificationBell({
     return () => {
       unsubscribe?.();
     };
-  }, [membershipId, tenantId]);
+  }, [loadNotifications, membershipId, tenantId]);
 
   useEffect(() => {
     if (!open) {

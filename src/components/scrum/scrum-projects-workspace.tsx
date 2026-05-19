@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FormLabel, PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 
 type ScrumProjectSummary = {
@@ -560,12 +560,12 @@ export function ScrumProjectsWorkspaceView({
   const [editingSprintId, setEditingSprintId] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  const runAsync = (task: () => Promise<void>) => {
+  const runAsync = useCallback((task: () => Promise<void>) => {
     setPending(true);
     void task().finally(() => {
       setPending(false);
     });
-  };
+  }, []);
 
   const [projectForm, setProjectForm] = useState({
     projectKey: '',
@@ -813,7 +813,7 @@ export function ScrumProjectsWorkspaceView({
   const shouldShowProjectLanding = mode === 'list';
   const shouldShowProjectWorkspace = mode !== 'list' && mode !== 'new';
 
-  const loadProjects = () => {
+  const loadProjects = useCallback(() => {
     runAsync(async () => {
       setError(null);
       try {
@@ -833,9 +833,9 @@ export function ScrumProjectsWorkspaceView({
         setError(loadError instanceof Error ? loadError.message : 'Unable to load Scrum projects');
       }
     });
-  };
+  }, [initialProjectId, runAsync, selectedProjectId]);
 
-  const loadWorkspace = (projectId: string) => {
+  const loadWorkspace = useCallback((projectId: string) => {
     if (!projectId) {
       setWorkspace(null);
       return;
@@ -856,9 +856,9 @@ export function ScrumProjectsWorkspaceView({
         setError(loadError instanceof Error ? loadError.message : 'Unable to load project workspace');
       }
     });
-  };
+  }, [runAsync]);
 
-  const loadTaskDetail = (taskId: string) => {
+  const loadTaskDetail = useCallback((taskId: string) => {
     if (!taskId) {
       setTaskDetail(null);
       return;
@@ -883,9 +883,9 @@ export function ScrumProjectsWorkspaceView({
         setError(loadError instanceof Error ? loadError.message : 'Unable to load task detail');
       }
     });
-  };
+  }, [runAsync]);
 
-  const loadReports = (projectId: string, sprintId?: string | null) => {
+  const loadReports = useCallback((projectId: string, sprintId?: string | null) => {
     if (!projectId) {
       setVelocityReport(null);
       setBurndownReport(null);
@@ -907,48 +907,64 @@ export function ScrumProjectsWorkspaceView({
         setError(loadError instanceof Error ? loadError.message : 'Unable to load Scrum reports');
       }
     });
-  };
+  }, [runAsync]);
 
   useEffect(() => {
-    loadProjects();
-  }, []);
+    const timeoutId = window.setTimeout(() => {
+      loadProjects();
+    }, 0);
+    return () => window.clearTimeout(timeoutId);
+  }, [loadProjects]);
 
   useEffect(() => {
     if (activeProjectId) {
-      loadWorkspace(activeProjectId);
+      const timeoutId = window.setTimeout(() => {
+        loadWorkspace(activeProjectId);
+      }, 0);
+      return () => window.clearTimeout(timeoutId);
     }
-  }, [activeProjectId]);
+  }, [activeProjectId, loadWorkspace]);
 
   useEffect(() => {
     if (mode === 'task' && initialTaskId) {
-      loadTaskDetail(initialTaskId);
+      const timeoutId = window.setTimeout(() => {
+        loadTaskDetail(initialTaskId);
+      }, 0);
+      return () => window.clearTimeout(timeoutId);
     }
-  }, [initialTaskId, mode]);
+  }, [initialTaskId, loadTaskDetail, mode]);
 
   useEffect(() => {
     if (!workspace) {
       return;
     }
 
-    setSettingsForm({
-      name: workspace.project.name,
-      description: workspace.project.description ?? '',
-      sprintDurationWeeks: workspace.project.sprintDurationWeeks ?? 2,
-      storyPointScale: workspace.project.storyPointScale ?? 'fibonacci',
-      definitionOfDone: (workspace.project.definitionOfDone ?? []).join('\n'),
-      workingDays:
-        workspace.project.workingDays?.length
-          ? workspace.project.workingDays
-          : ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
-      defaultHoursPerDay: workspace.project.defaultHoursPerDay ?? 8
-    });
+    const timeoutId = window.setTimeout(() => {
+      setSettingsForm({
+        name: workspace.project.name,
+        description: workspace.project.description ?? '',
+        sprintDurationWeeks: workspace.project.sprintDurationWeeks ?? 2,
+        storyPointScale: workspace.project.storyPointScale ?? 'fibonacci',
+        definitionOfDone: (workspace.project.definitionOfDone ?? []).join('\n'),
+        workingDays:
+          workspace.project.workingDays?.length
+            ? workspace.project.workingDays
+            : ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
+        defaultHoursPerDay: workspace.project.defaultHoursPerDay ?? 8
+      });
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
   }, [workspace]);
 
   useEffect(() => {
     if ((mode === 'reports' || mode === 'sprints') && activeProjectId && workspace) {
-      loadReports(activeProjectId, workspace.activeSprint?.id ?? planningSprint?.id ?? null);
+      const timeoutId = window.setTimeout(() => {
+        loadReports(activeProjectId, workspace.activeSprint?.id ?? planningSprint?.id ?? null);
+      }, 0);
+      return () => window.clearTimeout(timeoutId);
     }
-  }, [activeProjectId, mode, workspace?.activeSprint?.id, planningSprint?.id]);
+  }, [activeProjectId, loadReports, mode, planningSprint?.id, workspace]);
 
   useEffect(() => {
     if (!isMemberEmployeePickerOpen) {
