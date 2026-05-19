@@ -48,6 +48,8 @@ type EmployeeSummary = {
   lineManagerName: string | null;
   employeeStatus: 'active' | 'onboarding' | 'probation' | 'on_leave';
   employeeStatusLabel: string;
+  employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated' | 'absconding';
+  employmentStatusLabel: string;
   accountState: 'activated' | 'need_invitation' | 'disabled';
   accountStateLabel: string;
   joinDate: string | null;
@@ -171,6 +173,32 @@ const formatEmployeeAccessError = (message: string) => {
   return message;
 };
 
+const getEmploymentStatusPillClass = (
+  employmentStatus: EmployeeSummary['employmentStatus']
+) => {
+  if (employmentStatus === 'active') {
+    return 'status-pill-success';
+  }
+
+  return 'status-pill-danger';
+};
+
+const getPrimaryStatusLabel = (employee: EmployeeSummary) => {
+  if (employee.employeeStatus === 'on_leave') {
+    return employee.employeeStatusLabel;
+  }
+
+  return employee.employmentStatusLabel;
+};
+
+const getPrimaryStatusPillClass = (employee: EmployeeSummary) => {
+  if (employee.employeeStatus === 'on_leave') {
+    return 'status-pill-danger';
+  }
+
+  return getEmploymentStatusPillClass(employee.employmentStatus);
+};
+
 const buildQueryString = (filters: {
   search: string;
   office: string;
@@ -271,7 +299,9 @@ export function EmployeeListManager() {
   }, []);
 
   const stats = useMemo(() => {
-    const activeCount = employees.filter((employee) => employee.employeeStatus === 'active').length;
+    const activeCount = employees.filter(
+      (employee) => employee.employmentStatus === 'active'
+    ).length;
     const onboardingCount = employees.filter((employee) => employee.employeeStatus === 'onboarding').length;
     const accessEnabledCount = employees.filter((employee) => employee.accountState === 'activated').length;
 
@@ -323,7 +353,7 @@ export function EmployeeListManager() {
           toCsvValue(employee.lineManagerName),
           toCsvValue(employee.department?.name),
           toCsvValue(employee.office),
-          toCsvValue(employee.employeeStatusLabel),
+          toCsvValue(getPrimaryStatusLabel(employee)),
           toCsvValue(employee.accountStateLabel)
         ].join(',')
       )
@@ -561,18 +591,8 @@ export function EmployeeListManager() {
                   <p className="text-sm text-slate-700">{employee.department?.name ?? 'Not linked'}</p>
                   <p className="text-sm text-slate-700">{employee.office ?? 'Not set'}</p>
                   <div>
-                    <span
-                      className={
-                        employee.employeeStatus === 'active'
-                          ? 'status-pill-success'
-                          : employee.employeeStatus === 'on_leave'
-                            ? 'status-pill-danger'
-                            : employee.employeeStatus === 'probation'
-                              ? 'status-pill-warning'
-                              : 'status-pill-brand'
-                      }
-                    >
-                      {employee.employeeStatusLabel}
+                    <span className={getPrimaryStatusPillClass(employee)}>
+                      {getPrimaryStatusLabel(employee)}
                     </span>
                   </div>
                   <p className="text-sm font-medium text-slate-700">{employee.accountStateLabel}</p>

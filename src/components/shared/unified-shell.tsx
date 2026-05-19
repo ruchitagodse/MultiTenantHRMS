@@ -776,12 +776,14 @@ export function UnifiedShell({
                 {headerActions ? (
                   <div className="flex flex-wrap items-center gap-3">{headerActions}</div>
                 ) : null}
-                <NotificationBell
-                  tenantId={notificationContext?.tenantId}
-                  membershipId={notificationContext?.membershipId}
-                  href={notificationContext?.href ?? '/app/notifications'}
-                  icon={<ShellIcon icon="bell" />}
-                />
+                {notificationContext ? (
+                  <NotificationBell
+                    tenantId={notificationContext.tenantId}
+                    membershipId={notificationContext.membershipId}
+                    href={notificationContext.href}
+                    icon={<ShellIcon icon="bell" />}
+                  />
+                ) : null}
                 <div className="relative" ref={profileMenuRef}>
                   <button
                     type="button"
@@ -827,16 +829,18 @@ export function UnifiedShell({
                           </span>
                           <span>Settings</span>
                         </button>
-                        <Link
-                          href={notificationContext?.href ?? '/app/notifications'}
-                          onClick={() => setProfileMenuOpen(false)}
-                          className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-medium text-[color:var(--text)] no-underline transition hover:bg-slate-50"
-                        >
-                          <span className="text-[color:var(--sidebar-muted)]">
-                            <ShellIcon icon="bell" />
-                          </span>
-                          <span>Notifications</span>
-                        </Link>
+                        {notificationContext ? (
+                          <Link
+                            href={notificationContext.href}
+                            onClick={() => setProfileMenuOpen(false)}
+                            className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-medium text-[color:var(--text)] no-underline transition hover:bg-slate-50"
+                          >
+                            <span className="text-[color:var(--sidebar-muted)]">
+                              <ShellIcon icon="bell" />
+                            </span>
+                            <span>Notifications</span>
+                          </Link>
+                        ) : null}
                         <button
                           type="button"
                           onClick={handleLogout}

@@ -99,7 +99,7 @@ type EmployeeDetailResponse = {
   phone: string | null;
   timezone: string | null;
   address: string | null;
-  employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated';
+  employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated' | 'absconding';
   employmentStatusLabel: string;
   employeeCode: string | null;
   tenureLabel: string | null;
@@ -147,7 +147,7 @@ type EmployeeDetailResponse = {
       name: string;
     } | null;
     employeeStatus: 'active' | 'onboarding' | 'probation' | 'on_leave';
-    employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated';
+    employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated' | 'absconding';
     timeline: Array<{
       effectiveDate: string | null;
       jobTitle: string | null;
@@ -168,7 +168,7 @@ type EmployeeDetailResponse = {
     bankAccountNumber: string | null;
   };
   exit: {
-    employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated';
+    employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated' | 'absconding';
     resignationDate: string | null;
     lastWorkingDay: string | null;
     fullAndFinalSettlementDate: string | null;
@@ -238,6 +238,41 @@ const formatEmployeeAccessError = (message: string) => {
   }
 
   return message;
+};
+
+const getEmploymentStatusPillClass = (
+  employmentStatus: EmployeeDetailResponse['employmentStatus']
+) => {
+  if (employmentStatus === 'active') {
+    return 'status-pill-success';
+  }
+
+  if (
+    employmentStatus === 'resigned' ||
+    employmentStatus === 'terminated' ||
+    employmentStatus === 'inactive' ||
+    employmentStatus === 'absconding'
+  ) {
+    return 'status-pill-danger';
+  }
+
+  return 'status-pill-warning';
+};
+
+const getPrimaryStatusLabel = (employee: EmployeeDetailResponse) => {
+  if (employee.employeeStatus === 'on_leave') {
+    return employee.employeeStatusLabel;
+  }
+
+  return employee.employmentStatusLabel;
+};
+
+const getPrimaryStatusPillClass = (employee: EmployeeDetailResponse) => {
+  if (employee.employeeStatus === 'on_leave') {
+    return 'status-pill-danger';
+  }
+
+  return getEmploymentStatusPillClass(employee.employmentStatus);
 };
 
 type EmployeeDetailProps = {
@@ -1678,6 +1713,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                         <option value="inactive">Inactive</option>
                         <option value="resigned">Resigned</option>
                         <option value="terminated">Terminated</option>
+                        <option value="absconding">Absconding</option>
                       </select>
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -2041,19 +2077,10 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
             >
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center gap-3">
-                  <span
-                    className={
-                      employee.employeeStatus === 'active'
-                        ? 'status-pill-success'
-                        : employee.employeeStatus === 'on_leave'
-                          ? 'status-pill-danger'
-                          : employee.employeeStatus === 'probation'
-                            ? 'status-pill-warning'
-                            : 'status-pill-brand'
-                    }
-                  >
-                    {employee.employeeStatusLabel}
+                  <span className={getPrimaryStatusPillClass(employee)}>
+                    {getPrimaryStatusLabel(employee)}
                   </span>
+                  <span className="status-pill-brand">{employee.employeeStatusLabel}</span>
                   <span className="status-pill-neutral">{employee.accountStateLabel}</span>
                 </div>
                 {summaryItems.map(([label, value]) => (

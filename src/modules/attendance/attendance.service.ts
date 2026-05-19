@@ -390,7 +390,7 @@ const buildAttendanceState = (
   return {
     state: 'completed',
     label: 'Attendance completed',
-    nextAction: 'You can Check In again if another work session starts today.',
+    nextAction: 'Attendance is already completed for today.',
     activeSessionId: null,
     activeBreakId: null,
     totalWorkedMinutes,
@@ -994,6 +994,10 @@ export const markAttendanceLogin = async (session: TenantScopedSession) => {
 
   if (getActiveSession(existingDay)) {
     throw new ConflictError('Attendance is already checked in for the current business date');
+  }
+
+  if (existingDay && existingDay.sessions.length > 0) {
+    throw new ConflictError('Attendance has already been completed for the current business date');
   }
 
   const day = await prisma.$transaction(async (transaction) => {

@@ -88,6 +88,7 @@ enum EmploymentStatus {
   inactive
   resigned
   terminated
+  absconding
 }
 
 enum EmployeeProfileStatus {
