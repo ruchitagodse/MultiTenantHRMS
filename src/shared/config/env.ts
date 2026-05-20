@@ -22,8 +22,13 @@ const envSchema = z.object({
   EMAIL_PROVIDER_NAME: emptyStringToUndefined(z.string().min(1).optional()).default('emailjs'),
   EMAIL_FROM_ADDRESS: emptyStringToUndefined(z.string().email().optional()).default('no-reply@example.com'),
   EMAILJS_SERVICE_ID: emptyStringToUndefined(z.string().min(1).optional()),
+  EMAILJS_TEMPLATE_ID: emptyStringToUndefined(z.string().min(1).optional()),
   EMAILJS_ONBOARDING_TEMPLATE_ID: emptyStringToUndefined(z.string().min(1).optional()),
-  EMAILJS_PUBLIC_KEY: emptyStringToUndefined(z.string().min(1).optional())
+  EMAILJS_PUBLIC_KEY: emptyStringToUndefined(z.string().min(1).optional()),
+  EMAILJS_PRIVATE_KEY: emptyStringToUndefined(z.string().min(1).optional()),
+  EMAILJS_DEFAULT_FROM_NAME: emptyStringToUndefined(z.string().min(1).optional()).default('SaaSHRMS'),
+  EMAILJS_DEFAULT_REPLY_TO: emptyStringToUndefined(z.string().email().optional()).default('no-reply@example.com'),
+  EMAILJS_DEFAULT_BCC: emptyStringToUndefined(z.string().email().optional())
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

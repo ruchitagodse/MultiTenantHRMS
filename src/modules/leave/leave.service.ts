@@ -1,4 +1,7 @@
 import {
+  EmailTemplateCategory,
+  EmailTemplateVariant,
+  LeaveCancellationSource,
   LeaveApprovalStageStatus,
   LeaveRequestStatus,
   LeaveTypeStatus
@@ -10,6 +13,13 @@ import type {
 } from '@/modules/auth-session/types';
 import { resolveHolidayForDepartment } from '@/modules/holidays';
 import { leaveSettingsUtils } from '@/modules/leave-settings/leave-settings.service';
+import {
+  notifyLeaveCancelled,
+  notifyLeaveReviewed,
+  notifyLeaveSubmitted
+} from '@/modules/notifications';
+import { sendConfiguredEmail } from '@/modules/email/emailjs-runtime';
+import { isTenantEmailDeliveryEnabled } from '@/modules/notification-preferences';
 import { prisma } from '@/shared/db/prisma';
 import {
   ConflictError,
@@ -132,6 +142,11 @@ const reviewLeaveRequestSchema = z.object({
   status: z.enum(['approved', 'declined']),
   reviewReason: z.string().trim().max(500).optional().nullable()
 });
+const cancelLeaveRequestSchema = z.object({
+  requestId: z.string().min(1),
+  tenantId: z.string().min(1),
+  reason: z.string().trim().max(500).optional().nullable()
+});
 const previewLeaveRequestSchema = submitLeaveRequestSchema;
 
 const ensureTenantScope = (tenantId: string, ctx: LeaveContext) => {
@@ -162,15 +177,10 @@ const ensureEmployeeSession = (ctx: LeaveContext): TenantScopedSession => {
   return ctx;
 };
 
-const ensureEmployeeOrTenantAdminSession = (ctx: LeaveContext) => {
+const ensureTenantSession = (ctx: LeaveContext) => {
   if (ctx.scope !== 'tenant') {
     throw new ForbiddenError('Tenant session required for this leave action');
   }
-
-  if (ctx.role !== 'employee' && ctx.role !== 'tenant_admin') {
-    throw new ForbiddenError('Employee or tenant admin session required for this leave action');
-  }
-
   return ctx;
 };
 
@@ -260,6 +270,9 @@ const canHrActOnRequest = (request: {
   hrApprovalStatus: LeaveApprovalStageStatus;
 }) => request.status === 'pending' && request.hrApprovalStatus === 'pending';
 
+const canCancelLeaveRequest = (status: LeaveRequestStatus) =>
+  status === 'pending' || status === 'approved';
+
 const normalizeBusinessDateInput = (value: string) => {
   const trimmed = value.trim().slice(0, 10);
   const parsed = new Date(`${trimmed}T00:00:00.000Z`);
@@ -291,12 +304,19 @@ const formatLeaveRequest = (request: {
   hrReviewedAt: Date | null;
   reviewReason: string | null;
   reviewedAt: Date | null;
+  cancelledAt: Date | null;
+  cancelReason: string | null;
+  cancelSource: LeaveCancellationSource | null;
   createdAt: Date;
   updatedAt: Date;
   employee?: {
     id: string;
     displayName: string;
     email: string;
+    employeeCode?: string | null;
+    department?: {
+      name: string;
+    } | null;
   } | null;
   reviewedByMembership?: {
     id: string;
@@ -315,6 +335,14 @@ const formatLeaveRequest = (request: {
     };
   } | null;
   hrReviewedByMembership?: {
+    id: string;
+    role: string;
+    user: {
+      displayName: string;
+      email: string;
+    };
+  } | null;
+  cancelledByMembership?: {
     id: string;
     role: string;
     user: {
@@ -365,13 +393,18 @@ const formatLeaveRequest = (request: {
   },
   reviewReason: request.reviewReason,
   reviewedAt: request.reviewedAt?.toISOString() ?? null,
+  cancelledAt: request.cancelledAt?.toISOString() ?? null,
+  cancelReason: request.cancelReason,
+  cancelSource: request.cancelSource,
   createdAt: request.createdAt.toISOString(),
   updatedAt: request.updatedAt.toISOString(),
   employee: request.employee
     ? {
         id: request.employee.id,
         displayName: request.employee.displayName,
-        email: request.employee.email
+        email: request.employee.email,
+        employeeCode: request.employee.employeeCode ?? null,
+        departmentName: request.employee.department?.name ?? null
       }
     : null,
   reviewedBy: request.reviewedByMembership
@@ -379,6 +412,13 @@ const formatLeaveRequest = (request: {
         membershipId: request.reviewedByMembership.id,
         displayName: request.reviewedByMembership.user.displayName,
         email: request.reviewedByMembership.user.email
+      }
+    : null,
+  cancelledBy: request.cancelledByMembership
+    ? {
+        membershipId: request.cancelledByMembership.id,
+        displayName: request.cancelledByMembership.user.displayName,
+        email: request.cancelledByMembership.user.email
       }
     : null
 });
@@ -389,6 +429,12 @@ const leaveRequestInclude = {
       id: true,
       displayName: true,
       email: true,
+      employeeCode: true,
+      department: {
+        select: {
+          name: true
+        }
+      },
       membershipId: true
     }
   },
@@ -403,6 +449,11 @@ const leaveRequestInclude = {
     }
   },
   hrReviewedByMembership: {
+    include: {
+      user: true
+    }
+  },
+  cancelledByMembership: {
     include: {
       user: true
     }
@@ -928,7 +979,164 @@ export const submitLeaveRequest = async (
     tenantTimezone
   });
 
+  await notifyLeaveSubmitted({
+    tenantId: parsedInput.tenantId,
+    leaveRequestId: request.id,
+    actorMembershipId: session.membershipId
+  });
+
+  const [managerRecipient, hrRecipients] = await Promise.all([
+    prisma.employee.findUnique({
+      where: { id: employee.id },
+      select: {
+        manager: {
+          select: {
+            email: true,
+            displayName: true
+          }
+        }
+      }
+    }),
+    prisma.membership.findMany({
+      where: {
+        tenantId: parsedInput.tenantId,
+        role: 'tenant_admin',
+        status: 'active'
+      },
+      select: {
+        user: {
+          select: {
+            email: true,
+            displayName: true
+          }
+        }
+      }
+    })
+  ]);
+
+  if (managerRecipient?.manager?.email) {
+    const templateData = buildLeaveEmailTemplateData({
+      request,
+      recipientName: managerRecipient.manager.displayName ?? 'Manager',
+      managerName: managerRecipient.manager.displayName ?? 'Manager'
+    });
+    await sendLeaveWorkflowEmail({
+      tenantId: parsedInput.tenantId,
+      variant: EmailTemplateVariant.manager,
+      toEmail: managerRecipient.manager.email,
+      subjectFallback: 'Leave request submitted',
+      body: `${request.employee?.displayName ?? 'Employee'} submitted a ${request.leaveType} leave request (${request.startDate.toISOString().slice(0, 10)} to ${request.endDate.toISOString().slice(0, 10)}).`,
+      templateData
+    });
+  }
+
+  await Promise.all(
+    hrRecipients
+      .map((membership) => ({
+        email: membership.user.email,
+        displayName: membership.user.displayName
+      }))
+      .filter((item) => Boolean(item.email))
+      .map((item) =>
+        {
+          const templateData = buildLeaveEmailTemplateData({
+            request,
+            recipientName: item.displayName ?? 'HR Team',
+            managerName: managerRecipient?.manager?.displayName ?? ''
+          });
+          return (
+        sendLeaveWorkflowEmail({
+          tenantId: parsedInput.tenantId,
+          variant: EmailTemplateVariant.hr,
+          toEmail: item.email,
+          subjectFallback: 'Leave request submitted',
+          body: `${request.employee?.displayName ?? 'Employee'} submitted a ${request.leaveType} leave request (${request.startDate.toISOString().slice(0, 10)} to ${request.endDate.toISOString().slice(0, 10)}).`,
+          templateData
+        })
+          );
+        }
+      )
+  );
+
   return formatLeaveRequest(request);
+};
+
+const sendLeaveWorkflowEmail = async (input: {
+  tenantId: string;
+  variant: EmailTemplateVariant;
+  toEmail: string;
+  subjectFallback: string;
+  body: string;
+  templateData?: Record<string, string | number | null | undefined>;
+}) =>
+  (await isTenantEmailDeliveryEnabled(input.tenantId))
+    ? sendConfiguredEmail({
+        tenantId: input.tenantId,
+        category: EmailTemplateCategory.leave_management,
+        variant: input.variant,
+        toEmail: input.toEmail,
+        subjectFallback: input.subjectFallback,
+        bodyFallbackHtml: `<p>${input.body}</p>`,
+        bodyPlainText: input.body,
+        templateData: input.templateData
+      })
+    : {
+        status: 'failed' as const,
+        provider: 'emailjs',
+        errorMessage: 'Email delivery disabled by tenant preference'
+      };
+
+const buildLeaveEmailTemplateData = (input: {
+  request: {
+    employee?: {
+      displayName: string | null;
+      id?: string | null;
+      employeeCode?: string | null;
+      department?: { name: string } | null;
+    } | null;
+    employeeId: string;
+    leaveType: string;
+    startDate: Date;
+    endDate: Date;
+    reason?: string | null;
+    status?: LeaveRequestStatus | null;
+    managerReviewReason?: string | null;
+    hrReviewReason?: string | null;
+  };
+  managerName?: string | null;
+  remarks?: string | null;
+  managerRemarks?: string | null;
+  hrRemarks?: string | null;
+  recipientName?: string | null;
+  cancelledBy?: string | null;
+  cancelledDate?: Date | null;
+  cancellationReason?: string | null;
+}) => {
+  const request = input.request;
+  const totalDays = Math.max(
+    1,
+    Math.floor((request.endDate.getTime() - request.startDate.getTime()) / 86_400_000) + 1
+  );
+  return {
+    employee_name: request.employee?.displayName ?? '',
+    employee_id: request.employee?.employeeCode ?? request.employee?.id ?? request.employeeId ?? '',
+    employee_code: request.employee?.employeeCode ?? '',
+    department: request.employee?.department?.name ?? '',
+    leave_type: request.leaveType,
+    from_date: request.startDate.toISOString().slice(0, 10),
+    to_date: request.endDate.toISOString().slice(0, 10),
+    total_days: String(totalDays),
+    reason: request.reason ?? '',
+    status: request.status ?? '',
+    remarks: input.remarks ?? '',
+    manager_remarks: input.managerRemarks ?? request.managerReviewReason ?? '',
+    hr_remarks: input.hrRemarks ?? request.hrReviewReason ?? '',
+    manager_name: input.managerName ?? '',
+    recipient_name: input.recipientName ?? '',
+    cancelled_by: input.cancelledBy ?? '',
+    cancelled_date: input.cancelledDate?.toISOString().slice(0, 10) ?? '',
+    cancellation_reason: input.cancellationReason ?? ''
+  };
 };
 
 export const listEmployeeLeaveRequests = async (
@@ -1143,6 +1351,32 @@ export const reviewManagerApprovalRequest = async (
     status: parsedInput.status
   });
 
+  await notifyLeaveReviewed({
+    tenantId: parsedInput.tenantId,
+    leaveRequestId: updatedRequest.id,
+    actorMembershipId: session.membershipId,
+    reviewerRole: 'manager'
+  });
+
+  if (updatedRequest.employee?.email) {
+    const templateData = buildLeaveEmailTemplateData({
+      request: updatedRequest,
+      recipientName: updatedRequest.employee.displayName,
+      remarks: updatedRequest.reviewReason ?? '',
+      managerName: session.displayName ?? 'Manager',
+      managerRemarks: updatedRequest.managerReviewReason ?? '',
+      hrRemarks: updatedRequest.hrReviewReason ?? ''
+    });
+    await sendLeaveWorkflowEmail({
+      tenantId: parsedInput.tenantId,
+      variant: EmailTemplateVariant.employee,
+      toEmail: updatedRequest.employee.email,
+      subjectFallback: 'Leave request updated',
+      body: `Your ${updatedRequest.leaveType} leave request was ${updatedRequest.status}.`,
+      templateData
+    });
+  }
+
   return formatLeaveRequest(updatedRequest);
 };
 
@@ -1213,41 +1447,125 @@ export const reviewLeaveRequest = async (
     status: parsedInput.status
   });
 
+  await notifyLeaveReviewed({
+    tenantId: parsedInput.tenantId,
+    leaveRequestId: updatedRequest.id,
+    actorMembershipId: ctx.scope === 'platform' ? null : ctx.membershipId,
+    reviewerRole: 'tenant_admin'
+  });
+
+  if (updatedRequest.employee?.email) {
+    const templateData = buildLeaveEmailTemplateData({
+      request: updatedRequest,
+      recipientName: updatedRequest.employee.displayName,
+      remarks: updatedRequest.reviewReason ?? '',
+      managerName:
+        updatedRequest.managerReviewedByMembership?.user.displayName ??
+        (ctx.scope === 'platform' ? 'HR/Admin' : ctx.displayName ?? 'HR/Admin'),
+      managerRemarks: updatedRequest.managerReviewReason ?? '',
+      hrRemarks: updatedRequest.hrReviewReason ?? ''
+    });
+    await sendLeaveWorkflowEmail({
+      tenantId: parsedInput.tenantId,
+      variant: EmailTemplateVariant.employee,
+      toEmail: updatedRequest.employee.email,
+      subjectFallback: 'Leave request updated',
+      body: `Your ${updatedRequest.leaveType} leave request was ${updatedRequest.status}.`,
+      templateData
+    });
+  }
+
   return formatLeaveRequest(updatedRequest);
 };
 
 export const cancelLeaveRequest = async (
-  input: {
-    requestId: string;
-    tenantId: string;
-  },
+  input: z.input<typeof cancelLeaveRequestSchema>,
   ctx: LeaveContext
 ) => {
-  const session = ensureEmployeeOrTenantAdminSession(ctx);
-  ensureTenantScope(input.tenantId, ctx);
+  const session = ensureTenantSession(ctx);
+  const parsedInput = cancelLeaveRequestSchema.parse(input);
+  ensureTenantScope(parsedInput.tenantId, ctx);
 
   const request = await prisma.leaveRequest.findFirst({
     where: {
-      id: input.requestId,
-      tenantId: input.tenantId
+      id: parsedInput.requestId,
+      tenantId: parsedInput.tenantId
     },
     include: leaveRequestInclude
   });
 
   if (!request) {
-    throw new NotFoundError('Leave request', input.requestId);
+    throw new NotFoundError('Leave request', parsedInput.requestId);
   }
 
-  if (request.status !== 'pending') {
-    throw new ConflictError('Only pending leave requests can be cancelled');
+  if (!canCancelLeaveRequest(request.status)) {
+    throw new ConflictError('Only pending or approved leave requests can be cancelled');
   }
 
+  const now = new Date();
+  const isStarted = now.getTime() >= request.startDate.getTime();
+  let cancelSource: LeaveCancellationSource;
+
+  if (session.role === 'employee') {
+    if (request.employee?.membershipId !== session.membershipId) {
+      throw new ForbiddenError('Employees can cancel only their own leave requests');
+    }
+    if (isStarted) {
+      throw new ConflictError('Started leave can only be cancelled by manager or HR/Admin');
+    }
+    cancelSource = LeaveCancellationSource.employee;
+  } else if (session.role === 'tenant_admin') {
+    cancelSource = LeaveCancellationSource.hr_admin;
+  } else {
+    const manager = await getManagerRecordForSession(session);
+    const directReportIds = new Set(manager.directReports.map((report) => report.id));
+    if (!directReportIds.has(request.employeeId)) {
+      throw new ForbiddenError('Managers can cancel leave only for their direct reports');
+    }
+    cancelSource = LeaveCancellationSource.manager;
+  }
+
+  if (isStarted) {
+    const overlappingAttendance = await prisma.attendanceDay.findFirst({
+      where: {
+        tenantId: parsedInput.tenantId,
+        employeeId: request.employeeId,
+        businessDate: {
+          gte: request.startDate,
+          lte: request.endDate
+        },
+        sessions: {
+          some: {}
+        }
+      },
+      select: {
+        id: true
+      }
+    });
+
+    if (overlappingAttendance) {
+      throw new ConflictError(
+        'Attendance is already marked for leave dates. Please correct attendance before cancellation.'
+      );
+    }
+  }
+
+  const cancelReason = parsedInput.reason?.trim() || null;
   if (
-    session.role === 'employee' &&
-    request.employee?.membershipId !== session.membershipId
+    (cancelSource === LeaveCancellationSource.hr_admin ||
+      cancelSource === LeaveCancellationSource.manager) &&
+    !cancelReason
   ) {
-    throw new ForbiddenError('Employees can cancel only their own leave requests');
+    throw new ValidationError('Cancellation reason is required for manager or HR/Admin');
   }
+
+  const reviewReasonFallback =
+    request.reviewReason ??
+    (cancelSource === LeaveCancellationSource.employee
+      ? 'Cancelled by employee'
+      : cancelSource === LeaveCancellationSource.manager
+        ? 'Cancelled by manager'
+        : 'Cancelled by HR/Admin');
 
   const cancelledRequest = await prisma.leaveRequest.update({
     where: {
@@ -1255,31 +1573,118 @@ export const cancelLeaveRequest = async (
     },
     data: {
       status: 'cancelled',
-      reviewReason: request.reviewReason ?? 'Cancelled by employee',
+      reviewReason: reviewReasonFallback,
       reviewedAt: new Date(),
-      reviewedByMembershipId: session.membershipId
+      reviewedByMembershipId: session.membershipId,
+      cancelledAt: new Date(),
+      cancelledByMembershipId: session.membershipId,
+      cancelReason,
+      cancelSource
     },
-    include: {
-      employee: {
-        select: {
-          id: true,
-          displayName: true,
-          email: true
-        }
-      },
-      reviewedByMembership: {
-        include: {
-          user: true
-        }
-      }
-    }
+    include: leaveRequestInclude
   });
 
   logAuditEvent('Leave request cancelled', {
     actorUserId: ctx.userId,
-    tenantId: input.tenantId,
-    leaveRequestId: request.id
+    tenantId: parsedInput.tenantId,
+    leaveRequestId: request.id,
+    cancelSource,
+    cancelReason
   });
+
+  await notifyLeaveCancelled({
+    tenantId: parsedInput.tenantId,
+    leaveRequestId: cancelledRequest.id,
+    actorMembershipId: session.membershipId,
+    cancelSource
+  });
+
+  if (cancelSource === LeaveCancellationSource.employee) {
+    const [managerRecipient, hrRecipients] = await Promise.all([
+      prisma.employee.findUnique({
+        where: { id: request.employeeId },
+        select: {
+          manager: {
+            select: { email: true, displayName: true }
+          }
+        }
+      }),
+      prisma.membership.findMany({
+        where: {
+          tenantId: parsedInput.tenantId,
+          role: 'tenant_admin',
+          status: 'active'
+        },
+        select: {
+          user: { select: { email: true, displayName: true } }
+        }
+      })
+    ]);
+
+    if (managerRecipient?.manager?.email) {
+      const templateData = buildLeaveEmailTemplateData({
+        request: cancelledRequest,
+        recipientName: managerRecipient.manager.displayName ?? 'Manager',
+        managerName: managerRecipient.manager.displayName ?? 'Manager',
+        cancelledBy: session.displayName ?? '',
+        cancelledDate: cancelledRequest.cancelledAt,
+        cancellationReason: cancelledRequest.cancelReason
+      });
+      await sendLeaveWorkflowEmail({
+        tenantId: parsedInput.tenantId,
+        variant: EmailTemplateVariant.cancelled,
+        toEmail: managerRecipient.manager.email,
+        subjectFallback: 'Leave request cancelled',
+        body: `${cancelledRequest.employee?.displayName ?? 'Employee'} cancelled a ${cancelledRequest.leaveType} leave request.`,
+        templateData
+      });
+    }
+
+    await Promise.all(
+      hrRecipients
+        .map((membership) => ({
+          email: membership.user.email,
+          displayName: membership.user.displayName
+        }))
+        .filter((item) => Boolean(item.email))
+        .map((item) =>
+          {
+            const templateData = buildLeaveEmailTemplateData({
+              request: cancelledRequest,
+              recipientName: item.displayName ?? 'HR Team',
+              managerName: managerRecipient?.manager?.displayName ?? '',
+              cancelledBy: session.displayName ?? '',
+              cancelledDate: cancelledRequest.cancelledAt,
+              cancellationReason: cancelledRequest.cancelReason
+            });
+            return sendLeaveWorkflowEmail({
+              tenantId: parsedInput.tenantId,
+              variant: EmailTemplateVariant.cancelled,
+              toEmail: item.email,
+              subjectFallback: 'Leave request cancelled',
+              body: `${cancelledRequest.employee?.displayName ?? 'Employee'} cancelled a ${cancelledRequest.leaveType} leave request.`,
+              templateData
+            });
+          }
+        )
+    );
+  } else if (cancelledRequest.employee?.email) {
+    const templateData = buildLeaveEmailTemplateData({
+      request: cancelledRequest,
+      recipientName: cancelledRequest.employee.displayName,
+      cancelledBy: session.displayName ?? '',
+      cancelledDate: cancelledRequest.cancelledAt,
+      cancellationReason: cancelledRequest.cancelReason
+    });
+    await sendLeaveWorkflowEmail({
+      tenantId: parsedInput.tenantId,
+      variant: EmailTemplateVariant.cancelled,
+      toEmail: cancelledRequest.employee.email,
+      subjectFallback: 'Leave request cancelled',
+      body: `Your ${cancelledRequest.leaveType} leave request was cancelled.`,
+      templateData
+    });
+  }
 
   return formatLeaveRequest(cancelledRequest);
 };

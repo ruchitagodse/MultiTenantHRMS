@@ -1,5 +1,5 @@
 # SSOT - leave Module
-## Status: Draft
+## Status: Implemented (Core Flows)
 
 **Module:** `leave`  
 **Project:** SaaSHRMS  

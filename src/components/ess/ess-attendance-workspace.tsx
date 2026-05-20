@@ -19,6 +19,7 @@ type OverviewStatus =
   | 'missed'
   | 'today'
   | 'future'
+  | 'on_leave'
   | 'holiday'
   | 'holiday_present'
   | 'off_day'
@@ -136,6 +137,8 @@ const getStatusLabel = (status: OverviewStatus) => {
       return 'Today';
     case 'future':
       return 'Upcoming';
+    case 'on_leave':
+      return 'On leave';
     case 'holiday':
       return 'Holiday';
     case 'holiday_present':
@@ -340,9 +343,11 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
       const calendarDay = calendarDayMap.get(key) ?? null;
       const hasSessions = Boolean(entry?.sessions.length);
       const status: OverviewStatus =
-        key > todayKey
-          ? 'future'
-          : calendarDay?.isHoliday
+        calendarDay?.hasApprovedLeave && !hasSessions
+          ? 'on_leave'
+          : key > todayKey
+            ? 'future'
+            : calendarDay?.isHoliday
             ? hasSessions
               ? 'holiday_present'
               : 'holiday'
@@ -723,6 +728,8 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
                         ? 'border-emerald-500 bg-emerald-500 text-white shadow-[0_10px_30px_rgba(16,185,129,0.22)]'
                         : day.status === 'holiday_present'
                           ? 'border-cyan-300 bg-cyan-50 text-cyan-900'
+                          : day.status === 'on_leave'
+                            ? 'border-violet-300 bg-violet-50 text-violet-900'
                           : day.status === 'holiday'
                             ? 'border-sky-200 bg-sky-50 text-sky-800'
                         : day.status === 'present'
@@ -745,7 +752,11 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
                           }
                         }}
                         disabled={day.status === 'empty'}
-                        title={day.calendarDay?.holidayName ?? undefined}
+                        title={
+                          day.status === 'on_leave'
+                            ? `On leave${day.calendarDay?.leaveType ? ` (${day.calendarDay.leaveType})` : ''}`
+                            : day.calendarDay?.holidayName ?? undefined
+                        }
                         className={`aspect-square rounded-[1.1rem] border text-sm font-semibold transition ${palette} ${
                           day.key === selectedDateKey ? 'ring-2 ring-slate-900/10' : ''
                         }`}
@@ -775,6 +786,10 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
                   <span className="inline-flex items-center gap-2">
                     <i className="h-2.5 w-2.5 rounded-full bg-sky-400" />
                     Holiday
+                  </span>
+                  <span className="inline-flex items-center gap-2">
+                    <i className="h-2.5 w-2.5 rounded-full bg-violet-400" />
+                    On leave
                   </span>
                   <span className="inline-flex items-center gap-2">
                     <i className="h-2.5 w-2.5 rounded-full bg-amber-400" />

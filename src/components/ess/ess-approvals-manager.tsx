@@ -12,6 +12,9 @@ type ApprovalRequest = {
   reason: string | null;
   status: 'pending' | 'approved' | 'declined' | 'cancelled';
   reviewReason: string | null;
+  cancelledAt?: string | null;
+  cancelReason?: string | null;
+  cancelSource?: 'employee' | 'manager' | 'hr_admin' | null;
   approvals: {
     manager: {
       status: 'not_required' | 'waiting' | 'pending' | 'approved' | 'declined';
@@ -197,6 +200,33 @@ export function EssApprovalsManager() {
       } catch (reviewError) {
         setError(
           reviewError instanceof Error ? reviewError.message : 'Unable to review leave request'
+        );
+      }
+    });
+  };
+
+  const cancelRequest = (requestId: string) => {
+    const reason = window.prompt('Please enter cancellation reason');
+    if (!reason || !reason.trim()) {
+      setError('Cancellation reason is required for manager.');
+      return;
+    }
+
+    setStatusMessage(null);
+    setError(null);
+
+    startTransition(async () => {
+      try {
+        await requestJson(`/api/ess/approvals/${requestId}`, {
+          method: 'DELETE',
+          body: JSON.stringify({ reason: reason.trim() })
+        });
+
+        setStatusMessage('Leave request cancelled.');
+        loadWorkspace();
+      } catch (cancelError) {
+        setError(
+          cancelError instanceof Error ? cancelError.message : 'Unable to cancel leave request'
         );
       }
     });
@@ -466,12 +496,35 @@ export function EssApprovalsManager() {
                         >
                           Decline
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => cancelRequest(request.id)}
+                          disabled={pending}
+                          className="btn-secondary"
+                        >
+                          Cancel
+                        </button>
                       </div>
+                    </div>
+                  ) : request.status === 'approved' || request.status === 'pending' ? (
+                    <div className="w-full max-w-md space-y-3">
+                      <button
+                        type="button"
+                        onClick={() => cancelRequest(request.id)}
+                        disabled={pending}
+                        className="btn-secondary"
+                      >
+                        Cancel leave
+                      </button>
                     </div>
                   ) : (
                     <p className="text-sm text-[color:var(--text-muted)]">
                       {request.status === 'cancelled'
-                        ? 'Cancelled by employee'
+                        ? request.cancelSource === 'employee'
+                          ? 'Cancelled by employee'
+                          : request.cancelSource === 'manager'
+                            ? 'Cancelled by manager'
+                            : 'Cancelled by HR/Admin'
                         : request.approvals.manager.status === 'waiting'
                           ? 'Waiting for prior stage'
                           : request.reviewReason

@@ -99,7 +99,7 @@ type EmployeeDetailResponse = {
   phone: string | null;
   timezone: string | null;
   address: string | null;
-  employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated';
+  employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated' | 'absconding';
   employmentStatusLabel: string;
   employeeCode: string | null;
   tenureLabel: string | null;
@@ -147,7 +147,7 @@ type EmployeeDetailResponse = {
       name: string;
     } | null;
     employeeStatus: 'active' | 'onboarding' | 'probation' | 'on_leave';
-    employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated';
+    employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated' | 'absconding';
     timeline: Array<{
       effectiveDate: string | null;
       jobTitle: string | null;
@@ -168,7 +168,7 @@ type EmployeeDetailResponse = {
     bankAccountNumber: string | null;
   };
   exit: {
-    employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated';
+    employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated' | 'absconding';
     resignationDate: string | null;
     lastWorkingDay: string | null;
     fullAndFinalSettlementDate: string | null;
@@ -238,6 +238,41 @@ const formatEmployeeAccessError = (message: string) => {
   }
 
   return message;
+};
+
+const getEmploymentStatusPillClass = (
+  employmentStatus: EmployeeDetailResponse['employmentStatus']
+) => {
+  if (employmentStatus === 'active') {
+    return 'status-pill-success';
+  }
+
+  if (
+    employmentStatus === 'resigned' ||
+    employmentStatus === 'terminated' ||
+    employmentStatus === 'inactive' ||
+    employmentStatus === 'absconding'
+  ) {
+    return 'status-pill-danger';
+  }
+
+  return 'status-pill-warning';
+};
+
+const getPrimaryStatusLabel = (employee: EmployeeDetailResponse) => {
+  if (employee.employeeStatus === 'on_leave') {
+    return employee.employeeStatusLabel;
+  }
+
+  return employee.employmentStatusLabel;
+};
+
+const getPrimaryStatusPillClass = (employee: EmployeeDetailResponse) => {
+  if (employee.employeeStatus === 'on_leave') {
+    return 'status-pill-danger';
+  }
+
+  return getEmploymentStatusPillClass(employee.employmentStatus);
 };
 
 type EmployeeDetailProps = {
@@ -331,10 +366,9 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
     payMonth: new Date().getMonth() + 1,
     payYear: new Date().getFullYear(),
     title: '',
-    fileName: '',
-    fileUrl: '',
     visibleToEmployee: true
   });
+  const [payslipUploadFile, setPayslipUploadFile] = useState<File | null>(null);
 
   const [exitForm, setExitForm] = useState({
     employmentStatus: 'active' as EmployeeDetailResponse['exit']['employmentStatus'],
@@ -598,19 +632,38 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
   const createPayslip = () => {
     setError(null);
     setStatusMessage(null);
+
+    if (!payslipUploadFile) {
+      setError('Select a payslip file before saving.');
+      return;
+    }
+
     startTransition(async () => {
       try {
-        await requestJson(`/api/tenant/employees/${employeeId}/payslips`, {
+        const formData = new FormData();
+        formData.set('payMonth', String(payslipForm.payMonth));
+        formData.set('payYear', String(payslipForm.payYear));
+        formData.set('title', payslipForm.title);
+        formData.set('visibleToEmployee', String(payslipForm.visibleToEmployee));
+        formData.set('file', payslipUploadFile);
+
+        const response = await fetch(`/api/tenant/employees/${employeeId}/payslips`, {
           method: 'POST',
-          body: JSON.stringify(payslipForm)
+          body: formData,
+          credentials: 'include'
         });
+
+        const data = await response.json().catch(() => null);
+        if (!response.ok) {
+          throw new Error(data?.error?.message ?? 'Request failed');
+        }
+
         setPayslipForm((current) => ({
           ...current,
           title: '',
-          fileName: '',
-          fileUrl: '',
           visibleToEmployee: true
         }));
+        setPayslipUploadFile(null);
         setStatusMessage('Payslip saved.');
         loadData();
       } catch (saveError) {
@@ -1565,32 +1618,22 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                       />
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      File name
+                      Payslip file
                       <input
-                        value={payslipForm.fileName}
+                        type="file"
+                        accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx"
                         onChange={(event) =>
-                          setPayslipForm((current) => ({
-                            ...current,
-                            fileName: event.target.value
-                          }))
+                          setPayslipUploadFile(event.target.files?.[0] ?? null)
                         }
                         className="control-input"
                       />
                     </label>
                   </div>
-                  <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    File URL
-                    <input
-                      value={payslipForm.fileUrl}
-                      onChange={(event) =>
-                        setPayslipForm((current) => ({
-                          ...current,
-                          fileUrl: event.target.value
-                        }))
-                      }
-                      className="control-input"
-                    />
-                  </label>
+                  {payslipUploadFile ? (
+                    <p className="mt-3 text-sm text-[color:var(--text-muted)]">
+                      Selected file: {payslipUploadFile.name}
+                    </p>
+                  ) : null}
                   <label className="mt-4 flex items-center gap-3 text-sm font-medium text-slate-900">
                     <input
                       type="checkbox"
@@ -1670,6 +1713,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                         <option value="inactive">Inactive</option>
                         <option value="resigned">Resigned</option>
                         <option value="terminated">Terminated</option>
+                        <option value="absconding">Absconding</option>
                       </select>
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -2033,19 +2077,10 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
             >
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center gap-3">
-                  <span
-                    className={
-                      employee.employeeStatus === 'active'
-                        ? 'status-pill-success'
-                        : employee.employeeStatus === 'on_leave'
-                          ? 'status-pill-danger'
-                          : employee.employeeStatus === 'probation'
-                            ? 'status-pill-warning'
-                            : 'status-pill-brand'
-                    }
-                  >
-                    {employee.employeeStatusLabel}
+                  <span className={getPrimaryStatusPillClass(employee)}>
+                    {getPrimaryStatusLabel(employee)}
                   </span>
+                  <span className="status-pill-brand">{employee.employeeStatusLabel}</span>
                   <span className="status-pill-neutral">{employee.accountStateLabel}</span>
                 </div>
                 {summaryItems.map(([label, value]) => (

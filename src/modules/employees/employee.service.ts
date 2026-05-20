@@ -22,7 +22,8 @@ const employmentStatusSchema = z.enum([
   'active',
   'inactive',
   'resigned',
-  'terminated'
+  'terminated',
+  'absconding'
 ]);
 
 const createEmployeeSchema = z.object({

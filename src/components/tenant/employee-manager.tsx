@@ -35,7 +35,7 @@ type Employee = {
   displayName: string;
   email: string;
   designation: string | null;
-  employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated';
+  employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated' | 'absconding';
   membership: MembershipOption | null;
   department: DepartmentOption | null;
 };
@@ -44,7 +44,8 @@ const EMPLOYMENT_STATUS_OPTIONS = [
   'active',
   'inactive',
   'resigned',
-  'terminated'
+  'terminated',
+  'absconding'
 ] as const;
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -268,7 +269,7 @@ export function EmployeeManager() {
                           className={
                             employee.employmentStatus === 'active'
                               ? 'status-pill-success'
-                              : 'status-pill-neutral'
+                              : 'status-pill-danger'
                           }
                         >
                           {employee.employmentStatus}

@@ -19,6 +19,7 @@ It does not own:
 - tenant admin workspace behavior
 - attendance session storage
 - leave request storage
+- Scrum project, sprint, story, or task storage
 - separate manager identity or role assignment
 
 ## 2. Live Scope
@@ -33,6 +34,10 @@ The first pass supports:
   - `/ess/profile`
   - `/ess/team-attendance`
   - `/ess/approvals`
+
+Future module-provided ESS surfaces:
+- `/ess/projects` and child routes are owned by `scrum-task-management` when that module is built
+- ESS shell/navigation may expose the Projects entry only when the current employee has active Scrum project membership
 
 ## 3. Interface Contracts
 
@@ -58,6 +63,8 @@ Live UI surfaces:
 - there is no separate manager portal path in v1
 - ESS authorization must not rely on `lineManagerName` text
 - manager-only ESS routes must reject employee users without direct reports
+- Scrum project roles do not create manager capability inside ESS
+- Scrum project-member navigation must be derived from `scrum-task-management` project membership, not from HR reporting-manager status
 
 ## 5. Failure Cases
 - tenant-scoped employee user without a linked employee record -> redirected back to tenant login with a recoverable error message

@@ -1,5 +1,5 @@
 # SSOT - tenant-resolution Module
-## Status: Draft
+## Status: Implemented
 
 **Module:** `tenant-resolution`  
 **Project:** SaaSHRMS  

@@ -7,6 +7,8 @@ type TenantShellProps = {
     email: string;
     tenantStatus: string;
     onboardingCompleted: boolean;
+    tenantId: string;
+    membershipId: string;
   };
   children: ReactNode;
 };
@@ -28,7 +30,8 @@ const navigationGroups = [
           { label: 'User Access', href: '/app/users', icon: 'shield' as const },
           { label: 'Documents', href: '/app/documents', icon: 'folder' as const },
           { label: 'Attendance', href: '/app/attendance', icon: 'clock' as const },
-          { label: 'Leave', href: '/app/leave', icon: 'calendar' as const }
+          { label: 'Leave', href: '/app/leave', icon: 'calendar' as const },
+          { label: 'Scrum Governance', href: '/app/scrum', icon: 'layers' as const }
         ]
       }
     ]
@@ -48,8 +51,6 @@ const navigationGroups = [
         label: 'System',
         icon: 'settings' as const,
         children: [
-          { label: 'Notifications', href: '/app/settings/notifications', icon: 'bell' as const },
-          { label: 'Document Categories', href: '/app/settings/document-categories', icon: 'folder' as const },
           { label: 'Company Info', href: '/app/settings/company', icon: 'building' as const },
           { label: 'Offices', href: '/app/settings/offices', icon: 'building' as const },
           { label: 'Department', href: '/app/settings/departments', icon: 'layers' as const },
@@ -57,6 +58,9 @@ const navigationGroups = [
           { label: 'Work Schedule', href: '/app/settings/work-schedules', icon: 'clock' as const },
           { label: 'Holidays', href: '/app/settings/holidays', icon: 'calendar' as const },
           { label: 'Leave', href: '/app/settings/leave', icon: 'calendar' as const },
+          { label: 'Notifications', href: '/app/settings/notifications', icon: 'bell' as const },
+          { label: 'Templates', href: '/app/settings/templates', icon: 'layers' as const },
+          { label: 'Document Categories', href: '/app/settings/document-categories', icon: 'folder' as const },
           { label: 'Subscription', href: '/app/settings/subscription', icon: 'grid' as const },
           { label: 'Password', href: '/app/settings/password', icon: 'shield' as const },
           { label: 'Integration', href: '/app/settings/integrations', icon: 'layers' as const },
@@ -80,6 +84,11 @@ export function TenantShell({ user, children }: TenantShellProps) {
         tertiary: `${user.tenantStatus} / ${user.onboardingCompleted ? 'ready' : 'setup pending'}`
       }}
       navGroups={navigationGroups}
+      notificationContext={{
+        tenantId: user.tenantId,
+        membershipId: user.membershipId,
+        href: '/app/notifications'
+      }}
     >
       {children}
     </UnifiedShell>

@@ -27,7 +27,7 @@ type CreateEmployeeBody = {
   timezone?: string | null;
   address?: string | null;
   employeeStatus?: 'active' | 'onboarding' | 'probation' | 'on_leave';
-  employmentStatus?: 'active' | 'inactive' | 'resigned' | 'terminated';
+  employmentStatus?: 'active' | 'inactive' | 'resigned' | 'terminated' | 'absconding';
   loginAccessEnabled?: boolean;
   loginEmail?: string | null;
   loginRole?: 'tenant_admin' | 'employee';

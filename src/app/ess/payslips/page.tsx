@@ -1,5 +1,5 @@
-import { EssPayslipsManager } from '@/components/ess/ess-payslips-manager';
+import { redirect } from 'next/navigation';
 
 export default function EssPayslipsPage() {
-  return <EssPayslipsManager />;
+  redirect('/ess/profile');
 }

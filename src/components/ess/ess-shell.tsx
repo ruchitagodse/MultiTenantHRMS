@@ -8,6 +8,9 @@ type EssShellProps = {
     designation: string | null;
     isManager: boolean;
     directReportsCount: number;
+    tenantId: string;
+    membershipId: string;
+    canAccessProjects: boolean;
   };
   children: ReactNode;
 };
@@ -22,9 +25,11 @@ export function EssShell({ user, children }: EssShellProps) {
                 icon: 'home' as const,
                 children: [
                   { label: 'Dashboard', href: '/ess', icon: 'home' as const },
-                  { label: 'Payslips', href: '/ess/payslips', icon: 'folder' as const },
                   { label: 'Leave', href: '/ess/leave', icon: 'calendar' as const },
                   { label: 'Attendance', href: '/ess/attendance', icon: 'clock' as const },
+                  ...(user.canAccessProjects
+                    ? [{ label: 'Projects', href: '/ess/projects', icon: 'layers' as const }]
+                    : []),
                   { label: 'Profile', href: '/ess/profile', icon: 'users' as const },
                   { label: 'Documents', href: '/ess/documents', icon: 'folder' as const },
                   { label: 'Investments', badge: 'Soon', icon: 'grid' as const },
@@ -66,6 +71,11 @@ export function EssShell({ user, children }: EssShellProps) {
           : user.designation ?? 'Employee'
       }}
       navGroups={navigationGroups}
+      notificationContext={{
+        tenantId: user.tenantId,
+        membershipId: user.membershipId,
+        href: '/ess/notifications'
+      }}
     >
       {children}
     </UnifiedShell>

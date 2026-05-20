@@ -27,7 +27,9 @@ export default async function TenantLayout({ children }: TenantLayoutProps) {
         displayName: tenantSession.displayName,
         email: tenantSession.email,
         tenantStatus: tenantSession.tenantStatus,
-        onboardingCompleted: tenantSession.onboardingCompleted
+        onboardingCompleted: tenantSession.onboardingCompleted,
+        tenantId: tenantSession.tenantId,
+        membershipId: tenantSession.membershipId
       }}
     >
       {children}

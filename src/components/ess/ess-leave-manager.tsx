@@ -12,6 +12,9 @@ type LeaveRequest = {
   status: 'pending' | 'approved' | 'declined' | 'cancelled';
   reviewReason: string | null;
   reviewedAt: string | null;
+  cancelledAt?: string | null;
+  cancelReason?: string | null;
+  cancelSource?: 'employee' | 'manager' | 'hr_admin' | null;
   createdAt: string;
 };
 
@@ -275,7 +278,8 @@ export function EssLeaveManager() {
     startTransition(async () => {
       try {
         await requestJson(`/api/tenant/leave-requests/${requestId}`, {
-          method: 'DELETE'
+          method: 'DELETE',
+          body: JSON.stringify({})
         });
 
         setStatusMessage('Leave request cancelled.');
@@ -535,6 +539,11 @@ export function EssLeaveManager() {
               </div>
 
               {leaveRequests.map((request) => (
+                (() => {
+                  const canCancel =
+                    request.status === 'pending' ||
+                    (request.status === 'approved' && request.startDateKey > todayKey);
+                  return (
                 <div
                   key={request.id}
                   className="table-grid-row lg:grid-cols-[1fr_0.8fr_0.8fr_0.75fr_1.15fr_0.85fr]"
@@ -557,7 +566,7 @@ export function EssLeaveManager() {
                     ) : null}
                   </div>
                   <div>
-                    {request.status === 'pending' ? (
+                    {canCancel ? (
                       <button
                         type="button"
                         onClick={() => cancelLeaveRequest(request.id)}
@@ -571,6 +580,8 @@ export function EssLeaveManager() {
                     )}
                   </div>
                 </div>
+                  );
+                })()
               ))}
             </>
           )}
