@@ -49,21 +49,67 @@ const getUserByFirebaseUid = async (firebaseUid: string) =>
     }
   });
 
-const findOrCreateUserFromIdentity = async (identity: VerifiedIdentity) =>
-  prisma.user.upsert({
+const findOrCreateUserFromIdentity = async (identity: VerifiedIdentity) => {
+  const userByFirebaseUid = await prisma.user.findUnique({
     where: {
       firebaseUid: identity.firebaseUid
+    }
+  });
+
+  if (userByFirebaseUid) {
+    if (
+      userByFirebaseUid.email !== identity.email ||
+      userByFirebaseUid.displayName !== identity.displayName
+    ) {
+      return prisma.user.update({
+        where: {
+          id: userByFirebaseUid.id
+        },
+        data: {
+          email: identity.email,
+          displayName: identity.displayName
+        }
+      });
+    }
+
+    return userByFirebaseUid;
+  }
+
+  const userByEmail = await prisma.user.findFirst({
+    where: {
+      email: {
+        equals: identity.email,
+        mode: 'insensitive'
+      }
     },
-    update: {
-      email: identity.email,
-      displayName: identity.displayName
-    },
-    create: {
+    select: {
+      id: true,
+      firebaseUid: true
+    }
+  });
+
+  if (userByEmail && userByEmail.firebaseUid !== identity.firebaseUid) {
+    // Admin-driven access provisioning should reconcile stale UID mapping for the same email.
+    return prisma.user.update({
+      where: {
+        id: userByEmail.id
+      },
+      data: {
+        firebaseUid: identity.firebaseUid,
+        email: identity.email,
+        displayName: identity.displayName
+      }
+    });
+  }
+
+  return prisma.user.create({
+    data: {
       firebaseUid: identity.firebaseUid,
       email: identity.email,
       displayName: identity.displayName
     }
   });
+};
 
 const ensureTenantScope = (tenantId: string, ctx: MembershipContext) => {
   if (ctx.scope === 'platform') {

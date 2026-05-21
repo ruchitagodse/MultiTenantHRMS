@@ -327,6 +327,8 @@ export function UnifiedShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [selectedRailLabel, setSelectedRailLabel] = useState<string | null>(null);
+  const [routePending, setRoutePending] = useState(false);
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [logoutPending, startLogoutTransition] = useTransition();
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
@@ -407,6 +409,11 @@ export function UnifiedShell({
   }, [pathname]);
 
   useEffect(() => {
+    setRoutePending(false);
+    setPendingHref(null);
+  }, [pathname]);
+
+  useEffect(() => {
     if (!mobileOpen) {
       return;
     }
@@ -465,8 +472,17 @@ export function UnifiedShell({
     });
   };
 
+  const beginRouteNavigation = (href?: string | null) => {
+    if (!href || href === pathname || href.startsWith('#')) {
+      return;
+    }
+
+    setRoutePending(true);
+    setPendingHref(href);
+  };
+
   return (
-    <main className="app-shell-page">
+    <main className="app-shell-page" aria-busy={routePending}>
       <div className="app-shell-frame">
         <div className="xl:hidden">
           <button
@@ -547,6 +563,7 @@ export function UnifiedShell({
                         }
 
                         if (!item.expandable && item.href) {
+                          beginRouteNavigation(item.href);
                           setCollapsed(false);
                           setSelectedRailLabel(null);
                           router.push(item.href);
@@ -666,8 +683,10 @@ export function UnifiedShell({
                                           <Link
                                             key={child.href}
                                             href={child.href}
+                                            onClick={() => beginRouteNavigation(child.href)}
                                             className={[
                                               'flex items-center gap-3 rounded-xl px-6 py-2.5 text-[0.98rem] no-underline transition',
+                                              pendingHref === child.href ? 'opacity-70' : '',
                                               childActive
                                                 ? 'bg-[color:var(--brand-soft)] text-[color:var(--brand-deep)]'
                                                 : 'text-[color:var(--text-muted)] hover:bg-slate-50 hover:text-[color:var(--text)]'
@@ -709,8 +728,10 @@ export function UnifiedShell({
                               <Link
                                 key={item.href ?? item.label}
                                 href={item.href}
+                                onClick={() => beginRouteNavigation(item.href)}
                                 className={[
                                   'flex items-center gap-4 rounded-[1.5rem] border px-4 py-3.5 text-[1rem] font-semibold no-underline transition',
+                                  pendingHref === item.href ? 'opacity-70' : '',
                                   active
                                     ? 'border-[color:var(--brand)] bg-[color:var(--brand-soft)] text-[color:var(--brand-deep)]'
                                     : 'border-transparent text-[color:var(--sidebar-ink)] hover:border-[color:var(--border)] hover:bg-slate-50'
@@ -832,7 +853,10 @@ export function UnifiedShell({
                         {notificationContext ? (
                           <Link
                             href={notificationContext.href}
-                            onClick={() => setProfileMenuOpen(false)}
+                            onClick={() => {
+                              beginRouteNavigation(notificationContext.href);
+                              setProfileMenuOpen(false);
+                            }}
                             className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-medium text-[color:var(--text)] no-underline transition hover:bg-slate-50"
                           >
                             <span className="text-[color:var(--sidebar-muted)]">
@@ -858,10 +882,34 @@ export function UnifiedShell({
                 </div>
               </div>
             </div>
+            {routePending ? (
+              <div className="mt-2 flex items-center gap-2 text-xs font-medium text-[color:var(--text-muted)]">
+                <span
+                  className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-[color:var(--brand)] border-r-transparent"
+                  aria-hidden="true"
+                />
+                Opening page...
+              </div>
+            ) : null}
           </header>
 
-          <div className="bg-[#f4f7fb] p-4 md:p-5">
-            <div className="space-y-4">
+          <div className="relative bg-[#f4f7fb] p-4 md:p-5">
+            {routePending ? (
+              <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#f4f7fb]/55 backdrop-blur-[1px]">
+                <div className="flex items-center gap-3 rounded-full border border-[color:var(--border)] bg-white px-4 py-2 text-sm font-medium text-[color:var(--text-muted)] shadow-sm">
+                  <span
+                    className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[color:var(--brand)] border-r-transparent"
+                    aria-hidden="true"
+                  />
+                  Loading...
+                </div>
+              </div>
+            ) : null}
+            <div
+              className={`space-y-4 transition-opacity duration-150 ${
+                routePending ? 'pointer-events-none opacity-40' : 'opacity-100'
+              }`}
+            >
               {showWorkspaceIntro ? (
                 <header className="surface-panel p-5 md:p-6">
                   <div className="flex flex-wrap items-start justify-between gap-4">
