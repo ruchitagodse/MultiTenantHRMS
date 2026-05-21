@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import type { CSSProperties } from 'react';
 import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -59,13 +60,23 @@ const apiRequest = async <T,>(
 
 type HomePortalProps = {
   tenantErrorFromQuery?: string | null;
+  themeVariables?: Record<string, string> | null;
+  tenantLogoUrl?: string | null;
+  initialHostLabel?: string;
+  initialHostname?: string;
 };
 
-export function HomePortal({ tenantErrorFromQuery = null }: HomePortalProps) {
+export function HomePortal({
+  tenantErrorFromQuery = null,
+  themeVariables = null,
+  tenantLogoUrl = null,
+  initialHostLabel = 'localhost:3000',
+  initialHostname = 'localhost'
+}: HomePortalProps) {
   const router = useRouter();
   const [sessionState, setSessionState] = useState<SessionResponse | null>(null);
-  const [hostLabel, setHostLabel] = useState('localhost:3000');
-  const [hostname, setHostname] = useState('localhost');
+  const [hostLabel, setHostLabel] = useState(initialHostLabel);
+  const [hostname, setHostname] = useState(initialHostname);
   const [platformEmail, setPlatformEmail] = useState('admin@karuyaki.com');
   const [platformPassword, setPlatformPassword] = useState('');
   const [tenantEmail, setTenantEmail] = useState('');
@@ -189,18 +200,21 @@ export function HomePortal({ tenantErrorFromQuery = null }: HomePortalProps) {
   };
 
   return (
-    <main className="min-h-screen bg-[color:var(--app-bg)]">
+    <main
+      className="min-h-screen bg-[color:var(--app-bg)]"
+      style={(themeVariables ?? undefined) as CSSProperties | undefined}
+    >
       <section className="grid min-h-screen lg:grid-cols-[1.08fr_0.92fr]">
         <div className="relative hidden overflow-hidden border-r border-[color:var(--border)] bg-[linear-gradient(180deg,#f8fbff_0%,#eef5ff_100%)] lg:flex">
           <div className="absolute inset-0">
-            <div className="absolute left-[-10%] top-[-8%] h-72 w-72 rounded-full bg-[rgba(11,110,105,0.08)]" />
-            <div className="absolute bottom-[-12%] right-[-6%] h-80 w-80 rounded-full bg-[rgba(249,115,22,0.08)]" />
+            <div className="absolute left-[-10%] top-[-8%] h-72 w-72 rounded-full bg-[color:var(--brand-soft)]" />
+            <div className="absolute bottom-[-12%] right-[-6%] h-80 w-80 rounded-full bg-[color:var(--accent-soft)]" />
             <div className="absolute right-[12%] top-[18%] h-24 w-24 rounded-[2rem] bg-white/80 shadow-[var(--shadow-sm)]" />
             <div className="absolute left-[12%] top-[24%] h-20 w-48 rounded-[1.75rem] border border-[color:var(--border)] bg-white/85 shadow-[var(--shadow-sm)]" />
             <div className="absolute left-[24%] top-[16%] h-[26rem] w-[26rem] rounded-full bg-white/60 blur-3xl" />
           </div>
 
-          <div className="relative z-10 flex w-full flex-col justify-between p-12 xl:p-16">
+          <div className="relative z-10 flex w-full flex-col p-12 xl:p-16">
             <div className="flex items-center gap-3">
               <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[color:var(--brand)] text-lg font-semibold text-white">
                 S
@@ -214,7 +228,7 @@ export function HomePortal({ tenantErrorFromQuery = null }: HomePortalProps) {
             </div>
 
             <div className="mx-auto flex w-full max-w-[34rem] flex-col items-center text-center">
-              <div className="relative mb-12 flex h-[21rem] w-full items-center justify-center">
+              {/* <div className="relative mb-12 flex h-[21rem] w-full items-center justify-center">
                 <div className="absolute h-72 w-72 rounded-full bg-white/90 shadow-[var(--shadow-md)]" />
                 <div className="absolute left-[14%] top-[24%] h-40 w-48 rounded-[2rem] border border-[color:var(--border)] bg-white shadow-[var(--shadow-sm)]" />
                 <div className="absolute right-[12%] top-[18%] h-32 w-52 rounded-[1.75rem] border border-[color:var(--border)] bg-white shadow-[var(--shadow-sm)]" />
@@ -229,7 +243,7 @@ export function HomePortal({ tenantErrorFromQuery = null }: HomePortalProps) {
                     <div className="h-14 w-5 rounded-full bg-slate-900" />
                   </div>
                 </div>
-              </div>
+              </div> */}
 
               <div className="space-y-4">
                 <h1 className="text-4xl font-semibold tracking-tight text-slate-900 xl:text-5xl">
@@ -247,13 +261,13 @@ export function HomePortal({ tenantErrorFromQuery = null }: HomePortalProps) {
               </div>
             </div>
 
-            <div className="text-sm text-[color:var(--text-muted)]">
+            {/* <div className="text-sm text-[color:var(--text-muted)]">
               {isPlatformHost ? (
                 <p>Platform workspace for provisioning, tenant onboarding, and control.</p>
               ) : (
                 <p>Tenant host: <span className="font-semibold text-slate-900">{hostLabel}</span></p>
               )}
-            </div>
+            </div> */}
           </div>
         </div>
 
@@ -271,9 +285,17 @@ export function HomePortal({ tenantErrorFromQuery = null }: HomePortalProps) {
 
             <div className="space-y-8">
               <div className="space-y-3">
-                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-900 text-white">
-                  <div className="h-6 w-6 rotate-12 rounded-md bg-[color:var(--accent)]" />
-                </div>
+                {!isPlatformHost && tenantLogoUrl ? (
+                  <img
+                    src={tenantLogoUrl}
+                    alt="Tenant logo"
+                    className="border border-[color:var(--border)] p-1 rounded-2xl w-24"
+                  />
+                ) : (
+                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-900 text-white">
+                    <div className="h-6 w-6 rotate-12 rounded-md bg-[color:var(--accent)]" />
+                  </div>
+                )}
                 <div>
                   <h2 className="text-3xl font-semibold tracking-tight text-slate-900">
                     {isPlatformHost ? 'Welcome back' : 'Continue to your workspace'}

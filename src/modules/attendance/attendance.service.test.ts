@@ -20,6 +20,120 @@ const createSession = (
   breaks
 });
 
+const createResolution = (input: {
+  source?: 'employee' | 'department' | 'office' | 'tenant';
+  sourceLabel?: string;
+  assignmentId?: string | null;
+  effectiveFrom: string;
+  effectiveTo?: string | null;
+  timezone?: string;
+  saturdayRules?: Array<{ occurrenceNumber: number; enabled: boolean }>;
+}) => ({
+  source: input.source ?? 'tenant',
+  sourceLabel: input.sourceLabel ?? 'Tenant default schedule',
+  assignmentId: input.assignmentId ?? null,
+  effectiveFrom: input.effectiveFrom,
+  effectiveTo: input.effectiveTo ?? null,
+  workSchedule: {
+    id: `schedule-${input.assignmentId ?? input.source ?? 'tenant'}`,
+    tenantId: 'tenant-1',
+    name: 'Standard',
+    effectiveFrom: input.effectiveFrom,
+    timezone: input.timezone ?? 'Asia/Kolkata',
+    standardHoursPerDayMinutes: 480,
+    standardHoursPerDayLabel: '8h 00m',
+    scheduleType: 'duration_based' as const,
+    isDefault: input.source === 'tenant',
+    status: 'active' as const,
+    activeDayCount: 5,
+    totalWeeklyMinutes: 2400,
+    totalWeeklyHoursLabel: '40h 00m',
+    saturdayPattern: input.saturdayRules?.length ? 'custom' : 'all_off',
+    occurrenceRules:
+      input.saturdayRules?.map((rule) => ({
+        id: `rule-${rule.occurrenceNumber}`,
+        dayOfWeek: 'saturday',
+        label: `Saturday ${rule.occurrenceNumber}`,
+        occurrenceNumber: rule.occurrenceNumber,
+        enabled: rule.enabled
+      })) ?? [],
+    createdAt: input.effectiveFrom,
+    updatedAt: input.effectiveFrom,
+    days: [
+      {
+        id: 'day-mon',
+        dayOfWeek: 'monday',
+        label: 'Monday',
+        enabled: true,
+        dailyMinutes: 480,
+        dailyHoursLabel: '8h 00m',
+        startTime: null,
+        endTime: null
+      },
+      {
+        id: 'day-tue',
+        dayOfWeek: 'tuesday',
+        label: 'Tuesday',
+        enabled: true,
+        dailyMinutes: 480,
+        dailyHoursLabel: '8h 00m',
+        startTime: null,
+        endTime: null
+      },
+      {
+        id: 'day-wed',
+        dayOfWeek: 'wednesday',
+        label: 'Wednesday',
+        enabled: true,
+        dailyMinutes: 480,
+        dailyHoursLabel: '8h 00m',
+        startTime: null,
+        endTime: null
+      },
+      {
+        id: 'day-thu',
+        dayOfWeek: 'thursday',
+        label: 'Thursday',
+        enabled: true,
+        dailyMinutes: 480,
+        dailyHoursLabel: '8h 00m',
+        startTime: null,
+        endTime: null
+      },
+      {
+        id: 'day-fri',
+        dayOfWeek: 'friday',
+        label: 'Friday',
+        enabled: true,
+        dailyMinutes: 480,
+        dailyHoursLabel: '8h 00m',
+        startTime: null,
+        endTime: null
+      },
+      {
+        id: 'day-sat',
+        dayOfWeek: 'saturday',
+        label: 'Saturday',
+        enabled: false,
+        dailyMinutes: null,
+        dailyHoursLabel: '0h 00m',
+        startTime: null,
+        endTime: null
+      },
+      {
+        id: 'day-sun',
+        dayOfWeek: 'sunday',
+        label: 'Sunday',
+        enabled: false,
+        dailyMinutes: null,
+        dailyHoursLabel: '0h 00m',
+        startTime: null,
+        endTime: null
+      }
+    ]
+  }
+});
+
 describe('attendanceUtils', () => {
   it('derives a business date key from the resolved schedule timezone', () => {
     const key = attendanceUtils.getBusinessDateKey(
@@ -238,5 +352,106 @@ describe('attendanceUtils', () => {
   it('formats minute totals into hour labels consistently', () => {
     expect(attendanceUtils.formatMinutesAsHours(0)).toBe('0h 00m');
     expect(attendanceUtils.formatMinutesAsHours(67)).toBe('1h 07m');
+  });
+
+  it('prefers the highest-precedence applicable schedule assignment for a day', () => {
+    const resolution = attendanceUtils.resolveScheduleResolutionForDate({
+      targetDate: new Date('2026-04-15T12:00:00.000Z'),
+      layers: [
+        { assigneeType: 'employee', assigneeId: 'employee-1', label: 'Employee override' },
+        { assigneeType: 'department', assigneeId: 'department-1', label: 'Department assignment' },
+        { assigneeType: 'office', assigneeId: 'office-1', label: 'Office assignment' },
+        { assigneeType: 'tenant', assigneeId: null, label: 'Tenant default schedule' }
+      ],
+      assignments: [
+        {
+          id: 'department-assignment',
+          assigneeType: 'department',
+          assigneeId: 'department-1',
+          effectiveFrom: new Date('2026-04-01T00:00:00.000Z'),
+          effectiveTo: null,
+          workSchedule: createResolution({
+            source: 'department',
+            sourceLabel: 'Department assignment',
+            assignmentId: 'department-assignment',
+            effectiveFrom: '2026-04-01T00:00:00.000Z'
+          }).workSchedule
+        },
+        {
+          id: 'employee-assignment',
+          assigneeType: 'employee',
+          assigneeId: 'employee-1',
+          effectiveFrom: new Date('2026-04-10T00:00:00.000Z'),
+          effectiveTo: null,
+          workSchedule: createResolution({
+            source: 'employee',
+            sourceLabel: 'Employee override',
+            assignmentId: 'employee-assignment',
+            effectiveFrom: '2026-04-10T00:00:00.000Z'
+          }).workSchedule
+        }
+      ],
+      fallbackResolution: createResolution({
+        source: 'tenant',
+        sourceLabel: 'Tenant default schedule',
+        effectiveFrom: '2026-01-01T00:00:00.000Z'
+      })
+    });
+
+    expect(resolution?.source).toBe('employee');
+    expect(resolution?.assignmentId).toBe('employee-assignment');
+  });
+
+  it('falls back to the default tenant schedule when no layered assignment matches', () => {
+    const resolution = attendanceUtils.resolveScheduleResolutionForDate({
+      targetDate: new Date('2026-04-15T12:00:00.000Z'),
+      layers: [
+        { assigneeType: 'employee', assigneeId: 'employee-1', label: 'Employee override' },
+        { assigneeType: 'tenant', assigneeId: null, label: 'Tenant default schedule' }
+      ],
+      assignments: [],
+      fallbackResolution: createResolution({
+        source: 'tenant',
+        sourceLabel: 'Tenant default schedule',
+        effectiveFrom: '2026-01-01T00:00:00.000Z'
+      })
+    });
+
+    expect(resolution?.source).toBe('tenant');
+    expect(resolution?.assignmentId).toBeNull();
+  });
+
+  it('prefers a department holiday over a tenant holiday for the same day', () => {
+    const holidayLookup = attendanceUtils.buildHolidayLookupMap(
+      [
+        {
+          id: 'tenant-holiday',
+          tenantId: 'tenant-1',
+          name: 'Founders Day',
+          holidayDate: new Date('2026-04-14T00:00:00.000Z'),
+          holidayDateKey: '2026-04-14',
+          scope: 'tenant',
+          departmentId: null,
+          departmentName: null,
+          createdAt: new Date('2026-01-01T00:00:00.000Z'),
+          updatedAt: new Date('2026-01-01T00:00:00.000Z')
+        },
+        {
+          id: 'department-holiday',
+          tenantId: 'tenant-1',
+          name: 'Engineering Offsite',
+          holidayDate: new Date('2026-04-14T00:00:00.000Z'),
+          holidayDateKey: '2026-04-14',
+          scope: 'department',
+          departmentId: 'department-1',
+          departmentName: 'Engineering',
+          createdAt: new Date('2026-01-01T00:00:00.000Z'),
+          updatedAt: new Date('2026-01-01T00:00:00.000Z')
+        }
+      ],
+      'department-1'
+    );
+
+    expect(holidayLookup.get('2026-04-14')?.id).toBe('department-holiday');
   });
 });
