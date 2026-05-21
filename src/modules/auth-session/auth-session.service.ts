@@ -44,21 +44,59 @@ function assertTenantScopeAllowed(
   }
 }
 
-const findOrCreateUserFromIdentity = async (identity: VerifiedIdentity) =>
-  prisma.user.upsert({
+const findOrCreateUserFromIdentity = async (identity: VerifiedIdentity) => {
+  const userByFirebaseUid = await prisma.user.findUnique({
     where: {
       firebaseUid: identity.firebaseUid
+    }
+  });
+
+  if (userByFirebaseUid) {
+    if (
+      userByFirebaseUid.email !== identity.email ||
+      userByFirebaseUid.displayName !== identity.displayName
+    ) {
+      return prisma.user.update({
+        where: {
+          id: userByFirebaseUid.id
+        },
+        data: {
+          email: identity.email,
+          displayName: identity.displayName
+        }
+      });
+    }
+
+    return userByFirebaseUid;
+  }
+
+  const userByEmail = await prisma.user.findFirst({
+    where: {
+      email: {
+        equals: identity.email,
+        mode: 'insensitive'
+      }
     },
-    update: {
-      email: identity.email,
-      displayName: identity.displayName
-    },
-    create: {
+    select: {
+      id: true,
+      firebaseUid: true
+    }
+  });
+
+  if (userByEmail && userByEmail.firebaseUid !== identity.firebaseUid) {
+    throw new ForbiddenError(
+      'This email is already linked to another sign-in method. Sign in with email/password and complete provider linking first.'
+    );
+  }
+
+  return prisma.user.create({
+    data: {
       firebaseUid: identity.firebaseUid,
       email: identity.email,
       displayName: identity.displayName
     }
   });
+};
 
 const isProviderAllowedForEmployee = (
   employee: {
