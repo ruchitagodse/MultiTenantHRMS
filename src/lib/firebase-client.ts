@@ -9,6 +9,7 @@ import {
   signInWithPopup,
   signOut
 } from 'firebase/auth';
+import { getFirestore } from 'firebase/firestore';
 
 type FirebaseClientConfig = {
   apiKey: string;
@@ -52,6 +53,12 @@ export const getFirebaseAuth = async () => {
   const app = await getFirebaseApp();
 
   return getAuth(app);
+};
+
+export const getFirebaseFirestore = async () => {
+  const app = await getFirebaseApp();
+
+  return getFirestore(app);
 };
 
 export const signInWithPlatformPassword = async (

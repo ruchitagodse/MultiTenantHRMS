@@ -11,6 +11,7 @@ import {
   type ReactNode
 } from 'react';
 import { signOutFirebaseClient } from '@/lib/firebase-client';
+import { NotificationBell } from '@/components/shared/notification-bell';
 
 type IconName =
   | 'home'
@@ -61,6 +62,11 @@ type UnifiedShellProps = {
   navGroups: NavGroup[];
   showWorkspaceIntro?: boolean;
   headerActions?: ReactNode;
+  notificationContext?: {
+    tenantId: string;
+    membershipId: string;
+    href: string;
+  };
   children: ReactNode;
 };
 
@@ -311,6 +317,7 @@ export function UnifiedShell({
   navGroups,
   showWorkspaceIntro = true,
   headerActions,
+  notificationContext,
   children
 }: UnifiedShellProps) {
   const router = useRouter();
@@ -505,9 +512,22 @@ export function UnifiedShell({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSelectedRailLabel(null)}
+                  onClick={() => {
+                    setCollapsed((current) => {
+                      if (current) {
+                        if (!selectedRailLabel) {
+                          setSelectedRailLabel(
+                            activeGroupLabel ?? railItems.find((item) => !item.disabled)?.label ?? null
+                          );
+                        }
+                        return false;
+                      }
+
+                      return true;
+                    });
+                  }}
                   className="hidden h-11 w-11 items-center justify-center rounded-2xl border border-[color:var(--border)] bg-white text-[color:var(--sidebar-muted)] transition hover:bg-slate-50 xl:flex"
-                  aria-label="Collapse menu"
+                  aria-label={collapsed ? 'Expand menu' : 'Collapse menu'}
                 >
                   <ShellIcon icon="menu" />
                 </button>
@@ -527,11 +547,13 @@ export function UnifiedShell({
                         }
 
                         if (!item.expandable && item.href) {
+                          setCollapsed(false);
                           setSelectedRailLabel(null);
                           router.push(item.href);
                           return;
                         }
 
+                        setCollapsed(false);
                         setSelectedRailLabel((current) =>
                           current === item.label ? null : item.label
                         );
@@ -754,14 +776,14 @@ export function UnifiedShell({
                 {headerActions ? (
                   <div className="flex flex-wrap items-center gap-3">{headerActions}</div>
                 ) : null}
-                <button
-                  type="button"
-                  className="relative flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-[color:var(--sidebar-muted)] transition hover:bg-slate-50"
-                  aria-label="Notifications"
-                >
-                  <ShellIcon icon="bell" />
-                  <span className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-rose-400" />
-                </button>
+                {notificationContext ? (
+                  <NotificationBell
+                    tenantId={notificationContext.tenantId}
+                    membershipId={notificationContext.membershipId}
+                    href={notificationContext.href}
+                    icon={<ShellIcon icon="bell" />}
+                  />
+                ) : null}
                 <div className="relative" ref={profileMenuRef}>
                   <button
                     type="button"
@@ -807,18 +829,18 @@ export function UnifiedShell({
                           </span>
                           <span>Settings</span>
                         </button>
-                        <button
-                          type="button"
-                          className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-medium text-[color:var(--text)] transition hover:bg-slate-50"
-                        >
-                          <span className="text-[color:var(--sidebar-muted)]">
-                            <ShellIcon icon="bell" />
-                          </span>
-                          <span className="flex-1">Notifications</span>
-                          <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-slate-100 px-2 text-xs font-semibold text-[color:var(--text)]">
-                            4
-                          </span>
-                        </button>
+                        {notificationContext ? (
+                          <Link
+                            href={notificationContext.href}
+                            onClick={() => setProfileMenuOpen(false)}
+                            className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-medium text-[color:var(--text)] no-underline transition hover:bg-slate-50"
+                          >
+                            <span className="text-[color:var(--sidebar-muted)]">
+                              <ShellIcon icon="bell" />
+                            </span>
+                            <span>Notifications</span>
+                          </Link>
+                        ) : null}
                         <button
                           type="button"
                           onClick={handleLogout}

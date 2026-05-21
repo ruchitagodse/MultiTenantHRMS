@@ -274,6 +274,91 @@ export const upsertTenantSettings = async (
   };
 };
 
+export const setTenantLogoUrl = async (
+  input: {
+    tenantId: string;
+    logoUrl: string;
+  },
+  ctx: TenantScopedSession | PlatformAdminSession
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+
+  const tenant = await prisma.tenant.findUnique({
+    where: {
+      id: input.tenantId
+    }
+  });
+
+  if (!tenant) {
+    throw new NotFoundError('Tenant', input.tenantId);
+  }
+
+  const settings = await prisma.tenantSettings.upsert({
+    where: {
+      tenantId: input.tenantId
+    },
+    update: {
+      logoUrl: input.logoUrl
+    },
+    create: {
+      tenantId: input.tenantId,
+      logoUrl: input.logoUrl
+    }
+  });
+
+  logAuditEvent('Tenant logo uploaded', {
+    actorUserId: ctx.userId,
+    tenantId: input.tenantId
+  });
+
+  return {
+    tenantId: settings.tenantId,
+    logoUrl: settings.logoUrl
+  };
+};
+
+export const clearTenantLogoUrl = async (
+  tenantId: string,
+  ctx: TenantScopedSession | PlatformAdminSession
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(tenantId, ctx);
+
+  const tenant = await prisma.tenant.findUnique({
+    where: {
+      id: tenantId
+    }
+  });
+
+  if (!tenant) {
+    throw new NotFoundError('Tenant', tenantId);
+  }
+
+  const settings = await prisma.tenantSettings.upsert({
+    where: {
+      tenantId
+    },
+    update: {
+      logoUrl: null
+    },
+    create: {
+      tenantId,
+      logoUrl: null
+    }
+  });
+
+  logAuditEvent('Tenant logo removed', {
+    actorUserId: ctx.userId,
+    tenantId
+  });
+
+  return {
+    tenantId: settings.tenantId,
+    logoUrl: settings.logoUrl
+  };
+};
+
 export const markOnboardingComplete = async (
   tenantId: string,
   ctx: TenantScopedSession | PlatformAdminSession

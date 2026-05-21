@@ -41,7 +41,8 @@ const employmentStatusSchema = z.enum([
   'active',
   'inactive',
   'resigned',
-  'terminated'
+  'terminated',
+  'absconding'
 ]);
 const membershipRoleSchema = z.enum(['tenant_admin', 'employee']);
 
@@ -493,6 +494,8 @@ const formatEmployeeSummary = (employee: NonNullable<EmployeeRecord>) => {
       : null,
     employeeStatus: employee.employeeStatus,
     employeeStatusLabel: formatEmployeeStatusLabel(employee.employeeStatus),
+    employmentStatus: employee.employmentStatus,
+    employmentStatusLabel: toSentenceCase(employee.employmentStatus),
     accountState,
     accountStateLabel: formatAccountStateLabel(accountState),
     accessRole: employee.accessRole ?? 'employee',

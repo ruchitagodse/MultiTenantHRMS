@@ -1,4 +1,5 @@
 import { tenantSettingsUtils } from '@/modules/tenant-settings';
+import { buildTenantThemeVariables } from '@/shared/theme/tenant-theme';
 
 describe('tenant-settings utilities', () => {
   it('accepts a valid IANA timezone', () => {
@@ -39,5 +40,28 @@ describe('tenant-settings utilities', () => {
         defaultTimezone: 'Asia/Calcutta'
       })
     ).toBe(false);
+  });
+
+  it('builds tenant theme variables from saved branding', () => {
+    const theme = buildTenantThemeVariables({
+      primaryColor: '#336699',
+      secondaryColor: '#ff8800'
+    });
+
+    expect(theme['--brand']).toBe('#336699');
+    expect(theme['--accent']).toBe('#ff8800');
+    expect(theme['--brand-deep']).toMatch(/^#/);
+    expect(theme['--brand-soft']).toMatch(/^#/);
+    expect(theme['--brand-ring']).toContain('rgba(');
+  });
+
+  it('falls back to default theme colors when branding is missing', () => {
+    const theme = buildTenantThemeVariables({
+      primaryColor: null,
+      secondaryColor: null
+    });
+
+    expect(theme['--brand']).toBe('#0b6e69');
+    expect(theme['--accent']).toBe('#f97316');
   });
 });

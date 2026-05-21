@@ -16,6 +16,16 @@ type EmployeeDocument = {
   };
 };
 
+type OrganizationDocument = {
+  id: string;
+  title: string;
+  description: string | null;
+  fileName: string;
+  fileUrl: string;
+  visibleToEmployee: boolean;
+  createdAt: string;
+};
+
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const response = await fetch(input, {
     ...init,
@@ -32,11 +42,18 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 
 export function EssDocumentsManager() {
   const [documents, setDocuments] = useState<EmployeeDocument[]>([]);
+  const [organizationDocuments, setOrganizationDocuments] = useState<OrganizationDocument[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    requestJson<{ documents: EmployeeDocument[] }>('/api/ess/documents')
-      .then((response) => setDocuments(response.documents))
+    requestJson<{
+      documents: EmployeeDocument[];
+      organizationDocuments?: OrganizationDocument[];
+    }>('/api/ess/documents')
+      .then((response) => {
+        setDocuments(response.documents);
+        setOrganizationDocuments(response.organizationDocuments ?? []);
+      })
       .catch((loadError) =>
         setError(loadError instanceof Error ? loadError.message : 'Unable to load documents')
       );
@@ -52,11 +69,57 @@ export function EssDocumentsManager() {
     <div className="space-y-6">
       <PageHeader
         label="ESS documents"
-        title="My documents"
-        subtitle="Download employee-visible documents grouped by the HR document category master."
+        title="Documents"
+        subtitle="View organization policy files and your employee-specific documents."
       />
 
       {error ? <p className="feedback-error">{error}</p> : null}
+
+      <SectionCard
+        title="Organizational policy"
+        description="Company documents published by HR and tenant admins."
+      >
+        <div className="table-shell overflow-x-auto">
+          <table className="min-w-full text-sm">
+            <thead className="bg-slate-50 text-left text-slate-600">
+              <tr>
+                <th className="px-4 py-3 font-semibold">Sr No</th>
+                <th className="px-4 py-3 font-semibold">Policy</th>
+                <th className="px-4 py-3 font-semibold">View</th>
+              </tr>
+            </thead>
+            <tbody>
+              {organizationDocuments.length === 0 ? (
+                <tr>
+                  <td colSpan={3} className="px-4 py-6 text-[color:var(--text-muted)]">
+                    No organization documents have been shared yet.
+                  </td>
+                </tr>
+              ) : (
+                organizationDocuments.map((document, index) => (
+                  <tr key={document.id} className="border-t border-[color:var(--border)]">
+                    <td className="px-4 py-4">{index + 1}</td>
+                    <td className="px-4 py-4">
+                      <p className="font-medium text-slate-900">{document.title}</p>
+                      <p className="text-xs text-[color:var(--text-muted)]">{document.fileName}</p>
+                    </td>
+                    <td className="px-4 py-4">
+                      <a
+                        href={document.fileUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn-accent !rounded-full !px-5 !py-2 no-underline"
+                      >
+                        View
+                      </a>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </SectionCard>
 
       {Object.keys(grouped).length ? (
         Object.entries(grouped).map(([category, items]) => (

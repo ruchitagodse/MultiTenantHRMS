@@ -1,12 +1,22 @@
+import { Suspense } from 'react';
 import { EssAttendanceWorkspace } from '@/components/ess/ess-attendance-workspace';
+import { EssAttendanceMonthSkeleton } from '@/components/ess/ess-attendance-month-skeleton';
 import { assertTenantSession } from '@/modules/auth-session';
 import { getCurrentServerSession } from '@/modules/auth-session/request';
-import { getEssAttendanceWorkspaceData } from '@/modules/attendance';
+import { getEssAttendancePageShellData } from '@/modules/attendance';
+import { AttendanceMonthStream } from './attendance-month-stream';
 
 export default async function EssAttendancePage() {
   const session = assertTenantSession(await getCurrentServerSession());
-  const data = await getEssAttendanceWorkspaceData(session);
+  const data = await getEssAttendancePageShellData(session);
   const initialNowIso = new Date().toISOString();
 
-  return <EssAttendanceWorkspace data={data} initialNowIso={initialNowIso} />;
+  return (
+    <div className="space-y-6">
+      <EssAttendanceWorkspace data={data} initialNowIso={initialNowIso} />
+      <Suspense fallback={<EssAttendanceMonthSkeleton />}>
+        <AttendanceMonthStream session={session} data={data} />
+      </Suspense>
+    </div>
+  );
 }

@@ -1,0 +1,608 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import type {
+  getEssAttendanceCalendarMonthData,
+  getEssAttendancePageShellData
+} from '@/modules/attendance';
+
+type AttendanceMonthSectionProps = {
+  data: Awaited<ReturnType<typeof getEssAttendancePageShellData>>;
+  initialCalendarMonth: Awaited<ReturnType<typeof getEssAttendanceCalendarMonthData>>;
+};
+
+type AttendanceEntry = AttendanceMonthSectionProps['data']['today'];
+type CalendarMonthData = AttendanceMonthSectionProps['initialCalendarMonth'];
+type CalendarDayEntry = CalendarMonthData['calendarDays'][number];
+
+type OverviewStatus =
+  | 'present'
+  | 'missed'
+  | 'today'
+  | 'future'
+  | 'on_leave'
+  | 'holiday'
+  | 'holiday_present'
+  | 'off_day'
+  | 'empty';
+
+type OverviewDay = {
+  key: string;
+  label: string;
+  status: OverviewStatus;
+  entry: AttendanceEntry | null;
+  calendarDay: CalendarDayEntry | null;
+};
+
+const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const response = await fetch(input, {
+    ...init,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {})
+    }
+  });
+  const payload = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    throw new Error(payload?.error?.message ?? 'Request failed');
+  }
+
+  return payload as T;
+};
+
+const parseBusinessDate = (value: string) => new Date(`${value}T12:00:00.000Z`);
+
+const formatBusinessDate = (value: string | null) =>
+  value
+    ? new Intl.DateTimeFormat('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC'
+      }).format(parseBusinessDate(value))
+    : '--';
+
+const formatMonthLabel = (date: Date) =>
+  new Intl.DateTimeFormat('en-US', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC'
+  }).format(date);
+
+const formatClock = (value: string | null, timeZone: string) =>
+  value
+    ? new Intl.DateTimeFormat('en-GB', {
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone
+      }).format(new Date(value))
+    : '--';
+
+const formatDateTime = (value: string | null, timeZone: string) =>
+  value
+    ? new Intl.DateTimeFormat('en-GB', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone
+      }).format(new Date(value))
+    : 'Active';
+
+const startOfMonth = (date: Date) =>
+  new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1, 12));
+
+const toMonthKey = (date: Date) =>
+  `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+
+const getDayKey = (date: Date) =>
+  [
+    date.getUTCFullYear(),
+    String(date.getUTCMonth() + 1).padStart(2, '0'),
+    String(date.getUTCDate()).padStart(2, '0')
+  ].join('-');
+
+const getStatusLabel = (status: OverviewStatus) => {
+  switch (status) {
+    case 'present':
+      return 'Present';
+    case 'missed':
+      return 'Missed';
+    case 'today':
+      return 'Today';
+    case 'future':
+      return 'Upcoming';
+    case 'on_leave':
+      return 'On leave';
+    case 'holiday':
+      return 'Holiday';
+    case 'holiday_present':
+      return 'Holiday attendance';
+    case 'off_day':
+      return 'Off day';
+    default:
+      return '--';
+  }
+};
+
+export function EssAttendanceMonthSection({
+  data,
+  initialCalendarMonth
+}: AttendanceMonthSectionProps) {
+  const [calendarMonth, setCalendarMonth] = useState(initialCalendarMonth);
+  const [calendarRefreshing, setCalendarRefreshing] = useState(false);
+  const [monthError, setMonthError] = useState<string | null>(null);
+  const [selectedMonth, setSelectedMonth] = useState(() =>
+    startOfMonth(parseBusinessDate(`${initialCalendarMonth.monthKey}-01`))
+  );
+  const [selectedDateKey, setSelectedDateKey] = useState<string | null>(
+    initialCalendarMonth.defaultSelectedDateKey
+  );
+  const { employee, today } = data;
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadCalendarMonth = async () => {
+      const month = toMonthKey(selectedMonth);
+
+      if (month === calendarMonth.monthKey) {
+        return;
+      }
+
+      setCalendarRefreshing(true);
+
+      try {
+        const payload = await requestJson<{ calendarMonth: CalendarMonthData }>(
+          `/api/tenant/attendance/calendar?month=${month}`
+        );
+
+        if (!cancelled) {
+          setCalendarMonth(payload.calendarMonth);
+          setMonthError(null);
+        }
+      } catch {
+        if (!cancelled) {
+          setMonthError('Unable to load calendar month.');
+        }
+      } finally {
+        if (!cancelled) {
+          setCalendarRefreshing(false);
+        }
+      }
+    };
+
+    void loadCalendarMonth();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [calendarMonth.monthKey, selectedMonth]);
+
+  const attendanceMap = useMemo(() => {
+    const entries = new Map<string, AttendanceEntry>();
+
+    for (const entry of calendarMonth.entries) {
+      if (entry.businessDateKey) {
+        entries.set(entry.businessDateKey, entry);
+      }
+    }
+
+    if (today.businessDateKey) {
+      entries.set(today.businessDateKey, today);
+    }
+
+    return entries;
+  }, [calendarMonth.entries, today]);
+
+  const calendarDayMap = useMemo(() => {
+    return new Map(calendarMonth.calendarDays.map((day) => [day.businessDateKey, day]));
+  }, [calendarMonth.calendarDays]);
+
+  const currentMonthCap = useMemo(
+    () => startOfMonth(parseBusinessDate(`${data.currentMonthKey}-01`)),
+    [data.currentMonthKey]
+  );
+  const earliestCalendarMonth = useMemo(
+    () =>
+      startOfMonth(
+        parseBusinessDate(`${employee.joinDate?.slice(0, 7) ?? data.currentMonthKey}-01`)
+      ),
+    [data.currentMonthKey, employee.joinDate]
+  );
+
+  const attendanceOverview = useMemo(() => {
+    const monthStart = startOfMonth(selectedMonth);
+    const monthEnd = new Date(
+      Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 0, 12)
+    );
+    const gridStart = new Date(monthStart);
+    gridStart.setUTCDate(monthStart.getUTCDate() - monthStart.getUTCDay());
+    const todayKey = today.businessDateKey ?? getDayKey(currentMonthCap);
+
+    const days: OverviewDay[] = [];
+    let presentCount = 0;
+    let missedCount = 0;
+    let offDayCount = 0;
+    let trackedWorkdays = 0;
+
+    for (let index = 0; index < 42; index += 1) {
+      const day = new Date(gridStart);
+      day.setUTCDate(gridStart.getUTCDate() + index);
+      const inMonth = day >= monthStart && day <= monthEnd;
+
+      if (!inMonth) {
+        days.push({
+          key: `empty-${index}`,
+          label: '',
+          status: 'empty',
+          entry: null,
+          calendarDay: null
+        });
+        continue;
+      }
+
+      const key = getDayKey(day);
+      const entry = attendanceMap.get(key) ?? null;
+      const calendarDay = calendarDayMap.get(key) ?? null;
+      const hasSessions = Boolean(entry?.sessions.length);
+      const status: OverviewStatus =
+        calendarDay?.hasApprovedLeave && !hasSessions
+          ? 'on_leave'
+          : key > todayKey
+            ? 'future'
+            : calendarDay?.isHoliday
+              ? hasSessions
+                ? 'holiday_present'
+                : 'holiday'
+              : hasSessions
+                ? key === todayKey
+                  ? 'today'
+                  : 'present'
+                : calendarDay && !calendarDay.isWorkingDay
+                  ? 'off_day'
+                  : 'missed';
+
+      if (status === 'present' || status === 'today') {
+        presentCount += 1;
+        trackedWorkdays += 1;
+      }
+
+      if (status === 'missed') {
+        missedCount += 1;
+        trackedWorkdays += 1;
+      }
+
+      if (status === 'off_day' || status === 'holiday') {
+        offDayCount += 1;
+      }
+
+      days.push({
+        key,
+        label: String(day.getUTCDate()),
+        status,
+        entry,
+        calendarDay
+      });
+    }
+
+    const attendanceRate =
+      trackedWorkdays > 0 ? Math.round((presentCount / trackedWorkdays) * 100) : 0;
+
+    return {
+      monthLabel: formatMonthLabel(monthStart),
+      days,
+      presentCount,
+      missedCount,
+      offDayCount,
+      trackedWorkdays,
+      attendanceRate
+    };
+  }, [attendanceMap, calendarDayMap, currentMonthCap, selectedMonth, today.businessDateKey]);
+
+  useEffect(() => {
+    const selectedExists =
+      selectedDateKey &&
+      attendanceOverview.days.some((day) => day.key === selectedDateKey && day.status !== 'empty');
+
+    if (selectedExists) {
+      return;
+    }
+
+    const preferred =
+      calendarMonth.defaultSelectedDateKey
+        ? attendanceOverview.days.find(
+            (day) => day.key === calendarMonth.defaultSelectedDateKey && day.status !== 'empty'
+          ) ?? null
+        : null;
+    const fallbackPreferred =
+      attendanceOverview.days.find((day) => day.status === 'today') ??
+      attendanceOverview.days.find((day) => day.status === 'present') ??
+      attendanceOverview.days.find((day) => day.status === 'missed') ??
+      null;
+
+    setSelectedDateKey(preferred?.key ?? fallbackPreferred?.key ?? null);
+  }, [attendanceOverview.days, calendarMonth.defaultSelectedDateKey, selectedDateKey]);
+
+  const selectedDay =
+    attendanceOverview.days.find((day) => day.key === selectedDateKey) ?? null;
+  const selectedEntry = selectedDay?.entry ?? null;
+  const selectedSession = selectedEntry?.sessions[0] ?? null;
+
+  return (
+    <section className="surface-card p-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="section-label">Attendance overview</p>
+          <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
+            Your attendance overview
+          </h2>
+          <p className="mt-3 max-w-3xl text-sm leading-7 text-[color:var(--text-muted)]">
+            Explore the month at a glance, spot missed workdays quickly, and open a date to
+            review the saved session details.
+          </p>
+        </div>
+        <div className="space-y-2">
+          <div className="flex items-center gap-3 rounded-full border border-[color:var(--border)] bg-[color:var(--surface-muted)] px-3 py-2">
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedMonth(
+                  (current) =>
+                    new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth() - 1, 1, 12))
+                )
+              }
+              aria-label="Previous month"
+              disabled={
+                calendarRefreshing ||
+                toMonthKey(selectedMonth) <= toMonthKey(earliestCalendarMonth)
+              }
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-slate-700 transition hover:bg-[color:var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <span aria-hidden="true">&lt;</span>
+            </button>
+            <strong className="min-w-[9rem] text-center text-sm font-semibold text-slate-900">
+              {attendanceOverview.monthLabel}
+            </strong>
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedMonth(
+                  (current) =>
+                    new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth() + 1, 1, 12))
+                )
+              }
+              aria-label="Next month"
+              disabled={
+                calendarRefreshing || toMonthKey(selectedMonth) >= toMonthKey(currentMonthCap)
+              }
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-slate-700 transition hover:bg-[color:var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <span aria-hidden="true">&gt;</span>
+            </button>
+          </div>
+          {calendarRefreshing ? (
+            <p className="text-right text-sm text-[color:var(--text-muted)]">Refreshing month...</p>
+          ) : null}
+        </div>
+      </div>
+
+      {monthError ? <p className="feedback-error mt-4">{monthError}</p> : null}
+
+      <div
+        className={`mt-6 grid gap-6 transition-opacity xl:grid-cols-[minmax(0,1.4fr)_minmax(14rem,0.8fr)_minmax(16rem,0.9fr)] ${
+          calendarRefreshing ? 'opacity-70' : 'opacity-100'
+        }`}
+      >
+        <div className="rounded-[1.75rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-5">
+          <div className="grid grid-cols-7 gap-2 text-center text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+            {WEEKDAY_LABELS.map((label) => (
+              <span key={label}>{label}</span>
+            ))}
+          </div>
+
+          <div className="mt-4 grid grid-cols-7 gap-2">
+            {attendanceOverview.days.map((day) => {
+              const palette =
+                day.status === 'today'
+                  ? 'border-emerald-500 bg-emerald-500 text-white shadow-[0_10px_30px_rgba(16,185,129,0.22)]'
+                  : day.status === 'holiday_present'
+                    ? 'border-cyan-300 bg-cyan-50 text-cyan-900'
+                    : day.status === 'on_leave'
+                      ? 'border-violet-300 bg-violet-50 text-violet-900'
+                      : day.status === 'holiday'
+                        ? 'border-sky-200 bg-sky-50 text-sky-800'
+                        : day.status === 'present'
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                          : day.status === 'missed'
+                            ? 'border-rose-200 bg-rose-50 text-rose-800'
+                            : day.status === 'off_day'
+                              ? 'border-amber-200 bg-amber-50 text-amber-800'
+                              : day.status === 'future'
+                                ? 'border-slate-200 bg-white text-slate-400'
+                                : 'border-transparent bg-transparent text-transparent';
+
+              return (
+                <button
+                  key={day.key}
+                  type="button"
+                  onClick={() => {
+                    if (day.status !== 'empty') {
+                      setSelectedDateKey(day.key);
+                    }
+                  }}
+                  disabled={day.status === 'empty'}
+                  title={
+                    day.status === 'on_leave'
+                      ? `On leave${day.calendarDay?.leaveType ? ` (${day.calendarDay.leaveType})` : ''}`
+                      : day.calendarDay?.holidayName ?? undefined
+                  }
+                  className={`aspect-square rounded-[1.1rem] border text-sm font-semibold transition ${palette} ${
+                    day.key === selectedDateKey ? 'ring-2 ring-slate-900/10' : ''
+                  }`}
+                  aria-label={
+                    day.status === 'empty'
+                      ? 'Empty'
+                      : `${formatBusinessDate(day.key)} ${getStatusLabel(day.status)}${
+                          day.calendarDay?.holidayName ? ` ${day.calendarDay.holidayName}` : ''
+                        }`
+                  }
+                >
+                  {day.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-5 flex flex-wrap gap-3 text-xs font-medium text-[color:var(--text-muted)]">
+            <span className="inline-flex items-center gap-2">
+              <i className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+              Present
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <i className="h-2.5 w-2.5 rounded-full bg-rose-400" />
+              Missed
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <i className="h-2.5 w-2.5 rounded-full bg-sky-400" />
+              Holiday
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <i className="h-2.5 w-2.5 rounded-full bg-violet-400" />
+              On leave
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <i className="h-2.5 w-2.5 rounded-full bg-amber-400" />
+              Off day
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <i className="h-2.5 w-2.5 rounded-full bg-slate-300" />
+              Upcoming
+            </span>
+          </div>
+        </div>
+
+        <div className="rounded-[1.75rem] border border-[color:var(--border)] bg-white p-5">
+          <p className="section-label">Attendance</p>
+          <div
+            className="mx-auto mt-4 flex h-36 w-36 items-center justify-center rounded-full"
+            style={{
+              background: `conic-gradient(#0f766e 0deg ${attendanceOverview.attendanceRate * 3.6}deg, #e2e8f0 ${attendanceOverview.attendanceRate * 3.6}deg 360deg)`
+            }}
+          >
+            <div className="flex h-24 w-24 flex-col items-center justify-center rounded-full bg-white">
+              <strong className="text-2xl font-semibold text-slate-900">
+                {attendanceOverview.attendanceRate}%
+              </strong>
+              <span className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                attendance
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-5 grid gap-3">
+            <div className="rounded-[1.2rem] bg-[color:var(--surface-muted)] p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                Present
+              </p>
+              <p className="mt-2 text-xl font-semibold text-slate-900">
+                {attendanceOverview.presentCount}
+              </p>
+            </div>
+            <div className="rounded-[1.2rem] bg-[color:var(--surface-muted)] p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                Missed
+              </p>
+              <p className="mt-2 text-xl font-semibold text-slate-900">
+                {attendanceOverview.missedCount}
+              </p>
+            </div>
+            <div className="rounded-[1.2rem] bg-[color:var(--surface-muted)] p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                Holidays & off
+              </p>
+              <p className="mt-2 text-xl font-semibold text-slate-900">
+                {attendanceOverview.offDayCount}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-[1.75rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="section-label">Selected date</p>
+            <span className="rounded-full border border-[color:var(--border)] bg-white px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+              {selectedDateKey ? formatBusinessDate(selectedDateKey) : '--'}
+            </span>
+          </div>
+          <h3 className="mt-3 text-xl font-semibold text-slate-900">
+            {selectedDay ? getStatusLabel(selectedDay.status) : 'No day selected'}
+          </h3>
+          <div className="mt-4 grid gap-3">
+            <div className="rounded-[1.2rem] bg-white p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                Login
+              </p>
+              <p className="mt-2 text-base font-semibold text-slate-900">
+                {formatClock(selectedSession?.loginAt ?? null, selectedEntry?.timezone ?? today.timezone)}
+              </p>
+            </div>
+            <div className="rounded-[1.2rem] bg-white p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                Logout
+              </p>
+              <p className="mt-2 text-base font-semibold text-slate-900">
+                {formatClock(selectedSession?.logoutAt ?? null, selectedEntry?.timezone ?? today.timezone)}
+              </p>
+            </div>
+            <div className="rounded-[1.2rem] bg-white p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                Worked
+              </p>
+              <p className="mt-2 text-base font-semibold text-slate-900">
+                {selectedEntry?.totalWorkedLabel ?? '0h 00m'}
+              </p>
+            </div>
+            <div className="rounded-[1.2rem] bg-white p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                Break total
+              </p>
+              <p className="mt-2 text-base font-semibold text-slate-900">
+                {selectedEntry?.totalBreakLabel ?? '0h 00m'}
+              </p>
+              {selectedSession?.breaks.length ? (
+                <div className="mt-3 space-y-2 text-sm leading-7 text-[color:var(--text-muted)]">
+                  {selectedSession.breaks.map((attendanceBreak, breakIndex) => (
+                    <div
+                      key={attendanceBreak.id}
+                      className="rounded-xl bg-[color:var(--surface-muted)] px-3 py-2"
+                    >
+                      <p>
+                        Break {breakIndex + 1}:{' '}
+                        {formatDateTime(
+                          attendanceBreak.breakStartAt,
+                          selectedEntry?.timezone ?? today.timezone
+                        )}
+                      </p>
+                      <p>
+                        End:{' '}
+                        {attendanceBreak.active
+                          ? 'Active'
+                          : formatDateTime(
+                              attendanceBreak.breakEndAt,
+                              selectedEntry?.timezone ?? today.timezone
+                            )}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

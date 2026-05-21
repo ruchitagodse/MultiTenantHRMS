@@ -1,5 +1,5 @@
 # SSOT - tenant-settings Module
-## Status: Draft
+## Status: Implemented
 
 **Module:** `tenant-settings`  
 **Project:** SaaSHRMS  

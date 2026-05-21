@@ -12,6 +12,9 @@ type LeaveRequest = {
   reason: string | null;
   status: 'pending' | 'approved' | 'declined' | 'cancelled';
   reviewReason: string | null;
+  cancelledAt?: string | null;
+  cancelReason?: string | null;
+  cancelSource?: 'employee' | 'manager' | 'hr_admin' | null;
   approvals: {
     manager: {
       status: 'not_required' | 'waiting' | 'pending' | 'approved' | 'declined';
@@ -178,6 +181,31 @@ export function LeaveManager() {
         loadLeaveRequests();
       } catch (reviewError) {
         setError(reviewError instanceof Error ? reviewError.message : 'Unable to review request');
+      }
+    });
+  };
+
+  const cancelLeaveRequest = (requestId: string) => {
+    const reason = window.prompt('Please enter cancellation reason');
+    if (!reason || !reason.trim()) {
+      setError('Cancellation reason is required for HR/Admin.');
+      return;
+    }
+
+    setStatusMessage(null);
+    setError(null);
+
+    startTransition(async () => {
+      try {
+        await requestJson(`/api/tenant/leave-requests/${requestId}`, {
+          method: 'DELETE',
+          body: JSON.stringify({ reason: reason.trim() })
+        });
+
+        setStatusMessage('Leave request cancelled.');
+        loadLeaveRequests();
+      } catch (cancelError) {
+        setError(cancelError instanceof Error ? cancelError.message : 'Unable to cancel request');
       }
     });
   };
@@ -413,10 +441,25 @@ export function LeaveManager() {
                         </button>
                       </div>
                     </div>
+                  ) : request.status === 'approved' || request.status === 'pending' ? (
+                    <div className="w-full max-w-md space-y-3">
+                      <button
+                        type="button"
+                        onClick={() => cancelLeaveRequest(request.id)}
+                        disabled={pending}
+                        className="btn-secondary"
+                      >
+                        Cancel leave
+                      </button>
+                    </div>
                   ) : (
                     <p className="text-sm text-[color:var(--text-muted)]">
                       {request.status === 'cancelled'
-                        ? 'Cancelled by employee'
+                        ? request.cancelSource === 'employee'
+                          ? 'Cancelled by employee'
+                          : request.cancelSource === 'manager'
+                            ? 'Cancelled by manager'
+                            : 'Cancelled by HR/Admin'
                         : request.approvals.hr.status === 'waiting'
                           ? 'Waiting for manager approval'
                           : request.reviewReason

@@ -19,6 +19,10 @@ type ReviewLeaveRequestBody = {
   reviewReason?: string | null;
 };
 
+type CancelLeaveRequestBody = {
+  reason?: string | null;
+};
+
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
     const session = assertTenantSession(await getCurrentSessionFromRequest(request));
@@ -56,10 +60,12 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     }
 
     const { requestId } = await params;
+    const body = (await request.json().catch(() => null)) as CancelLeaveRequestBody | null;
     const leaveRequest = await cancelLeaveRequest(
       {
         requestId,
-        tenantId: tenant.tenantId
+        tenantId: tenant.tenantId,
+        reason: body?.reason ?? null
       },
       session
     );

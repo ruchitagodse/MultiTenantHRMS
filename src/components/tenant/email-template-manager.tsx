@@ -1,0 +1,267 @@
+'use client';
+
+import { useEffect, useMemo, useState, useTransition } from 'react';
+import { SectionCard } from '@/components/ui/workspace-primitives';
+
+type TemplateCategory = 'tenant_onboarding' | 'employee' | 'leave_management';
+type TemplateVariant = 'manager' | 'hr' | 'employee' | 'cancelled';
+
+type EmailTemplate = {
+  id: string;
+  category: TemplateCategory;
+  variant: TemplateVariant | null;
+  subject: string;
+  bodyHtml: string;
+  isActive: boolean;
+  updatedAt: string;
+};
+
+type TemplatesResponse = {
+  category: TemplateCategory;
+  templates: EmailTemplate[];
+};
+
+const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const response = await fetch(input, {
+    ...init,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {})
+    }
+  });
+
+  const data = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    throw new Error(data?.error?.message ?? 'Request failed');
+  }
+
+  return data as T;
+};
+
+const categories: Array<{ key: TemplateCategory; label: string }> = [
+  { key: 'tenant_onboarding', label: 'Tenant Onboarding' },
+  { key: 'employee', label: 'Employee' },
+  { key: 'leave_management', label: 'Leave Management' }
+];
+
+const leaveTabs: Array<{ key: TemplateVariant; label: string }> = [
+  { key: 'manager', label: 'Manager' },
+  { key: 'hr', label: 'HR' },
+  { key: 'employee', label: 'Employee' },
+  { key: 'cancelled', label: 'Cancelled Leave' }
+];
+
+const createEmptyTemplate = (
+  category: TemplateCategory,
+  variant: TemplateVariant | null
+): EmailTemplate => ({
+  id: `${category}-${variant ?? 'default'}`,
+  category,
+  variant,
+  subject: '',
+  bodyHtml: '',
+  isActive: true,
+  updatedAt: new Date().toISOString()
+});
+
+export function EmailTemplateManager() {
+  const [category, setCategory] = useState<TemplateCategory>('tenant_onboarding');
+  const [activeLeaveTab, setActiveLeaveTab] = useState<TemplateVariant>('manager');
+  const [templates, setTemplates] = useState<EmailTemplate[]>([]);
+  const [drafts, setDrafts] = useState<Record<string, { subject: string; bodyHtml: string }>>({});
+  const [pending, startTransition] = useTransition();
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const activeCategoryLabel =
+    categories.find((item) => item.key === category)?.label ?? 'Template Editor';
+
+  const loadCategory = (nextCategory: TemplateCategory) => {
+    startTransition(async () => {
+      setError(null);
+      try {
+        const response = await requestJson<TemplatesResponse>(
+          `/api/tenant/email-templates?category=${nextCategory}`
+        );
+        setTemplates(response.templates);
+        setDrafts({});
+      } catch (loadError) {
+        setError(loadError instanceof Error ? loadError.message : 'Unable to load templates');
+      }
+    });
+  };
+
+  useEffect(() => {
+    loadCategory(category);
+  }, [category]);
+
+  const currentTemplate = useMemo(() => {
+    if (category === 'leave_management') {
+      return (
+        templates.find((template) => template.variant === activeLeaveTab) ??
+        createEmptyTemplate(category, activeLeaveTab)
+      );
+    }
+
+    return templates.find((template) => template.variant === null) ?? createEmptyTemplate(category, null);
+  }, [activeLeaveTab, category, templates]);
+
+  const templateKey = `${currentTemplate.category}:${currentTemplate.variant ?? 'default'}`;
+  const currentDraft = drafts[templateKey] ?? {
+    subject: currentTemplate.subject,
+    bodyHtml: currentTemplate.bodyHtml
+  };
+
+  const setCurrentDraft = (next: { subject?: string; bodyHtml?: string }) => {
+    setDrafts((prev) => ({
+      ...prev,
+      [templateKey]: {
+        subject: next.subject ?? currentDraft.subject,
+        bodyHtml: next.bodyHtml ?? currentDraft.bodyHtml
+      }
+    }));
+  };
+
+  const saveTemplate = () => {
+    setStatusMessage(null);
+    setError(null);
+
+    startTransition(async () => {
+      try {
+        await requestJson('/api/tenant/email-templates', {
+          method: 'PUT',
+          body: JSON.stringify({
+            category,
+            variant: currentTemplate.variant,
+            subject: currentDraft.subject,
+            bodyHtml: currentDraft.bodyHtml,
+            isActive: true
+          })
+        });
+
+        setStatusMessage('Template saved successfully.');
+        loadCategory(category);
+      } catch (saveError) {
+        setError(saveError instanceof Error ? saveError.message : 'Unable to save template');
+      }
+    });
+  };
+
+  const resetTemplate = () => {
+    setDrafts((prev) => {
+      const next = { ...prev };
+      delete next[templateKey];
+      return next;
+    });
+  };
+
+  const runCommand = (command: string) => {
+    document.execCommand(command, false);
+  };
+
+  return (
+    <div className="space-y-6">
+      {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
+      {error ? <p className="feedback-error">{error}</p> : null}
+
+      <section className="grid gap-6 xl:grid-cols-[20rem_minmax(0,1fr)]">
+        <div className="surface-card p-5">
+          <p className="section-label">Templates</p>
+          <div className="mt-4 space-y-3">
+            {categories.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => {
+                  setCategory(item.key);
+                  if (item.key === 'leave_management') {
+                    setActiveLeaveTab('manager');
+                  }
+                }}
+                className={[
+                  'w-full rounded-2xl border px-4 py-3 text-left text-sm font-semibold transition',
+                  item.key === category
+                    ? 'border-[color:var(--brand)] bg-[color:var(--brand-soft)] text-[color:var(--brand-deep)]'
+                    : 'border-[color:var(--border)] bg-white text-slate-900 hover:bg-[color:var(--surface-muted)]'
+                ].join(' ')}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <SectionCard
+          title={activeCategoryLabel}
+          actions={
+            <div className="flex gap-3">
+              <button type="button" onClick={resetTemplate} className="btn-secondary" disabled={pending}>
+                Reset Template
+              </button>
+              <button type="button" onClick={saveTemplate} className="btn-primary" disabled={pending}>
+                Save Changes
+              </button>
+            </div>
+          }
+        >
+          {category === 'leave_management' ? (
+            <div className="mb-4 flex flex-wrap gap-3">
+              {leaveTabs.map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setActiveLeaveTab(tab.key)}
+                  className={activeLeaveTab === tab.key ? 'btn-primary' : 'btn-secondary'}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          <div className="grid gap-4">
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Subject
+              <input
+                value={currentDraft.subject}
+                onChange={(event) => setCurrentDraft({ subject: event.target.value })}
+                className="control-input"
+                placeholder="Email subject"
+              />
+            </label>
+
+            <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              <span>Body</span>
+              <div className="flex flex-wrap gap-2 rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-2">
+                <button type="button" className="btn-secondary !px-3 !py-1.5" onClick={() => runCommand('bold')}>B</button>
+                <button type="button" className="btn-secondary !px-3 !py-1.5" onClick={() => runCommand('italic')}><i>I</i></button>
+                <button type="button" className="btn-secondary !px-3 !py-1.5" onClick={() => runCommand('insertUnorderedList')}>List</button>
+                <button type="button" className="btn-secondary !px-3 !py-1.5" onClick={() => {
+                  const link = window.prompt('Enter URL');
+                  if (link) {
+                    document.execCommand('createLink', false, link);
+                  }
+                }}>Link</button>
+              </div>
+              <div
+                contentEditable
+                suppressContentEditableWarning
+                className="min-h-[16rem] rounded-2xl border border-[color:var(--border-strong)] bg-white px-4 py-3 text-sm text-slate-900 outline-none"
+                onInput={(event) => setCurrentDraft({ bodyHtml: (event.target as HTMLDivElement).innerHTML })}
+                dangerouslySetInnerHTML={{ __html: currentDraft.bodyHtml }}
+              />
+            </div>
+          </div>
+
+          <div className="mt-6 rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+            <p className="text-sm font-semibold text-slate-900">EmailJS Variables</p>
+            <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+              {'{{subject}}'}, {'{{body}}'}, {'{{to_email}}'}, {'{{from_name}}'}, {'{{reply_email}}'}, {'{{bcc_email}}'}
+            </p>
+          </div>
+        </SectionCard>
+      </section>
+    </div>
+  );
+}

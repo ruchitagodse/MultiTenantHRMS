@@ -53,7 +53,8 @@ Implementation rule:
 29. `module/ssot/05_SSOT_subscription-billing.md`
 30. `module/ssot/05_SSOT_policies.md`
 31. `module/ssot/05_SSOT_reports.md`
-32. `PLAN.md`
+32. `module/ssot/05_SSOT_scrum-task-management.md`
+33. `PLAN.md`
 
 ## Reading Order
 - For project setup: `00_START_HERE.md`, `03_TECH_STACK.md`, `03B_CROSS_CUTTING.md`
@@ -67,8 +68,9 @@ Implementation rule:
 - For tenant and employee foundation contracts: `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_offices.md`, `module/ssot/05_SSOT_departments.md`, `module/ssot/05_SSOT_job-titles.md`, `module/ssot/05_SSOT_work-schedules.md`, `module/ssot/05_SSOT_memberships-users.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_ess-portal.md`
 - For document and HR operations contracts: `module/ssot/05_SSOT_document-management.md`, `module/ssot/05_SSOT_holidays.md`, `module/ssot/05_SSOT_attendance.md`, `module/ssot/05_SSOT_leave.md`, `module/ssot/05_SSOT_notifications.md`, `module/ssot/05_SSOT_notification-preferences.md`, `module/ssot/05_SSOT_subscription-billing.md`
 - For policy and reporting contracts: `module/ssot/05_SSOT_policies.md`, `module/ssot/05_SSOT_reports.md`
+- For Scrum project execution contracts: `scrum-task-management-prd.md`, `module/ssot/05_SSOT_scrum-task-management.md`
 
 ## Status
-- Project status: Core SSOT baseline active with settings/work alignment added
-- Code status: Foundation, onboarding, departments, memberships, employees, shell redesign, and settings workspace scaffolding are active
-- Current milestone: lock settings-work SSOT boundaries first, then deliver Company Info, Offices, Job Titles, and Work Schedules one module at a time
+- Project status: Core SSOT baseline active with implemented foundation, tenant/workspace, and ESS core slices
+- Code status: shared-platform, auth-session, tenant-resolution, platform-admin, tenant-settings, offices, departments, job-titles, work-schedules, memberships-users, employees, ess-portal foundation, holidays, attendance (ESS Slice 1), and leave core flows are active
+- Current milestone: continue SSOT/code alignment for remaining draft or planned modules (document-management, notifications, notification-preferences, subscription-billing, policies, reports, scrum-task-management)

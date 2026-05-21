@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import { FormLabel, SectionCard } from '@/components/ui/workspace-primitives';
 import {
   DEFAULT_TIMEZONE,
@@ -55,12 +56,16 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 };
 
 export function CompanyInfoSettings() {
+  const router = useRouter();
   const [settings, setSettings] = useState<TenantSettingsState | null>(null);
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(null);
   const [timezoneOptions, setTimezoneOptions] = useState<string[]>(() => getInitialTimezoneOptions());
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showGuide, setShowGuide] = useState(false);
   const [pending, startTransition] = useTransition();
+  const [logoPending, startLogoTransition] = useTransition();
 
   const loadData = () => {
     startTransition(async () => {
@@ -88,6 +93,20 @@ export function CompanyInfoSettings() {
 
     return () => window.clearTimeout(timeoutId);
   }, []);
+
+  useEffect(() => {
+    if (!logoFile) {
+      setLogoPreviewUrl(null);
+      return;
+    }
+
+    const nextPreviewUrl = URL.createObjectURL(logoFile);
+    setLogoPreviewUrl(nextPreviewUrl);
+
+    return () => {
+      URL.revokeObjectURL(nextPreviewUrl);
+    };
+  }, [logoFile]);
 
   const updateField = <K extends keyof TenantSettingsState>(key: K, value: TenantSettingsState[K]) => {
     setSettings((current) => (current ? { ...current, [key]: value } : current));
@@ -125,8 +144,76 @@ export function CompanyInfoSettings() {
           defaultTimezone: normalizeTimezone(response.settings.defaultTimezone) || DEFAULT_TIMEZONE
         });
         setStatusMessage('Company information saved.');
+        router.refresh();
       } catch (saveError) {
         setError(saveError instanceof Error ? saveError.message : 'Unable to save company info');
+      }
+    });
+  };
+
+  const uploadLogo = () => {
+    if (!logoFile) {
+      setError('Select a logo file before uploading.');
+      return;
+    }
+
+    setStatusMessage(null);
+    setError(null);
+    startLogoTransition(async () => {
+      try {
+        const formData = new FormData();
+        formData.set('file', logoFile);
+
+        const response = await fetch('/api/tenant/settings/logo', {
+          method: 'POST',
+          body: formData,
+          credentials: 'include'
+        });
+        const data = await response.json().catch(() => null);
+
+        if (!response.ok) {
+          throw new Error(data?.error?.message ?? 'Unable to upload logo');
+        }
+
+        setSettings((current) =>
+          current
+            ? { ...current, logoUrl: data?.logo?.logoUrl ?? null }
+            : current
+        );
+        setLogoFile(null);
+        setStatusMessage('Logo uploaded.');
+        router.refresh();
+      } catch (uploadError) {
+        setError(uploadError instanceof Error ? uploadError.message : 'Unable to upload logo');
+      }
+    });
+  };
+
+  const removeLogo = () => {
+    setStatusMessage(null);
+    setError(null);
+    startLogoTransition(async () => {
+      try {
+        const response = await fetch('/api/tenant/settings/logo', {
+          method: 'DELETE',
+          credentials: 'include'
+        });
+        const data = await response.json().catch(() => null);
+
+        if (!response.ok) {
+          throw new Error(data?.error?.message ?? 'Unable to remove logo');
+        }
+
+        setSettings((current) =>
+          current
+            ? { ...current, logoUrl: null }
+            : current
+        );
+        setLogoFile(null);
+        setStatusMessage('Logo removed.');
+        router.refresh();
+      } catch (removeError) {
+        setError(removeError instanceof Error ? removeError.message : 'Unable to remove logo');
       }
     });
   };
@@ -258,15 +345,66 @@ export function CompanyInfoSettings() {
                   className="control-input"
                 />
               </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Logo URL
-                <input
-                  value={settings?.logoUrl ?? ''}
-                  onChange={(event) => updateField('logoUrl', event.target.value || null)}
-                  className="control-input"
-                  placeholder="https://..."
-                />
-              </label>
+              <div className="grid gap-3 text-sm text-[color:var(--text-muted)]">
+                <p className="text-sm font-medium text-slate-900">Company logo</p>
+                <div className="surface-card p-4">
+                  <div className="flex flex-wrap items-center gap-4">
+                    {logoPreviewUrl || settings?.logoUrl ? (
+                      <img
+                        src={logoPreviewUrl ?? settings?.logoUrl ?? ''}
+                        alt="Company logo"
+                        className="h-16 w-16 rounded-xl border border-[color:var(--border)] bg-white object-contain p-1"
+                      />
+                    ) : (
+                      <div className="flex h-16 w-16 items-center justify-center rounded-xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
+                        No logo
+                      </div>
+                    )}
+                    <div className="min-w-[15rem] flex-1">
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        <span className="text-sm font-medium text-slate-900">Upload logo file</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                          className="control-input"
+                          onChange={(event) => setLogoFile(event.target.files?.[0] ?? null)}
+                        />
+                      </label>
+                      <p className="mt-2 text-xs text-[color:var(--text-soft)]">
+                        Accepted: PNG, JPEG, WebP, SVG. Max size: 2 MB.
+                      </p>
+                      {logoFile ? (
+                        <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                          Selected: {logoFile.name}
+                        </p>
+                      ) : null}
+                      {logoPreviewUrl ? (
+                        <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                          Previewing selected file before upload.
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="mt-4 flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      onClick={uploadLogo}
+                      disabled={logoPending || !logoFile}
+                      className="btn-secondary"
+                    >
+                      {logoPending ? 'Uploading...' : 'Upload logo'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={removeLogo}
+                      disabled={logoPending || !settings?.logoUrl}
+                      className="btn-accent"
+                    >
+                      {logoPending ? 'Processing...' : 'Remove logo'}
+                    </button>
+                  </div>
+                </div>
+              </div>
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Primary color
@@ -287,12 +425,12 @@ export function CompanyInfoSettings() {
                   <div className="control-input flex items-center gap-3">
                     <input
                       type="color"
-                      value={settings?.secondaryColor ?? '#1f1b16'}
+                      value={settings?.secondaryColor ?? '#f97316'}
                       onChange={(event) => updateField('secondaryColor', event.target.value)}
                       className="h-10 w-14 rounded border-0 bg-transparent p-0"
                     />
                     <span className="text-sm text-slate-900">
-                      {settings?.secondaryColor ?? '#1f1b16'}
+                      {settings?.secondaryColor ?? '#f97316'}
                     </span>
                   </div>
                 </label>
@@ -393,7 +531,7 @@ export function CompanyInfoSettings() {
                 <p className="text-sm font-semibold text-slate-900">Optional fields</p>
                 <ul className="mt-3 space-y-2 pl-4">
                   <li>Branding name</li>
-                  <li>Logo URL</li>
+                  <li>Company logo upload</li>
                   <li>Primary and secondary colors</li>
                   <li>PAN and GST</li>
                 </ul>
