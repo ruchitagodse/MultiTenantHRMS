@@ -459,41 +459,19 @@ export function UnifiedShell({
       window.clearTimeout(navigationTimeoutRef.current);
       navigationTimeoutRef.current = null;
     }
-  }, [pathname]);
-
-  useEffect(
-    () => () => {
-      if (navigationTimeoutRef.current) {
-        window.clearTimeout(navigationTimeoutRef.current);
-      }
-    },
-    []
-  );
-
-  useEffect(() => {
-<<<<<<< HEAD
-    setNavigationPending(false);
-    if (navigationTimeoutRef.current) {
-      window.clearTimeout(navigationTimeoutRef.current);
-      navigationTimeoutRef.current = null;
-    }
-  }, [pathname]);
-
-  useEffect(
-    () => () => {
-      if (navigationTimeoutRef.current) {
-        window.clearTimeout(navigationTimeoutRef.current);
-      }
-    },
-    []
-  );
-
-=======
     setRoutePending(false);
     setPendingHref(null);
   }, [pathname]);
 
->>>>>>> 071b29dfdb44676957ae8a4e9cbbe558576148b0
+  useEffect(
+    () => () => {
+      if (navigationTimeoutRef.current) {
+        window.clearTimeout(navigationTimeoutRef.current);
+      }
+    },
+    []
+  );
+
   useEffect(() => {
     if (!mobileOpen) {
       return;
@@ -601,59 +579,21 @@ export function UnifiedShell({
       // Ignore invalid URLs and let navigation continue.
     }
   };
-
-<<<<<<< HEAD
-  const startNavigationFeedback = (href?: string) => {
-    if (!href || href === pathname) {
+  const beginRouteNavigation = (href?: string | null) => {
+    if (!href || href === pathname || href.startsWith('#')) {
       return;
     }
 
-    setNavigationPending(true);
-    if (navigationTimeoutRef.current) {
-      window.clearTimeout(navigationTimeoutRef.current);
-    }
-    navigationTimeoutRef.current = window.setTimeout(() => {
-      setNavigationPending(false);
-      navigationTimeoutRef.current = null;
-    }, 9000);
-  };
-
-  const handleShellClickCapture = (event: ReactMouseEvent<HTMLElement>) => {
-    if (event.defaultPrevented || event.button !== 0) {
-      return;
-    }
-
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-      return;
-    }
-
-    const target = event.target as HTMLElement | null;
-    const anchor = target?.closest('a[href]') as HTMLAnchorElement | null;
-
-    if (!anchor) {
-      return;
-    }
-
-    const href = anchor.getAttribute('href');
-
-    if (!href || href.startsWith('#')) {
-      return;
-    }
-
-    try {
-      const url = new URL(anchor.href, window.location.origin);
-      if (url.origin !== window.location.origin || !url.pathname.startsWith('/app')) {
-        return;
-      }
-
-      startNavigationFeedback(`${url.pathname}${url.search}`);
-    } catch {
-      // Ignore invalid URLs and let navigation continue.
-    }
+    setRoutePending(true);
+    setPendingHref(href);
   };
 
   return (
-    <main className="app-shell-page" onClickCapture={handleShellClickCapture}>
+    <main
+      className="app-shell-page"
+      onClickCapture={handleShellClickCapture}
+      aria-busy={routePending || navigationPending}
+    >
       <div
         className={`app-route-progress ${navigationPending ? 'is-active' : ''}`}
         aria-hidden="true"
@@ -859,7 +799,10 @@ export function UnifiedShell({
                                           <Link
                                             key={child.href}
                                             href={child.href}
-                                            onClick={() => startNavigationFeedback(child.href)}
+                                            onClick={() => {
+                                              beginRouteNavigation(child.href);
+                                              startNavigationFeedback(child.href);
+                                            }}
                                             className={[
                                               'flex items-center gap-3 rounded-xl px-6 py-2.5 text-[0.98rem] no-underline transition',
                                               pendingHref === child.href ? 'opacity-70' : '',
@@ -904,7 +847,10 @@ export function UnifiedShell({
                               <Link
                                 key={item.href ?? item.label}
                                 href={item.href}
-                                onClick={() => startNavigationFeedback(item.href)}
+                                onClick={() => {
+                                  beginRouteNavigation(item.href);
+                                  startNavigationFeedback(item.href);
+                                }}
                                 className={[
                                   'flex items-center gap-4 rounded-[1.5rem] border px-4 py-3.5 text-[1rem] font-semibold no-underline transition',
                                   pendingHref === item.href ? 'opacity-70' : '',
@@ -1030,6 +976,7 @@ export function UnifiedShell({
                           <Link
                             href={notificationContext.href}
                             onClick={() => {
+                              beginRouteNavigation(notificationContext.href);
                               setProfileMenuOpen(false);
                               startNavigationFeedback(notificationContext.href);
                             }}
@@ -1069,13 +1016,23 @@ export function UnifiedShell({
             ) : null}
           </header>
 
-          <div
-            className={`bg-[#f4f7fb] p-4 transition-opacity duration-200 md:p-5 ${
-              navigationPending ? 'opacity-65' : 'opacity-100'
-            }`}
-            aria-busy={navigationPending}
-          >
-            <div className="space-y-4">
+          <div className="relative bg-[#f4f7fb] p-4 md:p-5">
+            {routePending ? (
+              <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#f4f7fb]/55 backdrop-blur-[1px]">
+                <div className="flex items-center gap-3 rounded-full border border-[color:var(--border)] bg-white px-4 py-2 text-sm font-medium text-[color:var(--text-muted)] shadow-sm">
+                  <span
+                    className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[color:var(--brand)] border-r-transparent"
+                    aria-hidden="true"
+                  />
+                  Loading...
+                </div>
+              </div>
+            ) : null}
+            <div
+              className={`space-y-4 transition-opacity duration-150 ${
+                routePending ? 'pointer-events-none opacity-40' : 'opacity-100'
+              }`}
+            >
               {showWorkspaceIntro ? (
                 <header className="surface-panel p-5 md:p-6">
                   <div className="flex flex-wrap items-start justify-between gap-4">
