@@ -5,9 +5,12 @@ import type { CSSProperties } from 'react';
 import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  linkTenantProviderForCurrentUser,
+  ProviderAccountCollisionError,
   signInWithGoogleProvider,
   signInWithMicrosoftProvider,
   signInWithPlatformPassword,
+  type TenantProvider,
   signInWithTenantPassword,
   signOutFirebaseClient
 } from '@/lib/firebase-client';
@@ -83,10 +86,65 @@ export function HomePortal({
   const [tenantPassword, setTenantPassword] = useState('');
   const [platformError, setPlatformError] = useState<string | null>(null);
   const [tenantError, setTenantError] = useState<string | null>(null);
+  const [pendingProviderLink, setPendingProviderLink] = useState<TenantProvider | null>(null);
   const [platformPending, startPlatformTransition] = useTransition();
   const [tenantPending, startTenantTransition] = useTransition();
   const [sessionPending, startSessionTransition] = useTransition();
   const [sessionResolved, setSessionResolved] = useState(false);
+
+  const getProviderLabel = (provider: TenantProvider) =>
+    provider === 'google' ? 'Google' : 'Microsoft';
+
+  const formatSignInMethods = (methods: string[]) => {
+    const labels = methods
+      .map((method) => {
+        if (method === 'password') {
+          return 'email/password';
+        }
+
+        if (method === 'google.com') {
+          return 'Google';
+        }
+
+        if (method === 'microsoft.com') {
+          return 'Microsoft';
+        }
+
+        return null;
+      })
+      .filter(
+        (label): label is 'email/password' | 'Google' | 'Microsoft' =>
+          label !== null
+      );
+
+    return labels.length ? labels.join(', ') : 'email/password or another approved sign-in method';
+  };
+
+  const formatTenantAuthError = (error: unknown) => {
+    if (error instanceof ProviderAccountCollisionError) {
+      const methodsLabel = formatSignInMethods(error.signInMethods);
+      const emailLabel = error.email ?? tenantEmail;
+      return `This email (${emailLabel}) already uses ${methodsLabel}. Sign in with email/password below to link ${getProviderLabel(error.provider)}.`;
+    }
+
+    if (typeof error === 'object' && error !== null && 'code' in error) {
+      const code = String((error as { code?: string }).code ?? '');
+      if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+        return 'Incorrect email or password.';
+      }
+      if (code === 'auth/user-not-found') {
+        return 'No account exists for this email.';
+      }
+      if (code === 'auth/popup-closed-by-user') {
+        return 'Sign-in popup was closed before completing authentication.';
+      }
+      if (code === 'auth/cancelled-popup-request') {
+        return 'A sign-in popup is already open.';
+      }
+    }
+
+    return error instanceof Error ? error.message : 'Tenant login failed';
+  };
 
   const resolveWorkspacePath = (session: NonNullable<SessionResponse['session']>) =>
     session.scope === 'platform'
@@ -156,6 +214,7 @@ export function HomePortal({
     setTenantError(null);
     startTenantTransition(async () => {
       try {
+        setPendingProviderLink(null);
         const idToken =
           provider === 'google'
             ? await signInWithGoogleProvider()
@@ -167,7 +226,10 @@ export function HomePortal({
         });
         refreshSession();
       } catch (error) {
-        setTenantError(error instanceof Error ? error.message : 'Tenant login failed');
+        if (error instanceof ProviderAccountCollisionError) {
+          setPendingProviderLink(error.provider);
+        }
+        setTenantError(formatTenantAuthError(error));
       }
     });
   };
@@ -176,7 +238,18 @@ export function HomePortal({
     setTenantError(null);
     startTenantTransition(async () => {
       try {
-        const idToken = await signInWithTenantPassword(tenantEmail, tenantPassword);
+        let idToken = await signInWithTenantPassword(tenantEmail, tenantPassword);
+
+        if (pendingProviderLink) {
+          try {
+            idToken = await linkTenantProviderForCurrentUser(pendingProviderLink);
+            setPendingProviderLink(null);
+          } catch {
+            setTenantError(
+              `Signed in with email/password, but ${getProviderLabel(pendingProviderLink)} linking failed. You can still continue and retry linking later.`
+            );
+          }
+        }
 
         await apiRequest('/api/auth/tenant/login', {
           method: 'POST',
@@ -184,7 +257,7 @@ export function HomePortal({
         });
         refreshSession();
       } catch (error) {
-        setTenantError(error instanceof Error ? error.message : 'Tenant login failed');
+        setTenantError(formatTenantAuthError(error));
       }
     });
   };
@@ -390,6 +463,13 @@ export function HomePortal({
                   >
                     {tenantPending ? 'Signing in...' : 'Sign in with Microsoft'}
                   </button>
+                  {pendingProviderLink ? (
+                    <p className="rounded-xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] px-3 py-2 text-sm text-[color:var(--text-muted)]">
+                      Next step: sign in with email/password once to link{' '}
+                      <strong className="text-slate-900">{getProviderLabel(pendingProviderLink)}</strong>{' '}
+                      for future one-click login.
+                    </p>
+                  ) : null}
                   {tenantError ?? tenantErrorFromQuery ? (
                     <p className="feedback-error">{tenantError ?? tenantErrorFromQuery}</p>
                   ) : null}

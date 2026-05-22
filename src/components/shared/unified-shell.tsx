@@ -370,6 +370,8 @@ export function UnifiedShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [selectedRailLabel, setSelectedRailLabel] = useState<string | null>(null);
+  const [routePending, setRoutePending] = useState(false);
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [navigationPending, setNavigationPending] = useState(false);
   const [logoutPending, startLogoutTransition] = useTransition();
@@ -469,6 +471,30 @@ export function UnifiedShell({
   );
 
   useEffect(() => {
+<<<<<<< HEAD
+    setNavigationPending(false);
+    if (navigationTimeoutRef.current) {
+      window.clearTimeout(navigationTimeoutRef.current);
+      navigationTimeoutRef.current = null;
+    }
+  }, [pathname]);
+
+  useEffect(
+    () => () => {
+      if (navigationTimeoutRef.current) {
+        window.clearTimeout(navigationTimeoutRef.current);
+      }
+    },
+    []
+  );
+
+=======
+    setRoutePending(false);
+    setPendingHref(null);
+  }, [pathname]);
+
+>>>>>>> 071b29dfdb44676957ae8a4e9cbbe558576148b0
+  useEffect(() => {
     if (!mobileOpen) {
       return;
     }
@@ -527,6 +553,56 @@ export function UnifiedShell({
     });
   };
 
+  const startNavigationFeedback = (href?: string) => {
+    if (!href || href === pathname) {
+      return;
+    }
+
+    setNavigationPending(true);
+    if (navigationTimeoutRef.current) {
+      window.clearTimeout(navigationTimeoutRef.current);
+    }
+    navigationTimeoutRef.current = window.setTimeout(() => {
+      setNavigationPending(false);
+      navigationTimeoutRef.current = null;
+    }, 9000);
+  };
+
+  const handleShellClickCapture = (event: ReactMouseEvent<HTMLElement>) => {
+    if (event.defaultPrevented || event.button !== 0) {
+      return;
+    }
+
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+
+    const target = event.target as HTMLElement | null;
+    const anchor = target?.closest('a[href]') as HTMLAnchorElement | null;
+
+    if (!anchor) {
+      return;
+    }
+
+    const href = anchor.getAttribute('href');
+
+    if (!href || href.startsWith('#')) {
+      return;
+    }
+
+    try {
+      const url = new URL(anchor.href, window.location.origin);
+      if (url.origin !== window.location.origin || !url.pathname.startsWith('/app')) {
+        return;
+      }
+
+      startNavigationFeedback(`${url.pathname}${url.search}`);
+    } catch {
+      // Ignore invalid URLs and let navigation continue.
+    }
+  };
+
+<<<<<<< HEAD
   const startNavigationFeedback = (href?: string) => {
     if (!href || href === pathname) {
       return;
@@ -662,6 +738,7 @@ export function UnifiedShell({
                         }
 
                         if (!item.expandable && item.href) {
+                          beginRouteNavigation(item.href);
                           setCollapsed(false);
                           setSelectedRailLabel(null);
                           startNavigationFeedback(item.href);
@@ -785,6 +862,7 @@ export function UnifiedShell({
                                             onClick={() => startNavigationFeedback(child.href)}
                                             className={[
                                               'flex items-center gap-3 rounded-xl px-6 py-2.5 text-[0.98rem] no-underline transition',
+                                              pendingHref === child.href ? 'opacity-70' : '',
                                               childActive
                                                 ? 'bg-[color:var(--brand-soft)] text-[color:var(--brand-deep)]'
                                                 : 'text-[color:var(--text-muted)] hover:bg-slate-50 hover:text-[color:var(--text)]'
@@ -829,6 +907,7 @@ export function UnifiedShell({
                                 onClick={() => startNavigationFeedback(item.href)}
                                 className={[
                                   'flex items-center gap-4 rounded-[1.5rem] border px-4 py-3.5 text-[1rem] font-semibold no-underline transition',
+                                  pendingHref === item.href ? 'opacity-70' : '',
                                   active
                                     ? 'border-[color:var(--brand)] bg-[color:var(--brand-soft)] text-[color:var(--brand-deep)]'
                                     : 'border-transparent text-[color:var(--sidebar-ink)] hover:border-[color:var(--border)] hover:bg-slate-50'
@@ -979,6 +1058,15 @@ export function UnifiedShell({
                 </div>
               </div>
             </div>
+            {routePending ? (
+              <div className="mt-2 flex items-center gap-2 text-xs font-medium text-[color:var(--text-muted)]">
+                <span
+                  className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-[color:var(--brand)] border-r-transparent"
+                  aria-hidden="true"
+                />
+                Opening page...
+              </div>
+            ) : null}
           </header>
 
           <div
