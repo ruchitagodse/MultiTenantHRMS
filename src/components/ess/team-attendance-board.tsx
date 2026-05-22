@@ -69,6 +69,28 @@ type BreakCreateState = {
   breakEndAt: string;
 };
 
+type ExportMode = 'month' | 'range';
+
+type ExportRangeState = {
+  fromDateKey: string;
+  toDateKey: string;
+  totalDays: number;
+  error: string | null;
+};
+
+type TeamAttendanceExportRecord = {
+  employeeId: string;
+  displayName: string;
+  designation: string | null;
+  office: string | null;
+  businessDateKey: string;
+  scheduleName: string;
+  timezone: string;
+  totalWorkedLabel: string;
+  attendanceState: string;
+  attendanceLabel: string;
+};
+
 const toCsvValue = (value: string | null | undefined) =>
   `"${(value ?? '').replaceAll('"', '""')}"`;
 
@@ -243,9 +265,58 @@ const formatAttendanceStateLabel = (state: string) => {
   return state.replaceAll('_', ' ');
 };
 
+const formatDateKeyInTimeZone = (value: Date, timeZone: string) =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(value);
+
+const isValidDateKey = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+
+const isValidMonthKey = (value: string) => /^\d{4}-\d{2}$/.test(value);
+
+const getLastDateKeyOfMonth = (monthKey: string) => {
+  if (!isValidMonthKey(monthKey)) {
+    return null;
+  }
+
+  const [yearPart, monthPart] = monthKey.split('-');
+  const year = Number(yearPart);
+  const month = Number(monthPart);
+
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+    return null;
+  }
+
+  const lastDate = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return `${monthKey}-${lastDate.toString().padStart(2, '0')}`;
+};
+
+const getInclusiveDayCount = (fromDateKey: string, toDateKey: string) => {
+  const start = new Date(`${fromDateKey}T00:00:00.000Z`);
+  const end = new Date(`${toDateKey}T00:00:00.000Z`);
+
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return 0;
+  }
+
+  return Math.floor((end.getTime() - start.getTime()) / 86_400_000) + 1;
+};
+
 export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
   const router = useRouter();
+  const todayDateKey = formatDateKeyInTimeZone(new Date(), 'Asia/Kolkata');
+  const todayMonthKey = todayDateKey.slice(0, 7);
   const [pending, startTransition] = useTransition();
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportMode, setExportMode] = useState<ExportMode>('month');
+  const [exportMonth, setExportMonth] = useState((data.reports[0]?.businessDateKey ?? todayDateKey).slice(0, 7));
+  const [exportFromDate, setExportFromDate] = useState(data.reports[0]?.businessDateKey ?? todayDateKey);
+  const [exportToDate, setExportToDate] = useState(data.reports[0]?.businessDateKey ?? todayDateKey);
+  const [exportPending, setExportPending] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [filters, setFilters] = useState({
     search: '',
     attendanceState: '',
@@ -319,6 +390,91 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
     });
   }, [appliedFilters, data.reports]);
 
+  const exportRangeState = useMemo<ExportRangeState>(() => {
+    if (exportMode === 'month') {
+      if (!isValidMonthKey(exportMonth)) {
+        return {
+          fromDateKey: '',
+          toDateKey: '',
+          totalDays: 0,
+          error: 'Select a valid month for export.'
+        };
+      }
+
+      if (exportMonth > todayMonthKey) {
+        return {
+          fromDateKey: '',
+          toDateKey: '',
+          totalDays: 0,
+          error: 'Future month export is not allowed.'
+        };
+      }
+
+      const fromDateKey = `${exportMonth}-01`;
+      const endOfMonthKey = getLastDateKeyOfMonth(exportMonth);
+
+      if (!endOfMonthKey) {
+        return {
+          fromDateKey: '',
+          toDateKey: '',
+          totalDays: 0,
+          error: 'Selected month is invalid.'
+        };
+      }
+
+      const toDateKey = exportMonth === todayMonthKey ? todayDateKey : endOfMonthKey;
+      return {
+        fromDateKey,
+        toDateKey,
+        totalDays: getInclusiveDayCount(fromDateKey, toDateKey),
+        error: null
+      };
+    }
+
+    if (!exportFromDate || !exportToDate) {
+      return {
+        fromDateKey: '',
+        toDateKey: '',
+        totalDays: 0,
+        error: 'Select both from and to dates.'
+      };
+    }
+
+    if (!isValidDateKey(exportFromDate) || !isValidDateKey(exportToDate)) {
+      return {
+        fromDateKey: '',
+        toDateKey: '',
+        totalDays: 0,
+        error: 'Selected date range is invalid.'
+      };
+    }
+
+    if (exportFromDate > exportToDate) {
+      return {
+        fromDateKey: '',
+        toDateKey: '',
+        totalDays: 0,
+        error: 'From date must be before or equal to to date.'
+      };
+    }
+
+    if (exportFromDate > todayDateKey || exportToDate > todayDateKey) {
+      return {
+        fromDateKey: '',
+        toDateKey: '',
+        totalDays: 0,
+        error: 'Future dates are not allowed in export range.'
+      };
+    }
+
+    return {
+      fromDateKey: exportFromDate,
+      toDateKey: exportToDate,
+      totalDays: getInclusiveDayCount(exportFromDate, exportToDate),
+      error: null
+    };
+  }, [exportFromDate, exportMode, exportMonth, exportToDate, todayDateKey, todayMonthKey]);
+
   const applyFilters = () => {
     setAppliedFilters({
       search: filters.search,
@@ -343,7 +499,7 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
     });
   };
 
-  const downloadCsv = () => {
+  const downloadCsv = (reports: TeamAttendanceExportRecord[], fileName: string) => {
     const header = [
       'Employee',
       'Designation',
@@ -355,7 +511,7 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
       'Attendance'
     ];
 
-    const rows = visibleReports.map((report) =>
+    const rows = reports.map((report) =>
       [
         report.displayName,
         report.designation,
@@ -376,11 +532,57 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
     const link = document.createElement('a');
 
     link.href = url;
-    link.download = 'team-attendance.csv';
+    link.download = fileName;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+  };
+
+  const openExportModal = () => {
+    setExportMode('month');
+    setExportError(null);
+    setExportModalOpen(true);
+  };
+
+  const runExport = async () => {
+    if (exportRangeState.error) {
+      setExportError(exportRangeState.error);
+      return;
+    }
+
+    setExportPending(true);
+    setExportError(null);
+
+    try {
+      const params = new URLSearchParams();
+      params.set('fromDate', exportRangeState.fromDateKey);
+      params.set('toDate', exportRangeState.toDateKey);
+
+      if (appliedFilters.search.trim()) {
+        params.set('search', appliedFilters.search.trim());
+      }
+
+      if (appliedFilters.attendanceState) {
+        params.set('attendanceState', appliedFilters.attendanceState);
+      }
+
+      const response = await requestJson<{
+        reports: TeamAttendanceExportRecord[];
+      }>(`/api/ess/team-attendance/export?${params.toString()}`);
+
+      const fileName =
+        exportRangeState.fromDateKey === exportRangeState.toDateKey
+          ? `team-attendance-${exportRangeState.fromDateKey}.csv`
+          : `team-attendance-${exportRangeState.fromDateKey}-to-${exportRangeState.toDateKey}.csv`;
+
+      downloadCsv(response.reports, fileName);
+      setExportModalOpen(false);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : 'Unable to export attendance data');
+    } finally {
+      setExportPending(false);
+    }
   };
 
   const refreshData = () => {
@@ -778,8 +980,7 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
               <button
                 type="button"
                 className="btn-secondary"
-                onClick={downloadCsv}
-                disabled={visibleReports.length === 0}
+                onClick={openExportModal}
               >
                 Export
               </button>
@@ -920,6 +1121,166 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
           </div>
         </SectionCard>
       </div>
+
+      {exportModalOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close export attendance dialog"
+            className="app-drawer-backdrop"
+            onClick={() => {
+              if (exportPending) {
+                return;
+              }
+              setExportModalOpen(false);
+              setExportError(null);
+            }}
+          />
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div className="w-full max-w-xl rounded-[1.5rem] border border-[color:var(--border)] bg-white p-6 shadow-[0_24px_56px_rgba(15,23,42,0.16)]">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="section-label">Export team attendance</p>
+                  <h3 className="mt-2 text-xl font-semibold text-slate-900">
+                    Choose export range
+                  </h3>
+                  <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                    Export keeps the same flat table format shown in team attendance.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={exportPending}
+                  onClick={() => {
+                    setExportModalOpen(false);
+                    setExportError(null);
+                  }}
+                >
+                  Close
+                </button>
+              </div>
+
+              <div className="mt-5 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className={
+                    exportMode === 'month'
+                      ? 'btn-primary !rounded-full !px-4 !py-2'
+                      : 'btn-secondary !rounded-full !px-4 !py-2'
+                  }
+                  onClick={() => {
+                    setExportMode('month');
+                    setExportError(null);
+                  }}
+                >
+                  Month-wise
+                </button>
+                <button
+                  type="button"
+                  className={
+                    exportMode === 'range'
+                      ? 'btn-primary !rounded-full !px-4 !py-2'
+                      : 'btn-secondary !rounded-full !px-4 !py-2'
+                  }
+                  onClick={() => {
+                    setExportMode('range');
+                    setExportError(null);
+                  }}
+                >
+                  Date range
+                </button>
+              </div>
+
+              <div className="mt-5">
+                {exportMode === 'month' ? (
+                  <label className="space-y-2 text-sm">
+                    <span className="font-medium text-slate-700">Select month</span>
+                    <input
+                      type="month"
+                      value={exportMonth}
+                      max={todayMonthKey}
+                      onChange={(event) => {
+                        setExportMonth(event.target.value);
+                        setExportError(null);
+                      }}
+                      className="control-input"
+                    />
+                  </label>
+                ) : (
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="space-y-2 text-sm">
+                      <span className="font-medium text-slate-700">From date</span>
+                      <input
+                        type="date"
+                        value={exportFromDate}
+                        max={todayDateKey}
+                        onChange={(event) => {
+                          setExportFromDate(event.target.value);
+                          setExportError(null);
+                        }}
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="space-y-2 text-sm">
+                      <span className="font-medium text-slate-700">To date</span>
+                      <input
+                        type="date"
+                        value={exportToDate}
+                        max={todayDateKey}
+                        onChange={(event) => {
+                          setExportToDate(event.target.value);
+                          setExportError(null);
+                        }}
+                        className="control-input"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              <div className="surface-muted mt-5 rounded-[1rem] p-4 text-sm">
+                {exportRangeState.error ? (
+                  <p className="text-rose-600">{exportRangeState.error}</p>
+                ) : (
+                  <>
+                    <p className="text-[color:var(--text-muted)]">
+                      Date range: {exportRangeState.fromDateKey} to {exportRangeState.toDateKey}
+                    </p>
+                    <p className="mt-1 font-medium text-slate-900">
+                      Total days: {exportRangeState.totalDays}
+                    </p>
+                  </>
+                )}
+              </div>
+
+              {exportError ? <div className="feedback-error mt-4">{exportError}</div> : null}
+
+              <div className="mt-5 flex flex-wrap justify-end gap-3">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={exportPending}
+                  onClick={() => {
+                    setExportModalOpen(false);
+                    setExportError(null);
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  disabled={exportPending || Boolean(exportRangeState.error)}
+                  onClick={runExport}
+                >
+                  {exportPending ? 'Preparing export...' : 'Download CSV'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
+      ) : null}
 
       {detailOpen ? (
         <>
