@@ -56,6 +56,60 @@ type SessionEditState = {
   logoutAt: string;
 };
 
+type SessionCreateState = {
+  loginAt: string;
+  logoutAt: string;
+};
+
+type BreakEditState = {
+  breakStartAt: string;
+  breakEndAt: string;
+};
+
+type BreakCreateState = {
+  breakStartAt: string;
+  breakEndAt: string;
+};
+
+const formatDurationLabel = (totalMinutes: number) => {
+  const safeMinutes = Math.max(0, totalMinutes);
+  const hours = Math.floor(safeMinutes / 60);
+  const minutes = safeMinutes % 60;
+  return `${hours}h ${minutes.toString().padStart(2, '0')}m`;
+};
+
+const getBreakDurationBadge = (edit: BreakEditState | undefined) => {
+  if (!edit?.breakStartAt) {
+    return {
+      label: 'Duration --',
+      className: 'status-pill-neutral'
+    };
+  }
+
+  if (!edit.breakEndAt) {
+    return {
+      label: 'Active',
+      className: 'status-pill-brand'
+    };
+  }
+
+  const startAt = new Date(edit.breakStartAt);
+  const endAt = new Date(edit.breakEndAt);
+
+  if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime()) || endAt <= startAt) {
+    return {
+      label: 'Duration --',
+      className: 'status-pill-warning'
+    };
+  }
+
+  const totalMinutes = Math.round((endAt.getTime() - startAt.getTime()) / 60_000);
+  return {
+    label: formatDurationLabel(totalMinutes),
+    className: 'status-pill-success'
+  };
+};
+
 const toCsvValue = (value: string | null | undefined) =>
   `"${(value ?? '').replaceAll('"', '""')}"`;
 
@@ -130,22 +184,6 @@ const toTimeZoneDateTimeValue = (value: string | null, timeZone: string) => {
   return `${year}-${month}-${day}T${hours}:${minutes}`;
 };
 
-const formatTimeZoneDateTime = (value: string | null, timeZone: string) => {
-  if (!value) {
-    return '--';
-  }
-
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone,
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true
-  }).format(new Date(value));
-};
-
 const parseTimeZoneDateTimeValue = (value: string, timeZone: string) => {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
 
@@ -180,6 +218,25 @@ const eyeIcon = (
   </svg>
 );
 
+const spinnerIcon = (
+  <svg viewBox="0 0 20 20" className="h-4 w-4 animate-spin" aria-hidden="true">
+    <circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2" />
+    <path d="M10 3a7 7 0 0 1 7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+  </svg>
+);
+
+const formatAttendanceStateLabel = (state: AttendanceReport['attendanceState']) => {
+  if (state === 'attendance_not_marked') {
+    return 'Attendance not marked';
+  }
+
+  if (state === 'logged_in') {
+    return 'Loggedin';
+  }
+
+  return state.replaceAll('_', ' ');
+};
+
 export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspaceProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -187,9 +244,19 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailPending, setDetailPending] = useState(false);
   const [savePendingId, setSavePendingId] = useState<string | null>(null);
+  const [breakSavePendingId, setBreakSavePendingId] = useState<string | null>(null);
+  const [breakCreatePendingSessionId, setBreakCreatePendingSessionId] = useState<string | null>(null);
+  const [createPendingDateKey, setCreatePendingDateKey] = useState<string | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailData, setDetailData] = useState<AttendanceDetailResponse | null>(null);
   const [sessionEdits, setSessionEdits] = useState<Record<string, SessionEditState>>({});
+  const [createEdits, setCreateEdits] = useState<Record<string, SessionCreateState>>({});
+  const [breakEdits, setBreakEdits] = useState<Record<string, BreakEditState>>({});
+  const [createBreakEdits, setCreateBreakEdits] = useState<Record<string, BreakCreateState>>({});
+  const [breakEditErrors, setBreakEditErrors] = useState<Record<string, string>>({});
+  const [breakCreateErrors, setBreakCreateErrors] = useState<Record<string, string>>({});
+  const [viewPendingReportId, setViewPendingReportId] = useState<string | null>(null);
+  const [detailCache, setDetailCache] = useState<Record<string, AttendanceDetailResponse>>({});
   const [filters, setFilters] = useState({
     search: '',
     department: '',
@@ -336,38 +403,24 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
 
   const downloadCsv = () => {
     const header = [
-      'Employee code',
       'Employee',
-      'Designation',
+      'Employee code',
       'Department',
-      'Office',
-      'Schedule',
-      'Schedule source',
-      'Timezone',
-      'Attendance',
-      'Business date',
+      'Date',
       'Login',
       'Logout',
-      'Worked',
-      'Breaks'
+      'Status'
     ];
 
     const rows = visibleReports.map((report) =>
       [
-        report.employeeCode,
         report.displayName,
-        report.designation,
+        report.employeeCode,
         report.departmentName,
-        report.office,
-        report.scheduleName,
-        report.scheduleSourceLabel,
-        report.timezone,
-        report.attendanceLabel,
         report.businessDateKey,
         report.loginTimeLabel,
         report.logoutTimeLabel,
-        report.totalWorkedLabel,
-        report.totalBreakLabel
+        report.attendanceLabel
       ]
         .map((value) => toCsvValue(value))
         .join(',')
@@ -386,34 +439,97 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
     URL.revokeObjectURL(url);
   };
 
-  const openDetail = async (report: AttendanceReport) => {
-    setDetailOpen(true);
+  const hydrateDetailEditorState = (detail: AttendanceDetailResponse) => {
+    setDetailData(detail);
+    setSessionEdits(
+      Object.fromEntries(
+        detail.days.flatMap((day) =>
+          day.sessions.map((session) => [
+            session.id,
+            {
+              loginAt: toTimeZoneDateTimeValue(session.loginAt, day.timezone),
+              logoutAt: toTimeZoneDateTimeValue(session.logoutAt, day.timezone)
+            }
+          ])
+        )
+      )
+    );
+    setCreateEdits(
+      Object.fromEntries(
+        detail.days.map((day) => [
+          day.businessDateKey ?? '',
+          {
+            loginAt: '',
+            logoutAt: ''
+          }
+        ])
+      )
+    );
+    setBreakEdits(
+      Object.fromEntries(
+        detail.days.flatMap((day) =>
+          day.sessions.flatMap((session) =>
+            session.breaks.map((attendanceBreak) => [
+              attendanceBreak.id,
+              {
+                breakStartAt: toTimeZoneDateTimeValue(
+                  attendanceBreak.breakStartAt,
+                  day.timezone
+                ),
+                breakEndAt: toTimeZoneDateTimeValue(attendanceBreak.breakEndAt, day.timezone)
+              }
+            ])
+          )
+        )
+      )
+    );
+    setCreateBreakEdits(
+      Object.fromEntries(
+        detail.days.flatMap((day) =>
+          day.sessions.map((session) => [
+            session.id,
+            {
+              breakStartAt: '',
+              breakEndAt: ''
+            }
+          ])
+        )
+      )
+    );
+    setBreakEditErrors({});
+    setBreakCreateErrors({});
+  };
+
+  const getDetailCacheKey = (employeeId: string, fromDate: string, toDate: string) =>
+    `${employeeId}:${fromDate}:${toDate}`;
+
+  const loadDetail = async (
+    employeeId: string,
+    fromDate: string,
+    toDate: string,
+    options?: {
+      cacheKey?: string;
+    }
+  ) => {
     setDetailPending(true);
     setDetailError(null);
 
     try {
       const params = new URLSearchParams();
-      params.set('fromDate', data.filters.fromDateKey);
-      params.set('toDate', data.filters.toDateKey);
+      params.set('fromDate', fromDate);
+      params.set('toDate', toDate);
 
       const detail = await requestJson<AttendanceDetailResponse>(
-        `/api/tenant/attendance/${report.employeeId}?${params.toString()}`
+        `/api/tenant/attendance/${employeeId}?${params.toString()}`
       );
 
-      setDetailData(detail);
-      setSessionEdits(
-        Object.fromEntries(
-          detail.days.flatMap((day) =>
-            day.sessions.map((session) => [
-              session.id,
-              {
-                loginAt: toTimeZoneDateTimeValue(session.loginAt, day.timezone),
-                logoutAt: toTimeZoneDateTimeValue(session.logoutAt, day.timezone)
-              }
-            ])
-          )
-        )
-      );
+      hydrateDetailEditorState(detail);
+      if (options?.cacheKey) {
+        setDetailCache((current) => ({
+          ...current,
+          [options.cacheKey as string]: detail
+        }));
+      }
     } catch (error) {
       setDetailError(
         error instanceof Error ? error.message : 'Unable to load attendance detail'
@@ -423,13 +539,48 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
     }
   };
 
+  const openDetail = async (report: AttendanceReport) => {
+    const cacheKey = getDetailCacheKey(
+      report.employeeId,
+      report.businessDateKey,
+      report.businessDateKey
+    );
+    const cachedDetail = detailCache[cacheKey];
+
+    setViewPendingReportId(report.reportId);
+    setDetailOpen(true);
+    setDetailError(null);
+
+    if (cachedDetail) {
+      hydrateDetailEditorState(cachedDetail);
+      setDetailPending(false);
+      setViewPendingReportId(null);
+      return;
+    }
+
+    setDetailData(null);
+    await loadDetail(report.employeeId, report.businessDateKey, report.businessDateKey, {
+      cacheKey
+    });
+    setViewPendingReportId(null);
+  };
+
   const closeDetail = () => {
     setDetailOpen(false);
     setDetailPending(false);
     setSavePendingId(null);
+    setBreakSavePendingId(null);
+    setBreakCreatePendingSessionId(null);
+    setCreatePendingDateKey(null);
+    setViewPendingReportId(null);
     setDetailError(null);
     setDetailData(null);
     setSessionEdits({});
+    setCreateEdits({});
+    setBreakEdits({});
+    setCreateBreakEdits({});
+    setBreakEditErrors({});
+    setBreakCreateErrors({});
   };
 
   const saveSession = async (sessionId: string, timeZone: string) => {
@@ -458,7 +609,18 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
       );
 
       if (detailData) {
-        await openDetail({ employeeId: detailData.employee.id } as AttendanceReport);
+        await loadDetail(
+          detailData.employee.id,
+          detailData.filters.fromDateKey,
+          detailData.filters.toDateKey,
+          {
+            cacheKey: getDetailCacheKey(
+              detailData.employee.id,
+              detailData.filters.fromDateKey,
+              detailData.filters.toDateKey
+            )
+          }
+        );
       }
       router.refresh();
     } catch (error) {
@@ -468,17 +630,190 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
     }
   };
 
+  const saveBreak = async (
+    breakId: string,
+    timeZone: string,
+    employeeId: string,
+    fromDateKey: string,
+    toDateKey: string
+  ) => {
+    const edit = breakEdits[breakId];
+
+    if (!edit?.breakStartAt) {
+      setBreakEditErrors((current) => ({
+        ...current,
+        [breakId]: 'Break start time is required before saving break changes.'
+      }));
+      return;
+    }
+
+    setBreakSavePendingId(breakId);
+    setBreakEditErrors((current) => {
+      const next = { ...current };
+      delete next[breakId];
+      return next;
+    });
+
+    try {
+      await requestJson<{ break: { breakId: string } }>(
+        `/api/tenant/attendance/breaks/${breakId}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            breakStartAt: parseTimeZoneDateTimeValue(edit.breakStartAt, timeZone),
+            breakEndAt: edit.breakEndAt
+              ? parseTimeZoneDateTimeValue(edit.breakEndAt, timeZone)
+              : null
+          })
+        }
+      );
+
+      await loadDetail(employeeId, fromDateKey, toDateKey, {
+        cacheKey: getDetailCacheKey(employeeId, fromDateKey, toDateKey)
+      });
+      router.refresh();
+    } catch (error) {
+      setBreakEditErrors((current) => ({
+        ...current,
+        [breakId]:
+          error instanceof Error ? error.message : 'Unable to save break changes'
+      }));
+    } finally {
+      setBreakSavePendingId(null);
+    }
+  };
+
+  const createBreak = async (
+    sessionId: string,
+    timeZone: string,
+    employeeId: string,
+    fromDateKey: string,
+    toDateKey: string
+  ) => {
+    const edit = createBreakEdits[sessionId];
+
+    if (!edit?.breakStartAt) {
+      setBreakCreateErrors((current) => ({
+        ...current,
+        [sessionId]: 'Break start time is required before creating a break record.'
+      }));
+      return;
+    }
+
+    setBreakCreatePendingSessionId(sessionId);
+    setBreakCreateErrors((current) => {
+      const next = { ...current };
+      delete next[sessionId];
+      return next;
+    });
+
+    try {
+      await requestJson<{ break: { breakId: string } }>(
+        `/api/tenant/attendance/sessions/${sessionId}/breaks`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            breakStartAt: parseTimeZoneDateTimeValue(edit.breakStartAt, timeZone),
+            breakEndAt: edit.breakEndAt
+              ? parseTimeZoneDateTimeValue(edit.breakEndAt, timeZone)
+              : null
+          })
+        }
+      );
+
+      await loadDetail(employeeId, fromDateKey, toDateKey, {
+        cacheKey: getDetailCacheKey(employeeId, fromDateKey, toDateKey)
+      });
+      router.refresh();
+    } catch (error) {
+      setBreakCreateErrors((current) => ({
+        ...current,
+        [sessionId]:
+          error instanceof Error ? error.message : 'Unable to create break record'
+      }));
+    } finally {
+      setBreakCreatePendingSessionId(null);
+    }
+  };
+
+  const createSession = async (day: AttendanceDetailResponse['days'][number]) => {
+    if (!detailData || !day.businessDateKey) {
+      return;
+    }
+
+    const edit = createEdits[day.businessDateKey];
+
+    if (!edit?.loginAt) {
+      setDetailError('Login time is required before creating a record.');
+      return;
+    }
+
+    setCreatePendingDateKey(day.businessDateKey);
+    setDetailError(null);
+
+    try {
+      await requestJson<{ session: { sessionId: string } }>(
+        `/api/tenant/attendance/${detailData.employee.id}`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            businessDateKey: day.businessDateKey,
+            loginAt: parseTimeZoneDateTimeValue(edit.loginAt, day.timezone),
+            logoutAt: edit.logoutAt
+              ? parseTimeZoneDateTimeValue(edit.logoutAt, day.timezone)
+              : null
+          })
+        }
+      );
+
+      await loadDetail(
+        detailData.employee.id,
+        detailData.filters.fromDateKey,
+        detailData.filters.toDateKey,
+        {
+          cacheKey: getDetailCacheKey(
+            detailData.employee.id,
+            detailData.filters.fromDateKey,
+            detailData.filters.toDateKey
+          )
+        }
+      );
+      router.refresh();
+    } catch (error) {
+      setDetailError(error instanceof Error ? error.message : 'Unable to create attendance record');
+    } finally {
+      setCreatePendingDateKey(null);
+    }
+  };
+
   const getStatusPillClass = (report: AttendanceReport) => {
-    if (report.attendanceState === 'completed') {
+    if (report.attendanceState === 'logged_in') {
+      return 'status-pill-brand';
+    }
+
+    if (report.attendanceState === 'present') {
       return 'status-pill-success';
     }
 
-    if (report.attendanceState === 'not_marked') {
+    if (
+      report.attendanceState === 'missed' ||
+      report.attendanceState === 'attendance_not_marked'
+    ) {
       return 'status-pill-warning';
+    }
+
+    if (report.attendanceState === 'holiday' || report.attendanceState === 'off_day') {
+      return 'status-pill-neutral';
     }
 
     return 'status-pill-brand';
   };
+
+  const canOpenDetail = (report: AttendanceReport) =>
+    report.attendanceState === 'missed' ||
+    report.attendanceState === 'present' ||
+    report.attendanceState === 'attendance_not_marked' ||
+    report.attendanceState === 'logged_in';
 
   return (
     <>
@@ -577,7 +912,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
               <option value="">All statuses</option>
               {filterOptions.attendanceStates.map((state) => (
                 <option key={state} value={state}>
-                  {state.replaceAll('_', ' ')}
+                  {formatAttendanceStateLabel(state)}
                 </option>
               ))}
             </select>
@@ -634,7 +969,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
             ) : (
               visibleReports.map((report) => (
                 <div
-                  key={report.employeeId}
+                  key={report.reportId}
                   className="table-grid-row lg:grid-cols-[1.4fr_0.9fr_0.9fr_0.8fr_0.8fr_0.9fr_0.55fr]"
                 >
                   <div className="min-w-0">
@@ -655,14 +990,19 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                     <span className={getStatusPillClass(report)}>{report.attendanceLabel}</span>
                   </div>
                   <div>
-                    <button
-                      type="button"
-                      onClick={() => openDetail(report)}
-                      className="btn-secondary !rounded-full !px-3 !py-2"
-                      aria-label={`Open attendance detail for ${report.displayName}`}
-                    >
-                      {eyeIcon}
-                    </button>
+                    {canOpenDetail(report) ? (
+                      <button
+                        type="button"
+                        onClick={() => openDetail(report)}
+                        disabled={viewPendingReportId === report.reportId}
+                        className="btn-secondary !rounded-full !px-3 !py-2"
+                        aria-label={`Open attendance detail for ${report.displayName}`}
+                      >
+                        {viewPendingReportId === report.reportId ? spinnerIcon : eyeIcon}
+                      </button>
+                    ) : (
+                      <span className="text-sm text-[color:var(--text-muted)]">--</span>
+                    )}
                   </div>
                 </div>
               ))
@@ -724,8 +1064,62 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
 
                       <div className="mt-5 space-y-4">
                         {day.sessions.length === 0 ? (
-                          <div className="surface-muted rounded-[var(--radius-xl)] p-4 text-sm text-[color:var(--text-muted)]">
-                            No sessions recorded for this attendance day.
+                          <div className="rounded-[var(--radius-xl)] border border-dashed border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                            <p className="text-sm text-[color:var(--text-muted)]">
+                              No sessions recorded for this attendance day. Create one using local time in{' '}
+                              {day.timezone}.
+                            </p>
+                            <div className="mt-4 grid gap-4 md:grid-cols-2">
+                              <label className="space-y-2 text-sm">
+                                <span className="font-medium text-slate-700">Login time</span>
+                                <input
+                                  type="datetime-local"
+                                  value={createEdits[day.businessDateKey ?? '']?.loginAt ?? ''}
+                                  onChange={(event) =>
+                                    setCreateEdits((current) => ({
+                                      ...current,
+                                      [day.businessDateKey ?? '']: {
+                                        loginAt: event.target.value,
+                                        logoutAt: current[day.businessDateKey ?? '']?.logoutAt ?? ''
+                                      }
+                                    }))
+                                  }
+                                  className="control-input"
+                                />
+                              </label>
+                              <label className="space-y-2 text-sm">
+                                <span className="font-medium text-slate-700">Logout time (optional)</span>
+                                <input
+                                  type="datetime-local"
+                                  value={createEdits[day.businessDateKey ?? '']?.logoutAt ?? ''}
+                                  onChange={(event) =>
+                                    setCreateEdits((current) => ({
+                                      ...current,
+                                      [day.businessDateKey ?? '']: {
+                                        loginAt: current[day.businessDateKey ?? '']?.loginAt ?? '',
+                                        logoutAt: event.target.value
+                                      }
+                                    }))
+                                  }
+                                  className="control-input"
+                                />
+                              </label>
+                            </div>
+                            <div className="mt-4">
+                              <button
+                                type="button"
+                                onClick={() => createSession(day)}
+                                disabled={
+                                  !day.businessDateKey ||
+                                  createPendingDateKey === day.businessDateKey
+                                }
+                                className="btn-primary"
+                              >
+                                  {createPendingDateKey === day.businessDateKey
+                                  ? 'Creating session record...'
+                                  : 'Create session record'}
+                              </button>
+                            </div>
                           </div>
                         ) : (
                           day.sessions.map((session) => (
@@ -797,22 +1191,207 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                                   disabled={savePendingId === session.id}
                                   className="btn-primary"
                                 >
-                                  {savePendingId === session.id ? 'Saving...' : 'Save correction'}
+                                  {savePendingId === session.id ? 'Saving...' : 'Save session changes'}
                                 </button>
                               </div>
 
                               {session.breaks.length > 0 ? (
                                 <div className="mt-4 space-y-2 rounded-[1rem] bg-[color:var(--surface-muted)] p-4">
-                                  {session.breaks.map((attendanceBreak, index) => (
-                                    <p key={attendanceBreak.id} className="text-sm text-[color:var(--text-muted)]">
-                                      Break {index + 1}: {formatTimeZoneDateTime(attendanceBreak.breakStartAt, day.timezone)} to{' '}
-                                      {attendanceBreak.breakEndAt
-                                        ? formatTimeZoneDateTime(attendanceBreak.breakEndAt, day.timezone)
-                                        : 'Active'}
-                                    </p>
-                                  ))}
+                                  {session.breaks.map((attendanceBreak, index) => {
+                                    const durationBadge = getBreakDurationBadge(
+                                      breakEdits[attendanceBreak.id]
+                                    );
+
+                                    return (
+                                      <div
+                                        key={attendanceBreak.id}
+                                        className="rounded-[0.9rem] border border-[color:var(--border)] bg-white p-3"
+                                      >
+                                        <div className="flex items-center justify-between gap-3">
+                                          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                                            Break {index + 1}
+                                          </p>
+                                          <span className={durationBadge.className}>
+                                            {durationBadge.label}
+                                          </span>
+                                        </div>
+                                      <div className="mt-3 grid gap-3 md:grid-cols-2">
+                                        <label className="space-y-2 text-sm">
+                                          <span className="font-medium text-slate-700">Start</span>
+                                          <input
+                                            type="datetime-local"
+                                            value={breakEdits[attendanceBreak.id]?.breakStartAt ?? ''}
+                                            onChange={(event) =>
+                                              {
+                                                setBreakEdits((current) => ({
+                                                  ...current,
+                                                  [attendanceBreak.id]: {
+                                                    breakStartAt: event.target.value,
+                                                    breakEndAt:
+                                                      current[attendanceBreak.id]?.breakEndAt ?? ''
+                                                  }
+                                                }));
+                                                setBreakEditErrors((current) => {
+                                                  const next = { ...current };
+                                                  delete next[attendanceBreak.id];
+                                                  return next;
+                                                });
+                                              }
+                                            }
+                                            className="control-input"
+                                          />
+                                        </label>
+                                        <label className="space-y-2 text-sm">
+                                          <span className="font-medium text-slate-700">End</span>
+                                          <input
+                                            type="datetime-local"
+                                            value={breakEdits[attendanceBreak.id]?.breakEndAt ?? ''}
+                                            onChange={(event) =>
+                                              {
+                                                setBreakEdits((current) => ({
+                                                  ...current,
+                                                  [attendanceBreak.id]: {
+                                                    breakStartAt:
+                                                      current[attendanceBreak.id]?.breakStartAt ?? '',
+                                                    breakEndAt: event.target.value
+                                                  }
+                                                }));
+                                                setBreakEditErrors((current) => {
+                                                  const next = { ...current };
+                                                  delete next[attendanceBreak.id];
+                                                  return next;
+                                                });
+                                              }
+                                            }
+                                            className="control-input"
+                                          />
+                                        </label>
+                                      </div>
+                                      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                                        <p className="text-xs text-[color:var(--text-muted)]">
+                                          Local timezone: {day.timezone}
+                                        </p>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            if (!detailData) {
+                                              return;
+                                            }
+
+                                            saveBreak(
+                                              attendanceBreak.id,
+                                              day.timezone,
+                                              detailData.employee.id,
+                                              detailData.filters.fromDateKey,
+                                              detailData.filters.toDateKey
+                                            );
+                                          }}
+                                          disabled={breakSavePendingId === attendanceBreak.id}
+                                          className="btn-secondary !rounded-full !px-4 !py-2"
+                                        >
+                                          {breakSavePendingId === attendanceBreak.id
+                                            ? 'Saving break changes...'
+                                            : 'Save break changes'}
+                                        </button>
+                                      </div>
+                                      {breakEditErrors[attendanceBreak.id] ? (
+                                        <p className="mt-2 text-xs text-rose-600">
+                                          {breakEditErrors[attendanceBreak.id]}
+                                        </p>
+                                      ) : null}
+                                    </div>
+                                    );
+                                  })}
                                 </div>
                               ) : null}
+
+                              <div className="mt-4 rounded-[1rem] border border-dashed border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                                  Add break record
+                                </p>
+                                <div className="mt-3 grid gap-3 md:grid-cols-2">
+                                  <label className="space-y-2 text-sm">
+                                    <span className="font-medium text-slate-700">Start</span>
+                                    <input
+                                      type="datetime-local"
+                                      value={createBreakEdits[session.id]?.breakStartAt ?? ''}
+                                      onChange={(event) =>
+                                        {
+                                          setCreateBreakEdits((current) => ({
+                                            ...current,
+                                            [session.id]: {
+                                              breakStartAt: event.target.value,
+                                              breakEndAt: current[session.id]?.breakEndAt ?? ''
+                                            }
+                                          }));
+                                          setBreakCreateErrors((current) => {
+                                            const next = { ...current };
+                                            delete next[session.id];
+                                            return next;
+                                          });
+                                        }
+                                      }
+                                      className="control-input"
+                                    />
+                                  </label>
+                                  <label className="space-y-2 text-sm">
+                                    <span className="font-medium text-slate-700">End</span>
+                                    <input
+                                      type="datetime-local"
+                                      value={createBreakEdits[session.id]?.breakEndAt ?? ''}
+                                      onChange={(event) =>
+                                        {
+                                          setCreateBreakEdits((current) => ({
+                                            ...current,
+                                            [session.id]: {
+                                              breakStartAt: current[session.id]?.breakStartAt ?? '',
+                                              breakEndAt: event.target.value
+                                            }
+                                          }));
+                                          setBreakCreateErrors((current) => {
+                                            const next = { ...current };
+                                            delete next[session.id];
+                                            return next;
+                                          });
+                                        }
+                                      }
+                                      className="control-input"
+                                    />
+                                  </label>
+                                </div>
+                                <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                                  <p className="text-xs text-[color:var(--text-muted)]">
+                                    Local timezone: {day.timezone}
+                                  </p>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (!detailData) {
+                                        return;
+                                      }
+
+                                      createBreak(
+                                        session.id,
+                                        day.timezone,
+                                        detailData.employee.id,
+                                        detailData.filters.fromDateKey,
+                                        detailData.filters.toDateKey
+                                      );
+                                    }}
+                                    disabled={breakCreatePendingSessionId === session.id}
+                                    className="btn-secondary !rounded-full !px-4 !py-2"
+                                  >
+                                    {breakCreatePendingSessionId === session.id
+                                      ? 'Creating break record...'
+                                      : 'Create break record'}
+                                  </button>
+                                </div>
+                                {breakCreateErrors[session.id] ? (
+                                  <p className="mt-2 text-xs text-rose-600">
+                                    {breakCreateErrors[session.id]}
+                                  </p>
+                                ) : null}
+                              </div>
                             </div>
                           ))
                         )}

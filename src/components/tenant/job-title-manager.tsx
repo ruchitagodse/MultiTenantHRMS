@@ -10,8 +10,8 @@ type JobTitle = {
   description: string | null;
   status: 'active' | 'archived';
   employeeCount: number;
-  createdAt: string;
-  updatedAt: string;
+  createdAt: string | Date;
+  updatedAt: string | Date;
 };
 
 type JobTitleFormState = {
@@ -42,8 +42,8 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
-export function JobTitleManager() {
-  const [jobTitles, setJobTitles] = useState<JobTitle[]>([]);
+export function JobTitleManager({ initialJobTitles }: { initialJobTitles?: JobTitle[] }) {
+  const [jobTitles, setJobTitles] = useState<JobTitle[]>(initialJobTitles ?? []);
   const [search, setSearch] = useState('');
   const [formState, setFormState] = useState<JobTitleFormState>(DEFAULT_FORM_STATE);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -65,6 +65,11 @@ export function JobTitleManager() {
   };
 
   useEffect(() => {
+    if (initialJobTitles) {
+      setJobTitles(initialJobTitles);
+      return;
+    }
+
     startTransition(async () => {
       setError(null);
       try {
@@ -74,7 +79,7 @@ export function JobTitleManager() {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load job titles');
       }
     });
-  }, []);
+  }, [initialJobTitles]);
 
   const visibleJobTitles = jobTitles.filter((jobTitle) => {
     if (!search.trim()) {

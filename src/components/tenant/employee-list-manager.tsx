@@ -20,14 +20,14 @@ type OfficeOption = {
   name: string;
   country: string;
   timezone: string;
-  status: 'active';
+  status: 'active' | 'archived';
 };
 
 type JobTitleOption = {
   id: string;
   title: string;
   description: string | null;
-  status: 'active';
+  status: 'active' | 'archived';
 };
 
 type ManagerOption = {
@@ -90,6 +90,10 @@ type EmployeesResponse = {
     jobTitles: JobTitleOption[];
     managers: ManagerOption[];
   };
+};
+
+type EmployeeListManagerProps = {
+  initialData?: EmployeesResponse | null;
 };
 
 type EmployeeFormState = {
@@ -230,19 +234,23 @@ const buildQueryString = (filters: {
 const toCsvValue = (value: string | null | undefined) =>
   `"${(value ?? '').replaceAll('"', '""')}"`;
 
-export function EmployeeListManager() {
+export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
   const router = useRouter();
-  const [employees, setEmployees] = useState<EmployeeSummary[]>([]);
+  const [employees, setEmployees] = useState<EmployeeSummary[]>(initialData?.employees ?? []);
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
-  const [filterOptions, setFilterOptions] = useState<EmployeeFiltersResponse>({
-    offices: [],
-    jobTitles: [],
-    employeeStatuses: []
-  });
-  const [departments, setDepartments] = useState<DepartmentOption[]>([]);
-  const [offices, setOffices] = useState<OfficeOption[]>([]);
-  const [jobTitles, setJobTitles] = useState<JobTitleOption[]>([]);
-  const [managers, setManagers] = useState<ManagerOption[]>([]);
+  const [filterOptions, setFilterOptions] = useState<EmployeeFiltersResponse>(
+    initialData?.filters ?? {
+      offices: [],
+      jobTitles: [],
+      employeeStatuses: []
+    }
+  );
+  const [departments, setDepartments] = useState<DepartmentOption[]>(
+    initialData?.options.departments ?? []
+  );
+  const [offices, setOffices] = useState<OfficeOption[]>(initialData?.options.offices ?? []);
+  const [jobTitles, setJobTitles] = useState<JobTitleOption[]>(initialData?.options.jobTitles ?? []);
+  const [managers, setManagers] = useState<ManagerOption[]>(initialData?.options.managers ?? []);
   const [formState, setFormState] = useState<EmployeeFormState>(DEFAULT_FORM_STATE);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
@@ -275,6 +283,16 @@ export function EmployeeListManager() {
   };
 
   useEffect(() => {
+    if (initialData) {
+      setEmployees(initialData.employees);
+      setFilterOptions(initialData.filters);
+      setDepartments(initialData.options.departments);
+      setOffices(initialData.options.offices);
+      setJobTitles(initialData.options.jobTitles);
+      setManagers(initialData.options.managers);
+      return;
+    }
+
     startTransition(async () => {
       setError(null);
       try {
@@ -296,7 +314,7 @@ export function EmployeeListManager() {
         );
       }
     });
-  }, []);
+  }, [initialData]);
 
   const stats = useMemo(() => {
     const activeCount = employees.filter(

@@ -1,7 +1,13 @@
 import { LeaveSettingsManager } from '@/components/tenant/leave-settings-manager';
 import { TenantSettingsWorkspace } from '@/components/tenant/settings-workspace';
+import { assertTenantSession } from '@/modules/auth-session';
+import { getCurrentServerSession } from '@/modules/auth-session/request';
+import { getLeaveSettings } from '@/modules/leave-settings';
 
-export default function TenantSettingsLeavePage() {
+export default async function TenantSettingsLeavePage() {
+  const session = assertTenantSession(await getCurrentServerSession());
+  const initialData = await getLeaveSettings(session.tenantId, session);
+
   return (
     <TenantSettingsWorkspace
       currentKey="leave"
@@ -9,7 +15,7 @@ export default function TenantSettingsLeavePage() {
       subtitle="Configure tenant leave policy, accrual rules, sandwich behavior, approval routing, and the leave types that future leave workflows will use."
       showSectionIntro={false}
     >
-      <LeaveSettingsManager />
+      <LeaveSettingsManager initialData={initialData} />
     </TenantSettingsWorkspace>
   );
 }

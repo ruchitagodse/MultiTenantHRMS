@@ -20,8 +20,8 @@ type Office = {
   contactEmail: string | null;
   isHq: boolean;
   status: 'active' | 'archived';
-  createdAt: string;
-  updatedAt: string;
+  createdAt: string | Date;
+  updatedAt: string | Date;
 };
 
 type WorkSchedule = {
@@ -39,6 +39,12 @@ type WorkScheduleAssignment = {
   effectiveFrom: string;
   effectiveTo: string | null;
   workSchedule: WorkSchedule;
+};
+
+type OfficeManagerInitialData = {
+  offices: Office[];
+  workSchedules: WorkSchedule[];
+  assignments: WorkScheduleAssignment[];
 };
 
 type OfficeFormState = {
@@ -81,10 +87,19 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
-export function OfficeManager() {
-  const [offices, setOffices] = useState<Office[]>([]);
-  const [assignments, setAssignments] = useState<WorkScheduleAssignment[]>([]);
-  const [workSchedules, setWorkSchedules] = useState<WorkSchedule[]>([]);
+export function OfficeManager({ initialData }: { initialData?: OfficeManagerInitialData | null }) {
+  const [offices, setOffices] = useState<Office[]>(
+    (initialData?.offices ?? []).map((office) => ({
+      ...office,
+      timezone: normalizeTimezone(office.timezone) || DEFAULT_TIMEZONE
+    }))
+  );
+  const [assignments, setAssignments] = useState<WorkScheduleAssignment[]>(
+    initialData?.assignments ?? []
+  );
+  const [workSchedules, setWorkSchedules] = useState<WorkSchedule[]>(
+    (initialData?.workSchedules ?? []).filter((schedule) => schedule.status !== 'archived')
+  );
   const [formState, setFormState] = useState<OfficeFormState>(DEFAULT_FORM_STATE);
   const [timezoneOptions, setTimezoneOptions] = useState<string[]>(() =>
     getInitialTimezoneOptions()
@@ -125,8 +140,22 @@ export function OfficeManager() {
   };
 
   useEffect(() => {
+    if (initialData) {
+      setOffices(
+        initialData.offices.map((office) => ({
+          ...office,
+          timezone: normalizeTimezone(office.timezone) || DEFAULT_TIMEZONE
+        }))
+      );
+      setWorkSchedules(
+        initialData.workSchedules.filter((schedule) => schedule.status !== 'archived')
+      );
+      setAssignments(initialData.assignments);
+      return;
+    }
+
     loadData();
-  }, []);
+  }, [initialData]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {

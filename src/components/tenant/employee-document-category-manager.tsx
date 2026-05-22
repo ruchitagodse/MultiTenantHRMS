@@ -31,8 +31,8 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
-export function EmployeeDocumentCategoryManager() {
-  const [categories, setCategories] = useState<EmployeeDocumentCategory[]>([]);
+export function EmployeeDocumentCategoryManager({ initialCategories }: { initialCategories?: EmployeeDocumentCategory[] }) {
+  const [categories, setCategories] = useState<EmployeeDocumentCategory[]>(initialCategories ?? []);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -61,8 +61,13 @@ export function EmployeeDocumentCategoryManager() {
   };
 
   useEffect(() => {
+    if (initialCategories) {
+      setCategories(initialCategories);
+      return;
+    }
+
     loadCategories();
-  }, []);
+  }, [initialCategories]);
 
   const resetForm = () => {
     setEditingId(null);

@@ -4,6 +4,7 @@ import {
   getCurrentSessionFromRequest
 } from '@/modules/auth-session';
 import {
+  createTenantAttendanceSession,
   getTenantAttendanceEmployeeDetail
 } from '@/modules/attendance';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
@@ -14,6 +15,12 @@ type RouteParams = {
   params: Promise<{
     employeeId: string;
   }>;
+};
+
+type CreateSessionBody = {
+  businessDateKey?: string;
+  loginAt?: string;
+  logoutAt?: string | null;
 };
 
 export async function GET(request: NextRequest, { params }: RouteParams) {
@@ -35,6 +42,34 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     });
 
     return NextResponse.json(detail);
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+}
+
+export async function POST(request: NextRequest, { params }: RouteParams) {
+  try {
+    const session = assertTenantSession(
+      await getCurrentSessionFromRequest(request)
+    );
+    const tenant = await getTenantContextFromRequest(request);
+
+    if (!tenant) {
+      throw new ValidationError('Tenant context is required');
+    }
+
+    const { employeeId } = await params;
+    const body = (await request.json()) as CreateSessionBody;
+    const createdSession = await createTenantAttendanceSession(session, {
+      employeeId,
+      businessDateKey: body.businessDateKey ?? '',
+      loginAt: body.loginAt ?? '',
+      logoutAt: body.logoutAt ?? null
+    });
+
+    return NextResponse.json({
+      session: createdSession
+    });
   } catch (error) {
     return toErrorResponse(error);
   }

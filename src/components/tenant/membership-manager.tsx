@@ -15,8 +15,8 @@ type Membership = {
   userId: string;
   role: 'tenant_admin' | 'employee' | 'platform_admin';
   status: 'active' | 'invited' | 'disabled';
-  createdAt: string;
-  updatedAt: string;
+  createdAt: string | Date;
+  updatedAt: string | Date;
   user: {
     id: string;
     firebaseUid: string;
@@ -56,8 +56,12 @@ const formatMembershipError = (message: string) => {
   return message;
 };
 
-export function MembershipManager() {
-  const [memberships, setMemberships] = useState<Membership[]>([]);
+type MembershipManagerProps = {
+  initialMemberships?: Membership[];
+};
+
+export function MembershipManager({ initialMemberships }: MembershipManagerProps) {
+  const [memberships, setMemberships] = useState<Membership[]>(initialMemberships ?? []);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<'tenant_admin' | 'employee'>('employee');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -83,8 +87,13 @@ export function MembershipManager() {
   };
 
   useEffect(() => {
+    if (initialMemberships !== undefined) {
+      setMemberships(initialMemberships);
+      return;
+    }
+
     loadMemberships();
-  }, []);
+  }, [initialMemberships]);
 
   const grantAccess = () => {
     setError(null);

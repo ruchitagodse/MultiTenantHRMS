@@ -35,13 +35,7 @@ type WorkSchedule = {
   activeDayCount: number;
   totalWeeklyMinutes: number;
   totalWeeklyHoursLabel: string;
-  saturdayPattern:
-    | 'all_off'
-    | 'all_working'
-    | 'first_third_fifth'
-    | 'second_fourth'
-    | 'second_fourth_fifth'
-    | 'custom';
+  saturdayPattern: string;
   createdAt: string;
   updatedAt: string;
   days: WorkScheduleDay[];
@@ -183,8 +177,28 @@ const buildOccurrenceRules = (pattern: WorkScheduleFormState['saturdayPattern'])
   }
 };
 
-export function WorkScheduleManager() {
-  const [workSchedules, setWorkSchedules] = useState<WorkSchedule[]>([]);
+const toSaturdayPattern = (
+  value: string
+): WorkScheduleFormState['saturdayPattern'] => {
+  if (
+    value === 'all_working' ||
+    value === 'first_third_fifth' ||
+    value === 'second_fourth' ||
+    value === 'second_fourth_fifth'
+  ) {
+    return value;
+  }
+
+  return 'all_off';
+};
+
+export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSchedules?: WorkSchedule[] }) {
+  const [workSchedules, setWorkSchedules] = useState<WorkSchedule[]>(
+    (initialWorkSchedules ?? []).map((schedule) => ({
+      ...schedule,
+      timezone: normalizeTimezone(schedule.timezone) ?? DEFAULT_TIMEZONE
+    }))
+  );
   const [timezoneOptions, setTimezoneOptions] = useState<string[]>(() =>
     getInitialTimezoneOptions()
   );
@@ -218,8 +232,18 @@ export function WorkScheduleManager() {
   };
 
   useEffect(() => {
+    if (initialWorkSchedules) {
+      setWorkSchedules(
+        initialWorkSchedules.map((schedule) => ({
+          ...schedule,
+          timezone: normalizeTimezone(schedule.timezone) ?? DEFAULT_TIMEZONE
+        }))
+      );
+      return;
+    }
+
     loadWorkSchedules();
-  }, []);
+  }, [initialWorkSchedules]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -264,8 +288,7 @@ export function WorkScheduleManager() {
       standardHoursPerDayMinutes: schedule.standardHoursPerDayMinutes,
       scheduleType: schedule.scheduleType,
       isDefault: schedule.isDefault,
-      saturdayPattern:
-        schedule.saturdayPattern === 'custom' ? 'all_off' : schedule.saturdayPattern,
+      saturdayPattern: toSaturdayPattern(schedule.saturdayPattern),
       days: schedule.days.map((day) => ({
         dayOfWeek: day.dayOfWeek,
         label: day.label,

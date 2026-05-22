@@ -91,8 +91,12 @@ const getApprovalStageClassName = (
 const toCsvValue = (value: string | null | undefined) =>
   `"${(value ?? '').replaceAll('"', '""')}"`;
 
-export function LeaveManager() {
-  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
+type LeaveManagerProps = {
+  initialLeaveRequests?: LeaveRequest[];
+};
+
+export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
+  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>(initialLeaveRequests ?? []);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [filters, setFilters] = useState<FiltersState>(DEFAULT_FILTERS);
   const [appliedFilters, setAppliedFilters] = useState<FiltersState>(DEFAULT_FILTERS);
@@ -115,8 +119,13 @@ export function LeaveManager() {
   };
 
   useEffect(() => {
+    if (initialLeaveRequests !== undefined) {
+      setLeaveRequests(initialLeaveRequests);
+      return;
+    }
+
     loadLeaveRequests();
-  }, []);
+  }, [initialLeaveRequests]);
 
   const stats = useMemo(() => {
     const pendingCount = leaveRequests.filter((request) => request.status === 'pending').length;

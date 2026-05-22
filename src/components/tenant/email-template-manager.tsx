@@ -21,6 +21,11 @@ type TemplatesResponse = {
   templates: EmailTemplate[];
 };
 
+type EmailTemplateManagerProps = {
+  initialCategory?: TemplateCategory;
+  initialTemplates?: EmailTemplate[];
+};
+
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const response = await fetch(input, {
     ...init,
@@ -66,10 +71,14 @@ const createEmptyTemplate = (
   updatedAt: new Date().toISOString()
 });
 
-export function EmailTemplateManager() {
-  const [category, setCategory] = useState<TemplateCategory>('tenant_onboarding');
+export function EmailTemplateManager({
+  initialCategory = 'tenant_onboarding',
+  initialTemplates
+}: EmailTemplateManagerProps) {
+  const [category, setCategory] = useState<TemplateCategory>(initialCategory);
   const [activeLeaveTab, setActiveLeaveTab] = useState<TemplateVariant>('manager');
-  const [templates, setTemplates] = useState<EmailTemplate[]>([]);
+  const [templates, setTemplates] = useState<EmailTemplate[]>(initialTemplates ?? []);
+  const [skipInitialLoad, setSkipInitialLoad] = useState(Boolean(initialTemplates));
   const [drafts, setDrafts] = useState<Record<string, { subject: string; bodyHtml: string }>>({});
   const [pending, startTransition] = useTransition();
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -93,8 +102,13 @@ export function EmailTemplateManager() {
   };
 
   useEffect(() => {
+    if (skipInitialLoad && category === initialCategory) {
+      setSkipInitialLoad(false);
+      return;
+    }
+
     loadCategory(category);
-  }, [category]);
+  }, [category, initialCategory, skipInitialLoad]);
 
   const currentTemplate = useMemo(() => {
     if (category === 'leave_management') {
