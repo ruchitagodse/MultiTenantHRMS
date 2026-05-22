@@ -12,13 +12,13 @@ type Holiday = {
   id: string;
   tenantId: string;
   name: string;
-  holidayDate: string;
+  holidayDate: string | Date;
   holidayDateKey: string;
   scope: 'tenant' | 'department';
   departmentId: string | null;
   departmentName: string | null;
-  createdAt: string;
-  updatedAt: string;
+  createdAt: string | Date;
+  updatedAt: string | Date;
 };
 
 type HolidayFormState = {
@@ -26,6 +26,11 @@ type HolidayFormState = {
   holidayDate: string;
   scope: 'tenant' | 'department';
   departmentId: string;
+};
+
+type HolidayManagerInitialData = {
+  holidays: Holiday[];
+  departments: DepartmentOption[];
 };
 
 const DEFAULT_FORM_STATE: HolidayFormState = {
@@ -56,9 +61,11 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 const formatScopeLabel = (scope: Holiday['scope']) =>
   scope === 'tenant' ? 'Tenant-wide' : 'Department';
 
-export function HolidayManager() {
-  const [holidays, setHolidays] = useState<Holiday[]>([]);
-  const [departments, setDepartments] = useState<DepartmentOption[]>([]);
+export function HolidayManager({ initialData }: { initialData?: HolidayManagerInitialData | null }) {
+  const [holidays, setHolidays] = useState<Holiday[]>(initialData?.holidays ?? []);
+  const [departments, setDepartments] = useState<DepartmentOption[]>(
+    initialData?.departments ?? []
+  );
   const [search, setSearch] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingHolidayId, setEditingHolidayId] = useState<string | null>(null);
@@ -84,6 +91,12 @@ export function HolidayManager() {
   };
 
   useEffect(() => {
+    if (initialData) {
+      setHolidays(initialData.holidays);
+      setDepartments(initialData.departments);
+      return;
+    }
+
     startTransition(async () => {
       setError(null);
       try {
@@ -97,7 +110,7 @@ export function HolidayManager() {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load holidays');
       }
     });
-  }, []);
+  }, [initialData]);
 
   const visibleHolidays = useMemo(() => {
     if (!search.trim()) {

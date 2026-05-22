@@ -18,6 +18,10 @@ type NotificationPreferencesResponse = {
   };
 };
 
+type NotificationPreferencesManagerProps = {
+  initialPreferences?: NotificationPreferencesResponse['preferences'] | null;
+};
+
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const response = await fetch(input, {
     ...init,
@@ -36,9 +40,15 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
-export function NotificationPreferencesManager() {
-  const [mandatoryPreferences, setMandatoryPreferences] = useState<Preference[]>([]);
-  const [optionalPreferences, setOptionalPreferences] = useState<Preference[]>([]);
+export function NotificationPreferencesManager({
+  initialPreferences
+}: NotificationPreferencesManagerProps) {
+  const [mandatoryPreferences, setMandatoryPreferences] = useState<Preference[]>(
+    initialPreferences?.mandatory ?? []
+  );
+  const [optionalPreferences, setOptionalPreferences] = useState<Preference[]>(
+    initialPreferences?.optional ?? []
+  );
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -59,8 +69,14 @@ export function NotificationPreferencesManager() {
   };
 
   useEffect(() => {
+    if (initialPreferences) {
+      setMandatoryPreferences(initialPreferences.mandatory);
+      setOptionalPreferences(initialPreferences.optional);
+      return;
+    }
+
     loadPreferences();
-  }, []);
+  }, [initialPreferences]);
 
   const savePreferences = () => {
     startTransition(async () => {

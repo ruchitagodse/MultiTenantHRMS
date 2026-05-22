@@ -37,6 +37,10 @@ type TenantSettingsState = {
   onboardingCompleted: boolean;
 };
 
+type CompanyInfoSettingsProps = {
+  initialSettings?: TenantSettingsState | null;
+};
+
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const response = await fetch(input, {
     ...init,
@@ -55,9 +59,9 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
-export function CompanyInfoSettings() {
+export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProps) {
   const router = useRouter();
-  const [settings, setSettings] = useState<TenantSettingsState | null>(null);
+  const [settings, setSettings] = useState<TenantSettingsState | null>(initialSettings ?? null);
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(null);
   const [timezoneOptions, setTimezoneOptions] = useState<string[]>(() => getInitialTimezoneOptions());
@@ -83,8 +87,16 @@ export function CompanyInfoSettings() {
   };
 
   useEffect(() => {
+    if (initialSettings) {
+      setSettings({
+        ...initialSettings,
+        defaultTimezone: normalizeTimezone(initialSettings.defaultTimezone) || DEFAULT_TIMEZONE
+      });
+      return;
+    }
+
     loadData();
-  }, []);
+  }, [initialSettings]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {

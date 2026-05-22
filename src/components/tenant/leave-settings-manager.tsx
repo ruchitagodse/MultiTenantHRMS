@@ -34,7 +34,7 @@ type LeavePolicy = {
     | 'hr_only'
     | 'manager_then_hr'
     | 'manager_and_hr_parallel';
-  finalApprovalAuthority: 'manager' | 'hr' | 'both';
+  finalApprovalAuthority: string;
 };
 
 type LeaveType = {
@@ -56,6 +56,10 @@ type LeaveSettingsResponse = {
   policy: LeavePolicy;
   leaveTypes: LeaveType[];
   seedLeaveTypes: LeaveType[];
+};
+
+type LeaveSettingsManagerProps = {
+  initialData?: LeaveSettingsResponse;
 };
 
 type LeaveTypeFormState = {
@@ -293,10 +297,10 @@ function PolicyToggleRow({
   );
 }
 
-export function LeaveSettingsManager() {
-  const [policyForm, setPolicyForm] = useState<LeavePolicy | null>(null);
-  const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([]);
-  const [seedLeaveTypes, setSeedLeaveTypes] = useState<LeaveType[]>([]);
+export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps) {
+  const [policyForm, setPolicyForm] = useState<LeavePolicy | null>(initialData?.policy ?? null);
+  const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>(initialData?.leaveTypes ?? []);
+  const [seedLeaveTypes, setSeedLeaveTypes] = useState<LeaveType[]>(initialData?.seedLeaveTypes ?? []);
   const [editingTypeId, setEditingTypeId] = useState<string | null>(null);
   const [typeForm, setTypeForm] = useState<LeaveTypeFormState>(DEFAULT_TYPE_FORM_STATE);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -321,8 +325,18 @@ export function LeaveSettingsManager() {
   };
 
   useEffect(() => {
-    loadSettings();
-  }, []);
+    if (!initialData) {
+      loadSettings();
+    }
+  }, [initialData]);
+
+  useEffect(() => {
+    if (initialData) {
+      setPolicyForm(initialData.policy);
+      setLeaveTypes(initialData.leaveTypes);
+      setSeedLeaveTypes(initialData.seedLeaveTypes);
+    }
+  }, [initialData]);
 
   const stats = useMemo(() => {
     const activeTypes = leaveTypes.filter((leaveType) => leaveType.status === 'active').length;

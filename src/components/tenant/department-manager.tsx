@@ -17,8 +17,8 @@ type Department = {
   code: string | null;
   timezone: string;
   status: 'active' | 'archived';
-  createdAt: string;
-  updatedAt: string;
+  createdAt: string | Date;
+  updatedAt: string | Date;
 };
 
 type WorkSchedule = {
@@ -36,6 +36,12 @@ type WorkScheduleAssignment = {
   effectiveFrom: string;
   effectiveTo: string | null;
   workSchedule: WorkSchedule;
+};
+
+type DepartmentManagerInitialData = {
+  departments: Department[];
+  workSchedules: WorkSchedule[];
+  assignments: WorkScheduleAssignment[];
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -56,10 +62,19 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
-export function DepartmentManager() {
-  const [departments, setDepartments] = useState<Department[]>([]);
-  const [assignments, setAssignments] = useState<WorkScheduleAssignment[]>([]);
-  const [workSchedules, setWorkSchedules] = useState<WorkSchedule[]>([]);
+export function DepartmentManager({ initialData }: { initialData?: DepartmentManagerInitialData | null }) {
+  const [departments, setDepartments] = useState<Department[]>(
+    (initialData?.departments ?? []).map((department) => ({
+      ...department,
+      timezone: normalizeTimezone(department.timezone) || DEFAULT_TIMEZONE
+    }))
+  );
+  const [assignments, setAssignments] = useState<WorkScheduleAssignment[]>(
+    initialData?.assignments ?? []
+  );
+  const [workSchedules, setWorkSchedules] = useState<WorkSchedule[]>(
+    (initialData?.workSchedules ?? []).filter((schedule) => schedule.status !== 'archived')
+  );
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [timezoneOptions, setTimezoneOptions] = useState<string[]>(() =>
@@ -111,8 +126,22 @@ export function DepartmentManager() {
   };
 
   useEffect(() => {
+    if (initialData) {
+      setDepartments(
+        initialData.departments.map((department) => ({
+          ...department,
+          timezone: normalizeTimezone(department.timezone) || DEFAULT_TIMEZONE
+        }))
+      );
+      setWorkSchedules(
+        initialData.workSchedules.filter((schedule) => schedule.status !== 'archived')
+      );
+      setAssignments(initialData.assignments);
+      return;
+    }
+
     loadData();
-  }, []);
+  }, [initialData]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {

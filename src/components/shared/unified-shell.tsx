@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   useEffect,
+  type MouseEvent as ReactMouseEvent,
   useMemo,
   useRef,
   useState,
@@ -309,6 +310,48 @@ function shouldFlattenGroup(group: NavGroup) {
   return group.items.length === 1 && Boolean(group.items[0]?.children?.length);
 }
 
+function ShellPageSkeleton() {
+  return (
+    <div className="space-y-4">
+      <div className="surface-panel p-5 md:p-6">
+        <div className="animate-pulse space-y-3">
+          <div className="h-3 w-32 rounded-full bg-slate-200" />
+          <div className="h-8 w-80 max-w-full rounded-xl bg-slate-200" />
+          <div className="h-4 w-full max-w-3xl rounded-full bg-slate-200" />
+          <div className="h-4 w-2/3 max-w-2xl rounded-full bg-slate-200" />
+        </div>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, index) => (
+          <div key={`shell-skeleton-stat-${index}`} className="surface-card p-5">
+            <div className="animate-pulse space-y-3">
+              <div className="h-3 w-24 rounded-full bg-slate-200" />
+              <div className="h-7 w-16 rounded-xl bg-slate-200" />
+              <div className="h-3 w-40 rounded-full bg-slate-200" />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="surface-card p-5 md:p-6">
+        <div className="animate-pulse space-y-4">
+          <div className="grid gap-3 lg:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, index) => (
+              <div key={`shell-skeleton-filter-${index}`} className="h-11 rounded-2xl bg-slate-200" />
+            ))}
+          </div>
+          <div className="space-y-3 pt-1">
+            {Array.from({ length: 6 }).map((_, index) => (
+              <div key={`shell-skeleton-row-${index}`} className="h-14 rounded-2xl bg-slate-200/80" />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function UnifiedShell({
   workspaceLabel,
   title,
@@ -330,8 +373,10 @@ export function UnifiedShell({
   const [routePending, setRoutePending] = useState(false);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [navigationPending, setNavigationPending] = useState(false);
   const [logoutPending, startLogoutTransition] = useTransition();
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
+  const navigationTimeoutRef = useRef<number | null>(null);
 
   const initialGroups = useMemo(() => {
     const nextState: Record<string, boolean> = {};
@@ -409,9 +454,23 @@ export function UnifiedShell({
   }, [pathname]);
 
   useEffect(() => {
+    setNavigationPending(false);
+    if (navigationTimeoutRef.current) {
+      window.clearTimeout(navigationTimeoutRef.current);
+      navigationTimeoutRef.current = null;
+    }
     setRoutePending(false);
     setPendingHref(null);
   }, [pathname]);
+
+  useEffect(
+    () => () => {
+      if (navigationTimeoutRef.current) {
+        window.clearTimeout(navigationTimeoutRef.current);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     if (!mobileOpen) {
@@ -472,6 +531,54 @@ export function UnifiedShell({
     });
   };
 
+  const startNavigationFeedback = (href?: string) => {
+    if (!href || href === pathname) {
+      return;
+    }
+
+    setNavigationPending(true);
+    if (navigationTimeoutRef.current) {
+      window.clearTimeout(navigationTimeoutRef.current);
+    }
+    navigationTimeoutRef.current = window.setTimeout(() => {
+      setNavigationPending(false);
+      navigationTimeoutRef.current = null;
+    }, 9000);
+  };
+
+  const handleShellClickCapture = (event: ReactMouseEvent<HTMLElement>) => {
+    if (event.defaultPrevented || event.button !== 0) {
+      return;
+    }
+
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+
+    const target = event.target as HTMLElement | null;
+    const anchor = target?.closest('a[href]') as HTMLAnchorElement | null;
+
+    if (!anchor) {
+      return;
+    }
+
+    const href = anchor.getAttribute('href');
+
+    if (!href || href.startsWith('#')) {
+      return;
+    }
+
+    try {
+      const url = new URL(anchor.href, window.location.origin);
+      if (url.origin !== window.location.origin || !url.pathname.startsWith('/app')) {
+        return;
+      }
+
+      startNavigationFeedback(`${url.pathname}${url.search}`);
+    } catch {
+      // Ignore invalid URLs and let navigation continue.
+    }
+  };
   const beginRouteNavigation = (href?: string | null) => {
     if (!href || href === pathname || href.startsWith('#')) {
       return;
@@ -482,7 +589,15 @@ export function UnifiedShell({
   };
 
   return (
-    <main className="app-shell-page" aria-busy={routePending}>
+    <main
+      className="app-shell-page"
+      onClickCapture={handleShellClickCapture}
+      aria-busy={routePending || navigationPending}
+    >
+      <div
+        className={`app-route-progress ${navigationPending ? 'is-active' : ''}`}
+        aria-hidden="true"
+      />
       <div className="app-shell-frame">
         <div className="xl:hidden">
           <button
@@ -566,6 +681,7 @@ export function UnifiedShell({
                           beginRouteNavigation(item.href);
                           setCollapsed(false);
                           setSelectedRailLabel(null);
+                          startNavigationFeedback(item.href);
                           router.push(item.href);
                           return;
                         }
@@ -683,7 +799,10 @@ export function UnifiedShell({
                                           <Link
                                             key={child.href}
                                             href={child.href}
-                                            onClick={() => beginRouteNavigation(child.href)}
+                                            onClick={() => {
+                                              beginRouteNavigation(child.href);
+                                              startNavigationFeedback(child.href);
+                                            }}
                                             className={[
                                               'flex items-center gap-3 rounded-xl px-6 py-2.5 text-[0.98rem] no-underline transition',
                                               pendingHref === child.href ? 'opacity-70' : '',
@@ -728,7 +847,10 @@ export function UnifiedShell({
                               <Link
                                 key={item.href ?? item.label}
                                 href={item.href}
-                                onClick={() => beginRouteNavigation(item.href)}
+                                onClick={() => {
+                                  beginRouteNavigation(item.href);
+                                  startNavigationFeedback(item.href);
+                                }}
                                 className={[
                                   'flex items-center gap-4 rounded-[1.5rem] border px-4 py-3.5 text-[1rem] font-semibold no-underline transition',
                                   pendingHref === item.href ? 'opacity-70' : '',
@@ -856,6 +978,7 @@ export function UnifiedShell({
                             onClick={() => {
                               beginRouteNavigation(notificationContext.href);
                               setProfileMenuOpen(false);
+                              startNavigationFeedback(notificationContext.href);
                             }}
                             className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-medium text-[color:var(--text)] no-underline transition hover:bg-slate-50"
                           >
@@ -929,7 +1052,9 @@ export function UnifiedShell({
                 </header>
               ) : null}
 
-              <section className="space-y-4">{children}</section>
+              <section className="space-y-4">
+                {navigationPending ? <ShellPageSkeleton /> : children}
+              </section>
             </div>
           </div>
         </div>

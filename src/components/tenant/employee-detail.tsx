@@ -27,14 +27,14 @@ type OfficeOption = {
   name: string;
   country: string;
   timezone: string;
-  status: 'active';
+  status: 'active' | 'archived';
 };
 
 type JobTitleOption = {
   id: string;
   title: string;
   description: string | null;
-  status: 'active';
+  status: 'active' | 'archived';
 };
 
 type ManagerOption = {
@@ -67,7 +67,7 @@ type EmployeeDocument = {
   mimeType: string | null;
   notes: string | null;
   visibleToEmployee: boolean;
-  createdAt: string;
+  createdAt: string | Date;
   category: EmployeeDocumentCategory;
 };
 
@@ -79,7 +79,7 @@ type EmployeePayslip = {
   fileName: string | null;
   fileUrl: string;
   visibleToEmployee: boolean;
-  createdAt: string;
+  createdAt: string | Date;
 };
 
 type EmployeeDetailResponse = {
@@ -110,7 +110,7 @@ type EmployeeDetailResponse = {
   } | null;
   membership: {
     id: string;
-    role: 'tenant_admin' | 'employee';
+    role: 'tenant_admin' | 'employee' | 'platform_admin';
     roleLabel: string | null;
     status: 'active' | 'disabled' | 'invited';
     user: {
@@ -180,7 +180,7 @@ type EmployeeDetailResponse = {
     accountState: 'activated' | 'need_invitation' | 'disabled';
     accountStateLabel: string;
     loginEmail: string | null;
-    loginRole: 'tenant_admin' | 'employee' | null;
+    loginRole: 'tenant_admin' | 'employee' | 'platform_admin' | null;
     loginRoleLabel: string | null;
     allowPasswordLogin: boolean;
     allowGoogleLogin: boolean;
@@ -208,6 +208,15 @@ type EmployeeEditorOptions = {
   offices: OfficeOption[];
   jobTitles: JobTitleOption[];
   managers: ManagerOption[];
+};
+
+export type EmployeeDetailInitialData = {
+  employee: EmployeeDetailResponse;
+  options: EmployeeEditorOptions;
+  workSchedules: WorkScheduleOption[];
+  documentCategories: EmployeeDocumentCategory[];
+  documents: EmployeeDocument[];
+  payslips: EmployeePayslip[];
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -277,6 +286,7 @@ const getPrimaryStatusPillClass = (employee: EmployeeDetailResponse) => {
 
 type EmployeeDetailProps = {
   employeeId: string;
+  initialData?: EmployeeDetailInitialData | null;
 };
 
 const tabs = [
@@ -291,17 +301,40 @@ const tabs = [
 ] as const;
 
 type EmployeeTab = (typeof tabs)[number]['value'];
+type EmployeeSectionKey =
+  | 'general'
+  | 'employment'
+  | 'compliance'
+  | 'banking'
+  | 'documents'
+  | 'payslips'
+  | 'exit'
+  | 'settings'
+  | 'scheduleOverride';
 
-export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
-  const [employee, setEmployee] = useState<EmployeeDetailResponse | null>(null);
-  const [departments, setDepartments] = useState<DepartmentOption[]>([]);
-  const [offices, setOffices] = useState<OfficeOption[]>([]);
-  const [jobTitles, setJobTitles] = useState<JobTitleOption[]>([]);
-  const [managers, setManagers] = useState<ManagerOption[]>([]);
-  const [workSchedules, setWorkSchedules] = useState<WorkScheduleOption[]>([]);
-  const [documentCategories, setDocumentCategories] = useState<EmployeeDocumentCategory[]>([]);
-  const [documents, setDocuments] = useState<EmployeeDocument[]>([]);
-  const [payslips, setPayslips] = useState<EmployeePayslip[]>([]);
+export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps) {
+  const initialEmployee = initialData?.employee ?? null;
+  const initialOptions = initialData?.options;
+  const initialDocumentCategories = initialData?.documentCategories ?? [];
+  const [employee, setEmployee] = useState<EmployeeDetailResponse | null>(initialEmployee);
+  const [departments, setDepartments] = useState<DepartmentOption[]>(
+    initialOptions?.departments ?? []
+  );
+  const [offices, setOffices] = useState<OfficeOption[]>(initialOptions?.offices ?? []);
+  const [jobTitles, setJobTitles] = useState<JobTitleOption[]>(initialOptions?.jobTitles ?? []);
+  const [managers, setManagers] = useState<ManagerOption[]>(
+    initialEmployee && initialOptions
+      ? initialOptions.managers.filter((manager) => manager.id !== initialEmployee.id)
+      : []
+  );
+  const [workSchedules, setWorkSchedules] = useState<WorkScheduleOption[]>(
+    (initialData?.workSchedules ?? []).filter((schedule) => schedule.status === 'active')
+  );
+  const [documentCategories, setDocumentCategories] = useState<EmployeeDocumentCategory[]>(
+    initialDocumentCategories
+  );
+  const [documents, setDocuments] = useState<EmployeeDocument[]>(initialData?.documents ?? []);
+  const [payslips, setPayslips] = useState<EmployeePayslip[]>(initialData?.payslips ?? []);
   const [timezoneOptions, setTimezoneOptions] = useState<string[]>(() =>
     getInitialTimezoneOptions()
   );
@@ -310,50 +343,60 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [savingSection, setSavingSection] = useState<EmployeeSectionKey | null>(null);
 
   const [generalForm, setGeneralForm] = useState({
-    firstName: '',
-    lastName: '',
-    email: '',
-    phone: '',
-    dateOfBirth: '',
-    gender: '' as '' | 'male' | 'female' | 'other' | 'prefer_not_to_say',
-    address: ''
+    firstName: initialEmployee?.general.firstName ?? '',
+    lastName: initialEmployee?.general.lastName ?? '',
+    email: initialEmployee?.general.workEmail ?? '',
+    phone: initialEmployee?.general.phone ?? '',
+    dateOfBirth: initialEmployee?.general.dateOfBirth?.slice(0, 10) ?? '',
+    gender: (initialEmployee?.general.gender ?? '') as
+      | ''
+      | 'male'
+      | 'female'
+      | 'other'
+      | 'prefer_not_to_say',
+    address: initialEmployee?.general.address ?? ''
   });
 
   const [employmentForm, setEmploymentForm] = useState({
-    employeeCode: '',
-    joinDate: '',
-    joiningCompanyName: '',
-    designation: '',
-    departmentId: '',
-    office: '',
-    managerEmployeeId: '',
-    lineManagerName: '',
-    workMode: '' as '' | 'wfo' | 'wfh' | 'hybrid',
-    standardWorkingDays: '',
-    plannedConfirmationDate: '',
-    actualConfirmationDate: '',
-    oneYearCompletionDate: '',
-    oneYearSalaryRevisionDate: '',
-    employeeStatus: 'active' as EmployeeDetailResponse['employeeStatus']
+    employeeCode: initialEmployee?.employment.employeeCode ?? '',
+    joinDate: initialEmployee?.employment.joinDate?.slice(0, 10) ?? '',
+    joiningCompanyName: initialEmployee?.employment.joiningCompanyName ?? '',
+    designation: initialEmployee?.employment.designation ?? '',
+    departmentId: initialEmployee?.employment.department?.id ?? '',
+    office: initialEmployee?.employment.office ?? '',
+    managerEmployeeId: initialEmployee?.manager?.id ?? '',
+    lineManagerName: initialEmployee?.employment.lineManagerName ?? '',
+    workMode: (initialEmployee?.employment.workMode ?? '') as '' | 'wfo' | 'wfh' | 'hybrid',
+    standardWorkingDays: initialEmployee?.employment.standardWorkingDays?.toString() ?? '',
+    plannedConfirmationDate:
+      initialEmployee?.employment.plannedConfirmationDate?.slice(0, 10) ?? '',
+    actualConfirmationDate:
+      initialEmployee?.employment.actualConfirmationDate?.slice(0, 10) ?? '',
+    oneYearCompletionDate:
+      initialEmployee?.employment.oneYearCompletionDate?.slice(0, 10) ?? '',
+    oneYearSalaryRevisionDate:
+      initialEmployee?.employment.oneYearSalaryRevisionDate?.slice(0, 10) ?? '',
+    employeeStatus: initialEmployee?.employment.employeeStatus ?? 'active'
   });
 
   const [complianceForm, setComplianceForm] = useState({
-    panNumber: '',
-    aadhaarNumber: '',
-    uanNumber: '',
-    epsAccountNumber: ''
+    panNumber: initialEmployee?.compliance.panNumber ?? '',
+    aadhaarNumber: initialEmployee?.compliance.aadhaarNumber ?? '',
+    uanNumber: initialEmployee?.compliance.uanNumber ?? '',
+    epsAccountNumber: initialEmployee?.compliance.epsAccountNumber ?? ''
   });
 
   const [bankingForm, setBankingForm] = useState({
-    bankName: '',
-    bankIfscCode: '',
-    bankAccountNumber: ''
+    bankName: initialEmployee?.banking.bankName ?? '',
+    bankIfscCode: initialEmployee?.banking.bankIfscCode ?? '',
+    bankAccountNumber: initialEmployee?.banking.bankAccountNumber ?? ''
   });
 
   const [documentForm, setDocumentForm] = useState({
-    categoryId: '',
+    categoryId: initialDocumentCategories[0]?.id ?? '',
     title: '',
     fileName: '',
     fileUrl: '',
@@ -371,27 +414,34 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
   const [payslipUploadFile, setPayslipUploadFile] = useState<File | null>(null);
 
   const [exitForm, setExitForm] = useState({
-    employmentStatus: 'active' as EmployeeDetailResponse['exit']['employmentStatus'],
-    resignationDate: '',
-    lastWorkingDay: '',
-    fullAndFinalSettlementDate: '',
-    experienceLetterSerialNumber: '',
-    relievingLetterSerialNumber: ''
+    employmentStatus:
+      initialEmployee?.exit.employmentStatus ??
+      ('active' as EmployeeDetailResponse['exit']['employmentStatus']),
+    resignationDate: initialEmployee?.exit.resignationDate?.slice(0, 10) ?? '',
+    lastWorkingDay: initialEmployee?.exit.lastWorkingDay?.slice(0, 10) ?? '',
+    fullAndFinalSettlementDate:
+      initialEmployee?.exit.fullAndFinalSettlementDate?.slice(0, 10) ?? '',
+    experienceLetterSerialNumber:
+      initialEmployee?.exit.experienceLetterSerialNumber ?? '',
+    relievingLetterSerialNumber: initialEmployee?.exit.relievingLetterSerialNumber ?? ''
   });
 
   const [settingsForm, setSettingsForm] = useState({
-    loginAccessEnabled: false,
-    loginEmail: '',
-    loginRole: 'employee' as 'tenant_admin' | 'employee',
-    allowPasswordLogin: true,
-    allowGoogleLogin: false,
-    allowMicrosoftLogin: false,
+    loginAccessEnabled: initialEmployee?.settings.loginAccessEnabled ?? false,
+    loginEmail: initialEmployee?.settings.loginEmail ?? initialEmployee?.email ?? '',
+    loginRole: (initialEmployee?.settings.loginRole ?? 'employee') as
+      | 'tenant_admin'
+      | 'employee'
+      | 'platform_admin',
+    allowPasswordLogin: initialEmployee?.settings.allowPasswordLogin ?? true,
+    allowGoogleLogin: initialEmployee?.settings.allowGoogleLogin ?? false,
+    allowMicrosoftLogin: initialEmployee?.settings.allowMicrosoftLogin ?? false,
     loginPassword: '',
-    timezone: ''
+    timezone: normalizeTimezone(initialEmployee?.settings.timezone) ?? ''
   });
 
   const [scheduleForm, setScheduleForm] = useState({
-    workScheduleId: '',
+    workScheduleId: initialEmployee?.resolvedWorkSchedule?.workSchedule.id ?? '',
     effectiveFrom: new Date().toISOString().slice(0, 10)
   });
 
@@ -524,9 +574,36 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
     });
   }, [employeeId]);
 
+  const isSectionSaving = (section: EmployeeSectionKey) => savingSection === section;
+
+  const getSectionContentClass = (section: EmployeeSectionKey) =>
+    isSectionSaving(section)
+      ? 'pointer-events-none opacity-45 transition-opacity duration-150'
+      : 'transition-opacity duration-150';
+
+  const renderSectionOverlay = (
+    section: EmployeeSectionKey,
+    label = 'Saving changes...'
+  ) =>
+    isSectionSaving(section) ? (
+      <div className="absolute inset-0 z-10 flex items-center justify-center rounded-[1.25rem] bg-white/60 backdrop-blur-[1px]">
+        <div className="flex items-center gap-2 rounded-full border border-[color:var(--border)] bg-white px-4 py-2 text-sm font-medium text-[color:var(--text-muted)] shadow-sm">
+          <span
+            className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[color:var(--brand)] border-r-transparent"
+            aria-hidden="true"
+          />
+          {label}
+        </div>
+      </div>
+    ) : null;
+
   useEffect(() => {
+    if (initialData) {
+      return;
+    }
+
     loadData();
-  }, [loadData]);
+  }, [initialData, loadData]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -536,9 +613,14 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
     return () => window.clearTimeout(timeoutId);
   }, []);
 
-  const saveSection = (body: Record<string, unknown>, successMessage: string) => {
+  const saveSection = (
+    body: Record<string, unknown>,
+    successMessage: string,
+    section: EmployeeSectionKey
+  ) => {
     setError(null);
     setStatusMessage(null);
+    setSavingSection(section);
     startTransition(async () => {
       try {
         await requestJson(`/api/tenant/employees/${employeeId}`, {
@@ -553,6 +635,8 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
             ? formatEmployeeAccessError(saveError.message)
             : 'Unable to save employee section'
         );
+      } finally {
+        setSavingSection(null);
       }
     });
   };
@@ -560,6 +644,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
   const saveEmployeeScheduleOverride = (endExisting = false) => {
     setError(null);
     setStatusMessage(null);
+    setSavingSection('scheduleOverride');
     startTransition(async () => {
       try {
         if (
@@ -598,6 +683,8 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
             ? formatEmployeeAccessError(saveError.message)
             : 'Unable to save employee schedule override'
         );
+      } finally {
+        setSavingSection(null);
       }
     });
   };
@@ -605,6 +692,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
   const createDocument = () => {
     setError(null);
     setStatusMessage(null);
+    setSavingSection('documents');
     startTransition(async () => {
       try {
         await requestJson(`/api/tenant/employees/${employeeId}/documents`, {
@@ -625,6 +713,8 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
         loadData();
       } catch (saveError) {
         setError(saveError instanceof Error ? saveError.message : 'Unable to save document');
+      } finally {
+        setSavingSection(null);
       }
     });
   };
@@ -638,6 +728,7 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
       return;
     }
 
+    setSavingSection('payslips');
     startTransition(async () => {
       try {
         const formData = new FormData();
@@ -668,6 +759,8 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
         loadData();
       } catch (saveError) {
         setError(saveError instanceof Error ? saveError.message : 'Unable to save payslip');
+      } finally {
+        setSavingSection(null);
       }
     });
   };
@@ -740,7 +833,10 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                   title="Personal and contact info"
                   description="Capture identity and contact data, including birth date."
                 >
-                  <div className="grid gap-4 md:grid-cols-2">
+                  <div className="relative">
+                    {renderSectionOverlay('general', 'Saving general details...')}
+                    <div className={getSectionContentClass('general')}>
+                      <div className="grid gap-4 md:grid-cols-2">
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       First name
                       <input
@@ -830,8 +926,8 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                         <option value="prefer_not_to_say">Prefer not to say</option>
                       </select>
                     </label>
-                  </div>
-                  <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      </div>
+                      <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
                     Address
                     <textarea
                       value={generalForm.address}
@@ -843,28 +939,32 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                       }
                       className="control-textarea"
                     />
-                  </label>
-                  <div className="mt-4">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        saveSection(
-                          {
-                            firstName: generalForm.firstName,
-                            lastName: generalForm.lastName,
-                            email: generalForm.email,
-                            phone: generalForm.phone || null,
-                            dateOfBirth: generalForm.dateOfBirth || null,
-                            gender: generalForm.gender || null,
-                            address: generalForm.address || null
-                          },
-                          'General details updated.'
-                        )
-                      }
-                      className="btn-primary"
-                    >
-                      Save General
-                    </button>
+                      </label>
+                      <div className="mt-4">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            saveSection(
+                              {
+                                firstName: generalForm.firstName,
+                                lastName: generalForm.lastName,
+                                email: generalForm.email,
+                                phone: generalForm.phone || null,
+                                dateOfBirth: generalForm.dateOfBirth || null,
+                                gender: generalForm.gender || null,
+                                address: generalForm.address || null
+                              },
+                              'General details updated.',
+                              'general'
+                            )
+                          }
+                          disabled={isSectionSaving('general')}
+                          className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {isSectionSaving('general') ? 'Saving...' : 'Save General'}
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </SectionCard>
               ) : null}
@@ -875,7 +975,10 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                     title="Employment and assignment"
                     description="Track assignment, lifecycle milestones, and core employment context."
                   >
-                    <div className="grid gap-4 md:grid-cols-2">
+                    <div className="relative">
+                      {renderSectionOverlay('employment', 'Saving employment details...')}
+                      <div className={getSectionContentClass('employment')}>
+                        <div className="grid gap-4 md:grid-cols-2">
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         Employee code
                         <input
@@ -902,8 +1005,8 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                           className="control-input"
                         />
                       </label>
-                    </div>
-                    <div className="mt-4 grid gap-4 md:grid-cols-2">
+                        </div>
+                        <div className="mt-4 grid gap-4 md:grid-cols-2">
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         Join date
                         <input
@@ -1119,42 +1222,46 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                           className="control-input"
                         />
                       </label>
-                    </div>
-                    <div className="mt-4">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          saveSection(
-                            {
-                              employeeCode: employmentForm.employeeCode || null,
-                              joinDate: employmentForm.joinDate || null,
-                              joiningCompanyName: employmentForm.joiningCompanyName || null,
-                              designation: employmentForm.designation || null,
-                              departmentId: employmentForm.departmentId || null,
-                              office: employmentForm.office || null,
-                              managerEmployeeId: employmentForm.managerEmployeeId || null,
-                              lineManagerName: employmentForm.lineManagerName || null,
-                              workMode: employmentForm.workMode || null,
-                              standardWorkingDays: employmentForm.standardWorkingDays
-                                ? Number(employmentForm.standardWorkingDays)
-                                : null,
-                              plannedConfirmationDate:
-                                employmentForm.plannedConfirmationDate || null,
-                              actualConfirmationDate:
-                                employmentForm.actualConfirmationDate || null,
-                              oneYearCompletionDate:
-                                employmentForm.oneYearCompletionDate || null,
-                              oneYearSalaryRevisionDate:
-                                employmentForm.oneYearSalaryRevisionDate || null,
-                              employeeStatus: employmentForm.employeeStatus
-                            },
-                            'Employment details updated.'
-                          )
-                        }
-                        className="btn-primary"
-                      >
-                        Save Employment
-                      </button>
+                        </div>
+                        <div className="mt-4">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              saveSection(
+                                {
+                                  employeeCode: employmentForm.employeeCode || null,
+                                  joinDate: employmentForm.joinDate || null,
+                                  joiningCompanyName: employmentForm.joiningCompanyName || null,
+                                  designation: employmentForm.designation || null,
+                                  departmentId: employmentForm.departmentId || null,
+                                  office: employmentForm.office || null,
+                                  managerEmployeeId: employmentForm.managerEmployeeId || null,
+                                  lineManagerName: employmentForm.lineManagerName || null,
+                                  workMode: employmentForm.workMode || null,
+                                  standardWorkingDays: employmentForm.standardWorkingDays
+                                    ? Number(employmentForm.standardWorkingDays)
+                                    : null,
+                                  plannedConfirmationDate:
+                                    employmentForm.plannedConfirmationDate || null,
+                                  actualConfirmationDate:
+                                    employmentForm.actualConfirmationDate || null,
+                                  oneYearCompletionDate:
+                                    employmentForm.oneYearCompletionDate || null,
+                                  oneYearSalaryRevisionDate:
+                                    employmentForm.oneYearSalaryRevisionDate || null,
+                                  employeeStatus: employmentForm.employeeStatus
+                                },
+                                'Employment details updated.',
+                                'employment'
+                              )
+                            }
+                            disabled={isSectionSaving('employment')}
+                            className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {isSectionSaving('employment') ? 'Saving...' : 'Save Employment'}
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </SectionCard>
 
@@ -1239,7 +1346,10 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                   title="Statutory and compliance details"
                   description="Store statutory identifiers separately from the basic HR profile."
                 >
-                  <div className="grid gap-4 md:grid-cols-2">
+                  <div className="relative">
+                    {renderSectionOverlay('compliance', 'Saving compliance details...')}
+                    <div className={getSectionContentClass('compliance')}>
+                      <div className="grid gap-4 md:grid-cols-2">
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       PAN number
                       <input
@@ -1266,8 +1376,8 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                         className="control-input"
                       />
                     </label>
-                  </div>
-                  <div className="mt-4 grid gap-4 md:grid-cols-2">
+                      </div>
+                      <div className="mt-4 grid gap-4 md:grid-cols-2">
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       UAN number
                       <input
@@ -1294,25 +1404,29 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                         className="control-input"
                       />
                     </label>
-                  </div>
-                  <div className="mt-4">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        saveSection(
-                          {
-                            panNumber: complianceForm.panNumber || null,
-                            aadhaarNumber: complianceForm.aadhaarNumber || null,
-                            uanNumber: complianceForm.uanNumber || null,
-                            epsAccountNumber: complianceForm.epsAccountNumber || null
-                          },
-                          'Compliance details updated.'
-                        )
-                      }
-                      className="btn-primary"
-                    >
-                      Save Compliance
-                    </button>
+                      </div>
+                      <div className="mt-4">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            saveSection(
+                              {
+                                panNumber: complianceForm.panNumber || null,
+                                aadhaarNumber: complianceForm.aadhaarNumber || null,
+                                uanNumber: complianceForm.uanNumber || null,
+                                epsAccountNumber: complianceForm.epsAccountNumber || null
+                              },
+                              'Compliance details updated.',
+                              'compliance'
+                            )
+                          }
+                          disabled={isSectionSaving('compliance')}
+                          className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {isSectionSaving('compliance') ? 'Saving...' : 'Save Compliance'}
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </SectionCard>
               ) : null}
@@ -1322,7 +1436,10 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                   title="Banking details"
                   description="Keep payroll-facing bank fields in a dedicated section."
                 >
-                  <div className="grid gap-4 md:grid-cols-2">
+                  <div className="relative">
+                    {renderSectionOverlay('banking', 'Saving banking details...')}
+                    <div className={getSectionContentClass('banking')}>
+                      <div className="grid gap-4 md:grid-cols-2">
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       Bank name
                       <input
@@ -1349,8 +1466,8 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                         className="control-input"
                       />
                     </label>
-                  </div>
-                  <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      </div>
+                      <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
                     Bank account number
                     <input
                       value={bankingForm.bankAccountNumber}
@@ -1362,24 +1479,28 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                       }
                       className="control-input"
                     />
-                  </label>
-                  <div className="mt-4">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        saveSection(
-                          {
-                            bankName: bankingForm.bankName || null,
-                            bankIfscCode: bankingForm.bankIfscCode || null,
-                            bankAccountNumber: bankingForm.bankAccountNumber || null
-                          },
-                          'Banking details updated.'
-                        )
-                      }
-                      className="btn-primary"
-                    >
-                      Save Banking
-                    </button>
+                      </label>
+                      <div className="mt-4">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            saveSection(
+                              {
+                                bankName: bankingForm.bankName || null,
+                                bankIfscCode: bankingForm.bankIfscCode || null,
+                                bankAccountNumber: bankingForm.bankAccountNumber || null
+                              },
+                              'Banking details updated.',
+                              'banking'
+                            )
+                          }
+                          disabled={isSectionSaving('banking')}
+                          className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {isSectionSaving('banking') ? 'Saving...' : 'Save Banking'}
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </SectionCard>
               ) : null}
@@ -1407,8 +1528,11 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                       </>
                     }
                   >
-                    {showAddDocumentForm ? (
-                      <div className="mb-6 rounded-3xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-5">
+                    <div className="relative">
+                      {renderSectionOverlay('documents', 'Saving document changes...')}
+                      <div className={getSectionContentClass('documents')}>
+                        {showAddDocumentForm ? (
+                          <div className="mb-6 rounded-3xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-5">
                         <div className="grid gap-4 md:grid-cols-2">
                           <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                             Category
@@ -1512,14 +1636,19 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                           />
                           Visible in ESS
                         </label>
-                        <div className="mt-4">
-                          <button type="button" onClick={createDocument} className="btn-primary">
-                            Save Document
-                          </button>
-                        </div>
-                      </div>
-                    ) : null}
-                    <div className="mt-6 table-shell divide-y divide-[color:var(--border)]">
+                            <div className="mt-4">
+                              <button
+                                type="button"
+                                onClick={createDocument}
+                                disabled={isSectionSaving('documents')}
+                                className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                              >
+                                {isSectionSaving('documents') ? 'Saving...' : 'Save Document'}
+                              </button>
+                            </div>
+                          </div>
+                        ) : null}
+                        <div className="mt-6 table-shell divide-y divide-[color:var(--border)]">
                       {documents.length ? (
                         documents.map((document) => (
                           <div
@@ -1559,6 +1688,8 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                           No employee documents have been added yet.
                         </div>
                       )}
+                        </div>
+                      </div>
                     </div>
                   </SectionCard>
                 </div>
@@ -1569,7 +1700,10 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                   title="Payslips"
                   description="Register payslips by month and year so they become available in ESS for download."
                 >
-                  <div className="grid gap-4 md:grid-cols-2">
+                  <div className="relative">
+                    {renderSectionOverlay('payslips', 'Saving payslip...')}
+                    <div className={getSectionContentClass('payslips')}>
+                      <div className="grid gap-4 md:grid-cols-2">
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       Pay month
                       <input
@@ -1602,8 +1736,8 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                         className="control-input"
                       />
                     </label>
-                  </div>
-                  <div className="mt-4 grid gap-4 md:grid-cols-2">
+                      </div>
+                      <div className="mt-4 grid gap-4 md:grid-cols-2">
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       Title
                       <input
@@ -1628,13 +1762,13 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                         className="control-input"
                       />
                     </label>
-                  </div>
-                  {payslipUploadFile ? (
-                    <p className="mt-3 text-sm text-[color:var(--text-muted)]">
-                      Selected file: {payslipUploadFile.name}
-                    </p>
-                  ) : null}
-                  <label className="mt-4 flex items-center gap-3 text-sm font-medium text-slate-900">
+                      </div>
+                      {payslipUploadFile ? (
+                        <p className="mt-3 text-sm text-[color:var(--text-muted)]">
+                          Selected file: {payslipUploadFile.name}
+                        </p>
+                      ) : null}
+                      <label className="mt-4 flex items-center gap-3 text-sm font-medium text-slate-900">
                     <input
                       type="checkbox"
                       checked={payslipForm.visibleToEmployee}
@@ -1647,13 +1781,18 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                       className="h-4 w-4 rounded border-[color:var(--border-strong)]"
                     />
                     Visible in ESS
-                  </label>
-                  <div className="mt-4">
-                    <button type="button" onClick={createPayslip} className="btn-primary">
-                      Save Payslip
-                    </button>
-                  </div>
-                  <div className="mt-6 table-shell divide-y divide-[color:var(--border)]">
+                      </label>
+                      <div className="mt-4">
+                        <button
+                          type="button"
+                          onClick={createPayslip}
+                          disabled={isSectionSaving('payslips')}
+                          className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {isSectionSaving('payslips') ? 'Saving...' : 'Save Payslip'}
+                        </button>
+                      </div>
+                      <div className="mt-6 table-shell divide-y divide-[color:var(--border)]">
                     {payslips.length ? (
                       payslips.map((payslip) => (
                         <div
@@ -1687,6 +1826,8 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                         No payslips have been added yet.
                       </div>
                     )}
+                      </div>
+                    </div>
                   </div>
                 </SectionCard>
               ) : null}
@@ -1696,7 +1837,10 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                   title="Exit and separation details"
                   description="Track resignation, last working day, settlement, and letter references."
                 >
-                  <div className="grid gap-4 md:grid-cols-2">
+                  <div className="relative">
+                    {renderSectionOverlay('exit', 'Saving exit details...')}
+                    <div className={getSectionContentClass('exit')}>
+                      <div className="grid gap-4 md:grid-cols-2">
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       Employment status
                       <select
@@ -1730,8 +1874,8 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                         className="control-input"
                       />
                     </label>
-                  </div>
-                  <div className="mt-4 grid gap-4 md:grid-cols-2">
+                      </div>
+                      <div className="mt-4 grid gap-4 md:grid-cols-2">
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       Last working day
                       <input
@@ -1760,8 +1904,8 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                         className="control-input"
                       />
                     </label>
-                  </div>
-                  <div className="mt-4 grid gap-4 md:grid-cols-2">
+                      </div>
+                      <div className="mt-4 grid gap-4 md:grid-cols-2">
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       Experience letter serial number
                       <input
@@ -1788,30 +1932,34 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                         className="control-input"
                       />
                     </label>
-                  </div>
-                  <div className="mt-4">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        saveSection(
-                          {
-                            employmentStatus: exitForm.employmentStatus,
-                            resignationDate: exitForm.resignationDate || null,
-                            lastWorkingDay: exitForm.lastWorkingDay || null,
-                            fullAndFinalSettlementDate:
-                              exitForm.fullAndFinalSettlementDate || null,
-                            experienceLetterSerialNumber:
-                              exitForm.experienceLetterSerialNumber || null,
-                            relievingLetterSerialNumber:
-                              exitForm.relievingLetterSerialNumber || null
-                          },
-                          'Exit details updated.'
-                        )
-                      }
-                      className="btn-primary"
-                    >
-                      Save Exit
-                    </button>
+                      </div>
+                      <div className="mt-4">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            saveSection(
+                              {
+                                employmentStatus: exitForm.employmentStatus,
+                                resignationDate: exitForm.resignationDate || null,
+                                lastWorkingDay: exitForm.lastWorkingDay || null,
+                                fullAndFinalSettlementDate:
+                                  exitForm.fullAndFinalSettlementDate || null,
+                                experienceLetterSerialNumber:
+                                  exitForm.experienceLetterSerialNumber || null,
+                                relievingLetterSerialNumber:
+                                  exitForm.relievingLetterSerialNumber || null
+                              },
+                              'Exit details updated.',
+                              'exit'
+                            )
+                          }
+                          disabled={isSectionSaving('exit')}
+                          className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {isSectionSaving('exit') ? 'Saving...' : 'Save Exit'}
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </SectionCard>
               ) : null}
@@ -1822,7 +1970,10 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                     title="Account and access settings"
                     description="Keep login access visibly linked to the employee record without merging access state into HR status."
                   >
-                    <div className="grid gap-4 md:grid-cols-2">
+                    <div className="relative">
+                      {renderSectionOverlay('settings', 'Saving access settings...')}
+                      <div className={getSectionContentClass('settings')}>
+                        <div className="grid gap-4 md:grid-cols-2">
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         Employee timezone
                         <select
@@ -1849,9 +2000,9 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                           {employee.accountStateLabel}
                         </p>
                       </div>
-                    </div>
+                        </div>
 
-                    <div className="mt-4 surface-muted p-5">
+                        <div className="mt-4 surface-muted p-5">
                       <label className="flex items-center gap-3 text-sm font-semibold text-slate-900">
                         <input
                           type="checkbox"
@@ -1866,10 +2017,10 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                         />
                         Login access enabled
                       </label>
-                    </div>
+                        </div>
 
-                    {settingsForm.loginAccessEnabled ? (
-                      <div className="mt-4 grid gap-4">
+                        {settingsForm.loginAccessEnabled ? (
+                          <div className="mt-4 grid gap-4">
                         <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                           Login email
                           <input
@@ -1965,39 +2116,46 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                             />
                           </label>
                         </div>
-                      </div>
-                    ) : null}
+                          </div>
+                        ) : null}
 
-                    <div className="mt-4">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          saveSection(
-                            {
-                              loginAccessEnabled: settingsForm.loginAccessEnabled,
-                              loginEmail: settingsForm.loginAccessEnabled
-                                ? settingsForm.loginEmail || employee.email
-                                : null,
-                              loginRole: settingsForm.loginRole,
-                              allowPasswordLogin: settingsForm.loginAccessEnabled
-                                ? settingsForm.allowPasswordLogin
-                                : false,
-                              allowGoogleLogin: settingsForm.loginAccessEnabled
-                                ? settingsForm.allowGoogleLogin
-                                : false,
-                              allowMicrosoftLogin: settingsForm.loginAccessEnabled
-                                ? settingsForm.allowMicrosoftLogin
-                                : false,
-                              loginPassword: settingsForm.loginPassword || undefined,
-                              timezone: settingsForm.timezone || null
-                            },
-                            'Settings updated.'
-                          )
-                        }
-                        className="btn-primary"
-                      >
-                        Save Settings
-                      </button>
+                        <div className="mt-4">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              saveSection(
+                                {
+                                  loginAccessEnabled: settingsForm.loginAccessEnabled,
+                                  loginEmail: settingsForm.loginAccessEnabled
+                                    ? settingsForm.loginEmail || employee.email
+                                    : null,
+                                  loginRole:
+                                    settingsForm.loginRole === 'tenant_admin'
+                                      ? 'tenant_admin'
+                                      : 'employee',
+                                  allowPasswordLogin: settingsForm.loginAccessEnabled
+                                    ? settingsForm.allowPasswordLogin
+                                    : false,
+                                  allowGoogleLogin: settingsForm.loginAccessEnabled
+                                    ? settingsForm.allowGoogleLogin
+                                    : false,
+                                  allowMicrosoftLogin: settingsForm.loginAccessEnabled
+                                    ? settingsForm.allowMicrosoftLogin
+                                    : false,
+                                  loginPassword: settingsForm.loginPassword || undefined,
+                                  timezone: settingsForm.timezone || null
+                                },
+                                'Settings updated.',
+                                'settings'
+                              )
+                            }
+                            disabled={isSectionSaving('settings')}
+                            className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {isSectionSaving('settings') ? 'Saving...' : 'Save Settings'}
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </SectionCard>
 
@@ -2005,7 +2163,10 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                     title="Employee schedule override"
                     description="Use this only when the employee needs a schedule different from department, office, or tenant fallback."
                   >
-                    <div className="grid gap-4 md:grid-cols-2">
+                    <div className="relative">
+                      {renderSectionOverlay('scheduleOverride', 'Saving schedule override...')}
+                      <div className={getSectionContentClass('scheduleOverride')}>
+                        <div className="grid gap-4 md:grid-cols-2">
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         Override schedule
                         <select
@@ -2040,27 +2201,34 @@ export function EmployeeDetail({ employeeId }: EmployeeDetailProps) {
                           className="control-input"
                         />
                       </label>
-                    </div>
+                        </div>
 
-                    <div className="mt-4 flex flex-wrap gap-3">
-                      <button
-                        type="button"
-                        onClick={() => saveEmployeeScheduleOverride(false)}
-                        disabled={!scheduleForm.workScheduleId}
-                        className="btn-primary"
-                      >
-                        Save Override
-                      </button>
-                      {employee.resolvedWorkSchedule?.source === 'employee' &&
-                      employee.resolvedWorkSchedule.assignmentId ? (
-                        <button
-                          type="button"
-                          onClick={() => saveEmployeeScheduleOverride(true)}
-                          className="btn-secondary"
-                        >
-                          End Current Override
-                        </button>
-                      ) : null}
+                        <div className="mt-4 flex flex-wrap gap-3">
+                          <button
+                            type="button"
+                            onClick={() => saveEmployeeScheduleOverride(false)}
+                            disabled={
+                              !scheduleForm.workScheduleId || isSectionSaving('scheduleOverride')
+                            }
+                            className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {isSectionSaving('scheduleOverride') ? 'Saving...' : 'Save Override'}
+                          </button>
+                          {employee.resolvedWorkSchedule?.source === 'employee' &&
+                          employee.resolvedWorkSchedule.assignmentId ? (
+                            <button
+                              type="button"
+                              onClick={() => saveEmployeeScheduleOverride(true)}
+                              disabled={isSectionSaving('scheduleOverride')}
+                              className="btn-secondary disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              {isSectionSaving('scheduleOverride')
+                                ? 'Saving...'
+                                : 'End Current Override'}
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
                     </div>
                   </SectionCard>
                 </div>

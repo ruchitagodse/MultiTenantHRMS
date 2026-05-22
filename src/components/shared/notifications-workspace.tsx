@@ -50,10 +50,15 @@ const formatDateTime = (value: string) =>
     timeStyle: 'short'
   }).format(new Date(value));
 
-export function NotificationsWorkspace() {
+type NotificationsWorkspaceProps = {
+  initialData?: NotificationsResponse | null;
+};
+
+export function NotificationsWorkspace({ initialData }: NotificationsWorkspaceProps) {
   const [status, setStatus] = useState<FilterStatus>('all');
   const [page, setPage] = useState(1);
-  const [response, setResponse] = useState<NotificationsResponse | null>(null);
+  const [response, setResponse] = useState<NotificationsResponse | null>(initialData ?? null);
+  const [skipInitialLoad, setSkipInitialLoad] = useState(Boolean(initialData));
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -72,8 +77,13 @@ export function NotificationsWorkspace() {
   }, [page, startTransition, status]);
 
   useEffect(() => {
+    if (skipInitialLoad && status === 'all' && page === 1) {
+      setSkipInitialLoad(false);
+      return;
+    }
+
     loadNotifications(status, page);
-  }, [loadNotifications, page, status]);
+  }, [loadNotifications, page, skipInitialLoad, status]);
 
   const markRead = (notificationId: string) => {
     startTransition(async () => {
