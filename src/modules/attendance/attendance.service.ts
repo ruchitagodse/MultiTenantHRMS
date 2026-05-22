@@ -1772,6 +1772,93 @@ export const getManagerTeamAttendanceSummary = async (
   };
 };
 
+const mapTenantAttendanceStateToLegacyManagerState = (state: TenantAttendanceStatusKey) => {
+  if (state === 'present') {
+    return 'completed';
+  }
+
+  if (state === 'logged_in') {
+    return 'active_session';
+  }
+
+  return 'not_marked';
+};
+
+export const getManagerTeamAttendanceExportData = async (
+  session: TenantScopedSession,
+  filters?: {
+    fromDate?: string;
+    toDate?: string;
+    search?: string;
+    attendanceState?: string;
+  }
+) => {
+  const employeeSession = ensureEmployeeSession(session);
+  const employee = await getEmployeeBySession(employeeSession);
+  const directReportIds = new Set(employee.directReports.map((report) => report.id));
+
+  if (!directReportIds.size) {
+    return {
+      filters: normalizeTenantAttendanceDateRange(filters),
+      reports: [] as Array<{
+        employeeId: string;
+        displayName: string;
+        designation: string | null;
+        office: string | null;
+        businessDateKey: string;
+        scheduleName: string;
+        timezone: string;
+        totalWorkedLabel: string;
+        attendanceState: TenantAttendanceStatusKey;
+        attendanceLabel: string;
+      }>
+    };
+  }
+
+  const tenantData = await getTenantAttendanceWorkspaceData(session, {
+    fromDate: filters?.fromDate,
+    toDate: filters?.toDate
+  });
+  const searchTerm = filters?.search?.trim().toLowerCase() ?? '';
+  const requestedAttendanceState = filters?.attendanceState?.trim() ?? '';
+
+  const reports = tenantData.reports
+    .filter((report) => directReportIds.has(report.employeeId))
+    .filter((report) => {
+      const matchesSearch =
+        !searchTerm ||
+        report.displayName.toLowerCase().includes(searchTerm) ||
+        (report.designation ?? '').toLowerCase().includes(searchTerm) ||
+        (report.office ?? '').toLowerCase().includes(searchTerm) ||
+        report.scheduleName.toLowerCase().includes(searchTerm);
+
+      const legacyState = mapTenantAttendanceStateToLegacyManagerState(report.attendanceState);
+      const matchesAttendanceState =
+        !requestedAttendanceState ||
+        report.attendanceState === requestedAttendanceState ||
+        legacyState === requestedAttendanceState;
+
+      return matchesSearch && matchesAttendanceState;
+    })
+    .map((report) => ({
+      employeeId: report.employeeId,
+      displayName: report.displayName,
+      designation: report.designation,
+      office: report.office,
+      businessDateKey: report.businessDateKey,
+      scheduleName: report.scheduleName,
+      timezone: report.timezone,
+      totalWorkedLabel: report.totalWorkedLabel,
+      attendanceState: report.attendanceState,
+      attendanceLabel: report.attendanceLabel
+    }));
+
+  return {
+    filters: tenantData.filters,
+    reports
+  };
+};
+
 const normalizeTenantAttendanceDateRange = (filters?: {
   fromDate?: string;
   toDate?: string;

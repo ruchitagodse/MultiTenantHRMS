@@ -69,6 +69,33 @@ type HomePortalProps = {
   initialHostname?: string;
 };
 
+const normalizeHostname = (value: string) =>
+  value.trim().toLowerCase().replace(/:\d+$/, '');
+
+const isPlatformHostName = (hostname: string) => {
+  const normalized = normalizeHostname(hostname);
+
+  if (!normalized) {
+    return true;
+  }
+
+  if (normalized === 'localhost' || normalized === '127.0.0.1') {
+    return true;
+  }
+
+  if (normalized.endsWith('.localhost')) {
+    return false;
+  }
+
+  const labels = normalized.split('.').filter(Boolean);
+
+  if (labels.length <= 2) {
+    return true;
+  }
+
+  return labels[0] === 'www';
+};
+
 export function HomePortal({
   tenantErrorFromQuery = null,
   themeVariables = null,
@@ -186,7 +213,7 @@ export function HomePortal({
     router.replace(resolveWorkspacePath(sessionState.session));
   }, [router, sessionResolved, sessionState, tenantErrorFromQuery]);
 
-  const isPlatformHost = hostname === 'localhost' || hostname === '127.0.0.1';
+  const isPlatformHost = isPlatformHostName(hostname);
   const isTenantHost = !isPlatformHost;
 
   const panelTitle = isPlatformHost ? 'Platform control, simplified.' : 'Step into your tenant workspace.';
