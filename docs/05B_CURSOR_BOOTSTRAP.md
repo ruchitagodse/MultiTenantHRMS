@@ -42,8 +42,9 @@ Do not begin feature modules before the foundation is present and coherent.
 11. attendance
 12. leave
 13. notifications
-14. policies
-15. reports
+14. hr-documents
+15. asset-management
+16. reports
 
 SSOT location:
 - `docs/module/ssot/`

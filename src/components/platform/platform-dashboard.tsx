@@ -98,8 +98,10 @@ export function PlatformDashboard({
   const [selectedTenantId, setSelectedTenantId] = useState<string>('');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerContentLoading, setDrawerContentLoading] = useState(false);
   const [editingTenantId, setEditingTenantId] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
+  const [loadingAction, setLoadingAction] = useState<string | null>(null);
   const [filters, setFilters] = useState({
     search: '',
     status: '',
@@ -126,13 +128,28 @@ export function PlatformDashboard({
     createState.initialAdminName.trim().length >= 2 &&
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(createState.initialAdminEmail.trim());
 
-  const loadTenants = () => {
+  const isLoadingAction = (action: string) => loadingAction === action;
+  const hasLoadingAction = loadingAction !== null;
+
+  const fetchTenants = async () => {
+    const response = await fetchJson<{ tenants: TenantSummary[] }>('/api/platform/tenants');
+    setTenants(response.tenants);
+  };
+
+  const loadTenants = (actionKey?: string) => {
     startTransition(async () => {
+      if (actionKey) {
+        setLoadingAction(actionKey);
+      }
+
       try {
-        const response = await fetchJson<{ tenants: TenantSummary[] }>('/api/platform/tenants');
-        setTenants(response.tenants);
+        await fetchTenants();
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load tenants');
+      } finally {
+        if (actionKey) {
+          setLoadingAction(null);
+        }
       }
     });
   };
@@ -145,12 +162,14 @@ export function PlatformDashboard({
     setCreateState(emptyTenantState);
     setFormErrors({});
     setEditingTenantId(null);
+    setDrawerContentLoading(false);
     setDrawerOpen(false);
   };
 
   const openCreateDrawer = () => {
     setError(null);
     setStatusMessage(null);
+    setDrawerContentLoading(false);
     setCreateState(emptyTenantState);
     setFormErrors({});
     setEditingTenantId(null);
@@ -160,8 +179,13 @@ export function PlatformDashboard({
   const openEditDrawer = (tenantId: string) => {
     setError(null);
     setStatusMessage(null);
+    setDrawerOpen(true);
+    setDrawerContentLoading(true);
+    setEditingTenantId(tenantId);
+    setFormErrors({});
     startTransition(async () => {
       try {
+        setLoadingAction(`edit:${tenantId}`);
         const response = await fetchJson<TenantDetailResponse>(
           `/api/platform/tenants/${tenantId}`
         );
@@ -172,11 +196,12 @@ export function PlatformDashboard({
           initialAdminName: response.tenant.invite?.initialAdminName ?? '',
           initialAdminEmail: response.tenant.invite?.initialAdminEmail ?? ''
         });
-        setFormErrors({});
         setEditingTenantId(response.tenant.id);
-        setDrawerOpen(true);
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load tenant details');
+      } finally {
+        setDrawerContentLoading(false);
+        setLoadingAction(null);
       }
     });
   };
@@ -222,6 +247,7 @@ export function PlatformDashboard({
     }
 
     startTransition(async () => {
+      setLoadingAction('save-tenant');
       try {
         if (editingTenantId) {
           const response = await fetchJson<TenantMutationResponse>(`/api/platform/tenants/${editingTenantId}`, {
@@ -246,7 +272,7 @@ export function PlatformDashboard({
         }
         setFormErrors({});
         resetDrawer();
-        loadTenants();
+        await fetchTenants();
       } catch (saveError) {
         setError(
           saveError instanceof Error
@@ -255,6 +281,8 @@ export function PlatformDashboard({
               ? 'Unable to update tenant'
               : 'Unable to create tenant'
         );
+      } finally {
+        setLoadingAction(null);
       }
     });
   };
@@ -263,15 +291,18 @@ export function PlatformDashboard({
     setError(null);
     setStatusMessage(null);
     startTransition(async () => {
+      setLoadingAction(`status:${tenantId}:${status}`);
       try {
         await fetchJson(`/api/platform/tenants/${tenantId}/status`, {
           method: 'PATCH',
           body: JSON.stringify({ status })
         });
         setStatusMessage(`Tenant moved to ${status}.`);
-        loadTenants();
+        await fetchTenants();
       } catch (statusError) {
         setError(statusError instanceof Error ? statusError.message : 'Unable to update tenant status');
+      } finally {
+        setLoadingAction(null);
       }
     });
   };
@@ -281,14 +312,17 @@ export function PlatformDashboard({
     setStatusMessage(null);
 
     startTransition(async () => {
+      setLoadingAction(`resend:${tenantId}`);
       try {
         await fetchJson(`/api/platform/tenants/${tenantId}/resend-invite`, {
           method: 'POST'
         });
         setStatusMessage('Onboarding invite email resent.');
-        loadTenants();
+        await fetchTenants();
       } catch (resendError) {
         setError(resendError instanceof Error ? resendError.message : 'Unable to resend invite');
+      } finally {
+        setLoadingAction(null);
       }
     });
   };
@@ -301,6 +335,7 @@ export function PlatformDashboard({
 
     setError(null);
     startTransition(async () => {
+      setLoadingAction('onboarding-status');
       try {
         const response = await fetchJson<{
           onboardingStatus: {
@@ -315,6 +350,8 @@ export function PlatformDashboard({
         );
       } catch (onboardingError) {
         setError(onboardingError instanceof Error ? onboardingError.message : 'Unable to load onboarding status');
+      } finally {
+        setLoadingAction(null);
       }
     });
   };
@@ -408,10 +445,20 @@ export function PlatformDashboard({
           description="Manage tenant workspaces, onboarding status, and initial admin access."
           actions={
             <div className="flex flex-wrap items-center gap-3">
-              <button type="button" onClick={loadTenants} className="btn-secondary">
-                Refresh
+              <button
+                type="button"
+                onClick={() => loadTenants('refresh')}
+                disabled={hasLoadingAction}
+                className="btn-secondary"
+              >
+                {isLoadingAction('refresh') ? 'Refreshing...' : 'Refresh'}
               </button>
-              <button type="button" onClick={openCreateDrawer} className="btn-primary">
+              <button
+                type="button"
+                onClick={openCreateDrawer}
+                disabled={hasLoadingAction}
+                className="btn-primary"
+              >
                 Add tenant
               </button>
             </div>
@@ -495,42 +542,47 @@ export function PlatformDashboard({
                       <button
                         type="button"
                         onClick={() => openEditDrawer(tenant.id)}
+                        disabled={hasLoadingAction}
                         className="btn-secondary !rounded-full !px-4 !py-2"
                       >
-                        Edit
+                        {isLoadingAction(`edit:${tenant.id}`) ? 'Loading...' : 'Edit'}
                       </button>
                       <button
                         type="button"
                         onClick={() => resendInvite(tenant.id)}
+                        disabled={hasLoadingAction}
                         className="btn-secondary !rounded-full !px-4 !py-2"
                       >
-                        Resend invite
+                        {isLoadingAction(`resend:${tenant.id}`) ? 'Resending...' : 'Resend invite'}
                       </button>
                       {tenant.status !== 'draft' ? (
                         <button
                           type="button"
                           onClick={() => updateTenantStatus(tenant.id, 'draft')}
+                          disabled={hasLoadingAction}
                           className="btn-secondary !rounded-full !px-4 !py-2"
                         >
-                          Draft
+                          {isLoadingAction(`status:${tenant.id}:draft`) ? 'Updating...' : 'Draft'}
                         </button>
                       ) : null}
                       {tenant.status !== 'active' ? (
                         <button
                           type="button"
                           onClick={() => updateTenantStatus(tenant.id, 'active')}
+                          disabled={hasLoadingAction}
                           className="btn-primary !rounded-full !px-4 !py-2"
                         >
-                          Activate
+                          {isLoadingAction(`status:${tenant.id}:active`) ? 'Activating...' : 'Activate'}
                         </button>
                       ) : null}
                       {tenant.status !== 'suspended' ? (
                         <button
                           type="button"
                           onClick={() => updateTenantStatus(tenant.id, 'suspended')}
+                          disabled={hasLoadingAction}
                           className="btn-accent !rounded-full !px-4 !py-2"
                         >
-                          Suspend
+                          {isLoadingAction(`status:${tenant.id}:suspended`) ? 'Suspending...' : 'Suspend'}
                         </button>
                       ) : null}
                     </div>
@@ -567,10 +619,10 @@ export function PlatformDashboard({
             <button
               type="button"
               onClick={loadOnboardingStatus}
-              disabled={pending}
+              disabled={hasLoadingAction}
               className="btn-secondary"
             >
-              Read onboarding status
+              {isLoadingAction('onboarding-status') ? 'Reading...' : 'Read onboarding status'}
             </button>
           </div>
         </SectionCard>
@@ -581,12 +633,18 @@ export function PlatformDashboard({
           title="Tenants"
           actions={
             <div className="flex flex-wrap items-center gap-3">
-              <button type="button" onClick={loadTenants} className="btn-secondary">
-                Refresh
+              <button
+                type="button"
+                onClick={() => loadTenants('refresh')}
+                disabled={hasLoadingAction}
+                className="btn-secondary"
+              >
+                {isLoadingAction('refresh') ? 'Refreshing...' : 'Refresh'}
               </button>
               <button
                 type="button"
                 onClick={openCreateDrawer}
+                disabled={hasLoadingAction}
                 className="btn-primary"
               >
                 Add tenant
@@ -735,42 +793,47 @@ export function PlatformDashboard({
                     <button
                       type="button"
                       onClick={() => openEditDrawer(tenant.id)}
+                      disabled={hasLoadingAction}
                       className="btn-secondary !rounded-full !px-4 !py-2"
                     >
-                      Edit
+                      {isLoadingAction(`edit:${tenant.id}`) ? 'Loading...' : 'Edit'}
                     </button>
                     <button
                       type="button"
                       onClick={() => resendInvite(tenant.id)}
+                      disabled={hasLoadingAction}
                       className="btn-secondary !rounded-full !px-4 !py-2"
                     >
-                      Resend invite
+                      {isLoadingAction(`resend:${tenant.id}`) ? 'Resending...' : 'Resend invite'}
                     </button>
                     {tenant.status !== 'draft' ? (
                       <button
                         type="button"
                         onClick={() => updateTenantStatus(tenant.id, 'draft')}
+                        disabled={hasLoadingAction}
                         className="btn-secondary !rounded-full !px-4 !py-2"
                       >
-                        Draft
+                        {isLoadingAction(`status:${tenant.id}:draft`) ? 'Updating...' : 'Draft'}
                       </button>
                     ) : null}
                     {tenant.status !== 'active' ? (
                       <button
                         type="button"
                         onClick={() => updateTenantStatus(tenant.id, 'active')}
+                        disabled={hasLoadingAction}
                         className="btn-primary !rounded-full !px-4 !py-2"
                       >
-                        Activate
+                        {isLoadingAction(`status:${tenant.id}:active`) ? 'Activating...' : 'Activate'}
                       </button>
                     ) : null}
                     {tenant.status !== 'suspended' ? (
                       <button
                         type="button"
                         onClick={() => updateTenantStatus(tenant.id, 'suspended')}
+                        disabled={hasLoadingAction}
                         className="btn-accent !rounded-full !px-4 !py-2"
                       >
-                        Suspend
+                        {isLoadingAction(`status:${tenant.id}:suspended`) ? 'Suspending...' : 'Suspend'}
                       </button>
                     ) : null}
                   </div>
@@ -784,7 +847,7 @@ export function PlatformDashboard({
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
 
-      {(drawerVisible || showCreate) && view !== 'overview' ? (
+      {(drawerVisible || (showCreate && view !== 'overview')) ? (
         <>
           {drawerVisible ? (
             <button
@@ -792,6 +855,7 @@ export function PlatformDashboard({
               className="app-drawer-backdrop"
               aria-label="Close tenant drawer"
               onClick={resetDrawer}
+              disabled={isLoadingAction('save-tenant')}
             />
           ) : null}
           <aside
@@ -813,6 +877,7 @@ export function PlatformDashboard({
               <button
                 type="button"
                 onClick={resetDrawer}
+                disabled={isLoadingAction('save-tenant')}
                 className="btn-secondary !rounded-full !px-4 !py-2"
               >
                 Close
@@ -820,6 +885,11 @@ export function PlatformDashboard({
             </div>
 
             <div className="mt-8 grid gap-4">
+              {drawerContentLoading ? (
+                <div className="surface-muted rounded-[var(--radius-xl)] p-4 text-sm text-[color:var(--text-muted)]">
+                  Loading tenant details...
+                </div>
+              ) : null}
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 <span className="inline-flex items-center gap-1">
                   Tenant name <span className="text-[color:var(--danger)]">*</span>
@@ -828,6 +898,7 @@ export function PlatformDashboard({
                   ref={nameInputRef}
                   required
                   value={createState.name}
+                  disabled={drawerContentLoading}
                   onChange={(event) => {
                     setCreateState((current) => ({ ...current, name: event.target.value }));
                     setFormErrors((current) => ({ ...current, name: undefined }));
@@ -847,6 +918,7 @@ export function PlatformDashboard({
                   ref={slugInputRef}
                   required
                   value={createState.slug}
+                  disabled={drawerContentLoading}
                   onChange={(event) => {
                     setCreateState((current) => ({ ...current, slug: event.target.value }));
                     setFormErrors((current) => ({ ...current, slug: undefined }));
@@ -866,6 +938,7 @@ export function PlatformDashboard({
                   ref={subdomainInputRef}
                   required
                   value={createState.subdomain}
+                  disabled={drawerContentLoading}
                   onChange={(event) => {
                     setCreateState((current) => ({
                       ...current,
@@ -888,6 +961,7 @@ export function PlatformDashboard({
                   ref={initialAdminNameInputRef}
                   required
                   value={createState.initialAdminName}
+                  disabled={drawerContentLoading}
                   onChange={(event) => {
                     setCreateState((current) => ({
                       ...current,
@@ -911,6 +985,7 @@ export function PlatformDashboard({
                   required
                   type="email"
                   value={createState.initialAdminEmail}
+                  disabled={drawerContentLoading}
                   onChange={(event) => {
                     setCreateState((current) => ({
                       ...current,
@@ -931,14 +1006,21 @@ export function PlatformDashboard({
               <button
                 type="button"
                 onClick={saveTenant}
-                disabled={pending}
+                disabled={hasLoadingAction || drawerContentLoading}
                 className="btn-primary"
               >
-                {pending ? 'Working...' : editingTenantId ? 'Save tenant' : 'Create tenant'}
+                {isLoadingAction('save-tenant')
+                  ? editingTenantId
+                    ? 'Saving tenant...'
+                    : 'Creating tenant...'
+                  : editingTenantId
+                    ? 'Save tenant'
+                    : 'Create tenant'}
               </button>
               <button
                 type="button"
                 onClick={resetDrawer}
+                disabled={isLoadingAction('save-tenant')}
                 className="btn-secondary"
               >
                 Cancel

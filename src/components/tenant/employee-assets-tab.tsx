@@ -1,0 +1,502 @@
+'use client';
+
+import { useEffect, useMemo, useState, useTransition } from 'react';
+import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+
+type AssetImage = {
+  id: string;
+  fileName: string;
+  fileUrl: string;
+};
+
+type EmployeeAssetAllocation = {
+  id: string;
+  assetId: string;
+  employeeId: string;
+  allocationDate: string;
+  expectedReturnDate: string | null;
+  actualReturnDate: string | null;
+  status: 'active' | 'returned' | 'replaced' | 'cancelled';
+  notes: string | null;
+  asset: {
+    id: string;
+    assetName: string;
+    assetCategory: string;
+    assetCode: string;
+    serialNumber: string | null;
+    status: 'available' | 'allocated' | 'under_maintenance' | 'retired' | 'archived';
+    images: AssetImage[];
+  } | null;
+};
+
+type AssetOption = {
+  id: string;
+  assetName: string;
+  assetCategory: string;
+  assetCode: string;
+  status: 'available' | 'allocated' | 'under_maintenance' | 'retired' | 'archived';
+};
+
+const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const response = await fetch(input, {
+    ...init,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {})
+    }
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(data?.error?.message ?? 'Request failed');
+  }
+  return data as T;
+};
+
+type EmployeeAssetsTabProps = {
+  employeeId: string;
+};
+
+export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
+  const [allocations, setAllocations] = useState<EmployeeAssetAllocation[]>([]);
+  const [history, setHistory] = useState<EmployeeAssetAllocation[]>([]);
+  const [assetOptions, setAssetOptions] = useState<AssetOption[]>([]);
+  const [selectedAssetId, setSelectedAssetId] = useState('');
+  const [allocationDate, setAllocationDate] = useState(new Date().toISOString().slice(0, 10));
+  const [expectedReturnDate, setExpectedReturnDate] = useState('');
+  const [notes, setNotes] = useState('');
+  const [replaceAllocationId, setReplaceAllocationId] = useState<string | null>(null);
+  const [replaceAssetId, setReplaceAssetId] = useState('');
+  const [replaceNotes, setReplaceNotes] = useState('');
+  const [showAllocateForm, setShowAllocateForm] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const sectionContentClass = pending
+    ? 'pointer-events-none opacity-45 transition-opacity duration-150'
+    : 'transition-opacity duration-150';
+
+  const sectionOverlay = pending ? (
+    <div className="absolute inset-0 z-10 flex items-center justify-center rounded-[1.25rem] bg-white/60 backdrop-blur-[1px]">
+      <div className="flex items-center gap-2 rounded-full border border-[color:var(--border)] bg-white px-4 py-2 text-sm font-medium text-[color:var(--text-muted)] shadow-sm">
+        <span
+          className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[color:var(--brand)] border-r-transparent"
+          aria-hidden="true"
+        />
+        Processing...
+      </div>
+    </div>
+  ) : null;
+
+  const loadData = () => {
+    startTransition(async () => {
+      setError(null);
+      try {
+        const [allocationResponse, historyResponse, assetsResponse] = await Promise.all([
+          requestJson<{ allocations: EmployeeAssetAllocation[] }>(
+            `/api/tenant/employees/${employeeId}/assets`
+          ),
+          requestJson<{ allocations: EmployeeAssetAllocation[] }>(
+            `/api/tenant/employees/${employeeId}/assets/history`
+          ),
+          requestJson<{ assets: AssetOption[] }>(
+            '/api/tenant/assets?status=available&page=1&pageSize=100&sortBy=assetName&sortDirection=asc'
+          )
+        ]);
+
+        setAllocations(allocationResponse.allocations);
+        setHistory(historyResponse.allocations);
+        setAssetOptions(
+          assetsResponse.assets.filter((asset) => asset.status === 'available')
+        );
+      } catch (loadError) {
+        setError(loadError instanceof Error ? loadError.message : 'Unable to load employee assets');
+      }
+    });
+  };
+
+  useEffect(() => {
+    loadData();
+  }, [employeeId]);
+
+  const allocateAsset = () => {
+    setStatusMessage(null);
+    setError(null);
+    startTransition(async () => {
+      try {
+        await requestJson<{ allocation: EmployeeAssetAllocation }>(
+          `/api/tenant/employees/${employeeId}/assets/allocate`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              assetId: selectedAssetId,
+              allocationDate: allocationDate ? new Date(allocationDate).toISOString() : null,
+              expectedReturnDate: expectedReturnDate
+                ? new Date(expectedReturnDate).toISOString()
+                : null,
+              notes: notes || null
+            })
+          }
+        );
+
+        setShowAllocateForm(false);
+        setSelectedAssetId('');
+        setAllocationDate(new Date().toISOString().slice(0, 10));
+        setExpectedReturnDate('');
+        setNotes('');
+        setStatusMessage('Asset allocated.');
+        loadData();
+      } catch (allocateError) {
+        setError(allocateError instanceof Error ? allocateError.message : 'Unable to allocate asset');
+      }
+    });
+  };
+
+  const deallocateAsset = (allocationId: string) => {
+    setStatusMessage(null);
+    setError(null);
+    startTransition(async () => {
+      try {
+        await requestJson<{ allocation: EmployeeAssetAllocation }>(
+          `/api/tenant/employees/${employeeId}/assets/deallocate`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              allocationId
+            })
+          }
+        );
+        setStatusMessage('Asset deallocated.');
+        loadData();
+      } catch (deallocateError) {
+        setError(
+          deallocateError instanceof Error ? deallocateError.message : 'Unable to deallocate asset'
+        );
+      }
+    });
+  };
+
+  const replaceAsset = () => {
+    if (!replaceAllocationId) {
+      return;
+    }
+    setStatusMessage(null);
+    setError(null);
+    startTransition(async () => {
+      try {
+        await requestJson<{ allocation: EmployeeAssetAllocation }>(
+          `/api/tenant/employees/${employeeId}/assets/replace`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              allocationId: replaceAllocationId,
+              replacementAssetId: replaceAssetId,
+              allocationDate: new Date().toISOString(),
+              notes: replaceNotes || null,
+              previousAssetNextStatus: 'available'
+            })
+          }
+        );
+
+        setReplaceAllocationId(null);
+        setReplaceAssetId('');
+        setReplaceNotes('');
+        setStatusMessage('Asset replaced.');
+        loadData();
+      } catch (replaceError) {
+        setError(replaceError instanceof Error ? replaceError.message : 'Unable to replace asset');
+      }
+    });
+  };
+
+  const activeCount = allocations.length;
+  const historyCount = history.length;
+  const availableOptions = useMemo(
+    () => assetOptions.filter((asset) => asset.status === 'available'),
+    [assetOptions]
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 xl:grid-cols-3">
+        <StatCard
+          label="Active assets"
+          value={activeCount}
+          hint="Assets currently assigned to this employee."
+          tone="brand"
+        />
+        <StatCard
+          label="Allocation history"
+          value={historyCount}
+          hint="Total allocation records including returned and replaced."
+          tone="neutral"
+        />
+        <StatCard
+          label="Available inventory"
+          value={availableOptions.length}
+          hint="Assets available right now for allocation."
+          tone="success"
+        />
+      </div>
+
+      {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
+      {error ? <p className="feedback-error">{error}</p> : null}
+
+      <SectionCard
+        title="Assigned assets"
+        description="Allocate, replace, and deallocate assets for this employee."
+        actions={
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={loadData} className="btn-secondary">
+              Refresh
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAllocateForm((current) => !current)}
+              className="btn-primary"
+            >
+              {showAllocateForm ? 'Close allocation' : 'Allocate asset'}
+            </button>
+          </div>
+        }
+      >
+        <div className="relative">
+          {sectionOverlay}
+          <div className={`space-y-4 ${sectionContentClass}`}>
+          {showAllocateForm ? (
+            <div className="rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Asset
+                  <select
+                    value={selectedAssetId}
+                    onChange={(event) => setSelectedAssetId(event.target.value)}
+                    className="control-input"
+                  >
+                    <option value="">Select available asset</option>
+                    {availableOptions.map((asset) => (
+                      <option key={asset.id} value={asset.id}>
+                        {asset.assetName} - {asset.assetCode}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Allocation date
+                  <input
+                    type="date"
+                    value={allocationDate}
+                    onChange={(event) => setAllocationDate(event.target.value)}
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Expected return date
+                  <input
+                    type="date"
+                    value={expectedReturnDate}
+                    onChange={(event) => setExpectedReturnDate(event.target.value)}
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                  Notes
+                  <textarea
+                    value={notes}
+                    onChange={(event) => setNotes(event.target.value)}
+                    className="control-input min-h-20"
+                    placeholder="Optional allocation notes"
+                  />
+                </label>
+              </div>
+              <div className="mt-4">
+                <button
+                  type="button"
+                  onClick={allocateAsset}
+                  disabled={pending || !selectedAssetId}
+                  className="btn-primary"
+                >
+                  {pending ? 'Saving...' : 'Confirm allocation'}
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="table-shell overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead className="bg-slate-50 text-left text-slate-600">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">Asset</th>
+                  <th className="px-4 py-3 font-semibold">Category</th>
+                  <th className="px-4 py-3 font-semibold">Allocation</th>
+                  <th className="px-4 py-3 font-semibold">Status</th>
+                  <th className="px-4 py-3 font-semibold">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {allocations.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-6 text-[color:var(--text-muted)]">
+                      No active assets assigned.
+                    </td>
+                  </tr>
+                ) : (
+                  allocations.map((allocation) => (
+                    <tr key={allocation.id} className="border-t border-[color:var(--border)]">
+                      <td className="px-4 py-4">
+                        <p className="font-medium text-slate-900">{allocation.asset?.assetName}</p>
+                        <p className="text-xs text-[color:var(--text-muted)]">
+                          {allocation.asset?.assetCode}
+                        </p>
+                      </td>
+                      <td className="px-4 py-4">{allocation.asset?.assetCategory ?? 'N/A'}</td>
+                      <td className="px-4 py-4">
+                        <p>{allocation.allocationDate.slice(0, 10)}</p>
+                        <p className="text-xs text-[color:var(--text-muted)]">
+                          Return: {allocation.expectedReturnDate?.slice(0, 10) ?? 'Not set'}
+                        </p>
+                      </td>
+                      <td className="px-4 py-4">
+                        <span className="status-pill-brand">{allocation.status}</span>
+                      </td>
+                      <td className="px-4 py-4">
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReplaceAllocationId(allocation.id);
+                              setReplaceAssetId('');
+                              setReplaceNotes('');
+                            }}
+                            className="btn-secondary !rounded-full !px-4 !py-2"
+                          >
+                            Replace
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => deallocateAsset(allocation.id)}
+                            className="btn-accent !rounded-full !px-4 !py-2"
+                          >
+                            Deallocate
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+          </div>
+        </div>
+      </SectionCard>
+
+      {replaceAllocationId ? (
+        <SectionCard
+          title="Replace asset"
+          description="Swap the current allocation with another available asset."
+        >
+          <div className="relative">
+            {sectionOverlay}
+            <div className={sectionContentClass}>
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Replacement asset
+                  <select
+                    value={replaceAssetId}
+                    onChange={(event) => setReplaceAssetId(event.target.value)}
+                    className="control-input"
+                  >
+                    <option value="">Select asset</option>
+                    {availableOptions.map((asset) => (
+                      <option key={asset.id} value={asset.id}>
+                        {asset.assetName} - {asset.assetCode}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Notes
+                  <textarea
+                    value={replaceNotes}
+                    onChange={(event) => setReplaceNotes(event.target.value)}
+                    className="control-input min-h-20"
+                    placeholder="Optional replacement notes"
+                  />
+                </label>
+              </div>
+              <div className="mt-4 flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={replaceAsset}
+                  disabled={pending || !replaceAssetId}
+                  className="btn-primary"
+                >
+                  {pending ? 'Saving...' : 'Confirm replace'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReplaceAllocationId(null)}
+                  className="btn-secondary"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        </SectionCard>
+      ) : null}
+
+      <SectionCard
+        title="Asset allocation history"
+        description="Historical timeline of all asset allocations for this employee."
+      >
+        <div className="relative">
+          {sectionOverlay}
+          <div className={`table-shell overflow-x-auto ${sectionContentClass}`}>
+            <table className="min-w-full text-sm">
+            <thead className="bg-slate-50 text-left text-slate-600">
+              <tr>
+                <th className="px-4 py-3 font-semibold">Asset</th>
+                <th className="px-4 py-3 font-semibold">Allocated</th>
+                <th className="px-4 py-3 font-semibold">Returned</th>
+                <th className="px-4 py-3 font-semibold">Status</th>
+                <th className="px-4 py-3 font-semibold">Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              {history.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-6 text-[color:var(--text-muted)]">
+                    No allocation history yet.
+                  </td>
+                </tr>
+              ) : (
+                history.map((allocation) => (
+                  <tr key={allocation.id} className="border-t border-[color:var(--border)]">
+                    <td className="px-4 py-4">
+                      <p className="font-medium text-slate-900">{allocation.asset?.assetName}</p>
+                      <p className="text-xs text-[color:var(--text-muted)]">
+                        {allocation.asset?.assetCode}
+                      </p>
+                    </td>
+                    <td className="px-4 py-4">{allocation.allocationDate.slice(0, 10)}</td>
+                    <td className="px-4 py-4">
+                      {allocation.actualReturnDate ? allocation.actualReturnDate.slice(0, 10) : '-'}
+                    </td>
+                    <td className="px-4 py-4">
+                      <span className="status-pill-neutral">{allocation.status}</span>
+                    </td>
+                    <td className="px-4 py-4">{allocation.notes ?? '-'}</td>
+                  </tr>
+                ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </SectionCard>
+    </div>
+  );
+}

@@ -1,62 +1,59 @@
 # SSOT - document-management Module
-## Status: Implemented (Company Documents + Employee Documents)
+## Status: Implemented (Shared Document Metadata Backbone)
 
 **Module:** `document-management`  
 **Project:** SaaSHRMS  
 **Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_memberships-users.md`, `module/ssot/05_SSOT_employees.md`, `04_PRD.md`
 
 ## 1. Purpose
-This module manages tenant-scoped document metadata, file associations, and access rules for HR operations.
+This module manages shared tenant-scoped document metadata, file associations, and access primitives used by document-owning business modules.
 
 It owns:
 - document metadata records
 - secure linkage between business records and file storage references
-- tenant-scoped access rules for documents
-- shared document patterns reused by employee records, policy files, and workflow attachments
+- upload, list, and archive metadata flows for reusable document records
+- tenant-scoped document access primitives reused by business modules
 
 It does not own:
 - object storage infrastructure client itself beyond integration usage
-- employee business rules
+- employee document category ownership or employee-profile document business rules
+- HR document publishing lifecycle and policy business rules
 - leave review workflow
-- policy business rules
 
 ## 2. Stakeholder Alignment
-This module is the engineering realization of the stakeholder capability area:
+This module supports the stakeholder capability area:
 - Document Management
 
+This module is a shared backbone, not a standalone user-facing workspace domain.
+
 v1 scope includes:
-- tenant-admin-managed company documents uploaded from `/app/documents`
-- employee access to tenant-visible company documents from `/ess/documents`
-- employee-linked documents
-- HR operational document references
-- policy-file metadata support patterns
+- shared metadata for employee-linked documents consumed by employee profile flows
+- shared metadata for tenant-wide HR documents uploaded from work navigation (`HR Documents`, currently routed through `/app/documents`)
+- employee access to tenant-visible HR documents from `/ess/documents`
 - future-ready attachment support for leave and related workflows
 
 ## 3. Data Ownership
 
-Primary tables:
-- `documents`
+Primary shared records in v1:
 - `tenant_documents`
-- optional link tables or polymorphic references depending on implementation style
+- `employee_documents`
+- document category links owned by employee document flows
 
-Minimum fields:
+Minimum shared metadata fields:
 - `id`
 - `tenant_id`
-- `owner_type`
-- `owner_id`
-- `document_type`
 - `file_name`
-- `storage_key`
+- `file_url`
+- `storage_path`
 - `mime_type`
 - `file_size_bytes`
-- `uploaded_by_membership_id`
 - `created_at`
 - `updated_at`
-- `archived_at` nullable if soft archive used
+- `archived_at` where soft archive is used
 
 ## 4. Interface Contracts
 
-Required behaviors:
+Required shared behaviors:
 - `createDocumentRecord(input, ctx)`
 - `getDocumentById(documentId, ctx)`
 - `listDocumentsForOwner(ownerType, ownerId, ctx)`
@@ -67,12 +64,12 @@ Required behaviors:
 - `listEssTenantDocuments(ctx)`
 
 ## 5. Business Rules
-- documents are always tenant-scoped
-- file metadata lives in Postgres; binary files live in object storage
+- document metadata records are always tenant-scoped
+- file metadata lives in Postgres and binary files live in object storage
 - access to a document must be derived from tenant scope plus owner/resource authorization
 - storage keys must avoid exposing sensitive information unnecessarily
-- document metadata must be reusable by employee, policy, and workflow modules instead of duplicated ad hoc
-- if physical file upload pipeline is not yet implemented, this module still owns the metadata contract
+- this module must remain reusable by `employees`, `hr-documents`, and workflow modules instead of duplicating file metadata logic
+- this module must not take over business ownership from `employees` or `hr-documents`
 
 ## 6. Failure Cases
 - cross-tenant document access -> not found
@@ -94,4 +91,4 @@ Audit events required for:
 - storage metadata validation rejects unsupported inputs
 
 ## 9. SSOT Rule
-All document metadata and access logic must flow through this module contract. Other modules may reference documents, but must not create competing document-storage abstractions.
+All reusable document metadata and access primitives must flow through this module contract. Business ownership of employee documents and HR documents must remain in their owning modules.
