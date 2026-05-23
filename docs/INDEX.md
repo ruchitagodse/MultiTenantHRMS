@@ -55,7 +55,8 @@ Implementation rule:
 31. `module/ssot/05_SSOT_asset-management.md`
 32. `module/ssot/05_SSOT_reports.md`
 33. `module/ssot/05_SSOT_scrum-task-management.md`
-34. `PLAN.md`
+34. `module/ssot/05_SSOT_helpdesk.md`
+35. `PLAN.md`
 
 ## Reading Order
 - For project setup: `00_START_HERE.md`, `03_TECH_STACK.md`, `03B_CROSS_CUTTING.md`
@@ -70,6 +71,7 @@ Implementation rule:
 - For document contracts (employee docs + HR Documents backbone): `module/ssot/05_SSOT_document-management.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_hr-documents.md`
 - For HR operations contracts: `module/ssot/05_SSOT_holidays.md`, `module/ssot/05_SSOT_attendance.md`, `module/ssot/05_SSOT_leave.md`, `module/ssot/05_SSOT_notifications.md`, `module/ssot/05_SSOT_notification-preferences.md`, `module/ssot/05_SSOT_subscription-billing.md`, `module/ssot/05_SSOT_hr-documents.md`, `module/ssot/05_SSOT_asset-management.md`, `module/ssot/05_SSOT_reports.md`
 - For Scrum project execution contracts: `scrum-task-management-prd.md`, `module/ssot/05_SSOT_scrum-task-management.md`
+- For Helpdesk ticketing contracts: `module/ssot/05_SSOT_helpdesk.md`
 
 ## Status
 - Project status: Core SSOT baseline active with implemented foundation, tenant/workspace, and ESS core slices

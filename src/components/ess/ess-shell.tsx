@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import Link from 'next/link';
 import { UnifiedShell } from '@/components/shared/unified-shell';
 
 type EssShellProps = {
@@ -33,7 +34,7 @@ export function EssShell({ user, children }: EssShellProps) {
                   { label: 'Profile', href: '/ess/profile', icon: 'users' as const },
                   { label: 'Documents', href: '/ess/documents', icon: 'folder' as const },
                   { label: 'Investments', badge: 'Soon', icon: 'grid' as const },
-                  { label: 'Help Desk', badge: 'Phase 1', icon: 'bell' as const }
+                  { label: 'Helpdesk', href: '/ess/helpdesk', icon: 'bell' as const }
                 ]
               }
       ]
@@ -48,7 +49,8 @@ export function EssShell({ user, children }: EssShellProps) {
                 icon: 'layers' as const,
                 children: [
                   { label: 'Team Attendance', href: '/ess/team-attendance', icon: 'clock' as const },
-                  { label: 'Approvals', href: '/ess/approvals', icon: 'layers' as const }
+                  { label: 'Approvals', href: '/ess/approvals', icon: 'layers' as const },
+                  { label: 'Team Helpdesk', href: '/ess/helpdesk/team', icon: 'bell' as const }
                 ]
               }
             ]
@@ -71,6 +73,24 @@ export function EssShell({ user, children }: EssShellProps) {
           : user.designation ?? 'Employee'
       }}
       navGroups={navigationGroups}
+      headerActions={
+        <Link
+          href="/ess/helpdesk"
+          className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-[color:var(--sidebar-muted)] transition hover:bg-slate-50"
+          aria-label="Open helpdesk"
+        >
+          <svg viewBox="0 0 20 20" className="h-5 w-5" aria-hidden="true">
+            <path
+              d="M4 5.5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6.5a2 2 0 0 1-2 2H8l-3.5 2V5.5Z"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </Link>
+      }
       notificationContext={{
         tenantId: user.tenantId,
         membershipId: user.membershipId,

@@ -128,6 +128,7 @@ enum EmailTemplateCategory {
   tenant_onboarding
   employee
   leave_management
+  helpdesk
 }
 
 enum EmailTemplateVariant {
@@ -135,6 +136,11 @@ enum EmailTemplateVariant {
   hr
   employee
   cancelled
+  ticket_created
+  ticket_reply_added
+  ticket_status_changed
+  ticket_priority_changed
+  ticket_closed
 }
 
 enum LeaveApprovalStageStatus {
@@ -193,6 +199,31 @@ enum EmployeeAssetEventType {
   image_added
   image_removed
   image_reordered
+}
+
+enum HelpdeskPriority {
+  low
+  medium
+  high
+  critical
+}
+
+enum HelpdeskStatus {
+  new
+  open
+  in_progress
+  resolved
+  closed
+}
+
+enum HelpdeskTicketActivityEventType {
+  created
+  reply_added
+  status_changed
+  priority_changed
+  attachment_uploaded
+  closed
+  reopened
 }
 
 enum ScrumProjectCreatorPolicy {
@@ -323,6 +354,12 @@ model Tenant {
   notifications              Notification[]
   notificationRecipients     NotificationRecipient[]
   notificationPreferences    NotificationPreference[]
+  helpdeskSettings           HelpdeskSettings?
+  helpdeskCategories         HelpdeskCategory[]
+  helpdeskTickets            HelpdeskTicket[]
+  helpdeskTicketReplies      HelpdeskTicketReply[]
+  helpdeskTicketAttachments  HelpdeskTicketAttachment[]
+  helpdeskTicketActivities   HelpdeskTicketActivity[]
   scrumSettings              ScrumSettings?
   scrumProjects              ScrumProject[]
   scrumProjectMembers        ScrumProjectMember[]
@@ -408,22 +445,28 @@ model Membership {
   createdAt DateTime         @default(now()) @map("created_at")
   updatedAt DateTime         @updatedAt @map("updated_at")
 
-  tenant                       Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user                         User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant                       Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user                         User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
   employee                     Employee?
-  reviewedLeaveRequests        LeaveRequest[]            @relation("LeaveRequestReviewedByMembership")
-  managerReviewedLeaveRequests LeaveRequest[]            @relation("LeaveRequestManagerReviewedByMembership")
-  hrReviewedLeaveRequests      LeaveRequest[]            @relation("LeaveRequestHrReviewedByMembership")
-  cancelledLeaveRequests       LeaveRequest[]            @relation("LeaveRequestCancelledByMembership")
+  reviewedLeaveRequests        LeaveRequest[]             @relation("LeaveRequestReviewedByMembership")
+  managerReviewedLeaveRequests LeaveRequest[]             @relation("LeaveRequestManagerReviewedByMembership")
+  hrReviewedLeaveRequests      LeaveRequest[]             @relation("LeaveRequestHrReviewedByMembership")
+  cancelledLeaveRequests       LeaveRequest[]             @relation("LeaveRequestCancelledByMembership")
   updatedEmailTemplates        EmailTemplate[]
   notificationRecipients       NotificationRecipient[]
-  createdTenantDocuments       TenantDocument[]          @relation("TenantDocumentCreatedByMembership")
-  assetAllocations             EmployeeAssetAllocation[] @relation("EmployeeAssetAllocationAllocatedByMembership")
-  assetEvents                  EmployeeAssetEvent[]      @relation("EmployeeAssetEventActorMembership")
-  createdScrumProjects         ScrumProject[]            @relation("ScrumProjectCreatedByMembership")
+  createdHelpdeskTickets       HelpdeskTicket[]           @relation("HelpdeskTicketCreatedByMembership")
+  lineManagedHelpdeskTickets   HelpdeskTicket[]           @relation("HelpdeskTicketLineManagerMembership")
+  closedHelpdeskTickets        HelpdeskTicket[]           @relation("HelpdeskTicketClosedByMembership")
+  helpdeskTicketReplies        HelpdeskTicketReply[]      @relation("HelpdeskTicketReplyAuthorMembership")
+  helpdeskTicketAttachments    HelpdeskTicketAttachment[] @relation("HelpdeskTicketAttachmentUploadedByMembership")
+  helpdeskTicketActivities     HelpdeskTicketActivity[]   @relation("HelpdeskTicketActivityActorMembership")
+  createdTenantDocuments       TenantDocument[]           @relation("TenantDocumentCreatedByMembership")
+  assetAllocations             EmployeeAssetAllocation[]  @relation("EmployeeAssetAllocationAllocatedByMembership")
+  assetEvents                  EmployeeAssetEvent[]       @relation("EmployeeAssetEventActorMembership")
+  createdScrumProjects         ScrumProject[]             @relation("ScrumProjectCreatedByMembership")
   scrumProjectMembers          ScrumProjectMember[]
-  createdScrumStories          ScrumStory[]              @relation("ScrumStoryCreatedByMembership")
-  createdScrumTasks            ScrumTask[]               @relation("ScrumTaskCreatedByMembership")
+  createdScrumStories          ScrumStory[]               @relation("ScrumStoryCreatedByMembership")
+  createdScrumTasks            ScrumTask[]                @relation("ScrumTaskCreatedByMembership")
   scrumTimeLogs                ScrumTimeLog[]
   scrumActivityEvents          ScrumActivityEvent[]
 
@@ -481,23 +524,26 @@ model Employee {
   createdAt                 DateTime              @default(now()) @map("created_at")
   updatedAt                 DateTime              @updatedAt @map("updated_at")
 
-  tenant                 Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  membership             Membership?               @relation(fields: [membershipId], references: [id], onDelete: SetNull)
-  department             Department?               @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  manager                Employee?                 @relation("EmployeeManager", fields: [managerEmployeeId], references: [id], onDelete: SetNull)
-  directReports          Employee[]                @relation("EmployeeManager")
-  attendanceDays         AttendanceDay[]
-  leaveRequests          LeaveRequest[]
-  statutoryDetails       EmployeeStatutoryDetails?
-  bankDetails            EmployeeBankDetails?
-  exitDetails            EmployeeExitDetails?
-  documents              EmployeeDocument[]
-  payslips               EmployeePayslip[]
-  assetAllocations       EmployeeAssetAllocation[]
-  assetEvents            EmployeeAssetEvent[]
-  notificationRecipients NotificationRecipient[]
-  scrumProjectMembers    ScrumProjectMember[]
-  scrumTimeLogs          ScrumTimeLog[]
+  tenant                   Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  membership               Membership?               @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+  department               Department?               @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  manager                  Employee?                 @relation("EmployeeManager", fields: [managerEmployeeId], references: [id], onDelete: SetNull)
+  directReports            Employee[]                @relation("EmployeeManager")
+  attendanceDays           AttendanceDay[]
+  leaveRequests            LeaveRequest[]
+  statutoryDetails         EmployeeStatutoryDetails?
+  bankDetails              EmployeeBankDetails?
+  exitDetails              EmployeeExitDetails?
+  documents                EmployeeDocument[]
+  payslips                 EmployeePayslip[]
+  assetAllocations         EmployeeAssetAllocation[]
+  assetEvents              EmployeeAssetEvent[]
+  notificationRecipients   NotificationRecipient[]
+  createdHelpdeskTickets   HelpdeskTicket[]          @relation("HelpdeskTicketCreatedByEmployee")
+  helpdeskTicketReplies    HelpdeskTicketReply[]     @relation("HelpdeskTicketReplyAuthorEmployee")
+  helpdeskTicketActivities HelpdeskTicketActivity[]  @relation("HelpdeskTicketActivityActorEmployee")
+  scrumProjectMembers      ScrumProjectMember[]
+  scrumTimeLogs            ScrumTimeLog[]
 
   @@unique([tenantId, email])
   @@unique([tenantId, employeeCode])
@@ -562,6 +608,145 @@ model NotificationPreference {
   @@unique([tenantId, category])
   @@index([tenantId])
   @@map("notification_preferences")
+}
+
+model HelpdeskSettings {
+  id                       String   @id @default(cuid())
+  tenantId                 String   @unique @map("tenant_id")
+  ticketPrefix             String   @default("HDT") @map("ticket_prefix")
+  nextTicketSequence       Int      @default(1) @map("next_ticket_sequence")
+  notifyLineManagerDefault Boolean  @default(true) @map("notify_line_manager_default")
+  createdAt                DateTime @default(now()) @map("created_at")
+  updatedAt                DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("helpdesk_settings")
+}
+
+model HelpdeskCategory {
+  id          String   @id @default(cuid())
+  tenantId    String   @map("tenant_id")
+  name        String
+  code        String
+  description String?  @map("description")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  tenant  Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tickets HelpdeskTicket[]
+
+  @@unique([tenantId, name])
+  @@unique([tenantId, code])
+  @@index([tenantId, isActive, name])
+  @@map("helpdesk_categories")
+}
+
+model HelpdeskTicket {
+  id                      String           @id @default(cuid())
+  tenantId                String           @map("tenant_id")
+  ticketNumber            String           @map("ticket_number")
+  categoryId              String           @map("category_id")
+  createdByMembershipId   String           @map("created_by_membership_id")
+  createdByEmployeeId     String?          @map("created_by_employee_id")
+  lineManagerMembershipId String?          @map("line_manager_membership_id")
+  subject                 String
+  message                 String
+  status                  HelpdeskStatus   @default(new)
+  priority                HelpdeskPriority @default(medium)
+  closedAt                DateTime?        @map("closed_at")
+  closedByMembershipId    String?          @map("closed_by_membership_id")
+  createdAt               DateTime         @default(now()) @map("created_at")
+  updatedAt               DateTime         @updatedAt @map("updated_at")
+
+  tenant                Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  category              HelpdeskCategory           @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  createdByMembership   Membership                 @relation("HelpdeskTicketCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
+  createdByEmployee     Employee?                  @relation("HelpdeskTicketCreatedByEmployee", fields: [createdByEmployeeId], references: [id], onDelete: SetNull)
+  lineManagerMembership Membership?                @relation("HelpdeskTicketLineManagerMembership", fields: [lineManagerMembershipId], references: [id], onDelete: SetNull)
+  closedByMembership    Membership?                @relation("HelpdeskTicketClosedByMembership", fields: [closedByMembershipId], references: [id], onDelete: SetNull)
+  replies               HelpdeskTicketReply[]
+  attachments           HelpdeskTicketAttachment[]
+  activities            HelpdeskTicketActivity[]
+
+  @@unique([tenantId, ticketNumber])
+  @@index([tenantId, status, updatedAt])
+  @@index([tenantId, priority, updatedAt])
+  @@index([tenantId, categoryId, updatedAt])
+  @@index([tenantId, createdByMembershipId, updatedAt])
+  @@index([lineManagerMembershipId])
+  @@index([closedByMembershipId])
+  @@map("helpdesk_tickets")
+}
+
+model HelpdeskTicketReply {
+  id                 String   @id @default(cuid())
+  tenantId           String   @map("tenant_id")
+  ticketId           String   @map("ticket_id")
+  authorMembershipId String   @map("author_membership_id")
+  authorEmployeeId   String?  @map("author_employee_id")
+  message            String
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  tenant           Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  ticket           HelpdeskTicket             @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorMembership Membership                 @relation("HelpdeskTicketReplyAuthorMembership", fields: [authorMembershipId], references: [id], onDelete: Restrict)
+  authorEmployee   Employee?                  @relation("HelpdeskTicketReplyAuthorEmployee", fields: [authorEmployeeId], references: [id], onDelete: SetNull)
+  attachments      HelpdeskTicketAttachment[]
+
+  @@index([tenantId, ticketId, createdAt])
+  @@index([authorMembershipId])
+  @@index([authorEmployeeId])
+  @@map("helpdesk_ticket_replies")
+}
+
+model HelpdeskTicketAttachment {
+  id                     String   @id @default(cuid())
+  tenantId               String   @map("tenant_id")
+  ticketId               String   @map("ticket_id")
+  replyId                String?  @map("reply_id")
+  uploadedByMembershipId String   @map("uploaded_by_membership_id")
+  fileName               String   @map("file_name")
+  fileUrl                String   @map("file_url")
+  storagePath            String   @map("storage_path")
+  mimeType               String?  @map("mime_type")
+  fileSizeBytes          Int      @map("file_size_bytes")
+  createdAt              DateTime @default(now()) @map("created_at")
+
+  tenant               Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  ticket               HelpdeskTicket       @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  reply                HelpdeskTicketReply? @relation(fields: [replyId], references: [id], onDelete: SetNull)
+  uploadedByMembership Membership           @relation("HelpdeskTicketAttachmentUploadedByMembership", fields: [uploadedByMembershipId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, ticketId, createdAt])
+  @@index([replyId])
+  @@index([uploadedByMembershipId])
+  @@map("helpdesk_ticket_attachments")
+}
+
+model HelpdeskTicketActivity {
+  id                String                          @id @default(cuid())
+  tenantId          String                          @map("tenant_id")
+  ticketId          String                          @map("ticket_id")
+  actorMembershipId String                          @map("actor_membership_id")
+  actorEmployeeId   String?                         @map("actor_employee_id")
+  eventType         HelpdeskTicketActivityEventType @map("event_type")
+  eventLabel        String                          @map("event_label")
+  eventPayloadJson  Json?                           @map("event_payload_json")
+  createdAt         DateTime                        @default(now()) @map("created_at")
+
+  tenant          Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  ticket          HelpdeskTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  actorMembership Membership     @relation("HelpdeskTicketActivityActorMembership", fields: [actorMembershipId], references: [id], onDelete: Restrict)
+  actorEmployee   Employee?      @relation("HelpdeskTicketActivityActorEmployee", fields: [actorEmployeeId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, ticketId, createdAt])
+  @@index([actorMembershipId])
+  @@index([actorEmployeeId])
+  @@map("helpdesk_ticket_activities")
 }
 
 model ScrumSettings {

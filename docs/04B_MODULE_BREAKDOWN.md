@@ -46,6 +46,7 @@ Document ownership split for v1:
 19. `asset-management`
 20. `reports`
 21. `scrum-task-management`
+24. `helpdesk`
 
 ### Experience Workspaces
 22. `ess-portal`
@@ -77,6 +78,7 @@ Document ownership split for v1:
 21. asset-management
 22. reports
 23. scrum-task-management
+24. helpdesk
 
 ## 2A. Capability To Module Mapping
 
@@ -87,6 +89,7 @@ Document ownership split for v1:
 | Document Management | `employees`, `hr-documents`, `asset-management`, `document-management` (shared metadata backbone), employee/leave document integrations |
 | Attendance Management | `attendance`, `work-schedules`, `offices` |
 | Leave Management | `leave`, `holidays`, `notifications` |
+| Helpdesk and Employee Support | `helpdesk`, `notifications`, `email-templates`, `ess-portal` |
 | Employee Self-Service / Manager Self-Service | `ess-portal`, `attendance`, `leave`, `employees` |
 | Scrum Project Execution | `scrum-task-management`, `employees`, `memberships-users`, `work-schedules`, `holidays`, `leave`, `notifications`, `reports` |
 
@@ -117,6 +120,7 @@ Document ownership split for v1:
 | asset-management | tenant asset master, employee asset allocation lifecycle, and ESS asset visibility | shared-platform, tenant-resolution, tenant-settings, employees, ess-portal |
 | reports | attendance and leave summaries | attendance, leave, holidays, employees |
 | scrum-task-management | tenant-scoped Scrum projects, backlog, sprints, boards, tasks, time logs, capacity, and Scrum reports | shared-platform, auth-session, tenant-resolution, memberships-users, employees, work-schedules, holidays, leave, notifications, reports |
+| helpdesk | tenant-scoped support ticketing with categories, priorities, activity timeline, and role-based ticket workflow for employee, manager, and tenant-admin surfaces | shared-platform, auth-session, tenant-resolution, memberships-users, employees, notifications |
 
 ## 4. Reuse vs Rewrite Guidance from `hrms`
 
@@ -149,6 +153,7 @@ Document ownership split for v1:
 | Job Titles | `job-titles` |
 | Work Schedule | `work-schedules` |
 | Holidays | `holidays` |
+| Helpdesk Categories | `helpdesk` |
 | Notification Preferences | `notification-preferences` |
 | Subscription | `subscription-billing` |
 | Password | `auth-session` |
@@ -180,6 +185,7 @@ Current module SSOT sequence:
 21. `module/ssot/05_SSOT_asset-management.md`
 22. `module/ssot/05_SSOT_reports.md`
 23. `module/ssot/05_SSOT_scrum-task-management.md`
+24. `module/ssot/05_SSOT_helpdesk.md`
 
 ## 7. Main Risks
 - copying `hrms` behaviors too literally into tenant-first SaaS

@@ -12,8 +12,18 @@ import { ValidationError } from '@/shared/errors';
 import { toErrorResponse } from '@/shared/http/error-response';
 
 type UpdateTemplateBody = {
-  category?: 'tenant_onboarding' | 'employee' | 'leave_management';
-  variant?: 'manager' | 'hr' | 'employee' | 'cancelled' | null;
+  category?: 'tenant_onboarding' | 'employee' | 'leave_management' | 'helpdesk';
+  variant?:
+    | 'manager'
+    | 'hr'
+    | 'employee'
+    | 'cancelled'
+    | 'ticket_created'
+    | 'ticket_reply_added'
+    | 'ticket_status_changed'
+    | 'ticket_priority_changed'
+    | 'ticket_closed'
+    | null;
   subject?: string;
   bodyHtml?: string;
   isActive?: boolean;
@@ -31,7 +41,8 @@ export async function GET(request: NextRequest) {
     const category = (request.nextUrl.searchParams.get('category') ?? '') as
       | 'tenant_onboarding'
       | 'employee'
-      | 'leave_management';
+      | 'leave_management'
+      | 'helpdesk';
 
     const payload = await listTenantEmailTemplates(
       {

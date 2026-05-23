@@ -3,8 +3,21 @@
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { SectionCard } from '@/components/ui/workspace-primitives';
 
-type TemplateCategory = 'tenant_onboarding' | 'employee' | 'leave_management';
-type TemplateVariant = 'manager' | 'hr' | 'employee' | 'cancelled';
+type TemplateCategory =
+  | 'tenant_onboarding'
+  | 'employee'
+  | 'leave_management'
+  | 'helpdesk';
+type TemplateVariant =
+  | 'manager'
+  | 'hr'
+  | 'employee'
+  | 'cancelled'
+  | 'ticket_created'
+  | 'ticket_reply_added'
+  | 'ticket_status_changed'
+  | 'ticket_priority_changed'
+  | 'ticket_closed';
 
 type EmailTemplate = {
   id: string;
@@ -48,7 +61,8 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 const categories: Array<{ key: TemplateCategory; label: string }> = [
   { key: 'tenant_onboarding', label: 'Tenant Onboarding' },
   { key: 'employee', label: 'Employee' },
-  { key: 'leave_management', label: 'Leave Management' }
+  { key: 'leave_management', label: 'Leave Management' },
+  { key: 'helpdesk', label: 'Helpdesk' }
 ];
 
 const leaveTabs: Array<{ key: TemplateVariant; label: string }> = [
@@ -56,6 +70,14 @@ const leaveTabs: Array<{ key: TemplateVariant; label: string }> = [
   { key: 'hr', label: 'HR' },
   { key: 'employee', label: 'Employee' },
   { key: 'cancelled', label: 'Cancelled Leave' }
+];
+
+const helpdeskTabs: Array<{ key: TemplateVariant; label: string }> = [
+  { key: 'ticket_created', label: 'Ticket Created' },
+  { key: 'ticket_reply_added', label: 'Reply Added' },
+  { key: 'ticket_status_changed', label: 'Status Changed' },
+  { key: 'ticket_priority_changed', label: 'Priority Changed' },
+  { key: 'ticket_closed', label: 'Ticket Closed' }
 ];
 
 const createEmptyTemplate = (
@@ -112,6 +134,13 @@ export function EmailTemplateManager({
 
   const currentTemplate = useMemo(() => {
     if (category === 'leave_management') {
+      return (
+        templates.find((template) => template.variant === activeLeaveTab) ??
+        createEmptyTemplate(category, activeLeaveTab)
+      );
+    }
+
+    if (category === 'helpdesk') {
       return (
         templates.find((template) => template.variant === activeLeaveTab) ??
         createEmptyTemplate(category, activeLeaveTab)
@@ -191,6 +220,8 @@ export function EmailTemplateManager({
                   setCategory(item.key);
                   if (item.key === 'leave_management') {
                     setActiveLeaveTab('manager');
+                  } else if (item.key === 'helpdesk') {
+                    setActiveLeaveTab('ticket_created');
                   }
                 }}
                 className={[
@@ -222,6 +253,21 @@ export function EmailTemplateManager({
           {category === 'leave_management' ? (
             <div className="mb-4 flex flex-wrap gap-3">
               {leaveTabs.map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setActiveLeaveTab(tab.key)}
+                  className={activeLeaveTab === tab.key ? 'btn-primary' : 'btn-secondary'}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          {category === 'helpdesk' ? (
+            <div className="mb-4 flex flex-wrap gap-3">
+              {helpdeskTabs.map((tab) => (
                 <button
                   key={tab.key}
                   type="button"

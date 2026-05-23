@@ -619,6 +619,262 @@ export const notifyLeaveCancelled = async (input: {
   });
 };
 
+const resolveHelpdeskRecipients = async (tenantId: string, ticketId: string) => {
+  const [ticket, tenantAdmins] = await Promise.all([
+    prisma.helpdeskTicket.findFirst({
+      where: {
+        id: ticketId,
+        tenantId
+      },
+      select: {
+        id: true,
+        createdByMembershipId: true,
+        lineManagerMembershipId: true
+      }
+    }),
+    prisma.membership.findMany({
+      where: {
+        tenantId,
+        role: 'tenant_admin',
+        status: 'active'
+      },
+      select: {
+        id: true
+      }
+    })
+  ]);
+
+  if (!ticket) {
+    return null;
+  }
+
+  return {
+    ticket,
+    recipientMembershipIds: dedupe([
+      ...tenantAdmins.map((membership) => membership.id),
+      ticket.createdByMembershipId,
+      ticket.lineManagerMembershipId ?? ''
+    ])
+  };
+};
+
+export const notifyHelpdeskTicketCreated = async (input: {
+  tenantId: string;
+  ticketId: string;
+  actorMembershipId: string;
+}) => {
+  const recipients = await resolveHelpdeskRecipients(input.tenantId, input.ticketId);
+  if (!recipients) {
+    return null;
+  }
+
+  const ticket = await prisma.helpdeskTicket.findFirst({
+    where: {
+      id: input.ticketId,
+      tenantId: input.tenantId
+    },
+    include: {
+      createdByMembership: {
+        include: {
+          user: {
+            select: {
+              displayName: true
+            }
+          }
+        }
+      }
+    }
+  });
+
+  if (!ticket) {
+    return null;
+  }
+
+  return notifyEvent({
+    tenantId: input.tenantId,
+    eventType: 'helpdesk.ticket.created',
+    actorMembershipId: input.actorMembershipId,
+    recipientMembershipIds: recipients.recipientMembershipIds,
+    entityType: 'helpdesk_ticket',
+    entityId: input.ticketId,
+    title: 'Helpdesk ticket created',
+    message: `${ticket.createdByMembership.user.displayName} created ticket ${ticket.ticketNumber}.`,
+    actionUrl: '/helpdesk',
+    metadata: {
+      ticketId: input.ticketId,
+      ticketNumber: ticket.ticketNumber
+    }
+  });
+};
+
+export const notifyHelpdeskTicketReplied = async (input: {
+  tenantId: string;
+  ticketId: string;
+  actorMembershipId: string;
+}) => {
+  const recipients = await resolveHelpdeskRecipients(input.tenantId, input.ticketId);
+  if (!recipients) {
+    return null;
+  }
+
+  const ticket = await prisma.helpdeskTicket.findFirst({
+    where: {
+      id: input.ticketId,
+      tenantId: input.tenantId
+    },
+    select: {
+      ticketNumber: true
+    }
+  });
+
+  if (!ticket) {
+    return null;
+  }
+
+  return notifyEvent({
+    tenantId: input.tenantId,
+    eventType: 'helpdesk.ticket.reply_added',
+    actorMembershipId: input.actorMembershipId,
+    recipientMembershipIds: recipients.recipientMembershipIds,
+    entityType: 'helpdesk_ticket',
+    entityId: input.ticketId,
+    title: 'Helpdesk ticket replied',
+    message: `New reply added on ticket ${ticket.ticketNumber}.`,
+    actionUrl: '/helpdesk',
+    metadata: {
+      ticketId: input.ticketId,
+      ticketNumber: ticket.ticketNumber
+    }
+  });
+};
+
+export const notifyHelpdeskTicketStatusChanged = async (input: {
+  tenantId: string;
+  ticketId: string;
+  actorMembershipId: string;
+}) => {
+  const recipients = await resolveHelpdeskRecipients(input.tenantId, input.ticketId);
+  if (!recipients) {
+    return null;
+  }
+
+  const ticket = await prisma.helpdeskTicket.findFirst({
+    where: {
+      id: input.ticketId,
+      tenantId: input.tenantId
+    },
+    select: {
+      ticketNumber: true,
+      status: true
+    }
+  });
+
+  if (!ticket) {
+    return null;
+  }
+
+  return notifyEvent({
+    tenantId: input.tenantId,
+    eventType: 'helpdesk.ticket.status_changed',
+    actorMembershipId: input.actorMembershipId,
+    recipientMembershipIds: recipients.recipientMembershipIds,
+    entityType: 'helpdesk_ticket',
+    entityId: input.ticketId,
+    title: 'Helpdesk status changed',
+    message: `Ticket ${ticket.ticketNumber} moved to ${ticket.status}.`,
+    actionUrl: '/helpdesk',
+    metadata: {
+      ticketId: input.ticketId,
+      ticketNumber: ticket.ticketNumber,
+      status: ticket.status
+    }
+  });
+};
+
+export const notifyHelpdeskTicketPriorityChanged = async (input: {
+  tenantId: string;
+  ticketId: string;
+  actorMembershipId: string;
+}) => {
+  const recipients = await resolveHelpdeskRecipients(input.tenantId, input.ticketId);
+  if (!recipients) {
+    return null;
+  }
+
+  const ticket = await prisma.helpdeskTicket.findFirst({
+    where: {
+      id: input.ticketId,
+      tenantId: input.tenantId
+    },
+    select: {
+      ticketNumber: true,
+      priority: true
+    }
+  });
+
+  if (!ticket) {
+    return null;
+  }
+
+  return notifyEvent({
+    tenantId: input.tenantId,
+    eventType: 'helpdesk.ticket.priority_changed',
+    actorMembershipId: input.actorMembershipId,
+    recipientMembershipIds: recipients.recipientMembershipIds,
+    entityType: 'helpdesk_ticket',
+    entityId: input.ticketId,
+    title: 'Helpdesk priority changed',
+    message: `Ticket ${ticket.ticketNumber} priority is now ${ticket.priority}.`,
+    actionUrl: '/helpdesk',
+    metadata: {
+      ticketId: input.ticketId,
+      ticketNumber: ticket.ticketNumber,
+      priority: ticket.priority
+    }
+  });
+};
+
+export const notifyHelpdeskTicketClosed = async (input: {
+  tenantId: string;
+  ticketId: string;
+  actorMembershipId: string;
+}) => {
+  const recipients = await resolveHelpdeskRecipients(input.tenantId, input.ticketId);
+  if (!recipients) {
+    return null;
+  }
+
+  const ticket = await prisma.helpdeskTicket.findFirst({
+    where: {
+      id: input.ticketId,
+      tenantId: input.tenantId
+    },
+    select: {
+      ticketNumber: true
+    }
+  });
+
+  if (!ticket) {
+    return null;
+  }
+
+  return notifyEvent({
+    tenantId: input.tenantId,
+    eventType: 'helpdesk.ticket.closed',
+    actorMembershipId: input.actorMembershipId,
+    recipientMembershipIds: recipients.recipientMembershipIds,
+    entityType: 'helpdesk_ticket',
+    entityId: input.ticketId,
+    title: 'Helpdesk ticket closed',
+    message: `Ticket ${ticket.ticketNumber} was closed.`,
+    actionUrl: '/helpdesk',
+    metadata: {
+      ticketId: input.ticketId,
+      ticketNumber: ticket.ticketNumber
+    }
+  });
+};
+
 export const notificationUtils = {
   getCurrentEmployeeId,
   NOTIFICATION_RETENTION_DAYS

@@ -184,6 +184,16 @@ These capability areas are represented in engineering through one or more techni
 ### FR-011 Auditability
 - Privileged and sensitive actions shall generate audit events.
 
+### FR-014 Helpdesk Ticketing
+- Employees shall create tenant-scoped helpdesk tickets with category, priority, subject, message, and optional attachments.
+- Ticket workflow shall support `new`, `open`, `in_progress`, `resolved`, and `closed`.
+- Employees shall view only their own tickets.
+- Reporting managers shall view tickets raised by direct reports only.
+- Tenant admins shall view and manage all tenant helpdesk tickets, including status and priority updates.
+- Helpdesk categories shall be tenant-configurable from Settings and support active/inactive state.
+- Ticket timeline shall track create, reply, status change, priority change, attachment upload, and close events.
+- Ticket events shall trigger in-app notifications and email-capable delivery according to template and preference rules.
+
 ## 7. Non-Functional Requirements
 - Tenant data isolation is mandatory.
 - Cross-tenant access must fail safely.
