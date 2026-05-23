@@ -30,7 +30,7 @@
 
 | ID | Gap Description | Affected Modules | Severity | Owner | Status |
 |----|-----------------|-----------------|----------|-------|--------|
-| GAP-001 | No final decision yet on storage provider for policy and attachment files | policies, leave, shared storage | Medium | Tech Lead | Open |
+| GAP-001 | No final decision yet on storage provider for HR document and attachment files | hr-documents, leave, shared storage | Medium | Tech Lead | Open |
 | GAP-002 | No final tenant branding specification yet | tenant setup, public app, shells | Medium | Product + Design | Open |
 | GAP-003 | No final import format specified for bulk employee onboarding | employees, onboarding | Medium | Product | Open |
 | GAP-004 | No final timezone configuration model specified per tenant | attendance, leave, reports | High | Tech Lead + Product | Resolved |

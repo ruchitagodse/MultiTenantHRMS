@@ -4,7 +4,7 @@ import {
   getCurrentSessionFromRequest
 } from '@/modules/auth-session';
 import { getFirebaseAdminStorage } from '@/modules/auth-session/firebase-admin';
-import { createTenantDocumentRecord, listTenantDocuments } from '@/modules/document-management';
+import { createHrDocument, listHrDocuments, policyUtils } from '@/modules/policies';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
 import { ValidationError } from '@/shared/errors';
 import { toErrorResponse } from '@/shared/http/error-response';
@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
       throw new ValidationError('Tenant context is required');
     }
 
-    const documents = await listTenantDocuments(tenant.tenantId, session);
+    const documents = await listHrDocuments(tenant.tenantId, session);
     return NextResponse.json({ documents });
   } catch (error) {
     return toErrorResponse(error);
@@ -101,7 +101,16 @@ export async function POST(request: NextRequest) {
         ? titleValue
         : originalName;
 
-    const document = await createTenantDocumentRecord(
+    const documentKindValue = formData.get('documentKind');
+    const parsedDocumentKind = policyUtils.hrDocumentKindSchema.safeParse(
+      typeof documentKindValue === 'string' && documentKindValue.trim().length > 0
+        ? documentKindValue
+        : 'policy'
+    );
+
+    const documentKind = parsedDocumentKind.success ? parsedDocumentKind.data : 'policy';
+
+    const document = await createHrDocument(
       {
         tenantId: tenant.tenantId,
         title,
@@ -111,7 +120,8 @@ export async function POST(request: NextRequest) {
         storagePath,
         mimeType: fileEntry.type || null,
         fileSizeBytes: fileEntry.size,
-        visibleToEmployee
+        visibleToEmployee,
+        documentKind
       },
       session
     );

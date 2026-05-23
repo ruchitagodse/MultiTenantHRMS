@@ -42,7 +42,7 @@ Do not begin feature modules before the foundation is present and coherent.
 11. attendance
 12. leave
 13. notifications
-14. policies
+14. hr-documents
 15. reports
 
 SSOT location:

@@ -1,6 +1,8 @@
 export {
   archiveTenantDocument,
   createTenantDocumentRecord,
+  getTenantDocumentById,
   listEssTenantDocuments,
-  listTenantDocuments
+  listTenantDocuments,
+  updateTenantDocumentRecord
 } from './document-management.service';

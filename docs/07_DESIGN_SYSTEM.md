@@ -112,7 +112,7 @@ Characteristics:
   - Attendance
   - Leave
   - Holidays
-  - Documents
+  - HR Documents
 
 ### Platform Navigation
 - Overview

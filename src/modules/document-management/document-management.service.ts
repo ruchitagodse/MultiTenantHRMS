@@ -16,6 +16,14 @@ const createTenantDocumentSchema = z.object({
   visibleToEmployee: z.boolean().default(true)
 });
 
+const updateTenantDocumentSchema = z.object({
+  tenantId: z.string().min(1),
+  documentId: z.string().min(1),
+  title: z.string().trim().min(2).max(160).optional(),
+  description: z.string().trim().max(400).optional().nullable(),
+  visibleToEmployee: z.boolean().optional()
+});
+
 const normalizeValue = (value: string | null | undefined) => {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;
@@ -106,6 +114,78 @@ export const createTenantDocumentRecord = async (
     service: 'document-management',
     auditEvent: true,
     message: 'Tenant document uploaded',
+    tenantId: parsed.tenantId,
+    actorUserId: session.userId,
+    documentId: document.id
+  });
+
+  return formatTenantDocument(document);
+};
+
+export const getTenantDocumentById = async (
+  documentId: string,
+  tenantId: string,
+  session: TenantScopedSession
+) => {
+  assertTenantScope(tenantId, session);
+  assertTenantAdmin(session);
+
+  const document = await prisma.tenantDocument.findFirst({
+    where: {
+      id: documentId,
+      tenantId,
+      archivedAt: null
+    }
+  });
+
+  if (!document) {
+    throw new NotFoundError('Tenant document', documentId);
+  }
+
+  return formatTenantDocument(document);
+};
+
+export const updateTenantDocumentRecord = async (
+  input: z.input<typeof updateTenantDocumentSchema>,
+  session: TenantScopedSession
+) => {
+  const parsed = updateTenantDocumentSchema.parse(input);
+  assertTenantScope(parsed.tenantId, session);
+  assertTenantAdmin(session);
+
+  const existing = await prisma.tenantDocument.findFirst({
+    where: {
+      id: parsed.documentId,
+      tenantId: parsed.tenantId,
+      archivedAt: null
+    }
+  });
+
+  if (!existing) {
+    throw new NotFoundError('Tenant document', parsed.documentId);
+  }
+
+  const nextTitle = parsed.title?.trim() ?? existing.title;
+  const nextDescription =
+    parsed.description === undefined
+      ? existing.description
+      : normalizeValue(parsed.description);
+
+  const document = await prisma.tenantDocument.update({
+    where: {
+      id: existing.id
+    },
+    data: {
+      title: nextTitle,
+      description: nextDescription,
+      visibleToEmployee: parsed.visibleToEmployee ?? existing.visibleToEmployee
+    }
+  });
+
+  logger.info({
+    service: 'document-management',
+    auditEvent: true,
+    message: 'Tenant document updated',
     tenantId: parsed.tenantId,
     actorUserId: session.userId,
     documentId: document.id
