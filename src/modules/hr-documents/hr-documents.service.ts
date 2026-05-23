@@ -176,13 +176,7 @@ export const listEssHrDocuments = async (session: TenantScopedSession) => {
   return documents.map((document) => decorateWithKind(document));
 };
 
-export const listPolicies = listHrDocuments;
-export const getPolicyById = getHrDocumentById;
-export const createPolicy = createHrDocument;
-export const updatePolicy = updateHrDocument;
-export const archivePolicy = archiveHrDocument;
-
-export const policyUtils = {
+export const hrDocumentUtils = {
   hrDocumentKindSchema,
   appendKindTag
 };

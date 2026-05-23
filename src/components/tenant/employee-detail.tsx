@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
+import { EmployeeAssetsTab } from '@/components/tenant/employee-assets-tab';
 import {
   InfoCard,
   PageHeader,
@@ -295,6 +296,7 @@ const tabs = [
   { value: 'compliance', label: 'Compliance' },
   { value: 'banking', label: 'Banking' },
   { value: 'documents', label: 'Documents' },
+  { value: 'assets', label: 'Assets' },
   { value: 'payslips', label: 'Payslips' },
   { value: 'exit', label: 'Exit' },
   { value: 'settings', label: 'Settings' }
@@ -307,6 +309,7 @@ type EmployeeSectionKey =
   | 'compliance'
   | 'banking'
   | 'documents'
+  | 'assets'
   | 'payslips'
   | 'exit'
   | 'settings'
@@ -1694,6 +1697,8 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                   </SectionCard>
                 </div>
               ) : null}
+
+              {activeTab === 'assets' ? <EmployeeAssetsTab employeeId={employeeId} /> : null}
 
               {activeTab === 'payslips' ? (
                 <SectionCard

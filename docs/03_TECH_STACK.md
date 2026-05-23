@@ -111,6 +111,7 @@ src/
     holidays/
     notifications/
     hr-documents/
+    asset-management/
     reports/
   shared/
     auth/

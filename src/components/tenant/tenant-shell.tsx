@@ -60,6 +60,7 @@ const navigationGroups = [
           { label: 'Leave', href: '/app/settings/leave', icon: 'calendar' as const },
           { label: 'Notifications', href: '/app/settings/notifications', icon: 'bell' as const },
           { label: 'Templates', href: '/app/settings/templates', icon: 'layers' as const },
+          { label: 'Asset Master', href: '/app/settings/assets', icon: 'grid' as const },
           { label: 'Document Categories', href: '/app/settings/document-categories', icon: 'folder' as const },
           { label: 'Subscription', href: '/app/settings/subscription', icon: 'grid' as const },
           { label: 'Password', href: '/app/settings/password', icon: 'shield' as const },

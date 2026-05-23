@@ -43,14 +43,15 @@ Document ownership split for v1:
 16. `notifications`
 17. `notification-preferences`
 18. `hr-documents`
-19. `reports`
-20. `scrum-task-management`
+19. `asset-management`
+20. `reports`
+21. `scrum-task-management`
 
 ### Experience Workspaces
-21. `ess-portal`
+22. `ess-portal`
 
 ### Commercial and Account Modules
-22. `subscription-billing`
+23. `subscription-billing`
 
 ## 2. Build Order
 1. shared-platform
@@ -73,8 +74,9 @@ Document ownership split for v1:
 18. notification-preferences
 19. subscription-billing
 20. hr-documents
-21. reports
-22. scrum-task-management
+21. asset-management
+22. reports
+23. scrum-task-management
 
 ## 2A. Capability To Module Mapping
 
@@ -82,7 +84,7 @@ Document ownership split for v1:
 |------------------------|---------------------|
 | Employee Master Data Management | `memberships-users`, `employees`, `job-titles` |
 | Organization Structure Management | `offices`, `departments`, later reporting-line support |
-| Document Management | `employees`, `hr-documents`, `document-management` (shared metadata backbone), employee/leave document integrations |
+| Document Management | `employees`, `hr-documents`, `asset-management`, `document-management` (shared metadata backbone), employee/leave document integrations |
 | Attendance Management | `attendance`, `work-schedules`, `offices` |
 | Leave Management | `leave`, `holidays`, `notifications` |
 | Employee Self-Service / Manager Self-Service | `ess-portal`, `attendance`, `leave`, `employees` |
@@ -112,6 +114,7 @@ Document ownership split for v1:
 | notification-preferences | tenant and user-facing notification preference controls exposed from settings | shared-platform, tenant-resolution, notifications |
 | subscription-billing | tenant-visible plan, billing history, and upgrade/checkout surfaces | shared-platform, tenant-resolution |
 | hr-documents | tenant-wide HR Documents management and ESS-facing shared HR document access | shared-platform, tenant-resolution, document-management |
+| asset-management | tenant asset master, employee asset allocation lifecycle, and ESS asset visibility | shared-platform, tenant-resolution, tenant-settings, employees, ess-portal |
 | reports | attendance and leave summaries | attendance, leave, holidays, employees |
 | scrum-task-management | tenant-scoped Scrum projects, backlog, sprints, boards, tasks, time logs, capacity, and Scrum reports | shared-platform, auth-session, tenant-resolution, memberships-users, employees, work-schedules, holidays, leave, notifications, reports |
 
@@ -174,8 +177,9 @@ Current module SSOT sequence:
 18. `module/ssot/05_SSOT_notification-preferences.md`
 19. `module/ssot/05_SSOT_subscription-billing.md`
 20. `module/ssot/05_SSOT_hr-documents.md`
-21. `module/ssot/05_SSOT_reports.md`
-22. `module/ssot/05_SSOT_scrum-task-management.md`
+21. `module/ssot/05_SSOT_asset-management.md`
+22. `module/ssot/05_SSOT_reports.md`
+23. `module/ssot/05_SSOT_scrum-task-management.md`
 
 ## 7. Main Risks
 - copying `hrms` behaviors too literally into tenant-first SaaS

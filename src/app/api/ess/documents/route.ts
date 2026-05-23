@@ -4,7 +4,7 @@ import {
   getCurrentSessionFromRequest
 } from '@/modules/auth-session';
 import { listEssEmployeeDocuments } from '@/modules/employees';
-import { listEssHrDocuments } from '@/modules/policies';
+import { listEssHrDocuments } from '@/modules/hr-documents';
 import { toErrorResponse } from '@/shared/http/error-response';
 
 export async function GET(request: NextRequest) {
