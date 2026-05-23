@@ -24,7 +24,8 @@ const createJobTitleSchema = z.object({
     .trim()
     .max(240, 'Description must be 240 characters or fewer')
     .optional()
-    .nullable()
+    .nullable(),
+  status: z.nativeEnum(JobTitleStatus).optional()
 });
 
 const updateJobTitleSchema = z.object({
@@ -41,7 +42,8 @@ const updateJobTitleSchema = z.object({
     .trim()
     .max(240, 'Description must be 240 characters or fewer')
     .optional()
-    .nullable()
+    .nullable(),
+  status: z.nativeEnum(JobTitleStatus).optional()
 });
 
 type JobTitleContext = TenantScopedSession | PlatformAdminSession;
@@ -228,7 +230,8 @@ export const createJobTitle = async (
     data: {
       tenantId: parsedInput.tenantId,
       title: normalizedTitle,
-      description: normalizeOptionalString(parsedInput.description)
+      description: normalizeOptionalString(parsedInput.description),
+      status: parsedInput.status ?? 'active'
     }
   });
 
@@ -274,7 +277,8 @@ export const updateJobTitle = async (
       description:
         parsedInput.description === undefined
           ? existing.description
-          : normalizeOptionalString(parsedInput.description)
+          : normalizeOptionalString(parsedInput.description),
+      status: parsedInput.status ?? existing.status
     }
   });
 

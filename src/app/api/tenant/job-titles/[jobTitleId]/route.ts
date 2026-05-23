@@ -21,6 +21,7 @@ type RouteContext = {
 type UpdateJobTitleBody = {
   title?: string;
   description?: string | null;
+  status?: 'active' | 'archived';
 };
 
 export async function GET(request: NextRequest, context: RouteContext) {
@@ -63,7 +64,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         jobTitleId,
         tenantId: tenant.tenantId,
         title: body.title,
-        description: body.description
+        description: body.description,
+        status: body.status
       },
       session
     );

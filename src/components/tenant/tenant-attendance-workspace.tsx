@@ -7,6 +7,10 @@ import {
   StatCard
 } from '@/components/ui/workspace-primitives';
 import type { getTenantAttendanceWorkspaceData } from '@/modules/attendance';
+import {
+  parseTimeZoneDateTimeLocalValue,
+  toTimeZoneDateTimeLocalValue
+} from '@/shared/config/timezone-date-time';
 
 type TenantAttendanceWorkspaceProps = {
   data: Awaited<ReturnType<typeof getTenantAttendanceWorkspaceData>>;
@@ -129,81 +133,6 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   }
 
   return data as T;
-};
-
-const getTimeZoneOffsetMs = (date: Date, timeZone: string) => {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    timeZoneName: 'shortOffset',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23'
-  }).formatToParts(date);
-  const offsetLabel = parts.find((part) => part.type === 'timeZoneName')?.value ?? 'GMT';
-
-  if (offsetLabel === 'GMT') {
-    return 0;
-  }
-
-  const match = /^GMT([+-])(\d{1,2})(?::(\d{2}))?$/.exec(offsetLabel);
-
-  if (!match) {
-    return 0;
-  }
-
-  const sign = match[1] === '-' ? -1 : 1;
-  const hours = Number(match[2]);
-  const minutes = Number(match[3] ?? '0');
-
-  return sign * ((hours * 60) + minutes) * 60_000;
-};
-
-const toTimeZoneDateTimeValue = (value: string | null, timeZone: string) => {
-  if (!value) {
-    return '';
-  }
-
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23'
-  });
-  const parts = formatter.formatToParts(new Date(value));
-  const readPart = (type: string) =>
-    parts.find((part) => part.type === type)?.value ?? '';
-  const year = readPart('year');
-  const month = readPart('month');
-  const day = readPart('day');
-  const hours = readPart('hour');
-  const minutes = readPart('minute');
-
-  return `${year}-${month}-${day}T${hours}:${minutes}`;
-};
-
-const parseTimeZoneDateTimeValue = (value: string, timeZone: string) => {
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
-
-  if (!match) {
-    throw new Error('Date and time value is invalid');
-  }
-
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const hour = Number(match[4]);
-  const minute = Number(match[5]);
-  const wallClockUtc = Date.UTC(year, month - 1, day, hour, minute);
-  let instant = wallClockUtc;
-
-  for (let index = 0; index < 3; index += 1) {
-    instant = wallClockUtc - getTimeZoneOffsetMs(new Date(instant), timeZone);
-  }
-
-  return new Date(instant).toISOString();
 };
 
 const eyeIcon = (
@@ -447,8 +376,8 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
           day.sessions.map((session) => [
             session.id,
             {
-              loginAt: toTimeZoneDateTimeValue(session.loginAt, day.timezone),
-              logoutAt: toTimeZoneDateTimeValue(session.logoutAt, day.timezone)
+              loginAt: toTimeZoneDateTimeLocalValue(session.loginAt, day.timezone),
+              logoutAt: toTimeZoneDateTimeLocalValue(session.logoutAt, day.timezone)
             }
           ])
         )
@@ -472,11 +401,11 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
             session.breaks.map((attendanceBreak) => [
               attendanceBreak.id,
               {
-                breakStartAt: toTimeZoneDateTimeValue(
+                breakStartAt: toTimeZoneDateTimeLocalValue(
                   attendanceBreak.breakStartAt,
                   day.timezone
                 ),
-                breakEndAt: toTimeZoneDateTimeValue(attendanceBreak.breakEndAt, day.timezone)
+                breakEndAt: toTimeZoneDateTimeLocalValue(attendanceBreak.breakEndAt, day.timezone)
               }
             ])
           )
@@ -600,9 +529,9 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
         {
           method: 'PATCH',
           body: JSON.stringify({
-            loginAt: parseTimeZoneDateTimeValue(edit.loginAt, timeZone),
+            loginAt: parseTimeZoneDateTimeLocalValue(edit.loginAt, timeZone),
             logoutAt: edit.logoutAt
-              ? parseTimeZoneDateTimeValue(edit.logoutAt, timeZone)
+              ? parseTimeZoneDateTimeLocalValue(edit.logoutAt, timeZone)
               : null
           })
         }
@@ -660,9 +589,9 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
         {
           method: 'PATCH',
           body: JSON.stringify({
-            breakStartAt: parseTimeZoneDateTimeValue(edit.breakStartAt, timeZone),
+            breakStartAt: parseTimeZoneDateTimeLocalValue(edit.breakStartAt, timeZone),
             breakEndAt: edit.breakEndAt
-              ? parseTimeZoneDateTimeValue(edit.breakEndAt, timeZone)
+              ? parseTimeZoneDateTimeLocalValue(edit.breakEndAt, timeZone)
               : null
           })
         }
@@ -713,9 +642,9 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
         {
           method: 'POST',
           body: JSON.stringify({
-            breakStartAt: parseTimeZoneDateTimeValue(edit.breakStartAt, timeZone),
+            breakStartAt: parseTimeZoneDateTimeLocalValue(edit.breakStartAt, timeZone),
             breakEndAt: edit.breakEndAt
-              ? parseTimeZoneDateTimeValue(edit.breakEndAt, timeZone)
+              ? parseTimeZoneDateTimeLocalValue(edit.breakEndAt, timeZone)
               : null
           })
         }
@@ -758,9 +687,9 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
           method: 'POST',
           body: JSON.stringify({
             businessDateKey: day.businessDateKey,
-            loginAt: parseTimeZoneDateTimeValue(edit.loginAt, day.timezone),
+            loginAt: parseTimeZoneDateTimeLocalValue(edit.loginAt, day.timezone),
             logoutAt: edit.logoutAt
-              ? parseTimeZoneDateTimeValue(edit.logoutAt, day.timezone)
+              ? parseTimeZoneDateTimeLocalValue(edit.logoutAt, day.timezone)
               : null
           })
         }

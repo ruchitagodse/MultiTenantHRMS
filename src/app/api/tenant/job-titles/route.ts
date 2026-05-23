@@ -11,6 +11,7 @@ import { toErrorResponse } from '@/shared/http/error-response';
 type CreateJobTitleBody = {
   title?: string;
   description?: string | null;
+  status?: 'active' | 'archived';
 };
 
 export async function GET(request: NextRequest) {
@@ -50,7 +51,8 @@ export async function POST(request: NextRequest) {
       {
         tenantId: tenant.tenantId,
         title: body.title ?? '',
-        description: body.description ?? null
+        description: body.description ?? null,
+        status: body.status
       },
       session
     );
