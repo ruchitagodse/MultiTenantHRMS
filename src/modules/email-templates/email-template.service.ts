@@ -9,26 +9,48 @@ import { ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors'
 
 type TemplateContext = TenantScopedSession | PlatformAdminSession;
 
-type TemplateCategoryKey = 'tenant_onboarding' | 'employee' | 'leave_management';
-type TemplateVariantKey = 'manager' | 'hr' | 'employee' | 'cancelled';
+type TemplateCategoryKey =
+  | 'tenant_onboarding'
+  | 'employee'
+  | 'leave_management'
+  | 'helpdesk';
+type TemplateVariantKey =
+  | 'manager'
+  | 'hr'
+  | 'employee'
+  | 'cancelled'
+  | 'ticket_created'
+  | 'ticket_reply_added'
+  | 'ticket_status_changed'
+  | 'ticket_priority_changed'
+  | 'ticket_closed';
 
 const CATEGORY_VARIANTS: Record<TemplateCategoryKey, TemplateVariantKey[]> = {
   tenant_onboarding: [],
   employee: [],
-  leave_management: ['manager', 'hr', 'employee', 'cancelled']
+  leave_management: ['manager', 'hr', 'employee', 'cancelled'],
+  helpdesk: [
+    'ticket_created',
+    'ticket_reply_added',
+    'ticket_status_changed',
+    'ticket_priority_changed',
+    'ticket_closed'
+  ]
 };
 
 const DEFAULT_TEMPLATE_SUBJECT: Record<TemplateCategoryKey, string> = {
   tenant_onboarding: 'Welcome to {{tenant_name}}',
   employee: 'Employee update',
-  leave_management: 'Leave request update'
+  leave_management: 'Leave request update',
+  helpdesk: 'Helpdesk ticket update'
 };
 
 const DEFAULT_TEMPLATE_BODY: Record<TemplateCategoryKey, string> = {
   tenant_onboarding:
     '<p>Hello,</p><p>Your workspace for <strong>{{tenant_name}}</strong> is ready.</p><p>{{body}}</p>',
   employee: '<p>Hello,</p><p>{{body}}</p>',
-  leave_management: '<p>Hello,</p><p>{{body}}</p>'
+  leave_management: '<p>Hello,</p><p>{{body}}</p>',
+  helpdesk: '<p>Hello {{recipient_name}},</p><p>{{body}}</p>'
 };
 
 const listTemplatesSchema = z.object({

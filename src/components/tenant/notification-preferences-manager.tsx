@@ -70,8 +70,6 @@ export function NotificationPreferencesManager({
 
   useEffect(() => {
     if (initialPreferences) {
-      setMandatoryPreferences(initialPreferences.mandatory);
-      setOptionalPreferences(initialPreferences.optional);
       return;
     }
 

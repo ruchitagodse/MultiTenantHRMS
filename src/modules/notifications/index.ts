@@ -6,6 +6,11 @@ export {
   markNotificationRead,
   notificationUtils,
   notifyEvent,
+  notifyHelpdeskTicketClosed,
+  notifyHelpdeskTicketCreated,
+  notifyHelpdeskTicketPriorityChanged,
+  notifyHelpdeskTicketReplied,
+  notifyHelpdeskTicketStatusChanged,
   notifyLeaveCancelled,
   notifyLeaveReviewed,
   notifyLeaveSubmitted

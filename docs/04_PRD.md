@@ -6,7 +6,7 @@
 **Reference Application:** `D:\projects\hrms`
 
 ## 1. Product Summary
-SaaSHRMS is a multi-tenant HR SaaS platform for organizations that need tenant-isolated employee management, attendance, leave, holidays, notifications, policies, and operational reporting.
+SaaSHRMS is a multi-tenant HR SaaS platform for organizations that need tenant-isolated employee management, attendance, leave, holidays, notifications, HR documents, and operational reporting.
 
 The first production-ready milestone covers:
 - platform-admin-led tenant onboarding
@@ -16,7 +16,7 @@ The first production-ready milestone covers:
 - leave requests and approvals
 - holidays
 - notifications and announcements
-- policy metadata and access
+- HR document management and access
 - basic reporting
 
 ## 2. Product Goals
@@ -66,7 +66,7 @@ These capability areas are represented in engineering through one or more techni
 - configure leave types
 - configure holidays
 - invite or create employees
-- manage policies, announcements, leave reviews, and reports
+- manage HR documents, announcements, leave reviews, and reports
 
 ### Employee
 - sign in through tenant context
@@ -76,7 +76,8 @@ These capability areas are represented in engineering through one or more techni
 - start/end breaks
 - submit leave request
 - receive notifications
-- access policies
+- access tenant HR documents
+- access employee-specific personal documents
 - review attendance history
 
 ### Reporting Manager
@@ -136,7 +137,9 @@ These capability areas are represented in engineering through one or more techni
 
 ### FR-005C Document Management
 - System shall support tenant-scoped document metadata and file association for employee and HR operations in v1.
-- Document handling shall support secure storage references, access control, and future expansion for employee documents, policy files, and workflow attachments.
+- System shall support employee document categories configured in Settings and employee-profile document uploads.
+- System shall support tenant-wide HR Documents in work navigation for files HR shares with employees.
+- Document handling shall support secure storage references, access control, and future expansion for workflow attachments.
 
 ### FR-006 Attendance Core
 - System shall support attendance day and session tracking.
@@ -169,9 +172,9 @@ These capability areas are represented in engineering through one or more techni
 - Tenant admins shall access read-oriented subscription and billing history surfaces from the Settings workspace.
 - Upgrade and checkout surfaces may be UI-contract-first in v1 while billing engine decisions remain deferred.
 
-### FR-009 Policies
-- Tenant admins shall manage policy metadata and file links.
-- Employees shall access policies within their tenant.
+### FR-009 HR Documents
+- Tenant admins shall upload, list, update, and remove tenant HR documents.
+- Employees shall list and view HR documents within their tenant when visible to employees.
 
 ### FR-010 Reporting
 - Tenant admins shall access attendance summaries.
@@ -180,6 +183,16 @@ These capability areas are represented in engineering through one or more techni
 
 ### FR-011 Auditability
 - Privileged and sensitive actions shall generate audit events.
+
+### FR-014 Helpdesk Ticketing
+- Employees shall create tenant-scoped helpdesk tickets with category, priority, subject, message, and optional attachments.
+- Ticket workflow shall support `new`, `open`, `in_progress`, `resolved`, and `closed`.
+- Employees shall view only their own tickets.
+- Reporting managers shall view tickets raised by direct reports only.
+- Tenant admins shall view and manage all tenant helpdesk tickets, including status and priority updates.
+- Helpdesk categories shall be tenant-configurable from Settings and support active/inactive state.
+- Ticket timeline shall track create, reply, status change, priority change, attachment upload, and close events.
+- Ticket events shall trigger in-app notifications and email-capable delivery according to template and preference rules.
 
 ## 7. Non-Functional Requirements
 - Tenant data isolation is mandatory.

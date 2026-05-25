@@ -88,7 +88,6 @@ export function MembershipManager({ initialMemberships }: MembershipManagerProps
 
   useEffect(() => {
     if (initialMemberships !== undefined) {
-      setMemberships(initialMemberships);
       return;
     }
 

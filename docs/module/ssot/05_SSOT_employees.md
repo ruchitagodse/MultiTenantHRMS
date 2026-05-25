@@ -33,12 +33,14 @@ Employee module supports:
 - separate employee status and account state presentation
 - consume department, office, and job-title settings as tenant configuration sources
 - provide the employee-side source record used by `/ess` capability checks and dashboard summaries
+- employee document categories configured from Settings
+- employee-profile document upload/list flows for employee-specific files
 
 Future-ready but deferred:
 - bulk CSV import final design
 - resignation workflows
 - payroll implementation
-- employee document implementation
+- employee document expiry/acknowledgement automation
 
 ## 3. Data Ownership
 
@@ -170,7 +172,8 @@ Audit events required for:
 - add employee drawer can create employee and refresh list
 - employee detail route loads correctly
 - settings tab can disable linked login safely
-- payroll and documents tabs render placeholders without route failure
+- payroll tab renders placeholder without route failure
+- employee documents tab loads configured categories and stored employee files
 - resolved work schedule information loads correctly in employee detail
 - direct manager authorization gates employee-level shift changes correctly once schedule assignment is live
 
@@ -193,6 +196,6 @@ Employee HR record code must follow this contract and remain distinct from ident
   - `General`
   - `Job`
   - `Settings`
+  - `Documents`
 - visible placeholder tabs in this pass:
   - `Payroll`
-  - `Documents`

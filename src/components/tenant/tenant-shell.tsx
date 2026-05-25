@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import Link from 'next/link';
 import { UnifiedShell } from '@/components/shared/unified-shell';
 
 type TenantShellProps = {
@@ -28,9 +29,10 @@ const navigationGroups = [
           { label: 'Dashboard', href: '/app', icon: 'home' as const },
           { label: 'Employees', href: '/app/employees', icon: 'users' as const },
           { label: 'User Access', href: '/app/users', icon: 'shield' as const },
-          { label: 'Documents', href: '/app/documents', icon: 'folder' as const },
+          { label: 'HR Documents', href: '/app/documents', icon: 'folder' as const },
           { label: 'Attendance', href: '/app/attendance', icon: 'clock' as const },
           { label: 'Leave', href: '/app/leave', icon: 'calendar' as const },
+          { label: 'Helpdesk', href: '/app/helpdesk', icon: 'bell' as const },
           { label: 'Scrum Governance', href: '/app/scrum', icon: 'layers' as const }
         ]
       }
@@ -58,8 +60,10 @@ const navigationGroups = [
           { label: 'Work Schedule', href: '/app/settings/work-schedules', icon: 'clock' as const },
           { label: 'Holidays', href: '/app/settings/holidays', icon: 'calendar' as const },
           { label: 'Leave', href: '/app/settings/leave', icon: 'calendar' as const },
+          { label: 'Helpdesk', href: '/app/settings/helpdesk', icon: 'bell' as const },
           { label: 'Notifications', href: '/app/settings/notifications', icon: 'bell' as const },
           { label: 'Templates', href: '/app/settings/templates', icon: 'layers' as const },
+          { label: 'Asset Master', href: '/app/settings/assets', icon: 'grid' as const },
           { label: 'Document Categories', href: '/app/settings/document-categories', icon: 'folder' as const },
           { label: 'Subscription', href: '/app/settings/subscription', icon: 'grid' as const },
           { label: 'Password', href: '/app/settings/password', icon: 'shield' as const },
@@ -84,6 +88,24 @@ export function TenantShell({ user, children }: TenantShellProps) {
         tertiary: `${user.tenantStatus} / ${user.onboardingCompleted ? 'ready' : 'setup pending'}`
       }}
       navGroups={navigationGroups}
+      headerActions={
+        <Link
+          href="/app/helpdesk"
+          className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-[color:var(--sidebar-muted)] transition hover:bg-slate-50"
+          aria-label="Open helpdesk"
+        >
+          <svg viewBox="0 0 20 20" className="h-5 w-5" aria-hidden="true">
+            <path
+              d="M4 5.5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6.5a2 2 0 0 1-2 2H8l-3.5 2V5.5Z"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </Link>
+      }
       notificationContext={{
         tenantId: user.tenantId,
         membershipId: user.membershipId,

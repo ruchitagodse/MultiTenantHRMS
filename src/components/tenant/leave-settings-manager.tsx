@@ -330,14 +330,6 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
     }
   }, [initialData]);
 
-  useEffect(() => {
-    if (initialData) {
-      setPolicyForm(initialData.policy);
-      setLeaveTypes(initialData.leaveTypes);
-      setSeedLeaveTypes(initialData.seedLeaveTypes);
-    }
-  }, [initialData]);
-
   const stats = useMemo(() => {
     const activeTypes = leaveTypes.filter((leaveType) => leaveType.status === 'active').length;
     const paidTypes = leaveTypes.filter((leaveType) => leaveType.isPaid).length;

@@ -54,6 +54,11 @@ Live UI surfaces:
 - `/ess/team-attendance`
 - `/ess/approvals`
 
+Cross-module ESS surfaces:
+- `/ess/profile` renders employee-owned read views for documents, payslips, and assets
+- asset listing/history behavior inside `/ess/profile` is owned by `asset-management`
+- ESS asset filters and image preview actions must follow `module/ssot/05_SSOT_asset-management.md`
+
 ## 4. Business Rules
 - all tenant-side users continue to authenticate from the tenant host login page
 - `tenant_admin` defaults to `/app`

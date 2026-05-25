@@ -17,11 +17,13 @@ type JobTitle = {
 type JobTitleFormState = {
   title: string;
   description: string;
+  status: JobTitle['status'];
 };
 
 const DEFAULT_FORM_STATE: JobTitleFormState = {
   title: '',
-  description: ''
+  description: '',
+  status: 'active'
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -66,7 +68,6 @@ export function JobTitleManager({ initialJobTitles }: { initialJobTitles?: JobTi
 
   useEffect(() => {
     if (initialJobTitles) {
-      setJobTitles(initialJobTitles);
       return;
     }
 
@@ -111,7 +112,8 @@ export function JobTitleManager({ initialJobTitles }: { initialJobTitles?: JobTi
     setEditingJobTitleId(jobTitle.id);
     setFormState({
       title: jobTitle.title,
-      description: jobTitle.description ?? ''
+      description: jobTitle.description ?? '',
+      status: jobTitle.status
     });
     setStatusMessage(null);
     setError(null);
@@ -126,7 +128,8 @@ export function JobTitleManager({ initialJobTitles }: { initialJobTitles?: JobTi
       try {
         const payload = {
           title: formState.title,
-          description: formState.description || null
+          description: formState.description || null,
+          status: formState.status
         };
 
         if (editingJobTitleId) {
@@ -151,23 +154,33 @@ export function JobTitleManager({ initialJobTitles }: { initialJobTitles?: JobTi
     });
   };
 
-  const archiveItem = (jobTitle: JobTitle) => {
+  const setJobTitleStatus = (jobTitle: JobTitle, nextStatus: JobTitle['status']) => {
     setStatusMessage(null);
     setError(null);
 
     startTransition(async () => {
       try {
         await requestJson<{ jobTitle: JobTitle }>(`/api/tenant/job-titles/${jobTitle.id}`, {
-          method: 'DELETE'
+          method: 'PATCH',
+          body: JSON.stringify({
+            status: nextStatus
+          })
         });
-        setStatusMessage(`Job title "${jobTitle.title}" archived.`);
+        setStatusMessage(
+          `Job title "${jobTitle.title}" ${nextStatus === 'active' ? 'activated' : 'archived'}.`
+        );
         if (editingJobTitleId === jobTitle.id) {
-          resetForm();
+          setFormState((current) => ({
+            ...current,
+            status: nextStatus
+          }));
         }
         loadJobTitles();
-      } catch (archiveError) {
+      } catch (statusUpdateError) {
         setError(
-          archiveError instanceof Error ? archiveError.message : 'Unable to archive job title'
+          statusUpdateError instanceof Error
+            ? statusUpdateError.message
+            : 'Unable to update job title status'
         );
       }
     });
@@ -271,12 +284,20 @@ export function JobTitleManager({ initialJobTitles }: { initialJobTitles?: JobTi
                   {jobTitle.status === 'active' ? (
                     <button
                       type="button"
-                      onClick={() => archiveItem(jobTitle)}
+                      onClick={() => setJobTitleStatus(jobTitle, 'archived')}
                       className="btn-accent !rounded-full !px-4 !py-2"
                     >
                       Archive
                     </button>
-                  ) : null}
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setJobTitleStatus(jobTitle, 'active')}
+                      className="btn-secondary !rounded-full !px-4 !py-2"
+                    >
+                      Activate
+                    </button>
+                  )}
                 </div>
               </div>
             ))
@@ -329,6 +350,22 @@ export function JobTitleManager({ initialJobTitles }: { initialJobTitles?: JobTi
                   className="control-textarea"
                   placeholder="Optional description for internal reference"
                 />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Status
+                <select
+                  value={formState.status}
+                  onChange={(event) =>
+                    setFormState((current) => ({
+                      ...current,
+                      status: event.target.value as JobTitle['status']
+                    }))
+                  }
+                  className="control-input"
+                >
+                  <option value="active">Active</option>
+                  <option value="archived">Archived</option>
+                </select>
               </label>
 
               <div className="flex flex-wrap gap-3">

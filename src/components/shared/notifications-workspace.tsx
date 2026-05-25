@@ -58,7 +58,6 @@ export function NotificationsWorkspace({ initialData }: NotificationsWorkspacePr
   const [status, setStatus] = useState<FilterStatus>('all');
   const [page, setPage] = useState(1);
   const [response, setResponse] = useState<NotificationsResponse | null>(initialData ?? null);
-  const [skipInitialLoad, setSkipInitialLoad] = useState(Boolean(initialData));
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -77,13 +76,12 @@ export function NotificationsWorkspace({ initialData }: NotificationsWorkspacePr
   }, [page, startTransition, status]);
 
   useEffect(() => {
-    if (skipInitialLoad && status === 'all' && page === 1) {
-      setSkipInitialLoad(false);
+    if (initialData && status === 'all' && page === 1) {
       return;
     }
 
     loadNotifications(status, page);
-  }, [loadNotifications, page, skipInitialLoad, status]);
+  }, [initialData, loadNotifications, page, status]);
 
   const markRead = (notificationId: string) => {
     startTransition(async () => {

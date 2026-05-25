@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import type { CSSProperties } from 'react';
 import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
@@ -386,9 +387,12 @@ export function HomePortal({
             <div className="space-y-8">
               <div className="space-y-3">
                 {!isPlatformHost && tenantLogoUrl ? (
-                  <img
+                  <Image
                     src={tenantLogoUrl}
                     alt="Tenant logo"
+                    width={96}
+                    height={96}
+                    unoptimized
                     className="border border-[color:var(--border)] p-1 rounded-2xl w-24"
                   />
                 ) : (

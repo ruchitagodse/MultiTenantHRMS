@@ -128,6 +128,7 @@ enum EmailTemplateCategory {
   tenant_onboarding
   employee
   leave_management
+  helpdesk
 }
 
 enum EmailTemplateVariant {
@@ -135,6 +136,11 @@ enum EmailTemplateVariant {
   hr
   employee
   cancelled
+  ticket_created
+  ticket_reply_added
+  ticket_status_changed
+  ticket_priority_changed
+  ticket_closed
 }
 
 enum LeaveApprovalStageStatus {
@@ -165,6 +171,59 @@ enum LeaveTypeStatus {
 enum EmployeeDocumentCategoryStatus {
   active
   archived
+}
+
+enum AssetStatus {
+  available
+  allocated
+  under_maintenance
+  retired
+  archived
+}
+
+enum EmployeeAssetAllocationStatus {
+  active
+  returned
+  replaced
+  cancelled
+}
+
+enum EmployeeAssetEventType {
+  created
+  updated
+  archived
+  allocated
+  replaced
+  returned
+  status_changed
+  image_added
+  image_removed
+  image_reordered
+}
+
+enum HelpdeskPriority {
+  low
+  medium
+  high
+  critical
+}
+
+enum HelpdeskStatus {
+  new
+  open
+  in_progress
+  resolved
+  closed
+}
+
+enum HelpdeskTicketActivityEventType {
+  created
+  reply_added
+  status_changed
+  priority_changed
+  attachment_uploaded
+  closed
+  reopened
 }
 
 enum ScrumProjectCreatorPolicy {
@@ -266,41 +325,51 @@ model Tenant {
   createdAt DateTime     @default(now()) @map("created_at")
   updatedAt DateTime     @updatedAt @map("updated_at")
 
-  memberships Membership[]
-  employees   Employee[]
-  settings    TenantSettings?
-  onboardingInvite TenantOnboardingInvite?
-  departments Department[]
-  offices     Office[]
-  jobTitles   JobTitle[]
-  workSchedules WorkSchedule[]
-  workScheduleAssignments WorkScheduleAssignment[]
-  holidays    Holiday[]
-  attendanceDays AttendanceDay[]
-  leaveRequests LeaveRequest[]
-  leavePolicySettings LeavePolicySettings?
-  leaveTypes LeaveType[]
-  emailTemplates EmailTemplate[]
-  employeeStatutoryDetails EmployeeStatutoryDetails[]
-  employeeBankDetails EmployeeBankDetails[]
-  employeeExitDetails EmployeeExitDetails[]
+  memberships                Membership[]
+  employees                  Employee[]
+  settings                   TenantSettings?
+  onboardingInvite           TenantOnboardingInvite?
+  departments                Department[]
+  offices                    Office[]
+  jobTitles                  JobTitle[]
+  workSchedules              WorkSchedule[]
+  workScheduleAssignments    WorkScheduleAssignment[]
+  holidays                   Holiday[]
+  attendanceDays             AttendanceDay[]
+  leaveRequests              LeaveRequest[]
+  leavePolicySettings        LeavePolicySettings?
+  leaveTypes                 LeaveType[]
+  emailTemplates             EmailTemplate[]
+  employeeStatutoryDetails   EmployeeStatutoryDetails[]
+  employeeBankDetails        EmployeeBankDetails[]
+  employeeExitDetails        EmployeeExitDetails[]
   employeeDocumentCategories EmployeeDocumentCategory[]
-  employeeDocuments EmployeeDocument[]
-  employeePayslips EmployeePayslip[]
-  tenantDocuments TenantDocument[]
-  notifications Notification[]
-  notificationRecipients NotificationRecipient[]
-  notificationPreferences NotificationPreference[]
-  scrumSettings ScrumSettings?
-  scrumProjects ScrumProject[]
-  scrumProjectMembers ScrumProjectMember[]
-  scrumEpics ScrumEpic[]
-  scrumSprints ScrumSprint[]
-  scrumStories ScrumStory[]
-  scrumTasks ScrumTask[]
-  scrumTaskLinks ScrumTaskLink[]
-  scrumTimeLogs ScrumTimeLog[]
-  scrumActivityEvents ScrumActivityEvent[]
+  employeeDocuments          EmployeeDocument[]
+  employeePayslips           EmployeePayslip[]
+  tenantDocuments            TenantDocument[]
+  assets                     Asset[]
+  assetImages                AssetImage[]
+  employeeAssetAllocations   EmployeeAssetAllocation[]
+  employeeAssetEvents        EmployeeAssetEvent[]
+  notifications              Notification[]
+  notificationRecipients     NotificationRecipient[]
+  notificationPreferences    NotificationPreference[]
+  helpdeskSettings           HelpdeskSettings?
+  helpdeskCategories         HelpdeskCategory[]
+  helpdeskTickets            HelpdeskTicket[]
+  helpdeskTicketReplies      HelpdeskTicketReply[]
+  helpdeskTicketAttachments  HelpdeskTicketAttachment[]
+  helpdeskTicketActivities   HelpdeskTicketActivity[]
+  scrumSettings              ScrumSettings?
+  scrumProjects              ScrumProject[]
+  scrumProjectMembers        ScrumProjectMember[]
+  scrumEpics                 ScrumEpic[]
+  scrumSprints               ScrumSprint[]
+  scrumStories               ScrumStory[]
+  scrumTasks                 ScrumTask[]
+  scrumTaskLinks             ScrumTaskLink[]
+  scrumTimeLogs              ScrumTimeLog[]
+  scrumActivityEvents        ScrumActivityEvent[]
 
   @@map("tenants")
 }
@@ -331,36 +400,36 @@ model TenantSettings {
 }
 
 model User {
-  id            String         @id @default(cuid())
-  firebaseUid   String         @unique @map("firebase_uid")
-  email         String         @unique
-  displayName   String         @map("display_name")
-  createdAt     DateTime       @default(now()) @map("created_at")
-  updatedAt     DateTime       @updatedAt @map("updated_at")
+  id          String   @id @default(cuid())
+  firebaseUid String   @unique @map("firebase_uid")
+  email       String   @unique
+  displayName String   @map("display_name")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
 
-  memberships   Membership[]
-  platformAdmin PlatformAdmin?
-  claimedOnboardingInvites TenantOnboardingInvite[] @relation("OnboardingInviteClaimedBy")
+  memberships                     Membership[]
+  platformAdmin                   PlatformAdmin?
+  claimedOnboardingInvites        TenantOnboardingInvite[] @relation("OnboardingInviteClaimedBy")
   assignedWorkScheduleAssignments WorkScheduleAssignment[] @relation("WorkScheduleAssignmentAssignedByUser")
 
   @@map("users")
 }
 
 model TenantOnboardingInvite {
-  id                 String                        @id @default(cuid())
-  tenantId           String                        @unique @map("tenant_id")
-  initialAdminName   String?                       @map("initial_admin_name")
-  initialAdminEmail  String                        @map("initial_admin_email")
-  deliveryStatus     OnboardingInviteDeliveryStatus @default(pending) @map("delivery_status")
-  emailSentAt        DateTime?                     @map("email_sent_at")
-  lastDeliveryError  String?                       @map("last_delivery_error")
-  claimedAt          DateTime?                     @map("claimed_at")
-  claimedByUserId    String?                       @map("claimed_by_user_id")
-  createdAt          DateTime                      @default(now()) @map("created_at")
-  updatedAt          DateTime                      @updatedAt @map("updated_at")
+  id                String                         @id @default(cuid())
+  tenantId          String                         @unique @map("tenant_id")
+  initialAdminName  String?                        @map("initial_admin_name")
+  initialAdminEmail String                         @map("initial_admin_email")
+  deliveryStatus    OnboardingInviteDeliveryStatus @default(pending) @map("delivery_status")
+  emailSentAt       DateTime?                      @map("email_sent_at")
+  lastDeliveryError String?                        @map("last_delivery_error")
+  claimedAt         DateTime?                      @map("claimed_at")
+  claimedByUserId   String?                        @map("claimed_by_user_id")
+  createdAt         DateTime                       @default(now()) @map("created_at")
+  updatedAt         DateTime                       @updatedAt @map("updated_at")
 
-  tenant             Tenant                        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  claimedByUser      User?                         @relation("OnboardingInviteClaimedBy", fields: [claimedByUserId], references: [id], onDelete: SetNull)
+  tenant        Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  claimedByUser User?  @relation("OnboardingInviteClaimedBy", fields: [claimedByUserId], references: [id], onDelete: SetNull)
 
   @@index([claimedByUserId])
   @@index([initialAdminEmail])
@@ -376,22 +445,30 @@ model Membership {
   createdAt DateTime         @default(now()) @map("created_at")
   updatedAt DateTime         @updatedAt @map("updated_at")
 
-  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  employee  Employee?
-  reviewedLeaveRequests LeaveRequest[] @relation("LeaveRequestReviewedByMembership")
-  managerReviewedLeaveRequests LeaveRequest[] @relation("LeaveRequestManagerReviewedByMembership")
-  hrReviewedLeaveRequests LeaveRequest[] @relation("LeaveRequestHrReviewedByMembership")
-  cancelledLeaveRequests LeaveRequest[] @relation("LeaveRequestCancelledByMembership")
-  updatedEmailTemplates EmailTemplate[]
-  notificationRecipients NotificationRecipient[]
-  createdTenantDocuments TenantDocument[] @relation("TenantDocumentCreatedByMembership")
-  createdScrumProjects ScrumProject[] @relation("ScrumProjectCreatedByMembership")
-  scrumProjectMembers ScrumProjectMember[]
-  createdScrumStories ScrumStory[] @relation("ScrumStoryCreatedByMembership")
-  createdScrumTasks ScrumTask[] @relation("ScrumTaskCreatedByMembership")
-  scrumTimeLogs ScrumTimeLog[]
-  scrumActivityEvents ScrumActivityEvent[]
+  tenant                       Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user                         User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  employee                     Employee?
+  reviewedLeaveRequests        LeaveRequest[]             @relation("LeaveRequestReviewedByMembership")
+  managerReviewedLeaveRequests LeaveRequest[]             @relation("LeaveRequestManagerReviewedByMembership")
+  hrReviewedLeaveRequests      LeaveRequest[]             @relation("LeaveRequestHrReviewedByMembership")
+  cancelledLeaveRequests       LeaveRequest[]             @relation("LeaveRequestCancelledByMembership")
+  updatedEmailTemplates        EmailTemplate[]
+  notificationRecipients       NotificationRecipient[]
+  createdHelpdeskTickets       HelpdeskTicket[]           @relation("HelpdeskTicketCreatedByMembership")
+  lineManagedHelpdeskTickets   HelpdeskTicket[]           @relation("HelpdeskTicketLineManagerMembership")
+  closedHelpdeskTickets        HelpdeskTicket[]           @relation("HelpdeskTicketClosedByMembership")
+  helpdeskTicketReplies        HelpdeskTicketReply[]      @relation("HelpdeskTicketReplyAuthorMembership")
+  helpdeskTicketAttachments    HelpdeskTicketAttachment[] @relation("HelpdeskTicketAttachmentUploadedByMembership")
+  helpdeskTicketActivities     HelpdeskTicketActivity[]   @relation("HelpdeskTicketActivityActorMembership")
+  createdTenantDocuments       TenantDocument[]           @relation("TenantDocumentCreatedByMembership")
+  assetAllocations             EmployeeAssetAllocation[]  @relation("EmployeeAssetAllocationAllocatedByMembership")
+  assetEvents                  EmployeeAssetEvent[]       @relation("EmployeeAssetEventActorMembership")
+  createdScrumProjects         ScrumProject[]             @relation("ScrumProjectCreatedByMembership")
+  scrumProjectMembers          ScrumProjectMember[]
+  createdScrumStories          ScrumStory[]               @relation("ScrumStoryCreatedByMembership")
+  createdScrumTasks            ScrumTask[]                @relation("ScrumTaskCreatedByMembership")
+  scrumTimeLogs                ScrumTimeLog[]
+  scrumActivityEvents          ScrumActivityEvent[]
 
   @@unique([tenantId, userId])
   @@index([tenantId])
@@ -412,62 +489,67 @@ model PlatformAdmin {
 }
 
 model Employee {
-  id               String      @id @default(cuid())
-  tenantId         String      @map("tenant_id")
-  membershipId     String?     @unique @map("membership_id")
-  departmentId     String?     @map("department_id")
-  accessRole       MembershipRole? @map("access_role")
-  allowPasswordLogin Boolean   @default(false) @map("allow_password_login")
-  allowGoogleLogin Boolean     @default(false) @map("allow_google_login")
-  allowMicrosoftLogin Boolean  @default(false) @map("allow_microsoft_login")
-  firstName        String?     @map("first_name")
-  lastName         String?     @map("last_name")
-  employeeCode     String?     @map("employee_code")
-  displayName      String      @map("display_name")
-  email            String
-  dateOfBirth      DateTime?   @map("date_of_birth")
-  gender           EmployeeGender? @map("gender")
-  joiningCompanyName String?   @map("joining_company_name")
-  designation      String?     @map("designation")
-  employeeStatus   EmployeeProfileStatus @default(active) @map("employee_status")
-  employmentStatus EmploymentStatus @default(active) @map("employment_status")
-  joinDate         DateTime?   @map("join_date")
-  workMode         EmployeeWorkMode? @map("work_mode")
-  standardWorkingDays Int?     @map("standard_working_days")
-  plannedConfirmationDate DateTime? @map("planned_confirmation_date")
-  actualConfirmationDate DateTime? @map("actual_confirmation_date")
-  oneYearCompletionDate DateTime? @map("one_year_completion_date")
-  oneYearSalaryRevisionDate DateTime? @map("one_year_salary_revision_date")
-  office           String?     @map("office")
-  lineManagerName  String?     @map("line_manager_name")
-  managerEmployeeId String?    @map("manager_employee_id")
-  phone            String?     @map("phone")
-  timezone         String?     @map("timezone")
-  address          String?     @map("address")
-  createdAt        DateTime    @default(now()) @map("created_at")
-  updatedAt        DateTime    @updatedAt @map("updated_at")
+  id                        String                @id @default(cuid())
+  tenantId                  String                @map("tenant_id")
+  membershipId              String?               @unique @map("membership_id")
+  departmentId              String?               @map("department_id")
+  accessRole                MembershipRole?       @map("access_role")
+  allowPasswordLogin        Boolean               @default(false) @map("allow_password_login")
+  allowGoogleLogin          Boolean               @default(false) @map("allow_google_login")
+  allowMicrosoftLogin       Boolean               @default(false) @map("allow_microsoft_login")
+  firstName                 String?               @map("first_name")
+  lastName                  String?               @map("last_name")
+  employeeCode              String?               @map("employee_code")
+  displayName               String                @map("display_name")
+  email                     String
+  dateOfBirth               DateTime?             @map("date_of_birth")
+  gender                    EmployeeGender?       @map("gender")
+  joiningCompanyName        String?               @map("joining_company_name")
+  designation               String?               @map("designation")
+  employeeStatus            EmployeeProfileStatus @default(active) @map("employee_status")
+  employmentStatus          EmploymentStatus      @default(active) @map("employment_status")
+  joinDate                  DateTime?             @map("join_date")
+  workMode                  EmployeeWorkMode?     @map("work_mode")
+  standardWorkingDays       Int?                  @map("standard_working_days")
+  plannedConfirmationDate   DateTime?             @map("planned_confirmation_date")
+  actualConfirmationDate    DateTime?             @map("actual_confirmation_date")
+  oneYearCompletionDate     DateTime?             @map("one_year_completion_date")
+  oneYearSalaryRevisionDate DateTime?             @map("one_year_salary_revision_date")
+  office                    String?               @map("office")
+  lineManagerName           String?               @map("line_manager_name")
+  managerEmployeeId         String?               @map("manager_employee_id")
+  phone                     String?               @map("phone")
+  timezone                  String?               @map("timezone")
+  address                   String?               @map("address")
+  createdAt                 DateTime              @default(now()) @map("created_at")
+  updatedAt                 DateTime              @updatedAt @map("updated_at")
 
-  tenant           Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  membership       Membership? @relation(fields: [membershipId], references: [id], onDelete: SetNull)
-  department       Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  manager          Employee?   @relation("EmployeeManager", fields: [managerEmployeeId], references: [id], onDelete: SetNull)
-  directReports    Employee[]  @relation("EmployeeManager")
-  attendanceDays   AttendanceDay[]
-  leaveRequests    LeaveRequest[]
-  statutoryDetails EmployeeStatutoryDetails?
-  bankDetails      EmployeeBankDetails?
-  exitDetails      EmployeeExitDetails?
-  documents        EmployeeDocument[]
-  payslips         EmployeePayslip[]
-  notificationRecipients NotificationRecipient[]
-  scrumProjectMembers ScrumProjectMember[]
-  scrumTimeLogs ScrumTimeLog[]
+  tenant                   Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  membership               Membership?               @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+  department               Department?               @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  manager                  Employee?                 @relation("EmployeeManager", fields: [managerEmployeeId], references: [id], onDelete: SetNull)
+  directReports            Employee[]                @relation("EmployeeManager")
+  attendanceDays           AttendanceDay[]
+  leaveRequests            LeaveRequest[]
+  statutoryDetails         EmployeeStatutoryDetails?
+  bankDetails              EmployeeBankDetails?
+  exitDetails              EmployeeExitDetails?
+  documents                EmployeeDocument[]
+  payslips                 EmployeePayslip[]
+  assetAllocations         EmployeeAssetAllocation[]
+  assetEvents              EmployeeAssetEvent[]
+  notificationRecipients   NotificationRecipient[]
+  createdHelpdeskTickets   HelpdeskTicket[]          @relation("HelpdeskTicketCreatedByEmployee")
+  helpdeskTicketReplies    HelpdeskTicketReply[]     @relation("HelpdeskTicketReplyAuthorEmployee")
+  helpdeskTicketActivities HelpdeskTicketActivity[]  @relation("HelpdeskTicketActivityActorEmployee")
+  scrumProjectMembers      ScrumProjectMember[]
+  scrumTimeLogs            ScrumTimeLog[]
 
+  @@unique([tenantId, email])
+  @@unique([tenantId, employeeCode])
   @@index([tenantId])
   @@index([departmentId])
   @@index([managerEmployeeId])
-  @@unique([tenantId, email])
-  @@unique([tenantId, employeeCode])
   @@map("employees")
 }
 
@@ -528,6 +610,145 @@ model NotificationPreference {
   @@map("notification_preferences")
 }
 
+model HelpdeskSettings {
+  id                       String   @id @default(cuid())
+  tenantId                 String   @unique @map("tenant_id")
+  ticketPrefix             String   @default("HDT") @map("ticket_prefix")
+  nextTicketSequence       Int      @default(1) @map("next_ticket_sequence")
+  notifyLineManagerDefault Boolean  @default(true) @map("notify_line_manager_default")
+  createdAt                DateTime @default(now()) @map("created_at")
+  updatedAt                DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("helpdesk_settings")
+}
+
+model HelpdeskCategory {
+  id          String   @id @default(cuid())
+  tenantId    String   @map("tenant_id")
+  name        String
+  code        String
+  description String?  @map("description")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  tenant  Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tickets HelpdeskTicket[]
+
+  @@unique([tenantId, name])
+  @@unique([tenantId, code])
+  @@index([tenantId, isActive, name])
+  @@map("helpdesk_categories")
+}
+
+model HelpdeskTicket {
+  id                      String           @id @default(cuid())
+  tenantId                String           @map("tenant_id")
+  ticketNumber            String           @map("ticket_number")
+  categoryId              String           @map("category_id")
+  createdByMembershipId   String           @map("created_by_membership_id")
+  createdByEmployeeId     String?          @map("created_by_employee_id")
+  lineManagerMembershipId String?          @map("line_manager_membership_id")
+  subject                 String
+  message                 String
+  status                  HelpdeskStatus   @default(new)
+  priority                HelpdeskPriority @default(medium)
+  closedAt                DateTime?        @map("closed_at")
+  closedByMembershipId    String?          @map("closed_by_membership_id")
+  createdAt               DateTime         @default(now()) @map("created_at")
+  updatedAt               DateTime         @updatedAt @map("updated_at")
+
+  tenant                Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  category              HelpdeskCategory           @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  createdByMembership   Membership                 @relation("HelpdeskTicketCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
+  createdByEmployee     Employee?                  @relation("HelpdeskTicketCreatedByEmployee", fields: [createdByEmployeeId], references: [id], onDelete: SetNull)
+  lineManagerMembership Membership?                @relation("HelpdeskTicketLineManagerMembership", fields: [lineManagerMembershipId], references: [id], onDelete: SetNull)
+  closedByMembership    Membership?                @relation("HelpdeskTicketClosedByMembership", fields: [closedByMembershipId], references: [id], onDelete: SetNull)
+  replies               HelpdeskTicketReply[]
+  attachments           HelpdeskTicketAttachment[]
+  activities            HelpdeskTicketActivity[]
+
+  @@unique([tenantId, ticketNumber])
+  @@index([tenantId, status, updatedAt])
+  @@index([tenantId, priority, updatedAt])
+  @@index([tenantId, categoryId, updatedAt])
+  @@index([tenantId, createdByMembershipId, updatedAt])
+  @@index([lineManagerMembershipId])
+  @@index([closedByMembershipId])
+  @@map("helpdesk_tickets")
+}
+
+model HelpdeskTicketReply {
+  id                 String   @id @default(cuid())
+  tenantId           String   @map("tenant_id")
+  ticketId           String   @map("ticket_id")
+  authorMembershipId String   @map("author_membership_id")
+  authorEmployeeId   String?  @map("author_employee_id")
+  message            String
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  tenant           Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  ticket           HelpdeskTicket             @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorMembership Membership                 @relation("HelpdeskTicketReplyAuthorMembership", fields: [authorMembershipId], references: [id], onDelete: Restrict)
+  authorEmployee   Employee?                  @relation("HelpdeskTicketReplyAuthorEmployee", fields: [authorEmployeeId], references: [id], onDelete: SetNull)
+  attachments      HelpdeskTicketAttachment[]
+
+  @@index([tenantId, ticketId, createdAt])
+  @@index([authorMembershipId])
+  @@index([authorEmployeeId])
+  @@map("helpdesk_ticket_replies")
+}
+
+model HelpdeskTicketAttachment {
+  id                     String   @id @default(cuid())
+  tenantId               String   @map("tenant_id")
+  ticketId               String   @map("ticket_id")
+  replyId                String?  @map("reply_id")
+  uploadedByMembershipId String   @map("uploaded_by_membership_id")
+  fileName               String   @map("file_name")
+  fileUrl                String   @map("file_url")
+  storagePath            String   @map("storage_path")
+  mimeType               String?  @map("mime_type")
+  fileSizeBytes          Int      @map("file_size_bytes")
+  createdAt              DateTime @default(now()) @map("created_at")
+
+  tenant               Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  ticket               HelpdeskTicket       @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  reply                HelpdeskTicketReply? @relation(fields: [replyId], references: [id], onDelete: SetNull)
+  uploadedByMembership Membership           @relation("HelpdeskTicketAttachmentUploadedByMembership", fields: [uploadedByMembershipId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, ticketId, createdAt])
+  @@index([replyId])
+  @@index([uploadedByMembershipId])
+  @@map("helpdesk_ticket_attachments")
+}
+
+model HelpdeskTicketActivity {
+  id                String                          @id @default(cuid())
+  tenantId          String                          @map("tenant_id")
+  ticketId          String                          @map("ticket_id")
+  actorMembershipId String                          @map("actor_membership_id")
+  actorEmployeeId   String?                         @map("actor_employee_id")
+  eventType         HelpdeskTicketActivityEventType @map("event_type")
+  eventLabel        String                          @map("event_label")
+  eventPayloadJson  Json?                           @map("event_payload_json")
+  createdAt         DateTime                        @default(now()) @map("created_at")
+
+  tenant          Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  ticket          HelpdeskTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  actorMembership Membership     @relation("HelpdeskTicketActivityActorMembership", fields: [actorMembershipId], references: [id], onDelete: Restrict)
+  actorEmployee   Employee?      @relation("HelpdeskTicketActivityActorEmployee", fields: [actorEmployeeId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, ticketId, createdAt])
+  @@index([actorMembershipId])
+  @@index([actorEmployeeId])
+  @@map("helpdesk_ticket_activities")
+}
+
 model ScrumSettings {
   id                   String                    @id @default(cuid())
   tenantId             String                    @unique @map("tenant_id")
@@ -542,21 +763,21 @@ model ScrumSettings {
 }
 
 model ScrumProject {
-  id                    String                @id @default(cuid())
-  tenantId              String                @map("tenant_id")
-  projectKey            String                @map("project_key")
+  id                    String               @id @default(cuid())
+  tenantId              String               @map("tenant_id")
+  projectKey            String               @map("project_key")
   name                  String
   description           String?
-  status                ScrumProjectStatus    @default(active)
-  sprintDurationWeeks   Int                   @default(2) @map("sprint_duration_weeks")
-  storyPointScale       ScrumStoryPointScale  @default(fibonacci) @map("story_point_scale")
-  definitionOfDone      Json                  @default("[]") @map("definition_of_done")
-  workingDays           Json                  @default("[]") @map("working_days")
-  defaultHoursPerDay    Float                 @default(8) @map("default_hours_per_day")
-  createdByMembershipId String                @map("created_by_membership_id")
-  createdAt             DateTime              @default(now()) @map("created_at")
-  updatedAt             DateTime              @updatedAt @map("updated_at")
-  archivedAt            DateTime?             @map("archived_at")
+  status                ScrumProjectStatus   @default(active)
+  sprintDurationWeeks   Int                  @default(2) @map("sprint_duration_weeks")
+  storyPointScale       ScrumStoryPointScale @default(fibonacci) @map("story_point_scale")
+  definitionOfDone      Json                 @default("[]") @map("definition_of_done")
+  workingDays           Json                 @default("[]") @map("working_days")
+  defaultHoursPerDay    Float                @default(8) @map("default_hours_per_day")
+  createdByMembershipId String               @map("created_by_membership_id")
+  createdAt             DateTime             @default(now()) @map("created_at")
+  updatedAt             DateTime             @updatedAt @map("updated_at")
+  archivedAt            DateTime?            @map("archived_at")
 
   tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   createdByMembership Membership           @relation("ScrumProjectCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
@@ -588,12 +809,12 @@ model ScrumProjectMember {
   joinedAt          DateTime                 @default(now()) @map("joined_at")
   removedAt         DateTime?                @map("removed_at")
 
-  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  project     ScrumProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  membership  Membership   @relation(fields: [membershipId], references: [id], onDelete: Cascade)
-  employee    Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  assignedStories ScrumStory[] @relation("ScrumStoryAssignedProjectMember")
-  assignedTasks   ScrumTask[]  @relation("ScrumTaskAssignedProjectMember")
+  tenant          Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project         ScrumProject   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  membership      Membership     @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  employee        Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  assignedStories ScrumStory[]   @relation("ScrumStoryAssignedProjectMember")
+  assignedTasks   ScrumTask[]    @relation("ScrumTaskAssignedProjectMember")
   timeLogs        ScrumTimeLog[]
 
   @@unique([tenantId, projectId, membershipId])
@@ -625,22 +846,22 @@ model ScrumEpic {
 }
 
 model ScrumSprint {
-  id              String             @id @default(cuid())
-  tenantId        String             @map("tenant_id")
-  projectId       String             @map("project_id")
-  sprintNumber    Int                @map("sprint_number")
+  id              String            @id @default(cuid())
+  tenantId        String            @map("tenant_id")
+  projectId       String            @map("project_id")
+  sprintNumber    Int               @map("sprint_number")
   name            String
   goal            String
-  startDate       DateTime           @map("start_date")
-  endDate         DateTime           @map("end_date")
-  status          ScrumSprintStatus  @default(planned)
-  capacityHours   Float              @default(0) @map("capacity_hours")
-  committedPoints Int                @default(0) @map("committed_points")
-  completedPoints Int                @default(0) @map("completed_points")
-  startedAt       DateTime?          @map("started_at")
-  completedAt     DateTime?          @map("completed_at")
-  createdAt       DateTime           @default(now()) @map("created_at")
-  updatedAt       DateTime           @updatedAt @map("updated_at")
+  startDate       DateTime          @map("start_date")
+  endDate         DateTime          @map("end_date")
+  status          ScrumSprintStatus @default(planned)
+  capacityHours   Float             @default(0) @map("capacity_hours")
+  committedPoints Int               @default(0) @map("committed_points")
+  completedPoints Int               @default(0) @map("completed_points")
+  startedAt       DateTime?         @map("started_at")
+  completedAt     DateTime?         @map("completed_at")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
 
   tenant  Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   project ScrumProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -653,25 +874,25 @@ model ScrumSprint {
 }
 
 model ScrumStory {
-  id                       String           @id @default(cuid())
-  tenantId                 String           @map("tenant_id")
-  projectId                String           @map("project_id")
-  epicId                   String?          @map("epic_id")
-  sprintId                 String?          @map("sprint_id")
-  storyKey                 String           @map("story_key")
-  title                    String
-  description              String?
-  storyType                ScrumStoryType   @default(user_story) @map("story_type")
-  priority                 ScrumPriority    @default(medium)
-  storyPoints              Int?             @map("story_points")
-  status                   ScrumStoryStatus @default(backlog)
-  acceptanceCriteria       Json             @default("[]") @map("acceptance_criteria")
-  labels                   Json             @default("[]")
-  sortOrder                Int              @default(0) @map("sort_order")
-  assignedProjectMemberId  String?          @map("assigned_project_member_id")
-  createdByMembershipId    String           @map("created_by_membership_id")
-  createdAt                DateTime         @default(now()) @map("created_at")
-  updatedAt                DateTime         @updatedAt @map("updated_at")
+  id                      String           @id @default(cuid())
+  tenantId                String           @map("tenant_id")
+  projectId               String           @map("project_id")
+  epicId                  String?          @map("epic_id")
+  sprintId                String?          @map("sprint_id")
+  storyKey                String           @map("story_key")
+  title                   String
+  description             String?
+  storyType               ScrumStoryType   @default(user_story) @map("story_type")
+  priority                ScrumPriority    @default(medium)
+  storyPoints             Int?             @map("story_points")
+  status                  ScrumStoryStatus @default(backlog)
+  acceptanceCriteria      Json             @default("[]") @map("acceptance_criteria")
+  labels                  Json             @default("[]")
+  sortOrder               Int              @default(0) @map("sort_order")
+  assignedProjectMemberId String?          @map("assigned_project_member_id")
+  createdByMembershipId   String           @map("created_by_membership_id")
+  createdAt               DateTime         @default(now()) @map("created_at")
+  updatedAt               DateTime         @updatedAt @map("updated_at")
 
   tenant                Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   project               ScrumProject        @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -690,27 +911,27 @@ model ScrumStory {
 }
 
 model ScrumTask {
-  id                       String          @id @default(cuid())
-  tenantId                 String          @map("tenant_id")
-  projectId                String          @map("project_id")
-  storyId                  String          @map("story_id")
-  parentTaskId             String?         @map("parent_task_id")
-  taskKey                  String          @map("task_key")
-  title                    String
-  description              String?
-  taskType                 ScrumTaskType   @default(development) @map("task_type")
-  status                   ScrumTaskStatus @default(to_do)
-  assigneeProjectMemberId  String?         @map("assignee_project_member_id")
-  originalEstimateHours    Float           @default(0) @map("original_estimate_hours")
-  remainingEstimateHours   Float           @default(0) @map("remaining_estimate_hours")
-  timeLoggedHours          Float           @default(0) @map("time_logged_hours")
-  priority                 ScrumPriority   @default(medium)
-  dueDate                  DateTime?       @map("due_date")
-  isBlocked                Boolean         @default(false) @map("is_blocked")
-  blockerDescription       String?         @map("blocker_description")
-  createdByMembershipId    String          @map("created_by_membership_id")
-  createdAt                DateTime        @default(now()) @map("created_at")
-  updatedAt                DateTime        @updatedAt @map("updated_at")
+  id                      String          @id @default(cuid())
+  tenantId                String          @map("tenant_id")
+  projectId               String          @map("project_id")
+  storyId                 String          @map("story_id")
+  parentTaskId            String?         @map("parent_task_id")
+  taskKey                 String          @map("task_key")
+  title                   String
+  description             String?
+  taskType                ScrumTaskType   @default(development) @map("task_type")
+  status                  ScrumTaskStatus @default(to_do)
+  assigneeProjectMemberId String?         @map("assignee_project_member_id")
+  originalEstimateHours   Float           @default(0) @map("original_estimate_hours")
+  remainingEstimateHours  Float           @default(0) @map("remaining_estimate_hours")
+  timeLoggedHours         Float           @default(0) @map("time_logged_hours")
+  priority                ScrumPriority   @default(medium)
+  dueDate                 DateTime?       @map("due_date")
+  isBlocked               Boolean         @default(false) @map("is_blocked")
+  blockerDescription      String?         @map("blocker_description")
+  createdByMembershipId   String          @map("created_by_membership_id")
+  createdAt               DateTime        @default(now()) @map("created_at")
+  updatedAt               DateTime        @updatedAt @map("updated_at")
 
   tenant                Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   project               ScrumProject        @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -836,16 +1057,16 @@ model EmployeeBankDetails {
 }
 
 model EmployeeExitDetails {
-  id                            String   @id @default(cuid())
-  tenantId                      String   @map("tenant_id")
-  employeeId                    String   @unique @map("employee_id")
-  resignationDate               DateTime? @map("resignation_date")
-  lastWorkingDay                DateTime? @map("last_working_day")
-  fullAndFinalSettlementDate    DateTime? @map("full_and_final_settlement_date")
-  experienceLetterSerialNumber  String?  @map("experience_letter_serial_number")
-  relievingLetterSerialNumber   String?  @map("relieving_letter_serial_number")
-  createdAt                     DateTime @default(now()) @map("created_at")
-  updatedAt                     DateTime @updatedAt @map("updated_at")
+  id                           String    @id @default(cuid())
+  tenantId                     String    @map("tenant_id")
+  employeeId                   String    @unique @map("employee_id")
+  resignationDate              DateTime? @map("resignation_date")
+  lastWorkingDay               DateTime? @map("last_working_day")
+  fullAndFinalSettlementDate   DateTime? @map("full_and_final_settlement_date")
+  experienceLetterSerialNumber String?   @map("experience_letter_serial_number")
+  relievingLetterSerialNumber  String?   @map("relieving_letter_serial_number")
+  createdAt                    DateTime  @default(now()) @map("created_at")
+  updatedAt                    DateTime  @updatedAt @map("updated_at")
 
   tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
@@ -855,16 +1076,16 @@ model EmployeeExitDetails {
 }
 
 model EmployeeDocumentCategory {
-  id                           String                         @id @default(cuid())
-  tenantId                     String                         @map("tenant_id")
-  name                         String
-  code                         String
-  description                  String?                        @map("description")
-  status                       EmployeeDocumentCategoryStatus @default(active)
-  visibleToEmployeeByDefault   Boolean                        @default(true) @map("visible_to_employee_by_default")
-  sortOrder                    Int                            @default(0) @map("sort_order")
-  createdAt                    DateTime                       @default(now()) @map("created_at")
-  updatedAt                    DateTime                       @updatedAt @map("updated_at")
+  id                         String                         @id @default(cuid())
+  tenantId                   String                         @map("tenant_id")
+  name                       String
+  code                       String
+  description                String?                        @map("description")
+  status                     EmployeeDocumentCategoryStatus @default(active)
+  visibleToEmployeeByDefault Boolean                        @default(true) @map("visible_to_employee_by_default")
+  sortOrder                  Int                            @default(0) @map("sort_order")
+  createdAt                  DateTime                       @default(now()) @map("created_at")
+  updatedAt                  DateTime                       @updatedAt @map("updated_at")
 
   tenant    Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   documents EmployeeDocument[]
@@ -946,39 +1167,140 @@ model TenantDocument {
   @@map("tenant_documents")
 }
 
-model LeaveRequest {
-  id                     String             @id @default(cuid())
-  tenantId               String             @map("tenant_id")
-  employeeId             String             @map("employee_id")
-  leaveType              String             @map("leave_type")
-  startDate              DateTime           @map("start_date")
-  endDate                DateTime           @map("end_date")
-  reason                 String?            @map("reason")
-  status                 LeaveRequestStatus @default(pending)
-  managerApprovalStatus  LeaveApprovalStageStatus @default(not_required) @map("manager_approval_status")
-  managerReviewReason    String?            @map("manager_review_reason")
-  managerReviewedByMembershipId String?     @map("manager_reviewed_by_membership_id")
-  managerReviewedAt      DateTime?          @map("manager_reviewed_at")
-  hrApprovalStatus       LeaveApprovalStageStatus @default(not_required) @map("hr_approval_status")
-  hrReviewReason         String?            @map("hr_review_reason")
-  hrReviewedByMembershipId String?          @map("hr_reviewed_by_membership_id")
-  hrReviewedAt           DateTime?          @map("hr_reviewed_at")
-  reviewReason           String?            @map("review_reason")
-  reviewedByMembershipId String?            @map("reviewed_by_membership_id")
-  reviewedAt             DateTime?          @map("reviewed_at")
-  cancelledAt            DateTime?          @map("cancelled_at")
-  cancelledByMembershipId String?           @map("cancelled_by_membership_id")
-  cancelReason           String?            @map("cancel_reason")
-  cancelSource           LeaveCancellationSource? @map("cancel_source")
-  createdAt              DateTime           @default(now()) @map("created_at")
-  updatedAt              DateTime           @updatedAt @map("updated_at")
+model Asset {
+  id            String      @id @default(cuid())
+  tenantId      String      @map("tenant_id")
+  assetName     String      @map("asset_name")
+  assetCategory String      @map("asset_category")
+  assetCode     String      @map("asset_code")
+  serialNumber  String?     @map("serial_number")
+  description   String?     @map("description")
+  status        AssetStatus @default(available)
+  procuredOn    DateTime?   @map("procured_on")
+  archivedAt    DateTime?   @map("archived_at")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
 
-  tenant               Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  employee             Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  tenant      Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  images      AssetImage[]
+  allocations EmployeeAssetAllocation[]
+  events      EmployeeAssetEvent[]
+
+  @@unique([tenantId, assetCode])
+  @@unique([tenantId, serialNumber])
+  @@index([tenantId, status, updatedAt])
+  @@index([tenantId, archivedAt, createdAt])
+  @@map("assets")
+}
+
+model AssetImage {
+  id            String   @id @default(cuid())
+  tenantId      String   @map("tenant_id")
+  assetId       String   @map("asset_id")
+  fileName      String   @map("file_name")
+  fileUrl       String   @map("file_url")
+  storagePath   String   @map("storage_path")
+  mimeType      String?  @map("mime_type")
+  fileSizeBytes Int      @map("file_size_bytes")
+  sortOrder     Int      @default(0) @map("sort_order")
+  isPrimary     Boolean  @default(false) @map("is_primary")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset  Asset  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, assetId, sortOrder])
+  @@map("asset_images")
+}
+
+model EmployeeAssetAllocation {
+  id                        String                        @id @default(cuid())
+  tenantId                  String                        @map("tenant_id")
+  assetId                   String                        @map("asset_id")
+  employeeId                String                        @map("employee_id")
+  allocatedByMembershipId   String                        @map("allocated_by_membership_id")
+  allocationDate            DateTime                      @map("allocation_date")
+  expectedReturnDate        DateTime?                     @map("expected_return_date")
+  actualReturnDate          DateTime?                     @map("actual_return_date")
+  status                    EmployeeAssetAllocationStatus @default(active)
+  replacementOfAllocationId String?                       @map("replacement_of_allocation_id")
+  notes                     String?                       @map("notes")
+  createdAt                 DateTime                      @default(now()) @map("created_at")
+  updatedAt                 DateTime                      @updatedAt @map("updated_at")
+
+  tenant                  Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset                   Asset                     @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  employee                Employee                  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  allocatedByMembership   Membership                @relation("EmployeeAssetAllocationAllocatedByMembership", fields: [allocatedByMembershipId], references: [id], onDelete: Restrict)
+  replacementOfAllocation EmployeeAssetAllocation?  @relation("AssetAllocationReplacement", fields: [replacementOfAllocationId], references: [id], onDelete: SetNull)
+  replacementAllocations  EmployeeAssetAllocation[] @relation("AssetAllocationReplacement")
+  events                  EmployeeAssetEvent[]
+
+  @@index([tenantId, employeeId, status, allocationDate])
+  @@index([tenantId, assetId, status, allocationDate])
+  @@index([allocatedByMembershipId])
+  @@map("employee_asset_allocations")
+}
+
+model EmployeeAssetEvent {
+  id                String                 @id @default(cuid())
+  tenantId          String                 @map("tenant_id")
+  assetId           String                 @map("asset_id")
+  employeeId        String?                @map("employee_id")
+  allocationId      String?                @map("allocation_id")
+  eventType         EmployeeAssetEventType @map("event_type")
+  eventAt           DateTime               @default(now()) @map("event_at")
+  actorMembershipId String                 @map("actor_membership_id")
+  payloadJson       Json?                  @map("payload_json")
+  createdAt         DateTime               @default(now()) @map("created_at")
+
+  tenant          Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset           Asset                    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  employee        Employee?                @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  allocation      EmployeeAssetAllocation? @relation(fields: [allocationId], references: [id], onDelete: SetNull)
+  actorMembership Membership               @relation("EmployeeAssetEventActorMembership", fields: [actorMembershipId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, assetId, eventAt])
+  @@index([tenantId, employeeId, eventAt])
+  @@index([tenantId, allocationId, eventAt])
+  @@index([actorMembershipId])
+  @@map("employee_asset_events")
+}
+
+model LeaveRequest {
+  id                            String                   @id @default(cuid())
+  tenantId                      String                   @map("tenant_id")
+  employeeId                    String                   @map("employee_id")
+  leaveType                     String                   @map("leave_type")
+  startDate                     DateTime                 @map("start_date")
+  endDate                       DateTime                 @map("end_date")
+  reason                        String?                  @map("reason")
+  status                        LeaveRequestStatus       @default(pending)
+  managerApprovalStatus         LeaveApprovalStageStatus @default(not_required) @map("manager_approval_status")
+  managerReviewReason           String?                  @map("manager_review_reason")
+  managerReviewedByMembershipId String?                  @map("manager_reviewed_by_membership_id")
+  managerReviewedAt             DateTime?                @map("manager_reviewed_at")
+  hrApprovalStatus              LeaveApprovalStageStatus @default(not_required) @map("hr_approval_status")
+  hrReviewReason                String?                  @map("hr_review_reason")
+  hrReviewedByMembershipId      String?                  @map("hr_reviewed_by_membership_id")
+  hrReviewedAt                  DateTime?                @map("hr_reviewed_at")
+  reviewReason                  String?                  @map("review_reason")
+  reviewedByMembershipId        String?                  @map("reviewed_by_membership_id")
+  reviewedAt                    DateTime?                @map("reviewed_at")
+  cancelledAt                   DateTime?                @map("cancelled_at")
+  cancelledByMembershipId       String?                  @map("cancelled_by_membership_id")
+  cancelReason                  String?                  @map("cancel_reason")
+  cancelSource                  LeaveCancellationSource? @map("cancel_source")
+  createdAt                     DateTime                 @default(now()) @map("created_at")
+  updatedAt                     DateTime                 @updatedAt @map("updated_at")
+
+  tenant                      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee                    Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   managerReviewedByMembership Membership? @relation("LeaveRequestManagerReviewedByMembership", fields: [managerReviewedByMembershipId], references: [id], onDelete: SetNull)
-  hrReviewedByMembership Membership? @relation("LeaveRequestHrReviewedByMembership", fields: [hrReviewedByMembershipId], references: [id], onDelete: SetNull)
-  reviewedByMembership Membership? @relation("LeaveRequestReviewedByMembership", fields: [reviewedByMembershipId], references: [id], onDelete: SetNull)
-  cancelledByMembership Membership? @relation("LeaveRequestCancelledByMembership", fields: [cancelledByMembershipId], references: [id], onDelete: SetNull)
+  hrReviewedByMembership      Membership? @relation("LeaveRequestHrReviewedByMembership", fields: [hrReviewedByMembershipId], references: [id], onDelete: SetNull)
+  reviewedByMembership        Membership? @relation("LeaveRequestReviewedByMembership", fields: [reviewedByMembershipId], references: [id], onDelete: SetNull)
+  cancelledByMembership       Membership? @relation("LeaveRequestCancelledByMembership", fields: [cancelledByMembershipId], references: [id], onDelete: SetNull)
 
   @@index([tenantId])
   @@index([employeeId])
@@ -991,32 +1313,32 @@ model LeaveRequest {
 }
 
 model LeavePolicySettings {
-  id                                String            @id @default(cuid())
-  tenantId                          String            @unique @map("tenant_id")
-  paidLeavesPerMonth                Decimal           @default(2) @map("paid_leaves_per_month") @db.Decimal(6, 2)
-  accrualEnabled                    Boolean           @default(true) @map("accrual_enabled")
-  accrualStartsAfterProbation       Boolean           @default(true) @map("accrual_starts_after_probation")
-  carryForwardEnabled               Boolean           @default(false) @map("carry_forward_enabled")
-  carryForwardLimit                 Decimal?          @map("carry_forward_limit") @db.Decimal(6, 2)
-  yearlyBalanceCap                  Decimal?          @map("yearly_balance_cap") @db.Decimal(6, 2)
-  probationLeaveAllowed             Boolean           @default(false) @map("probation_leave_allowed")
-  paidLeaveDuringProbation          Boolean           @default(false) @map("paid_leave_during_probation")
-  minimumServiceDaysBeforeLeave     Int               @default(0) @map("minimum_service_days_before_leave")
-  allowLossOfPay                    Boolean           @default(true) @map("allow_loss_of_pay")
-  warnWhenLopApplies                Boolean           @default(true) @map("warn_when_lop_applies")
-  blockRequestWhenBalanceZero       Boolean           @default(false) @map("block_request_when_balance_zero")
-  excludeWeekends                   Boolean           @default(true) @map("exclude_weekends")
-  excludeHolidays                   Boolean           @default(true) @map("exclude_holidays")
-  autoCalculateDays                 Boolean           @default(true) @map("auto_calculate_days")
-  sandwichRuleEnabled               Boolean           @default(true) @map("sandwich_rule_enabled")
-  sandwichAppliesToWeekends         Boolean           @default(true) @map("sandwich_applies_to_weekends")
-  sandwichAppliesToHolidays         Boolean           @default(false) @map("sandwich_applies_to_holidays")
-  sandwichAdvanceNoticeExemptionDays Int              @default(15) @map("sandwich_advance_notice_exemption_days")
-  sandwichMode                      LeaveSandwichMode @default(warning_only) @map("sandwich_mode")
-  approvalMode                      LeaveApprovalMode @default(manager_then_hr) @map("approval_mode")
-  finalApprovalAuthority            String            @default("hr") @map("final_approval_authority")
-  createdAt                         DateTime          @default(now()) @map("created_at")
-  updatedAt                         DateTime          @updatedAt @map("updated_at")
+  id                                 String            @id @default(cuid())
+  tenantId                           String            @unique @map("tenant_id")
+  paidLeavesPerMonth                 Decimal           @default(2) @map("paid_leaves_per_month") @db.Decimal(6, 2)
+  accrualEnabled                     Boolean           @default(true) @map("accrual_enabled")
+  accrualStartsAfterProbation        Boolean           @default(true) @map("accrual_starts_after_probation")
+  carryForwardEnabled                Boolean           @default(false) @map("carry_forward_enabled")
+  carryForwardLimit                  Decimal?          @map("carry_forward_limit") @db.Decimal(6, 2)
+  yearlyBalanceCap                   Decimal?          @map("yearly_balance_cap") @db.Decimal(6, 2)
+  probationLeaveAllowed              Boolean           @default(false) @map("probation_leave_allowed")
+  paidLeaveDuringProbation           Boolean           @default(false) @map("paid_leave_during_probation")
+  minimumServiceDaysBeforeLeave      Int               @default(0) @map("minimum_service_days_before_leave")
+  allowLossOfPay                     Boolean           @default(true) @map("allow_loss_of_pay")
+  warnWhenLopApplies                 Boolean           @default(true) @map("warn_when_lop_applies")
+  blockRequestWhenBalanceZero        Boolean           @default(false) @map("block_request_when_balance_zero")
+  excludeWeekends                    Boolean           @default(true) @map("exclude_weekends")
+  excludeHolidays                    Boolean           @default(true) @map("exclude_holidays")
+  autoCalculateDays                  Boolean           @default(true) @map("auto_calculate_days")
+  sandwichRuleEnabled                Boolean           @default(true) @map("sandwich_rule_enabled")
+  sandwichAppliesToWeekends          Boolean           @default(true) @map("sandwich_applies_to_weekends")
+  sandwichAppliesToHolidays          Boolean           @default(false) @map("sandwich_applies_to_holidays")
+  sandwichAdvanceNoticeExemptionDays Int               @default(15) @map("sandwich_advance_notice_exemption_days")
+  sandwichMode                       LeaveSandwichMode @default(warning_only) @map("sandwich_mode")
+  approvalMode                       LeaveApprovalMode @default(manager_then_hr) @map("approval_mode")
+  finalApprovalAuthority             String            @default("hr") @map("final_approval_authority")
+  createdAt                          DateTime          @default(now()) @map("created_at")
+  updatedAt                          DateTime          @updatedAt @map("updated_at")
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
@@ -1057,8 +1379,8 @@ model EmailTemplate {
   createdAt             DateTime              @default(now()) @map("created_at")
   updatedAt             DateTime              @updatedAt @map("updated_at")
 
-  tenant               Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  updatedByMembership  Membership? @relation(fields: [updatedByMembershipId], references: [id], onDelete: SetNull)
+  tenant              Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  updatedByMembership Membership? @relation(fields: [updatedByMembershipId], references: [id], onDelete: SetNull)
 
   @@unique([tenantId, category, variant])
   @@index([tenantId, category])
@@ -1076,9 +1398,9 @@ model Department {
   createdAt DateTime         @default(now()) @map("created_at")
   updatedAt DateTime         @updatedAt @map("updated_at")
 
-  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  employees  Employee[]
-  holidays   Holiday[]
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employees Employee[]
+  holidays  Holiday[]
 
   @@unique([tenantId, name])
   @@unique([tenantId, code])
@@ -1135,8 +1457,8 @@ model WorkSchedule {
   createdAt                  DateTime           @default(now()) @map("created_at")
   updatedAt                  DateTime           @updatedAt @map("updated_at")
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  days   WorkScheduleDay[]
+  tenant      Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  days        WorkScheduleDay[]
   assignments WorkScheduleAssignment[]
 
   @@unique([tenantId, name])
@@ -1145,18 +1467,18 @@ model WorkSchedule {
 }
 
 model WorkScheduleDay {
-  id               String   @id @default(cuid())
-  workScheduleId   String   @map("work_schedule_id")
-  dayOfWeek        Weekday  @map("day_of_week")
-  enabled          Boolean  @default(false)
-  dailyMinutes     Int?     @map("daily_minutes")
-  startTime        String?  @map("start_time")
-  endTime          String?  @map("end_time")
-  createdAt        DateTime @default(now()) @map("created_at")
-  updatedAt        DateTime @updatedAt @map("updated_at")
+  id             String   @id @default(cuid())
+  workScheduleId String   @map("work_schedule_id")
+  dayOfWeek      Weekday  @map("day_of_week")
+  enabled        Boolean  @default(false)
+  dailyMinutes   Int?     @map("daily_minutes")
+  startTime      String?  @map("start_time")
+  endTime        String?  @map("end_time")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
 
-  workSchedule WorkSchedule @relation(fields: [workScheduleId], references: [id], onDelete: Cascade)
-  occurrences WorkScheduleDayOccurrence[]
+  workSchedule WorkSchedule                @relation(fields: [workScheduleId], references: [id], onDelete: Cascade)
+  occurrences  WorkScheduleDayOccurrence[]
 
   @@unique([workScheduleId, dayOfWeek])
   @@index([workScheduleId])
@@ -1190,9 +1512,9 @@ model WorkScheduleAssignment {
   createdAt        DateTime                 @default(now()) @map("created_at")
   updatedAt        DateTime                 @updatedAt @map("updated_at")
 
-  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  workSchedule WorkSchedule @relation(fields: [workScheduleId], references: [id], onDelete: Cascade)
-  assignedByUser User       @relation("WorkScheduleAssignmentAssignedByUser", fields: [assignedByUserId], references: [id], onDelete: Cascade)
+  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  workSchedule   WorkSchedule @relation(fields: [workScheduleId], references: [id], onDelete: Cascade)
+  assignedByUser User         @relation("WorkScheduleAssignmentAssignedByUser", fields: [assignedByUserId], references: [id], onDelete: Cascade)
 
   @@index([tenantId])
   @@index([workScheduleId])
@@ -1202,17 +1524,17 @@ model WorkScheduleAssignment {
 }
 
 model Holiday {
-  id          String       @id @default(cuid())
-  tenantId    String       @map("tenant_id")
-  name        String
-  holidayDate DateTime     @map("holiday_date")
-  scope       HolidayScope
-  departmentId String?     @map("department_id")
-  createdAt   DateTime     @default(now()) @map("created_at")
-  updatedAt   DateTime     @updatedAt @map("updated_at")
+  id           String       @id @default(cuid())
+  tenantId     String       @map("tenant_id")
+  name         String
+  holidayDate  DateTime     @map("holiday_date")
+  scope        HolidayScope
+  departmentId String?      @map("department_id")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
 
-  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  department  Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  department     Department?     @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   attendanceDays AttendanceDay[]
 
   @@index([tenantId])
@@ -1222,27 +1544,27 @@ model Holiday {
 }
 
 model AttendanceDay {
-  id                       String     @id @default(cuid())
-  tenantId                 String     @map("tenant_id")
-  employeeId               String     @map("employee_id")
-  businessDate             DateTime   @map("business_date")
-  businessDateKey          String     @map("business_date_key")
+  id                       String                    @id @default(cuid())
+  tenantId                 String                    @map("tenant_id")
+  employeeId               String                    @map("employee_id")
+  businessDate             DateTime                  @map("business_date")
+  businessDateKey          String                    @map("business_date_key")
   timezone                 String
-  workScheduleId           String?    @map("work_schedule_id")
-  workScheduleName         String?    @map("work_schedule_name")
+  workScheduleId           String?                   @map("work_schedule_id")
+  workScheduleName         String?                   @map("work_schedule_name")
   workScheduleSource       WorkScheduleAssigneeType? @map("work_schedule_source")
-  workScheduleSourceLabel  String?    @map("work_schedule_source_label")
-  workScheduleAssignmentId String?    @map("work_schedule_assignment_id")
-  isHoliday                Boolean    @default(false) @map("is_holiday")
-  holidayId                String?    @map("holiday_id")
-  holidayName              String?    @map("holiday_name")
-  createdAt                DateTime   @default(now()) @map("created_at")
-  updatedAt                DateTime   @updatedAt @map("updated_at")
+  workScheduleSourceLabel  String?                   @map("work_schedule_source_label")
+  workScheduleAssignmentId String?                   @map("work_schedule_assignment_id")
+  isHoliday                Boolean                   @default(false) @map("is_holiday")
+  holidayId                String?                   @map("holiday_id")
+  holidayName              String?                   @map("holiday_name")
+  createdAt                DateTime                  @default(now()) @map("created_at")
+  updatedAt                DateTime                  @updatedAt @map("updated_at")
 
-  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  employee  Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  holiday   Holiday? @relation(fields: [holidayId], references: [id], onDelete: SetNull)
-  sessions  AttendanceSession[]
+  tenant   Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee Employee            @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  holiday  Holiday?            @relation(fields: [holidayId], references: [id], onDelete: SetNull)
+  sessions AttendanceSession[]
 
   @@unique([tenantId, employeeId, businessDateKey])
   @@index([tenantId])
@@ -1252,14 +1574,14 @@ model AttendanceDay {
 }
 
 model AttendanceSession {
-  id              String   @id @default(cuid())
-  attendanceDayId String   @map("attendance_day_id")
-  loginAt         DateTime @map("login_at")
+  id              String    @id @default(cuid())
+  attendanceDayId String    @map("attendance_day_id")
+  loginAt         DateTime  @map("login_at")
   logoutAt        DateTime? @map("logout_at")
-  createdAt       DateTime @default(now()) @map("created_at")
-  updatedAt       DateTime @updatedAt @map("updated_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
 
-  attendanceDay AttendanceDay @relation(fields: [attendanceDayId], references: [id], onDelete: Cascade)
+  attendanceDay AttendanceDay     @relation(fields: [attendanceDayId], references: [id], onDelete: Cascade)
   breaks        AttendanceBreak[]
 
   @@index([attendanceDayId])
@@ -1268,12 +1590,12 @@ model AttendanceSession {
 }
 
 model AttendanceBreak {
-  id                  String   @id @default(cuid())
-  attendanceSessionId String   @map("attendance_session_id")
-  breakStartAt        DateTime @map("break_start_at")
+  id                  String    @id @default(cuid())
+  attendanceSessionId String    @map("attendance_session_id")
+  breakStartAt        DateTime  @map("break_start_at")
   breakEndAt          DateTime? @map("break_end_at")
-  createdAt           DateTime @default(now()) @map("created_at")
-  updatedAt           DateTime @updatedAt @map("updated_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
 
   attendanceSession AttendanceSession @relation(fields: [attendanceSessionId], references: [id], onDelete: Cascade)
 

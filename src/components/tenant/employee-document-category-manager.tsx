@@ -62,7 +62,6 @@ export function EmployeeDocumentCategoryManager({ initialCategories }: { initial
 
   useEffect(() => {
     if (initialCategories) {
-      setCategories(initialCategories);
       return;
     }
 

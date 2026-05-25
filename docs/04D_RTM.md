@@ -12,14 +12,16 @@
 | FR-005 | employee management and invites | memberships-users, employees | `module/ssot/05_SSOT_memberships-users.md`, `module/ssot/05_SSOT_employees.md` | unit, integration, e2e |
 | FR-005A | employee master data management | employees, memberships-users | `module/ssot/05_SSOT_memberships-users.md`, `module/ssot/05_SSOT_employees.md` | unit, integration, e2e |
 | FR-005B | organization structure management | departments | `module/ssot/05_SSOT_departments.md` | unit, integration |
-| FR-005C | document management | document-management | `module/ssot/05_SSOT_document-management.md` | unit, integration |
+| FR-005C | employee documents + tenant HR documents metadata | employees, hr-documents, document-management | `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_hr-documents.md`, `module/ssot/05_SSOT_document-management.md` | unit, integration |
 | FR-006 | attendance sessions and breaks | attendance | `module/ssot/05_SSOT_attendance.md` | unit, integration, e2e |
 | FR-007 | leave submission and review | leave | `module/ssot/05_SSOT_leave.md` | unit, integration, e2e |
 | FR-008 | tenant-scoped notifications | notifications | `module/ssot/05_SSOT_notifications.md` | unit, integration |
-| FR-009 | policy metadata and access | policies | `module/ssot/05_SSOT_policies.md` | unit, integration |
+| FR-009 | tenant HR document management and ESS visibility | hr-documents | `module/ssot/05_SSOT_hr-documents.md` | unit, integration |
 | FR-010 | reporting summaries | reports | `module/ssot/05_SSOT_reports.md` | unit, integration, e2e |
 | FR-011 | auditability | shared-platform + each privileged module | cross-cutting + module SSOTs | integration |
 | FR-012 | Scrum project execution, backlog, sprints, boards, task tracking, capacity, and Scrum reports | scrum-task-management | `module/ssot/05_SSOT_scrum-task-management.md` | unit, integration, e2e |
+| FR-013 | tenant asset master, employee allocation lifecycle, and ESS asset visibility | asset-management, employees, ess-portal | `module/ssot/05_SSOT_asset-management.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_ess-portal.md` | unit, integration, e2e |
+| FR-014 | tenant helpdesk ticketing with categories, priorities, attachments, timeline, role-based routing, and in-app/email notifications | helpdesk, notifications, email-templates | `module/ssot/05_SSOT_helpdesk.md`, `module/ssot/05_SSOT_notifications.md` | unit, integration, e2e |
 
 ## RTM Rules
 - Every new FR must map to at least one module and one planned test surface.

@@ -120,7 +120,6 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
 
   useEffect(() => {
     if (initialLeaveRequests !== undefined) {
-      setLeaveRequests(initialLeaveRequests);
       return;
     }
 

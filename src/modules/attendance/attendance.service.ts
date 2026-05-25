@@ -238,13 +238,36 @@ const getEmployeeBySession = async (session: EmployeeEssSession) => {
   return employee;
 };
 
-const getBusinessDateKey = (value: Date, timeZone: string) =>
-  new Intl.DateTimeFormat('en-CA', {
+const businessDateFormatterCache = new Map<string, Intl.DateTimeFormat>();
+
+const getBusinessDateFormatter = (timeZone: string) => {
+  const cached = businessDateFormatterCache.get(timeZone);
+
+  if (cached) {
+    return cached;
+  }
+
+  const formatter = new Intl.DateTimeFormat('en-US', {
     timeZone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit'
-  }).format(value);
+  });
+
+  businessDateFormatterCache.set(timeZone, formatter);
+  return formatter;
+};
+
+const readDatePart = (parts: Intl.DateTimeFormatPart[], type: Intl.DateTimeFormatPartTypes) =>
+  parts.find((part) => part.type === type)?.value ?? '';
+
+const getBusinessDateKey = (value: Date, timeZone: string) => {
+  const parts = getBusinessDateFormatter(timeZone).formatToParts(value);
+  const year = readDatePart(parts, 'year');
+  const month = readDatePart(parts, 'month');
+  const day = readDatePart(parts, 'day');
+  return `${year}-${month}-${day}`;
+};
 
 const parseBusinessDateKey = (businessDateKey: string) => {
   const [year, month, day] = businessDateKey.split('-').map((part) => Number(part));
@@ -1862,8 +1885,8 @@ export const getManagerTeamAttendanceExportData = async (
 const normalizeTenantAttendanceDateRange = (filters?: {
   fromDate?: string;
   toDate?: string;
-}) => {
-  const todayKey = getBusinessDateKey(new Date(), 'UTC');
+}, defaultTodayKey?: string) => {
+  const todayKey = defaultTodayKey ?? getBusinessDateKey(new Date(), 'UTC');
   let fromDateKey = filters?.fromDate?.trim() ?? '';
   let toDateKey = filters?.toDate?.trim() ?? '';
 
@@ -1978,14 +2001,26 @@ export const getTenantAttendanceWorkspaceData = async (
     throw new ForbiddenError('Tenant session required for tenant attendance workspace');
   }
 
-  const dateRange = normalizeTenantAttendanceDateRange(filters);
+  const referenceNow = new Date();
+  const tenantSettings = await prisma.tenantSettings.findUnique({
+    where: {
+      tenantId: session.tenantId
+    },
+    select: {
+      defaultTimezone: true
+    }
+  });
+  const tenantDefaultTimezone = tenantSettings?.defaultTimezone ?? 'Asia/Calcutta';
+  const dateRange = normalizeTenantAttendanceDateRange(
+    filters,
+    getBusinessDateKey(referenceNow, tenantDefaultTimezone)
+  );
   const rangeStart = toBusinessDate(dateRange.fromDateKey);
   const rangeEnd = toBusinessDate(dateRange.toDateKey);
   const rangeStartCursor = toBusinessDateReference(dateRange.fromDateKey);
   const rangeEndCursor = toBusinessDateReference(dateRange.toDateKey);
   const rangeDateKeys = buildBusinessDateKeysInRange(rangeStart, rangeEnd);
-  const referenceNow = new Date();
-  const todayBusinessDateKey = getBusinessDateKey(referenceNow, 'UTC');
+  const todayBusinessDateKeyByTimezone = new Map<string, string>();
 
   const employees = await prisma.employee.findMany({
     where: {
@@ -2201,10 +2236,17 @@ export const getTenantAttendanceWorkspaceData = async (
         day?.timezone ??
         scheduleContext?.resolution.workSchedule.timezone ??
         'Asia/Kolkata';
+      let todayBusinessDateKey = todayBusinessDateKeyByTimezone.get(timezone);
+
+      if (!todayBusinessDateKey) {
+        todayBusinessDateKey = getBusinessDateKey(referenceNow, timezone);
+        todayBusinessDateKeyByTimezone.set(timezone, todayBusinessDateKey);
+      }
+
       const dayState = day
         ? buildAttendanceState(
             day,
-            businessDateKey === getBusinessDateKey(referenceNow, timezone)
+            businessDateKey === todayBusinessDateKey
               ? referenceNow
               : toBusinessDateEnd(businessDateKey)
           )

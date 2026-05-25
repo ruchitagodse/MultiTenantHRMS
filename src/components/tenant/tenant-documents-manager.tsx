@@ -13,6 +13,7 @@ type TenantDocument = {
   fileSizeBytes: number;
   visibleToEmployee: boolean;
   createdAt: string;
+  documentKind?: 'policy' | 'handbook' | 'hr_notice';
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -67,6 +68,7 @@ export function TenantDocumentsManager() {
   const [file, setFile] = useState<File | null>(null);
   const [visibleToEmployee, setVisibleToEmployee] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editingDocumentId, setEditingDocumentId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -75,10 +77,10 @@ export function TenantDocumentsManager() {
     startTransition(async () => {
       setError(null);
       try {
-        const response = await requestJson<{ documents: TenantDocument[] }>('/api/tenant/documents');
+        const response = await requestJson<{ documents: TenantDocument[] }>('/api/tenant/hr-documents');
         setDocuments(response.documents);
       } catch (loadError) {
-        setError(loadError instanceof Error ? loadError.message : 'Unable to load documents');
+        setError(loadError instanceof Error ? loadError.message : 'Unable to load HR documents');
       }
     });
   };
@@ -92,7 +94,30 @@ export function TenantDocumentsManager() {
     setDescription('');
     setFile(null);
     setVisibleToEmployee(true);
+    setEditingDocumentId(null);
     setDrawerOpen(false);
+  };
+
+  const openCreateDrawer = () => {
+    setError(null);
+    setStatusMessage(null);
+    setTitle('');
+    setDescription('');
+    setFile(null);
+    setVisibleToEmployee(true);
+    setEditingDocumentId(null);
+    setDrawerOpen(true);
+  };
+
+  const openEditDrawer = (document: TenantDocument) => {
+    setError(null);
+    setStatusMessage(null);
+    setTitle(document.title);
+    setDescription(document.description ?? '');
+    setFile(null);
+    setVisibleToEmployee(document.visibleToEmployee);
+    setEditingDocumentId(document.id);
+    setDrawerOpen(true);
   };
 
   const uploadDocument = () => {
@@ -109,14 +134,45 @@ export function TenantDocumentsManager() {
         formData.set('title', title);
         formData.set('description', description);
         formData.set('visibleToEmployee', String(visibleToEmployee));
+        formData.set('documentKind', 'policy');
         formData.set('file', file);
 
-        await requestForm<{ document: TenantDocument }>('/api/tenant/documents', formData);
-        setStatusMessage('Document uploaded.');
+        await requestForm<{ document: TenantDocument }>('/api/tenant/hr-documents', formData);
+        setStatusMessage('HR document uploaded.');
         resetForm();
         loadDocuments();
       } catch (uploadError) {
-        setError(uploadError instanceof Error ? uploadError.message : 'Unable to upload document');
+        setError(uploadError instanceof Error ? uploadError.message : 'Unable to upload HR document');
+      }
+    });
+  };
+
+  const updateDocument = () => {
+    if (!editingDocumentId) {
+      setError('Select a document to update.');
+      return;
+    }
+
+    setStatusMessage(null);
+    setError(null);
+    startTransition(async () => {
+      try {
+        await requestJson<{ document: TenantDocument }>(
+          `/api/tenant/hr-documents/${editingDocumentId}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({
+              title,
+              description,
+              visibleToEmployee
+            })
+          }
+        );
+        setStatusMessage('HR document updated.');
+        resetForm();
+        loadDocuments();
+      } catch (updateError) {
+        setError(updateError instanceof Error ? updateError.message : 'Unable to update HR document');
       }
     });
   };
@@ -126,13 +182,13 @@ export function TenantDocumentsManager() {
     setError(null);
     startTransition(async () => {
       try {
-        await requestJson(`/api/tenant/documents/${documentId}`, {
+        await requestJson(`/api/tenant/hr-documents/${documentId}`, {
           method: 'DELETE'
         });
-        setStatusMessage('Document removed.');
+        setStatusMessage('HR document removed.');
         loadDocuments();
       } catch (deleteError) {
-        setError(deleteError instanceof Error ? deleteError.message : 'Unable to remove document');
+        setError(deleteError instanceof Error ? deleteError.message : 'Unable to remove HR document');
       }
     });
   };
@@ -148,19 +204,19 @@ export function TenantDocumentsManager() {
         <StatCard
           label="Total files"
           value={documents.length}
-          hint="All active company documents in this tenant."
+          hint="All active HR documents in this tenant."
           tone="brand"
         />
         <StatCard
           label="Visible on ESS"
           value={employeeVisibleCount}
-          hint="Documents that employees can view from /ess/documents."
+          hint="HR documents that employees can view from /ess/documents."
           tone="success"
         />
         <StatCard
           label="Hidden from ESS"
           value={documents.length - employeeVisibleCount}
-          hint="Admin-only files not shown on employee portal."
+          hint="Admin-only HR documents not shown on employee portal."
           tone="neutral"
         />
       </div>
@@ -169,8 +225,8 @@ export function TenantDocumentsManager() {
       {error ? <p className="feedback-error">{error}</p> : null}
 
       <SectionCard
-        title="Document list"
-        description="Files that can be opened from tenant and ESS workspaces."
+        title="HR document list"
+        description="Tenant-wide documents that can be opened from admin and ESS workspaces."
         actions={
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" onClick={loadDocuments} className="btn-secondary">
@@ -178,11 +234,7 @@ export function TenantDocumentsManager() {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setError(null);
-                setStatusMessage(null);
-                setDrawerOpen(true);
-              }}
+              onClick={openCreateDrawer}
               className="btn-primary"
             >
               Add New
@@ -195,7 +247,7 @@ export function TenantDocumentsManager() {
             <thead className="bg-slate-50 text-left text-slate-600">
               <tr>
                 <th className="px-4 py-3 font-semibold">Sr No</th>
-                <th className="px-4 py-3 font-semibold">Policy</th>
+                <th className="px-4 py-3 font-semibold">HR Document</th>
                 <th className="px-4 py-3 font-semibold">Visibility</th>
                 <th className="px-4 py-3 font-semibold">Size</th>
                 <th className="px-4 py-3 font-semibold">View</th>
@@ -205,7 +257,7 @@ export function TenantDocumentsManager() {
               {documents.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-4 py-6 text-[color:var(--text-muted)]">
-                    No company documents uploaded yet.
+                    No HR documents uploaded yet.
                   </td>
                 </tr>
               ) : (
@@ -238,6 +290,13 @@ export function TenantDocumentsManager() {
                         </a>
                         <button
                           type="button"
+                          onClick={() => openEditDrawer(document)}
+                          className="btn-secondary !rounded-full !px-4 !py-2"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => deleteDocument(document.id)}
                           className="btn-accent !rounded-full !px-4 !py-2"
                         >
@@ -266,10 +325,12 @@ export function TenantDocumentsManager() {
               <div>
                 <p className="section-label">Quick add</p>
                 <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  Add document
+                  {editingDocumentId ? 'Edit HR document' : 'Add HR document'}
                 </h2>
                 <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Upload a company policy or organization file for tenant and ESS visibility.
+                  {editingDocumentId
+                    ? 'Update HR document metadata and ESS visibility settings.'
+                    : 'Upload a policy, handbook, or HR notice for tenant and ESS visibility.'}
                 </p>
               </div>
               <button type="button" onClick={resetForm} className="btn-secondary !px-4 !py-2">
@@ -278,7 +339,7 @@ export function TenantDocumentsManager() {
             </div>
 
             <div className="mt-8 space-y-5">
-              <div className="grid gap-4 md:grid-cols-2">
+              <div className={`grid gap-4 ${editingDocumentId ? '' : 'md:grid-cols-2'}`}>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   <FormLabel>Document title</FormLabel>
                   <input
@@ -289,14 +350,16 @@ export function TenantDocumentsManager() {
                   />
                 </label>
 
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  <FormLabel required>File</FormLabel>
-                  <input
-                    type="file"
-                    className="control-input"
-                    onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-                  />
-                </label>
+                {editingDocumentId ? null : (
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <FormLabel required>File</FormLabel>
+                    <input
+                      type="file"
+                      className="control-input"
+                      onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                    />
+                  </label>
+                )}
               </div>
 
               {file ? (
@@ -325,11 +388,17 @@ export function TenantDocumentsManager() {
               <div className="flex flex-wrap gap-3">
                 <button
                   type="button"
-                  onClick={uploadDocument}
+                  onClick={editingDocumentId ? updateDocument : uploadDocument}
                   className="btn-primary"
                   disabled={pending}
                 >
-                  {pending ? 'Uploading...' : 'Upload document'}
+                  {pending
+                    ? editingDocumentId
+                      ? 'Updating...'
+                      : 'Uploading...'
+                    : editingDocumentId
+                      ? 'Update HR document'
+                      : 'Upload HR document'}
                 </button>
                 <button type="button" onClick={resetForm} className="btn-secondary">
                   Cancel

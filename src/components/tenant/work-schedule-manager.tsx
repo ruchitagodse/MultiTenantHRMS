@@ -233,12 +233,6 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
 
   useEffect(() => {
     if (initialWorkSchedules) {
-      setWorkSchedules(
-        initialWorkSchedules.map((schedule) => ({
-          ...schedule,
-          timezone: normalizeTimezone(schedule.timezone) ?? DEFAULT_TIMEZONE
-        }))
-      );
       return;
     }
 
