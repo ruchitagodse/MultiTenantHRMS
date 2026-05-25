@@ -14,8 +14,27 @@ export default async function EssDocumentsPage() {
   return (
     <EssDocumentsManager
       initialData={{
-        documents,
-        organizationDocuments
+        documents: documents.map((document) => ({
+          id: document.id,
+          title: document.title,
+          fileName: document.fileName,
+          fileUrl: document.fileUrl,
+          notes: document.notes,
+          createdAt: document.createdAt.toISOString(),
+          category: {
+            id: document.category.id,
+            name: document.category.name
+          }
+        })),
+        organizationDocuments: organizationDocuments.map((document) => ({
+          id: document.id,
+          title: document.title,
+          description: document.description,
+          fileName: document.fileName,
+          fileUrl: document.fileUrl,
+          visibleToEmployee: document.visibleToEmployee,
+          createdAt: document.createdAt
+        }))
       }}
     />
   );
