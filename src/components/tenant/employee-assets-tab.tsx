@@ -57,18 +57,55 @@ type EmployeeAssetsTabProps = {
   employeeId: string;
 };
 
+type EmployeeAssetsTabCache = {
+  loaded: boolean;
+  allocations: EmployeeAssetAllocation[];
+  history: EmployeeAssetAllocation[];
+  assetOptions: AssetOption[];
+  selectedAssetId: string;
+  allocationDate: string;
+  expectedReturnDate: string;
+  notes: string;
+  replaceAllocationId: string | null;
+  replaceAssetId: string;
+  replaceNotes: string;
+  showAllocateForm: boolean;
+};
+
+const employeeAssetsTabCache = new Map<string, EmployeeAssetsTabCache>();
+
 export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
-  const [allocations, setAllocations] = useState<EmployeeAssetAllocation[]>([]);
-  const [history, setHistory] = useState<EmployeeAssetAllocation[]>([]);
-  const [assetOptions, setAssetOptions] = useState<AssetOption[]>([]);
-  const [selectedAssetId, setSelectedAssetId] = useState('');
-  const [allocationDate, setAllocationDate] = useState(new Date().toISOString().slice(0, 10));
-  const [expectedReturnDate, setExpectedReturnDate] = useState('');
-  const [notes, setNotes] = useState('');
-  const [replaceAllocationId, setReplaceAllocationId] = useState<string | null>(null);
-  const [replaceAssetId, setReplaceAssetId] = useState('');
-  const [replaceNotes, setReplaceNotes] = useState('');
-  const [showAllocateForm, setShowAllocateForm] = useState(false);
+  const cachedState = employeeAssetsTabCache.get(employeeId);
+  const [loaded, setLoaded] = useState(() => cachedState?.loaded ?? false);
+  const [allocations, setAllocations] = useState<EmployeeAssetAllocation[]>(
+    () => cachedState?.allocations ?? []
+  );
+  const [history, setHistory] = useState<EmployeeAssetAllocation[]>(
+    () => cachedState?.history ?? []
+  );
+  const [assetOptions, setAssetOptions] = useState<AssetOption[]>(
+    () => cachedState?.assetOptions ?? []
+  );
+  const [selectedAssetId, setSelectedAssetId] = useState(
+    () => cachedState?.selectedAssetId ?? ''
+  );
+  const [allocationDate, setAllocationDate] = useState(
+    () => cachedState?.allocationDate ?? new Date().toISOString().slice(0, 10)
+  );
+  const [expectedReturnDate, setExpectedReturnDate] = useState(
+    () => cachedState?.expectedReturnDate ?? ''
+  );
+  const [notes, setNotes] = useState(() => cachedState?.notes ?? '');
+  const [replaceAllocationId, setReplaceAllocationId] = useState<string | null>(
+    () => cachedState?.replaceAllocationId ?? null
+  );
+  const [replaceAssetId, setReplaceAssetId] = useState(
+    () => cachedState?.replaceAssetId ?? ''
+  );
+  const [replaceNotes, setReplaceNotes] = useState(() => cachedState?.replaceNotes ?? '');
+  const [showAllocateForm, setShowAllocateForm] = useState(
+    () => cachedState?.showAllocateForm ?? false
+  );
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -110,6 +147,7 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
         setAssetOptions(
           assetsResponse.assets.filter((asset) => asset.status === 'available')
         );
+        setLoaded(true);
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load employee assets');
       }
@@ -117,8 +155,41 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
   }, [employeeId, startTransition]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    if (!loaded) {
+      loadData();
+    }
+  }, [loadData, loaded]);
+
+  useEffect(() => {
+    employeeAssetsTabCache.set(employeeId, {
+      loaded,
+      allocations,
+      history,
+      assetOptions,
+      selectedAssetId,
+      allocationDate,
+      expectedReturnDate,
+      notes,
+      replaceAllocationId,
+      replaceAssetId,
+      replaceNotes,
+      showAllocateForm
+    });
+  }, [
+    allocationDate,
+    allocations,
+    assetOptions,
+    employeeId,
+    expectedReturnDate,
+    history,
+    loaded,
+    notes,
+    replaceAllocationId,
+    replaceAssetId,
+    replaceNotes,
+    selectedAssetId,
+    showAllocateForm
+  ]);
 
   const allocateAsset = () => {
     setStatusMessage(null);

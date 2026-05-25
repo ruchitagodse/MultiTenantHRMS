@@ -1,14 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
+import { useCallback, useEffect, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { EmployeeAssetsTab } from '@/components/tenant/employee-assets-tab';
-import {
-  InfoCard,
-  PageHeader,
-  SectionCard,
-  SplitPanel
-} from '@/components/ui/workspace-primitives';
+import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
 import {
   getInitialTimezoneOptions,
   getTimezoneOptions,
@@ -83,126 +78,93 @@ type EmployeePayslip = {
   createdAt: string | Date;
 };
 
-type EmployeeDetailResponse = {
-  id: string;
+type EmploymentStatus = 'active' | 'inactive' | 'resigned' | 'terminated' | 'absconding';
+type EmployeeStatus = 'active' | 'onboarding' | 'probation' | 'on_leave';
+type EmployeeGender = 'male' | 'female' | 'other' | 'prefer_not_to_say' | null;
+
+type GeneralTabData = {
+  firstName: string | null;
+  lastName: string | null;
   displayName: string;
-  email: string;
-  designation: string | null;
-  dateOfBirth: string | null;
-  gender: 'male' | 'female' | 'other' | 'prefer_not_to_say' | null;
-  employeeStatus: 'active' | 'onboarding' | 'probation' | 'on_leave';
-  employeeStatusLabel: string;
-  accountState: 'activated' | 'need_invitation' | 'disabled';
-  accountStateLabel: string;
-  office: string | null;
-  lineManagerName: string | null;
-  manager: ManagerOption | null;
+  workEmail: string;
   phone: string | null;
+  dateOfBirth: string | null;
+  gender: EmployeeGender;
   timezone: string | null;
   address: string | null;
-  employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated' | 'absconding';
-  employmentStatusLabel: string;
+};
+
+type EmploymentTabData = {
   employeeCode: string | null;
-  tenureLabel: string | null;
   joinDate: string | null;
+  tenureLabel: string | null;
+  joiningCompanyName: string | null;
+  designation: string | null;
+  office: string | null;
+  workMode: 'wfo' | 'wfh' | 'hybrid' | null;
+  standardWorkingDays: number | null;
+  plannedConfirmationDate: string | null;
+  actualConfirmationDate: string | null;
+  oneYearCompletionDate: string | null;
+  oneYearSalaryRevisionDate: string | null;
+  lineManagerName: string | null;
   department: {
     id: string;
     name: string;
   } | null;
-  membership: {
-    id: string;
-    role: 'tenant_admin' | 'employee' | 'platform_admin';
-    roleLabel: string | null;
-    status: 'active' | 'disabled' | 'invited';
-    user: {
-      email: string;
-    };
-  } | null;
-  general: {
-    firstName: string | null;
-    lastName: string | null;
-    displayName: string;
-    workEmail: string;
-    phone: string | null;
-    dateOfBirth: string | null;
-    gender: 'male' | 'female' | 'other' | 'prefer_not_to_say' | null;
-    timezone: string | null;
-    address: string | null;
-  };
-  employment: {
-    employeeCode: string | null;
-    joinDate: string | null;
-    tenureLabel: string | null;
-    joiningCompanyName: string | null;
-    designation: string | null;
-    office: string | null;
-    workMode: 'wfo' | 'wfh' | 'hybrid' | null;
-    standardWorkingDays: number | null;
-    plannedConfirmationDate: string | null;
-    actualConfirmationDate: string | null;
-    oneYearCompletionDate: string | null;
-    oneYearSalaryRevisionDate: string | null;
-    lineManagerName: string | null;
-    department: {
-      id: string;
-      name: string;
-    } | null;
-    employeeStatus: 'active' | 'onboarding' | 'probation' | 'on_leave';
-    employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated' | 'absconding';
-    timeline: Array<{
-      effectiveDate: string | null;
-      jobTitle: string | null;
-      lineManagerName: string | null;
-      office: string | null;
-      employmentType: string;
-    }>;
-  };
-  compliance: {
-    panNumber: string | null;
-    aadhaarNumber: string | null;
-    uanNumber: string | null;
-    epsAccountNumber: string | null;
-  };
-  banking: {
-    bankName: string | null;
-    bankIfscCode: string | null;
-    bankAccountNumber: string | null;
-  };
-  exit: {
-    employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated' | 'absconding';
-    resignationDate: string | null;
-    lastWorkingDay: string | null;
-    fullAndFinalSettlementDate: string | null;
-    experienceLetterSerialNumber: string | null;
-    relievingLetterSerialNumber: string | null;
-  };
-  settings: {
-    loginAccessEnabled: boolean;
-    accountState: 'activated' | 'need_invitation' | 'disabled';
-    accountStateLabel: string;
-    loginEmail: string | null;
-    loginRole: 'tenant_admin' | 'employee' | 'platform_admin' | null;
-    loginRoleLabel: string | null;
-    allowPasswordLogin: boolean;
-    allowGoogleLogin: boolean;
-    allowMicrosoftLogin: boolean;
-    timezone: string | null;
-  };
-  resolvedWorkSchedule: {
-    source: 'employee' | 'department' | 'office' | 'tenant';
-    sourceLabel: string;
-    assignmentId: string | null;
-    effectiveFrom: string;
-    effectiveTo: string | null;
-    workSchedule: {
-      id: string;
-      name: string;
-      timezone: string;
-      saturdayPattern: string;
-      totalWeeklyHoursLabel: string;
-    };
-  } | null;
+  employeeStatus: EmployeeStatus;
+  employmentStatus: EmploymentStatus;
 };
+
+type ComplianceTabData = {
+  panNumber: string | null;
+  aadhaarNumber: string | null;
+  uanNumber: string | null;
+  epsAccountNumber: string | null;
+};
+
+type BankingTabData = {
+  bankName: string | null;
+  bankIfscCode: string | null;
+  bankAccountNumber: string | null;
+};
+
+type ExitTabData = {
+  employmentStatus: EmploymentStatus;
+  resignationDate: string | null;
+  lastWorkingDay: string | null;
+  fullAndFinalSettlementDate: string | null;
+  experienceLetterSerialNumber: string | null;
+  relievingLetterSerialNumber: string | null;
+};
+
+type SettingsTabData = {
+  loginAccessEnabled: boolean;
+  accountState: 'activated' | 'need_invitation' | 'disabled';
+  accountStateLabel: string;
+  loginEmail: string | null;
+  loginRole: 'tenant_admin' | 'employee' | 'platform_admin' | null;
+  loginRoleLabel: string | null;
+  allowPasswordLogin: boolean;
+  allowGoogleLogin: boolean;
+  allowMicrosoftLogin: boolean;
+  timezone: string | null;
+};
+
+type ResolvedWorkSchedule = {
+  source: 'employee' | 'department' | 'office' | 'tenant';
+  sourceLabel: string;
+  assignmentId: string | null;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  workSchedule: {
+    id: string;
+    name: string;
+    timezone: string;
+    saturdayPattern: string;
+    totalWeeklyHoursLabel: string;
+  };
+} | null;
 
 type EmployeeEditorOptions = {
   departments: DepartmentOption[];
@@ -212,12 +174,115 @@ type EmployeeEditorOptions = {
 };
 
 export type EmployeeDetailInitialData = {
-  employee: EmployeeDetailResponse;
-  options: EmployeeEditorOptions;
-  workSchedules: WorkScheduleOption[];
-  documentCategories: EmployeeDocumentCategory[];
-  documents: EmployeeDocument[];
-  payslips: EmployeePayslip[];
+  shell: {
+    id: string;
+    displayName: string;
+  };
+  general: GeneralTabData;
+};
+
+type EmployeeShellResponse = EmployeeDetailInitialData['shell'];
+
+type EmployeeTabDataResponse = {
+  shell: EmployeeShellResponse;
+  general?: GeneralTabData;
+  employment?: EmploymentTabData;
+  manager?: ManagerOption | null;
+  compliance?: ComplianceTabData;
+  banking?: BankingTabData;
+  exit?: ExitTabData;
+  settings?: SettingsTabData;
+  resolvedWorkSchedule?: ResolvedWorkSchedule;
+  options?: EmployeeEditorOptions;
+};
+
+type GeneralForm = {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  dateOfBirth: string;
+  gender: '' | Exclude<EmployeeGender, null>;
+  address: string;
+};
+
+type EmploymentForm = {
+  employeeCode: string;
+  joinDate: string;
+  joiningCompanyName: string;
+  designation: string;
+  departmentId: string;
+  office: string;
+  managerEmployeeId: string;
+  lineManagerName: string;
+  workMode: '' | 'wfo' | 'wfh' | 'hybrid';
+  standardWorkingDays: string;
+  plannedConfirmationDate: string;
+  actualConfirmationDate: string;
+  oneYearCompletionDate: string;
+  oneYearSalaryRevisionDate: string;
+  employeeStatus: EmployeeStatus;
+};
+
+type ComplianceForm = {
+  panNumber: string;
+  aadhaarNumber: string;
+  uanNumber: string;
+  epsAccountNumber: string;
+};
+
+type BankingForm = {
+  bankName: string;
+  bankIfscCode: string;
+  bankAccountNumber: string;
+};
+
+type ExitForm = {
+  employmentStatus: EmploymentStatus;
+  resignationDate: string;
+  lastWorkingDay: string;
+  fullAndFinalSettlementDate: string;
+  experienceLetterSerialNumber: string;
+  relievingLetterSerialNumber: string;
+};
+
+type SettingsForm = {
+  loginAccessEnabled: boolean;
+  loginEmail: string;
+  loginRole: 'tenant_admin' | 'employee' | 'platform_admin';
+  allowPasswordLogin: boolean;
+  allowGoogleLogin: boolean;
+  allowMicrosoftLogin: boolean;
+  loginPassword: string;
+  timezone: string;
+};
+
+type ScheduleOverrideForm = {
+  workScheduleId: string;
+  effectiveFrom: string;
+};
+
+type DocumentForm = {
+  categoryId: string;
+  title: string;
+  fileName: string;
+  fileUrl: string;
+  mimeType: string;
+  notes: string;
+  visibleToEmployee: boolean;
+};
+
+type PayslipForm = {
+  payMonth: number;
+  payYear: number;
+  title: string;
+  visibleToEmployee: boolean;
+};
+
+type TabState = {
+  loaded: boolean;
+  loading: boolean;
+  error: string | null;
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -250,156 +315,185 @@ const formatEmployeeAccessError = (message: string) => {
   return message;
 };
 
-const getEmploymentStatusPillClass = (
-  employmentStatus: EmployeeDetailResponse['employmentStatus']
-) => {
-  if (employmentStatus === 'active') {
-    return 'status-pill-success';
-  }
-
-  if (
-    employmentStatus === 'resigned' ||
-    employmentStatus === 'terminated' ||
-    employmentStatus === 'inactive' ||
-    employmentStatus === 'absconding'
-  ) {
-    return 'status-pill-danger';
-  }
-
-  return 'status-pill-warning';
-};
-
-const getPrimaryStatusLabel = (employee: EmployeeDetailResponse) => {
-  if (employee.employeeStatus === 'on_leave') {
-    return employee.employeeStatusLabel;
-  }
-
-  return employee.employmentStatusLabel;
-};
-
-const getPrimaryStatusPillClass = (employee: EmployeeDetailResponse) => {
-  if (employee.employeeStatus === 'on_leave') {
-    return 'status-pill-danger';
-  }
-
-  return getEmploymentStatusPillClass(employee.employmentStatus);
-};
-
-type EmployeeDetailProps = {
-  employeeId: string;
-  initialData?: EmployeeDetailInitialData | null;
-};
-
 const tabs = [
   { value: 'general', label: 'General' },
   { value: 'employment', label: 'Employment' },
   { value: 'compliance', label: 'Compliance' },
   { value: 'banking', label: 'Banking' },
   { value: 'documents', label: 'Documents' },
-  { value: 'assets', label: 'Assets' },
   { value: 'payslips', label: 'Payslips' },
   { value: 'exit', label: 'Exit' },
-  { value: 'settings', label: 'Settings' }
+  { value: 'settings', label: 'Settings' },
+  { value: 'scheduleOverride', label: 'Schedule Override' },
+  { value: 'assets', label: 'Assets' }
 ] as const;
 
 type EmployeeTab = (typeof tabs)[number]['value'];
-type EmployeeSectionKey =
-  | 'general'
-  | 'employment'
-  | 'compliance'
-  | 'banking'
-  | 'documents'
-  | 'assets'
-  | 'payslips'
-  | 'exit'
-  | 'settings'
-  | 'scheduleOverride';
+
+type EmployeeDetailProps = {
+  employeeId: string;
+  initialData?: EmployeeDetailInitialData | null;
+};
+
+const renderSavingOverlay = (saving: boolean, label: string) =>
+  saving ? (
+    <div className="absolute inset-0 z-10 flex items-center justify-center rounded-[1.25rem] bg-white/60 backdrop-blur-[1px]">
+      <div className="flex items-center gap-2 rounded-full border border-[color:var(--border)] bg-white px-4 py-2 text-sm font-medium text-[color:var(--text-muted)] shadow-sm">
+        <span
+          className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[color:var(--brand)] border-r-transparent"
+          aria-hidden="true"
+        />
+        {label}
+      </div>
+    </div>
+  ) : null;
+
+const getSavingClass = (saving: boolean) =>
+  saving
+    ? 'pointer-events-none opacity-45 transition-opacity duration-150'
+    : 'transition-opacity duration-150';
+
+const renderTabFeedback = (error: string | null) =>
+  error ? <p className="feedback-error">{error}</p> : null;
+
+const EmployeeDetailTabSkeleton = ({ label }: { label: string }) => (
+  <SectionCard
+    title={label}
+    description="Fetching only the data needed for this section."
+  >
+    <div className="relative overflow-hidden rounded-[1.25rem] border border-[color:var(--border)] bg-white">
+      <div className="absolute inset-0 z-10 flex items-center justify-center bg-white/55 backdrop-blur-[1px]">
+        <div className="flex items-center gap-2 rounded-full border border-[color:var(--border)] bg-white px-4 py-2 text-sm font-medium text-[color:var(--text-muted)] shadow-sm">
+          <span
+            className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[color:var(--brand)] border-r-transparent"
+            aria-hidden="true"
+          />
+          Loading {label.toLowerCase()}...
+        </div>
+      </div>
+
+      <div
+        aria-busy="true"
+        aria-live="polite"
+        className="animate-pulse space-y-4 p-6 opacity-60"
+      >
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="h-12 rounded-2xl bg-slate-200/90" />
+          <div className="h-12 rounded-2xl bg-slate-200/90" />
+          <div className="h-12 rounded-2xl bg-slate-200/80" />
+          <div className="h-12 rounded-2xl bg-slate-200/80" />
+        </div>
+        <div className="h-28 rounded-3xl bg-slate-200/75" />
+        <div className="flex justify-start">
+          <div className="h-11 w-36 rounded-full bg-slate-200/90" />
+        </div>
+      </div>
+    </div>
+  </SectionCard>
+);
 
 export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps) {
-  const initialEmployee = initialData?.employee ?? null;
-  const initialOptions = initialData?.options;
-  const initialDocumentCategories = initialData?.documentCategories ?? [];
-  const [employee, setEmployee] = useState<EmployeeDetailResponse | null>(initialEmployee);
-  const [departments, setDepartments] = useState<DepartmentOption[]>(
-    initialOptions?.departments ?? []
+  const initialGeneral = initialData?.general ?? null;
+  const [employeeShell, setEmployeeShell] = useState<EmployeeShellResponse | null>(
+    initialData?.shell ?? null
   );
-  const [offices, setOffices] = useState<OfficeOption[]>(initialOptions?.offices ?? []);
-  const [jobTitles, setJobTitles] = useState<JobTitleOption[]>(initialOptions?.jobTitles ?? []);
-  const [managers, setManagers] = useState<ManagerOption[]>(
-    initialEmployee && initialOptions
-      ? initialOptions.managers.filter((manager) => manager.id !== initialEmployee.id)
-      : []
-  );
-  const [workSchedules, setWorkSchedules] = useState<WorkScheduleOption[]>(
-    (initialData?.workSchedules ?? []).filter((schedule) => schedule.status === 'active')
-  );
-  const [documentCategories, setDocumentCategories] = useState<EmployeeDocumentCategory[]>(
-    initialDocumentCategories
-  );
-  const [documents, setDocuments] = useState<EmployeeDocument[]>(initialData?.documents ?? []);
-  const [payslips, setPayslips] = useState<EmployeePayslip[]>(initialData?.payslips ?? []);
+  const [activeTab, setActiveTab] = useState<EmployeeTab>('general');
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [savingSection, setSavingSection] = useState<EmployeeTab | null>(null);
+  const [pending, startTransition] = useTransition();
   const [timezoneOptions, setTimezoneOptions] = useState<string[]>(() =>
     getInitialTimezoneOptions()
   );
-  const [activeTab, setActiveTab] = useState<EmployeeTab>('general');
+  const [employmentOptions, setEmploymentOptions] = useState<EmployeeEditorOptions>({
+    departments: [],
+    offices: [],
+    jobTitles: [],
+    managers: []
+  });
+  const [tabState, setTabState] = useState<Record<EmployeeTab, TabState>>({
+    general: {
+      loaded: Boolean(initialGeneral),
+      loading: false,
+      error: null
+    },
+    employment: { loaded: false, loading: false, error: null },
+    compliance: { loaded: false, loading: false, error: null },
+    banking: { loaded: false, loading: false, error: null },
+    documents: { loaded: false, loading: false, error: null },
+    payslips: { loaded: false, loading: false, error: null },
+    exit: { loaded: false, loading: false, error: null },
+    settings: { loaded: false, loading: false, error: null },
+    scheduleOverride: { loaded: false, loading: false, error: null },
+    assets: { loaded: false, loading: false, error: null }
+  });
+
+  const [generalForm, setGeneralForm] = useState<GeneralForm>({
+    firstName: initialGeneral?.firstName ?? '',
+    lastName: initialGeneral?.lastName ?? '',
+    email: initialGeneral?.workEmail ?? '',
+    phone: initialGeneral?.phone ?? '',
+    dateOfBirth: initialGeneral?.dateOfBirth?.slice(0, 10) ?? '',
+    gender: (initialGeneral?.gender ?? '') as GeneralForm['gender'],
+    address: initialGeneral?.address ?? ''
+  });
+  const [employmentForm, setEmploymentForm] = useState<EmploymentForm>({
+    employeeCode: '',
+    joinDate: '',
+    joiningCompanyName: '',
+    designation: '',
+    departmentId: '',
+    office: '',
+    managerEmployeeId: '',
+    lineManagerName: '',
+    workMode: '',
+    standardWorkingDays: '',
+    plannedConfirmationDate: '',
+    actualConfirmationDate: '',
+    oneYearCompletionDate: '',
+    oneYearSalaryRevisionDate: '',
+    employeeStatus: 'active'
+  });
+  const [complianceForm, setComplianceForm] = useState<ComplianceForm>({
+    panNumber: '',
+    aadhaarNumber: '',
+    uanNumber: '',
+    epsAccountNumber: ''
+  });
+  const [bankingForm, setBankingForm] = useState<BankingForm>({
+    bankName: '',
+    bankIfscCode: '',
+    bankAccountNumber: ''
+  });
+  const [exitForm, setExitForm] = useState<ExitForm>({
+    employmentStatus: 'active',
+    resignationDate: '',
+    lastWorkingDay: '',
+    fullAndFinalSettlementDate: '',
+    experienceLetterSerialNumber: '',
+    relievingLetterSerialNumber: ''
+  });
+  const [settingsForm, setSettingsForm] = useState<SettingsForm>({
+    loginAccessEnabled: false,
+    loginEmail: initialGeneral?.workEmail ?? '',
+    loginRole: 'employee',
+    allowPasswordLogin: true,
+    allowGoogleLogin: false,
+    allowMicrosoftLogin: false,
+    loginPassword: '',
+    timezone: normalizeTimezone(initialGeneral?.timezone) ?? ''
+  });
+  const [settingsAccountStateLabel, setSettingsAccountStateLabel] = useState('No Login Access');
+  const [resolvedWorkSchedule, setResolvedWorkSchedule] = useState<ResolvedWorkSchedule>(null);
+  const [workSchedules, setWorkSchedules] = useState<WorkScheduleOption[]>([]);
+  const [scheduleForm, setScheduleForm] = useState<ScheduleOverrideForm>({
+    workScheduleId: '',
+    effectiveFrom: new Date().toISOString().slice(0, 10)
+  });
+  const [documentCategories, setDocumentCategories] = useState<EmployeeDocumentCategory[]>([]);
+  const [documents, setDocuments] = useState<EmployeeDocument[]>([]);
   const [showAddDocumentForm, setShowAddDocumentForm] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-  const [savingSection, setSavingSection] = useState<EmployeeSectionKey | null>(null);
-
-  const [generalForm, setGeneralForm] = useState({
-    firstName: initialEmployee?.general.firstName ?? '',
-    lastName: initialEmployee?.general.lastName ?? '',
-    email: initialEmployee?.general.workEmail ?? '',
-    phone: initialEmployee?.general.phone ?? '',
-    dateOfBirth: initialEmployee?.general.dateOfBirth?.slice(0, 10) ?? '',
-    gender: (initialEmployee?.general.gender ?? '') as
-      | ''
-      | 'male'
-      | 'female'
-      | 'other'
-      | 'prefer_not_to_say',
-    address: initialEmployee?.general.address ?? ''
-  });
-
-  const [employmentForm, setEmploymentForm] = useState({
-    employeeCode: initialEmployee?.employment.employeeCode ?? '',
-    joinDate: initialEmployee?.employment.joinDate?.slice(0, 10) ?? '',
-    joiningCompanyName: initialEmployee?.employment.joiningCompanyName ?? '',
-    designation: initialEmployee?.employment.designation ?? '',
-    departmentId: initialEmployee?.employment.department?.id ?? '',
-    office: initialEmployee?.employment.office ?? '',
-    managerEmployeeId: initialEmployee?.manager?.id ?? '',
-    lineManagerName: initialEmployee?.employment.lineManagerName ?? '',
-    workMode: (initialEmployee?.employment.workMode ?? '') as '' | 'wfo' | 'wfh' | 'hybrid',
-    standardWorkingDays: initialEmployee?.employment.standardWorkingDays?.toString() ?? '',
-    plannedConfirmationDate:
-      initialEmployee?.employment.plannedConfirmationDate?.slice(0, 10) ?? '',
-    actualConfirmationDate:
-      initialEmployee?.employment.actualConfirmationDate?.slice(0, 10) ?? '',
-    oneYearCompletionDate:
-      initialEmployee?.employment.oneYearCompletionDate?.slice(0, 10) ?? '',
-    oneYearSalaryRevisionDate:
-      initialEmployee?.employment.oneYearSalaryRevisionDate?.slice(0, 10) ?? '',
-    employeeStatus: initialEmployee?.employment.employeeStatus ?? 'active'
-  });
-
-  const [complianceForm, setComplianceForm] = useState({
-    panNumber: initialEmployee?.compliance.panNumber ?? '',
-    aadhaarNumber: initialEmployee?.compliance.aadhaarNumber ?? '',
-    uanNumber: initialEmployee?.compliance.uanNumber ?? '',
-    epsAccountNumber: initialEmployee?.compliance.epsAccountNumber ?? ''
-  });
-
-  const [bankingForm, setBankingForm] = useState({
-    bankName: initialEmployee?.banking.bankName ?? '',
-    bankIfscCode: initialEmployee?.banking.bankIfscCode ?? '',
-    bankAccountNumber: initialEmployee?.banking.bankAccountNumber ?? ''
-  });
-
-  const [documentForm, setDocumentForm] = useState({
-    categoryId: initialDocumentCategories[0]?.id ?? '',
+  const [documentForm, setDocumentForm] = useState<DocumentForm>({
+    categoryId: '',
     title: '',
     fileName: '',
     fileUrl: '',
@@ -407,8 +501,8 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     notes: '',
     visibleToEmployee: true
   });
-
-  const [payslipForm, setPayslipForm] = useState({
+  const [payslips, setPayslips] = useState<EmployeePayslip[]>([]);
+  const [payslipForm, setPayslipForm] = useState<PayslipForm>({
     payMonth: new Date().getMonth() + 1,
     payYear: new Date().getFullYear(),
     title: '',
@@ -416,197 +510,201 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
   });
   const [payslipUploadFile, setPayslipUploadFile] = useState<File | null>(null);
 
-  const [exitForm, setExitForm] = useState({
-    employmentStatus:
-      initialEmployee?.exit.employmentStatus ??
-      ('active' as EmployeeDetailResponse['exit']['employmentStatus']),
-    resignationDate: initialEmployee?.exit.resignationDate?.slice(0, 10) ?? '',
-    lastWorkingDay: initialEmployee?.exit.lastWorkingDay?.slice(0, 10) ?? '',
-    fullAndFinalSettlementDate:
-      initialEmployee?.exit.fullAndFinalSettlementDate?.slice(0, 10) ?? '',
-    experienceLetterSerialNumber:
-      initialEmployee?.exit.experienceLetterSerialNumber ?? '',
-    relievingLetterSerialNumber: initialEmployee?.exit.relievingLetterSerialNumber ?? ''
-  });
-
-  const [settingsForm, setSettingsForm] = useState({
-    loginAccessEnabled: initialEmployee?.settings.loginAccessEnabled ?? false,
-    loginEmail: initialEmployee?.settings.loginEmail ?? initialEmployee?.email ?? '',
-    loginRole: (initialEmployee?.settings.loginRole ?? 'employee') as
-      | 'tenant_admin'
-      | 'employee'
-      | 'platform_admin',
-    allowPasswordLogin: initialEmployee?.settings.allowPasswordLogin ?? true,
-    allowGoogleLogin: initialEmployee?.settings.allowGoogleLogin ?? false,
-    allowMicrosoftLogin: initialEmployee?.settings.allowMicrosoftLogin ?? false,
-    loginPassword: '',
-    timezone: normalizeTimezone(initialEmployee?.settings.timezone) ?? ''
-  });
-
-  const [scheduleForm, setScheduleForm] = useState({
-    workScheduleId: initialEmployee?.resolvedWorkSchedule?.workSchedule.id ?? '',
-    effectiveFrom: new Date().toISOString().slice(0, 10)
-  });
-
-  const loadData = useCallback(() => {
-    startTransition(async () => {
-      setError(null);
-      try {
-        const [
-          employeeResponse,
-          scheduleResponse,
-          categoryResponse,
-          documentsResponse,
-          payslipsResponse
-        ] = await Promise.all([
-          requestJson<{
-            employee: EmployeeDetailResponse;
-            options: EmployeeEditorOptions;
-          }>(`/api/tenant/employees/${employeeId}`),
-          requestJson<{ workSchedules: WorkScheduleOption[] }>('/api/tenant/work-schedules'),
-          requestJson<{ categories: EmployeeDocumentCategory[] }>(
-            '/api/tenant/employee-document-categories'
-          ),
-          requestJson<{ documents: EmployeeDocument[] }>(
-            `/api/tenant/employees/${employeeId}/documents`
-          ),
-          requestJson<{ payslips: EmployeePayslip[] }>(
-            `/api/tenant/employees/${employeeId}/payslips`
-          )
-        ]);
-
-        const nextEmployee = employeeResponse.employee;
-        setEmployee(nextEmployee);
-        setDepartments(employeeResponse.options.departments);
-        setOffices(employeeResponse.options.offices);
-        setJobTitles(employeeResponse.options.jobTitles);
-        setManagers(
-          employeeResponse.options.managers.filter((manager) => manager.id !== nextEmployee.id)
-        );
-        setWorkSchedules(
-          scheduleResponse.workSchedules.filter((schedule) => schedule.status === 'active')
-        );
-        setDocumentCategories(categoryResponse.categories);
-        setDocuments(documentsResponse.documents);
-        setPayslips(payslipsResponse.payslips);
-
-        setGeneralForm({
-          firstName: nextEmployee.general.firstName ?? '',
-          lastName: nextEmployee.general.lastName ?? '',
-          email: nextEmployee.general.workEmail,
-          phone: nextEmployee.general.phone ?? '',
-          dateOfBirth: nextEmployee.general.dateOfBirth?.slice(0, 10) ?? '',
-          gender: nextEmployee.general.gender ?? '',
-          address: nextEmployee.general.address ?? ''
-        });
-
-        setEmploymentForm({
-          employeeCode: nextEmployee.employment.employeeCode ?? '',
-          joinDate: nextEmployee.employment.joinDate?.slice(0, 10) ?? '',
-          joiningCompanyName: nextEmployee.employment.joiningCompanyName ?? '',
-          designation: nextEmployee.employment.designation ?? '',
-          departmentId: nextEmployee.employment.department?.id ?? '',
-          office: nextEmployee.employment.office ?? '',
-          managerEmployeeId: nextEmployee.manager?.id ?? '',
-          lineManagerName: nextEmployee.employment.lineManagerName ?? '',
-          workMode: nextEmployee.employment.workMode ?? '',
-          standardWorkingDays:
-            nextEmployee.employment.standardWorkingDays?.toString() ?? '',
-          plannedConfirmationDate:
-            nextEmployee.employment.plannedConfirmationDate?.slice(0, 10) ?? '',
-          actualConfirmationDate:
-            nextEmployee.employment.actualConfirmationDate?.slice(0, 10) ?? '',
-          oneYearCompletionDate:
-            nextEmployee.employment.oneYearCompletionDate?.slice(0, 10) ?? '',
-          oneYearSalaryRevisionDate:
-            nextEmployee.employment.oneYearSalaryRevisionDate?.slice(0, 10) ?? '',
-          employeeStatus: nextEmployee.employment.employeeStatus
-        });
-
-        setComplianceForm({
-          panNumber: nextEmployee.compliance.panNumber ?? '',
-          aadhaarNumber: nextEmployee.compliance.aadhaarNumber ?? '',
-          uanNumber: nextEmployee.compliance.uanNumber ?? '',
-          epsAccountNumber: nextEmployee.compliance.epsAccountNumber ?? ''
-        });
-
-        setBankingForm({
-          bankName: nextEmployee.banking.bankName ?? '',
-          bankIfscCode: nextEmployee.banking.bankIfscCode ?? '',
-          bankAccountNumber: nextEmployee.banking.bankAccountNumber ?? ''
-        });
-        setDocumentForm((current) => ({
-          ...current,
-          categoryId: categoryResponse.categories[0]?.id ?? ''
-        }));
-
-        setExitForm({
-          employmentStatus: nextEmployee.exit.employmentStatus,
-          resignationDate: nextEmployee.exit.resignationDate?.slice(0, 10) ?? '',
-          lastWorkingDay: nextEmployee.exit.lastWorkingDay?.slice(0, 10) ?? '',
-          fullAndFinalSettlementDate:
-            nextEmployee.exit.fullAndFinalSettlementDate?.slice(0, 10) ?? '',
-          experienceLetterSerialNumber:
-            nextEmployee.exit.experienceLetterSerialNumber ?? '',
-          relievingLetterSerialNumber: nextEmployee.exit.relievingLetterSerialNumber ?? ''
-        });
-
-        setSettingsForm({
-          loginAccessEnabled: nextEmployee.settings.loginAccessEnabled,
-          loginEmail: nextEmployee.settings.loginEmail ?? nextEmployee.email,
-          loginRole: nextEmployee.settings.loginRole ?? 'employee',
-          allowPasswordLogin: nextEmployee.settings.allowPasswordLogin,
-          allowGoogleLogin: nextEmployee.settings.allowGoogleLogin,
-          allowMicrosoftLogin: nextEmployee.settings.allowMicrosoftLogin,
-          loginPassword: '',
-          timezone: normalizeTimezone(nextEmployee.settings.timezone) ?? ''
-        });
-
-        setScheduleForm((current) => ({
-          workScheduleId:
-            nextEmployee.resolvedWorkSchedule?.workSchedule.id ?? current.workScheduleId,
-          effectiveFrom: new Date().toISOString().slice(0, 10)
-        }));
-      } catch (loadError) {
-        setError(
-          loadError instanceof Error
-            ? formatEmployeeAccessError(loadError.message)
-            : 'Unable to load employee detail'
-        );
+  const updateTabState = useCallback((tab: EmployeeTab, patch: Partial<TabState>) => {
+    setTabState((current) => ({
+      ...current,
+      [tab]: {
+        ...current[tab],
+        ...patch
       }
-    });
-  }, [employeeId]);
+    }));
+  }, []);
 
-  const isSectionSaving = (section: EmployeeSectionKey) => savingSection === section;
+  const loadTab = useCallback(
+    async (tab: EmployeeTab, force = false) => {
+      if (tab === 'assets') {
+        updateTabState('assets', {
+          loaded: true,
+          loading: false,
+          error: null
+        });
+        return;
+      }
 
-  const getSectionContentClass = (section: EmployeeSectionKey) =>
-    isSectionSaving(section)
-      ? 'pointer-events-none opacity-45 transition-opacity duration-150'
-      : 'transition-opacity duration-150';
+      if (!force && tabState[tab].loaded) {
+        return;
+      }
 
-  const renderSectionOverlay = (
-    section: EmployeeSectionKey,
-    label = 'Saving changes...'
-  ) =>
-    isSectionSaving(section) ? (
-      <div className="absolute inset-0 z-10 flex items-center justify-center rounded-[1.25rem] bg-white/60 backdrop-blur-[1px]">
-        <div className="flex items-center gap-2 rounded-full border border-[color:var(--border)] bg-white px-4 py-2 text-sm font-medium text-[color:var(--text-muted)] shadow-sm">
-          <span
-            className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[color:var(--brand)] border-r-transparent"
-            aria-hidden="true"
-          />
-          {label}
-        </div>
-      </div>
-    ) : null;
+      updateTabState(tab, {
+        loading: true,
+        error: null
+      });
+
+      try {
+        if (tab === 'documents') {
+          const [categoryResponse, documentsResponse] = await Promise.all([
+            requestJson<{ categories: EmployeeDocumentCategory[] }>(
+              '/api/tenant/employee-document-categories'
+            ),
+            requestJson<{ documents: EmployeeDocument[] }>(
+              `/api/tenant/employees/${employeeId}/documents`
+            )
+          ]);
+
+          setDocumentCategories(categoryResponse.categories);
+          setDocuments(documentsResponse.documents);
+          setDocumentForm((current) => ({
+            ...current,
+            categoryId: current.categoryId || categoryResponse.categories[0]?.id || ''
+          }));
+        } else if (tab === 'payslips') {
+          const response = await requestJson<{ payslips: EmployeePayslip[] }>(
+            `/api/tenant/employees/${employeeId}/payslips`
+          );
+          setPayslips(response.payslips);
+        } else if (tab === 'scheduleOverride') {
+          const [scheduleResponse, optionsResponse] = await Promise.all([
+            requestJson<EmployeeTabDataResponse>(
+              `/api/tenant/employees/${employeeId}?tab=scheduleOverride`
+            ),
+            requestJson<{ workSchedules: WorkScheduleOption[] }>('/api/tenant/work-schedules')
+          ]);
+
+          setEmployeeShell(scheduleResponse.shell);
+          setResolvedWorkSchedule(scheduleResponse.resolvedWorkSchedule ?? null);
+          setWorkSchedules(
+            optionsResponse.workSchedules.filter((schedule) => schedule.status === 'active')
+          );
+          setScheduleForm({
+            workScheduleId: scheduleResponse.resolvedWorkSchedule?.workSchedule.id ?? '',
+            effectiveFrom: new Date().toISOString().slice(0, 10)
+          });
+        } else {
+          const querySuffix =
+            tab === 'employment' ? '?tab=employment&includeOptions=1' : `?tab=${tab}`;
+          const response = await requestJson<EmployeeTabDataResponse>(
+            `/api/tenant/employees/${employeeId}${querySuffix}`
+          );
+
+          setEmployeeShell(response.shell);
+
+          if (tab === 'general' && response.general) {
+            setGeneralForm({
+              firstName: response.general.firstName ?? '',
+              lastName: response.general.lastName ?? '',
+              email: response.general.workEmail,
+              phone: response.general.phone ?? '',
+              dateOfBirth: response.general.dateOfBirth?.slice(0, 10) ?? '',
+              gender: (response.general.gender ?? '') as GeneralForm['gender'],
+              address: response.general.address ?? ''
+            });
+          }
+
+          if (tab === 'employment' && response.employment) {
+            setEmploymentForm({
+              employeeCode: response.employment.employeeCode ?? '',
+              joinDate: response.employment.joinDate?.slice(0, 10) ?? '',
+              joiningCompanyName: response.employment.joiningCompanyName ?? '',
+              designation: response.employment.designation ?? '',
+              departmentId: response.employment.department?.id ?? '',
+              office: response.employment.office ?? '',
+              managerEmployeeId: response.manager?.id ?? '',
+              lineManagerName: response.employment.lineManagerName ?? '',
+              workMode: response.employment.workMode ?? '',
+              standardWorkingDays:
+                response.employment.standardWorkingDays?.toString() ?? '',
+              plannedConfirmationDate:
+                response.employment.plannedConfirmationDate?.slice(0, 10) ?? '',
+              actualConfirmationDate:
+                response.employment.actualConfirmationDate?.slice(0, 10) ?? '',
+              oneYearCompletionDate:
+                response.employment.oneYearCompletionDate?.slice(0, 10) ?? '',
+              oneYearSalaryRevisionDate:
+                response.employment.oneYearSalaryRevisionDate?.slice(0, 10) ?? '',
+              employeeStatus: response.employment.employeeStatus
+            });
+
+            if (response.options) {
+              setEmploymentOptions({
+                departments: response.options.departments,
+                offices: response.options.offices,
+                jobTitles: response.options.jobTitles,
+                managers: response.options.managers.filter(
+                  (manager) => manager.id !== response.shell.id
+                )
+              });
+            }
+          }
+
+          if (tab === 'compliance' && response.compliance) {
+            setComplianceForm({
+              panNumber: response.compliance.panNumber ?? '',
+              aadhaarNumber: response.compliance.aadhaarNumber ?? '',
+              uanNumber: response.compliance.uanNumber ?? '',
+              epsAccountNumber: response.compliance.epsAccountNumber ?? ''
+            });
+          }
+
+          if (tab === 'banking' && response.banking) {
+            setBankingForm({
+              bankName: response.banking.bankName ?? '',
+              bankIfscCode: response.banking.bankIfscCode ?? '',
+              bankAccountNumber: response.banking.bankAccountNumber ?? ''
+            });
+          }
+
+          if (tab === 'exit' && response.exit) {
+            setExitForm({
+              employmentStatus: response.exit.employmentStatus,
+              resignationDate: response.exit.resignationDate?.slice(0, 10) ?? '',
+              lastWorkingDay: response.exit.lastWorkingDay?.slice(0, 10) ?? '',
+              fullAndFinalSettlementDate:
+                response.exit.fullAndFinalSettlementDate?.slice(0, 10) ?? '',
+              experienceLetterSerialNumber:
+                response.exit.experienceLetterSerialNumber ?? '',
+              relievingLetterSerialNumber:
+                response.exit.relievingLetterSerialNumber ?? ''
+            });
+          }
+
+          if (tab === 'settings' && response.settings) {
+            setSettingsAccountStateLabel(response.settings.accountStateLabel);
+            setSettingsForm({
+              loginAccessEnabled: response.settings.loginAccessEnabled,
+              loginEmail: response.settings.loginEmail ?? generalForm.email ?? '',
+              loginRole: (response.settings.loginRole ?? 'employee') as SettingsForm['loginRole'],
+              allowPasswordLogin: response.settings.allowPasswordLogin,
+              allowGoogleLogin: response.settings.allowGoogleLogin,
+              allowMicrosoftLogin: response.settings.allowMicrosoftLogin,
+              loginPassword: '',
+              timezone: normalizeTimezone(response.settings.timezone) ?? ''
+            });
+          }
+        }
+
+        updateTabState(tab, {
+          loaded: true,
+          loading: false,
+          error: null
+        });
+      } catch (error) {
+        updateTabState(tab, {
+          loading: false,
+          error:
+            error instanceof Error
+              ? formatEmployeeAccessError(error.message)
+              : 'Unable to load employee detail'
+        });
+      }
+    },
+    [employeeId, generalForm.email, tabState, updateTabState]
+  );
 
   useEffect(() => {
-    if (initialData) {
-      return;
+    if (!initialData) {
+      void loadTab('general', true);
     }
-
-    loadData();
-  }, [initialData, loadData]);
+  }, [initialData, loadTab]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -616,92 +714,119 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     return () => window.clearTimeout(timeoutId);
   }, []);
 
-  const saveSection = (
-    body: Record<string, unknown>,
-    successMessage: string,
-    section: EmployeeSectionKey
-  ) => {
-    setError(null);
-    setStatusMessage(null);
-    setSavingSection(section);
-    startTransition(async () => {
-      try {
-        await requestJson(`/api/tenant/employees/${employeeId}`, {
-          method: 'PATCH',
-          body: JSON.stringify(body)
-        });
-        setStatusMessage(successMessage);
-        loadData();
-      } catch (saveError) {
-        setError(
-          saveError instanceof Error
-            ? formatEmployeeAccessError(saveError.message)
-            : 'Unable to save employee section'
-        );
-      } finally {
-        setSavingSection(null);
-      }
-    });
-  };
+  const saveSection = useCallback(
+    (
+      tab: Exclude<EmployeeTab, 'documents' | 'payslips' | 'assets' | 'scheduleOverride'>,
+      body: Record<string, unknown>,
+      successMessage: string
+    ) => {
+      updateTabState(tab, { error: null });
+      setStatusMessage(null);
+      setSavingSection(tab);
 
-  const saveEmployeeScheduleOverride = (endExisting = false) => {
-    setError(null);
-    setStatusMessage(null);
-    setSavingSection('scheduleOverride');
-    startTransition(async () => {
-      try {
-        if (
-          endExisting &&
-          employee?.resolvedWorkSchedule?.source === 'employee' &&
-          employee.resolvedWorkSchedule.assignmentId
-        ) {
-          await requestJson(
-            `/api/tenant/work-schedule-assignments/${employee.resolvedWorkSchedule.assignmentId}`,
+      startTransition(async () => {
+        try {
+          const response = await requestJson<{ employee?: { displayName?: string } }>(
+            `/api/tenant/employees/${employeeId}`,
             {
               method: 'PATCH',
-              body: JSON.stringify({
-                action: 'end',
-                effectiveTo: scheduleForm.effectiveFrom
-              })
+              body: JSON.stringify(body)
             }
           );
-          setStatusMessage('Employee schedule override ended.');
-        } else {
-          await requestJson('/api/tenant/work-schedule-assignments', {
-            method: 'POST',
-            body: JSON.stringify({
-              workScheduleId: scheduleForm.workScheduleId,
-              assigneeType: 'employee',
-              assigneeId: employeeId,
-              effectiveFrom: scheduleForm.effectiveFrom
-            })
+
+          if (response.employee?.displayName) {
+            setEmployeeShell((current) =>
+              current
+                ? {
+                    ...current,
+                    displayName: response.employee?.displayName ?? current.displayName
+                  }
+                : current
+            );
+          }
+
+          setStatusMessage(successMessage);
+          await loadTab(tab, true);
+        } catch (error) {
+          updateTabState(tab, {
+            error:
+              error instanceof Error
+                ? formatEmployeeAccessError(error.message)
+                : 'Unable to save employee section'
           });
-          setStatusMessage('Employee schedule override created.');
+        } finally {
+          setSavingSection(null);
         }
+      });
+    },
+    [employeeId, loadTab, updateTabState]
+  );
 
-        loadData();
-      } catch (saveError) {
-        setError(
-          saveError instanceof Error
-            ? formatEmployeeAccessError(saveError.message)
-            : 'Unable to save employee schedule override'
-        );
-      } finally {
-        setSavingSection(null);
-      }
-    });
-  };
+  const saveEmployeeScheduleOverride = useCallback(
+    (endExisting = false) => {
+      updateTabState('scheduleOverride', { error: null });
+      setStatusMessage(null);
+      setSavingSection('scheduleOverride');
 
-  const createDocument = () => {
-    setError(null);
+      startTransition(async () => {
+        try {
+          if (
+            endExisting &&
+            resolvedWorkSchedule?.source === 'employee' &&
+            resolvedWorkSchedule.assignmentId
+          ) {
+            await requestJson(
+              `/api/tenant/work-schedule-assignments/${resolvedWorkSchedule.assignmentId}`,
+              {
+                method: 'PATCH',
+                body: JSON.stringify({
+                  action: 'end',
+                  effectiveTo: scheduleForm.effectiveFrom
+                })
+              }
+            );
+            setStatusMessage('Employee schedule override ended.');
+          } else {
+            await requestJson('/api/tenant/work-schedule-assignments', {
+              method: 'POST',
+              body: JSON.stringify({
+                workScheduleId: scheduleForm.workScheduleId,
+                assigneeType: 'employee',
+                assigneeId: employeeId,
+                effectiveFrom: scheduleForm.effectiveFrom
+              })
+            });
+            setStatusMessage('Employee schedule override created.');
+          }
+
+          await loadTab('scheduleOverride', true);
+        } catch (error) {
+          updateTabState('scheduleOverride', {
+            error:
+              error instanceof Error
+                ? formatEmployeeAccessError(error.message)
+                : 'Unable to save employee schedule override'
+          });
+        } finally {
+          setSavingSection(null);
+        }
+      });
+    },
+    [employeeId, loadTab, resolvedWorkSchedule, scheduleForm.effectiveFrom, scheduleForm.workScheduleId, updateTabState]
+  );
+
+  const createDocument = useCallback(() => {
+    updateTabState('documents', { error: null });
     setStatusMessage(null);
     setSavingSection('documents');
+
     startTransition(async () => {
       try {
         await requestJson(`/api/tenant/employees/${employeeId}/documents`, {
           method: 'POST',
           body: JSON.stringify(documentForm)
         });
+
         setDocumentForm((current) => ({
           ...current,
           title: '',
@@ -713,25 +838,28 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         }));
         setShowAddDocumentForm(false);
         setStatusMessage('Employee document saved.');
-        loadData();
-      } catch (saveError) {
-        setError(saveError instanceof Error ? saveError.message : 'Unable to save document');
+        await loadTab('documents', true);
+      } catch (error) {
+        updateTabState('documents', {
+          error: error instanceof Error ? error.message : 'Unable to save document'
+        });
       } finally {
         setSavingSection(null);
       }
     });
-  };
+  }, [documentForm, employeeId, loadTab, updateTabState]);
 
-  const createPayslip = () => {
-    setError(null);
+  const createPayslip = useCallback(() => {
+    updateTabState('payslips', { error: null });
     setStatusMessage(null);
 
     if (!payslipUploadFile) {
-      setError('Select a payslip file before saving.');
+      updateTabState('payslips', { error: 'Select a payslip file before saving.' });
       return;
     }
 
     setSavingSection('payslips');
+
     startTransition(async () => {
       try {
         const formData = new FormData();
@@ -759,48 +887,32 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         }));
         setPayslipUploadFile(null);
         setStatusMessage('Payslip saved.');
-        loadData();
-      } catch (saveError) {
-        setError(saveError instanceof Error ? saveError.message : 'Unable to save payslip');
+        await loadTab('payslips', true);
+      } catch (error) {
+        updateTabState('payslips', {
+          error: error instanceof Error ? error.message : 'Unable to save payslip'
+        });
       } finally {
         setSavingSection(null);
       }
     });
-  };
+  }, [employeeId, loadTab, payslipForm, payslipUploadFile, updateTabState]);
 
-  const summaryItems = useMemo(
-    () =>
-      employee
-        ? [
-            ['Email', employee.email],
-            ['Phone', employee.phone ?? 'Not set'],
-            ['Birth date', employee.dateOfBirth ? employee.dateOfBirth.slice(0, 10) : 'Not set'],
-            ['Department', employee.department?.name ?? 'Not linked'],
-            ['Office', employee.office ?? 'Not set'],
-            ['Line Manager', employee.lineManagerName ?? 'Not set']
-          ]
-        : [],
-    [employee]
-  );
-
-  if (!employee) {
+  if (!employeeShell) {
     return (
       <div className="space-y-6">
-        <PageHeader
-          label="Employee detail"
-          title="Loading employee"
-          subtitle="The employee detail workspace is preparing the employee master surfaces."
-        />
+        <PageHeader title="Loading employee" subtitle="" />
       </div>
     );
   }
 
+  const activeTabState = tabState[activeTab];
+
   return (
     <div className="space-y-6">
       <PageHeader
-        label="Employee detail"
-        title={employee.displayName}
-        subtitle="Maintain employee master data, compliance, banking, exit records, and linked access controls in one workspace."
+        title={employeeShell.displayName}
+        subtitle=""
         actions={
           <Link href="/app/employees" className="btn-secondary no-underline">
             Back to Employees
@@ -808,1481 +920,1360 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         }
       />
 
-      <SplitPanel
-        main={
-          <SectionCard
-            label="Employee workspace"
-            title="Record details"
-            description="Use tabs to move between employee master sections instead of one long form."
-          >
-            <div className="border-b border-[color:var(--border)]">
-              <div className="flex flex-wrap gap-6">
-                {tabs.map((tab) => (
-                  <button
-                    key={tab.value}
-                    type="button"
-                    onClick={() => setActiveTab(tab.value)}
-                    className={`tab-button ${activeTab === tab.value ? 'tab-button-active' : ''}`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="mt-6 space-y-6">
-              {activeTab === 'general' ? (
-                <SectionCard
-                  title="Personal and contact info"
-                  description="Capture identity and contact data, including birth date."
-                >
-                  <div className="relative">
-                    {renderSectionOverlay('general', 'Saving general details...')}
-                    <div className={getSectionContentClass('general')}>
-                      <div className="grid gap-4 md:grid-cols-2">
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      First name
-                      <input
-                        value={generalForm.firstName}
-                        onChange={(event) =>
-                          setGeneralForm((current) => ({
-                            ...current,
-                            firstName: event.target.value
-                          }))
-                        }
-                        className="control-input"
-                      />
-                    </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Last name
-                      <input
-                        value={generalForm.lastName}
-                        onChange={(event) =>
-                          setGeneralForm((current) => ({
-                            ...current,
-                            lastName: event.target.value
-                          }))
-                        }
-                        className="control-input"
-                      />
-                    </label>
-                  </div>
-                  <div className="mt-4 grid gap-4 md:grid-cols-2">
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Work email
-                      <input
-                        value={generalForm.email}
-                        onChange={(event) =>
-                          setGeneralForm((current) => ({
-                            ...current,
-                            email: event.target.value
-                          }))
-                        }
-                        className="control-input"
-                      />
-                    </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Phone
-                      <input
-                        value={generalForm.phone}
-                        onChange={(event) =>
-                          setGeneralForm((current) => ({
-                            ...current,
-                            phone: event.target.value
-                          }))
-                        }
-                        className="control-input"
-                      />
-                    </label>
-                  </div>
-                  <div className="mt-4 grid gap-4 md:grid-cols-2">
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Birth date
-                      <input
-                        type="date"
-                        value={generalForm.dateOfBirth}
-                        onChange={(event) =>
-                          setGeneralForm((current) => ({
-                            ...current,
-                            dateOfBirth: event.target.value
-                          }))
-                        }
-                        className="control-input"
-                      />
-                    </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Gender
-                      <select
-                        value={generalForm.gender}
-                        onChange={(event) =>
-                          setGeneralForm((current) => ({
-                            ...current,
-                            gender: event.target.value as typeof current.gender
-                          }))
-                        }
-                        className="control-input"
-                      >
-                        <option value="">Not set</option>
-                        <option value="male">Male</option>
-                        <option value="female">Female</option>
-                        <option value="other">Other</option>
-                        <option value="prefer_not_to_say">Prefer not to say</option>
-                      </select>
-                    </label>
-                      </div>
-                      <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    Address
-                    <textarea
-                      value={generalForm.address}
-                      onChange={(event) =>
-                        setGeneralForm((current) => ({
-                          ...current,
-                          address: event.target.value
-                        }))
-                      }
-                      className="control-textarea"
-                    />
-                      </label>
-                      <div className="mt-4">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            saveSection(
-                              {
-                                firstName: generalForm.firstName,
-                                lastName: generalForm.lastName,
-                                email: generalForm.email,
-                                phone: generalForm.phone || null,
-                                dateOfBirth: generalForm.dateOfBirth || null,
-                                gender: generalForm.gender || null,
-                                address: generalForm.address || null
-                              },
-                              'General details updated.',
-                              'general'
-                            )
-                          }
-                          disabled={isSectionSaving('general')}
-                          className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          {isSectionSaving('general') ? 'Saving...' : 'Save General'}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </SectionCard>
-              ) : null}
-
-              {activeTab === 'employment' ? (
-                <div className="space-y-6">
-                  <SectionCard
-                    title="Employment and assignment"
-                    description="Track assignment, lifecycle milestones, and core employment context."
-                  >
-                    <div className="relative">
-                      {renderSectionOverlay('employment', 'Saving employment details...')}
-                      <div className={getSectionContentClass('employment')}>
-                        <div className="grid gap-4 md:grid-cols-2">
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Employee code
-                        <input
-                          value={employmentForm.employeeCode}
-                          onChange={(event) =>
-                            setEmploymentForm((current) => ({
-                              ...current,
-                              employeeCode: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        />
-                      </label>
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Joining company
-                        <input
-                          value={employmentForm.joiningCompanyName}
-                          onChange={(event) =>
-                            setEmploymentForm((current) => ({
-                              ...current,
-                              joiningCompanyName: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        />
-                      </label>
-                        </div>
-                        <div className="mt-4 grid gap-4 md:grid-cols-2">
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Join date
-                        <input
-                          type="date"
-                          value={employmentForm.joinDate}
-                          onChange={(event) =>
-                            setEmploymentForm((current) => ({
-                              ...current,
-                              joinDate: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        />
-                      </label>
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Work mode
-                        <select
-                          value={employmentForm.workMode}
-                          onChange={(event) =>
-                            setEmploymentForm((current) => ({
-                              ...current,
-                              workMode: event.target.value as typeof current.workMode
-                            }))
-                          }
-                          className="control-input"
-                        >
-                          <option value="">Not set</option>
-                          <option value="wfo">Work from office</option>
-                          <option value="wfh">Work from home</option>
-                          <option value="hybrid">Hybrid</option>
-                        </select>
-                      </label>
-                    </div>
-                    <div className="mt-4 grid gap-4 md:grid-cols-2">
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Job title
-                        <select
-                          value={employmentForm.designation}
-                          onChange={(event) =>
-                            setEmploymentForm((current) => ({
-                              ...current,
-                              designation: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        >
-                          <option value="">No job title linked</option>
-                          {jobTitles.map((jobTitle) => (
-                            <option key={jobTitle.id} value={jobTitle.title}>
-                              {jobTitle.title}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Department
-                        <select
-                          value={employmentForm.departmentId}
-                          onChange={(event) =>
-                            setEmploymentForm((current) => ({
-                              ...current,
-                              departmentId: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        >
-                          <option value="">No department linked</option>
-                          {departments.map((department) => (
-                            <option key={department.id} value={department.id}>
-                              {department.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-                    <div className="mt-4 grid gap-4 md:grid-cols-2">
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Office
-                        <select
-                          value={employmentForm.office}
-                          onChange={(event) =>
-                            setEmploymentForm((current) => ({
-                              ...current,
-                              office: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        >
-                          <option value="">No office linked</option>
-                          {offices.map((office) => (
-                            <option key={office.id} value={office.name}>
-                              {office.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Line manager
-                        <select
-                          value={employmentForm.managerEmployeeId}
-                          onChange={(event) =>
-                            setEmploymentForm((current) => ({
-                              ...current,
-                              managerEmployeeId: event.target.value,
-                              lineManagerName:
-                                managers.find((manager) => manager.id === event.target.value)
-                                  ?.displayName ?? ''
-                            }))
-                          }
-                          className="control-input"
-                        >
-                          <option value="">No manager linked</option>
-                          {managers.map((manager) => (
-                            <option key={manager.id} value={manager.id}>
-                              {manager.displayName}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-                    <div className="mt-4 grid gap-4 md:grid-cols-2">
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Standard working days
-                        <input
-                          type="number"
-                          min="0"
-                          max="31"
-                          value={employmentForm.standardWorkingDays}
-                          onChange={(event) =>
-                            setEmploymentForm((current) => ({
-                              ...current,
-                              standardWorkingDays: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        />
-                      </label>
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Employee status
-                        <select
-                          value={employmentForm.employeeStatus}
-                          onChange={(event) =>
-                            setEmploymentForm((current) => ({
-                              ...current,
-                              employeeStatus: event.target.value as typeof current.employeeStatus
-                            }))
-                          }
-                          className="control-input"
-                        >
-                          <option value="active">Active</option>
-                          <option value="onboarding">Onboarding</option>
-                          <option value="probation">Probation</option>
-                          <option value="on_leave">On Leave</option>
-                        </select>
-                      </label>
-                    </div>
-                    <div className="mt-4 grid gap-4 md:grid-cols-2">
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Planned confirmation date
-                        <input
-                          type="date"
-                          value={employmentForm.plannedConfirmationDate}
-                          onChange={(event) =>
-                            setEmploymentForm((current) => ({
-                              ...current,
-                              plannedConfirmationDate: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        />
-                      </label>
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Actual confirmation date
-                        <input
-                          type="date"
-                          value={employmentForm.actualConfirmationDate}
-                          onChange={(event) =>
-                            setEmploymentForm((current) => ({
-                              ...current,
-                              actualConfirmationDate: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        />
-                      </label>
-                    </div>
-                    <div className="mt-4 grid gap-4 md:grid-cols-2">
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        1-year completion date
-                        <input
-                          type="date"
-                          value={employmentForm.oneYearCompletionDate}
-                          onChange={(event) =>
-                            setEmploymentForm((current) => ({
-                              ...current,
-                              oneYearCompletionDate: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        />
-                      </label>
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        1-year salary revision date
-                        <input
-                          type="date"
-                          value={employmentForm.oneYearSalaryRevisionDate}
-                          onChange={(event) =>
-                            setEmploymentForm((current) => ({
-                              ...current,
-                              oneYearSalaryRevisionDate: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        />
-                      </label>
-                        </div>
-                        <div className="mt-4">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              saveSection(
-                                {
-                                  employeeCode: employmentForm.employeeCode || null,
-                                  joinDate: employmentForm.joinDate || null,
-                                  joiningCompanyName: employmentForm.joiningCompanyName || null,
-                                  designation: employmentForm.designation || null,
-                                  departmentId: employmentForm.departmentId || null,
-                                  office: employmentForm.office || null,
-                                  managerEmployeeId: employmentForm.managerEmployeeId || null,
-                                  lineManagerName: employmentForm.lineManagerName || null,
-                                  workMode: employmentForm.workMode || null,
-                                  standardWorkingDays: employmentForm.standardWorkingDays
-                                    ? Number(employmentForm.standardWorkingDays)
-                                    : null,
-                                  plannedConfirmationDate:
-                                    employmentForm.plannedConfirmationDate || null,
-                                  actualConfirmationDate:
-                                    employmentForm.actualConfirmationDate || null,
-                                  oneYearCompletionDate:
-                                    employmentForm.oneYearCompletionDate || null,
-                                  oneYearSalaryRevisionDate:
-                                    employmentForm.oneYearSalaryRevisionDate || null,
-                                  employeeStatus: employmentForm.employeeStatus
-                                },
-                                'Employment details updated.',
-                                'employment'
-                              )
-                            }
-                            disabled={isSectionSaving('employment')}
-                            className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-                          >
-                            {isSectionSaving('employment') ? 'Saving...' : 'Save Employment'}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </SectionCard>
-
-                  <SectionCard
-                    title="Current job timeline"
-                    description="This first timeline row reflects the current assignment state."
-                  >
-                    <div className="table-shell divide-y divide-[color:var(--border)]">
-                      {employee.employment.timeline.map((timelineEntry, index) => (
-                        <div
-                          key={`${timelineEntry.effectiveDate ?? 'none'}-${index}`}
-                          className="flex flex-col gap-3 px-5 py-4 md:flex-row md:items-start md:justify-between"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm font-semibold text-slate-900">
-                              {timelineEntry.jobTitle ?? 'Current job'}
-                            </p>
-                            <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                              Effective:{' '}
-                              {timelineEntry.effectiveDate
-                                ? timelineEntry.effectiveDate.slice(0, 10)
-                                : 'Not set'}
-                            </p>
-                            <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                              Office: {timelineEntry.office ?? 'Not set'} | Manager:{' '}
-                              {timelineEntry.lineManagerName ?? 'Not set'}
-                            </p>
-                          </div>
-                          <div className="flex shrink-0 md:justify-end">
-                            <span className="status-pill-neutral whitespace-nowrap">
-                              {timelineEntry.employmentType}
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </SectionCard>
-
-                  <SectionCard
-                    title="Resolved work schedule"
-                    description="Attendance will use the schedule and timezone resolved for the target date."
-                  >
-                    {employee.resolvedWorkSchedule ? (
-                      <div className="grid gap-4 md:grid-cols-2">
-                        <div className="surface-muted p-4">
-                          <p className="text-sm font-semibold text-slate-900">
-                            {employee.resolvedWorkSchedule.workSchedule.name}
-                          </p>
-                          <p className="mt-2 text-sm text-[color:var(--text-muted)]">
-                            Source: {employee.resolvedWorkSchedule.sourceLabel}
-                          </p>
-                          <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                            Timezone: {employee.resolvedWorkSchedule.workSchedule.timezone}
-                          </p>
-                        </div>
-                        <div className="surface-muted p-4">
-                          <p className="text-sm text-[color:var(--text-muted)]">
-                            Weekly total:{' '}
-                            {employee.resolvedWorkSchedule.workSchedule.totalWeeklyHoursLabel}
-                          </p>
-                          <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                            Effective from:{' '}
-                            {employee.resolvedWorkSchedule.effectiveFrom.slice(0, 10)}
-                          </p>
-                          <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                            Saturday pattern:{' '}
-                            {employee.resolvedWorkSchedule.workSchedule.saturdayPattern}
-                          </p>
-                        </div>
-                      </div>
-                    ) : (
-                      <InfoCard label="No resolved schedule">
-                        No active work schedule currently resolves for this employee.
-                      </InfoCard>
-                    )}
-                  </SectionCard>
-                </div>
-              ) : null}
-
-              {activeTab === 'compliance' ? (
-                <SectionCard
-                  title="Statutory and compliance details"
-                  description="Store statutory identifiers separately from the basic HR profile."
-                >
-                  <div className="relative">
-                    {renderSectionOverlay('compliance', 'Saving compliance details...')}
-                    <div className={getSectionContentClass('compliance')}>
-                      <div className="grid gap-4 md:grid-cols-2">
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      PAN number
-                      <input
-                        value={complianceForm.panNumber}
-                        onChange={(event) =>
-                          setComplianceForm((current) => ({
-                            ...current,
-                            panNumber: event.target.value
-                          }))
-                        }
-                        className="control-input"
-                      />
-                    </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Aadhaar number
-                      <input
-                        value={complianceForm.aadhaarNumber}
-                        onChange={(event) =>
-                          setComplianceForm((current) => ({
-                            ...current,
-                            aadhaarNumber: event.target.value
-                          }))
-                        }
-                        className="control-input"
-                      />
-                    </label>
-                      </div>
-                      <div className="mt-4 grid gap-4 md:grid-cols-2">
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      UAN number
-                      <input
-                        value={complianceForm.uanNumber}
-                        onChange={(event) =>
-                          setComplianceForm((current) => ({
-                            ...current,
-                            uanNumber: event.target.value
-                          }))
-                        }
-                        className="control-input"
-                      />
-                    </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      EPS account number
-                      <input
-                        value={complianceForm.epsAccountNumber}
-                        onChange={(event) =>
-                          setComplianceForm((current) => ({
-                            ...current,
-                            epsAccountNumber: event.target.value
-                          }))
-                        }
-                        className="control-input"
-                      />
-                    </label>
-                      </div>
-                      <div className="mt-4">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            saveSection(
-                              {
-                                panNumber: complianceForm.panNumber || null,
-                                aadhaarNumber: complianceForm.aadhaarNumber || null,
-                                uanNumber: complianceForm.uanNumber || null,
-                                epsAccountNumber: complianceForm.epsAccountNumber || null
-                              },
-                              'Compliance details updated.',
-                              'compliance'
-                            )
-                          }
-                          disabled={isSectionSaving('compliance')}
-                          className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          {isSectionSaving('compliance') ? 'Saving...' : 'Save Compliance'}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </SectionCard>
-              ) : null}
-
-              {activeTab === 'banking' ? (
-                <SectionCard
-                  title="Banking details"
-                  description="Keep payroll-facing bank fields in a dedicated section."
-                >
-                  <div className="relative">
-                    {renderSectionOverlay('banking', 'Saving banking details...')}
-                    <div className={getSectionContentClass('banking')}>
-                      <div className="grid gap-4 md:grid-cols-2">
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Bank name
-                      <input
-                        value={bankingForm.bankName}
-                        onChange={(event) =>
-                          setBankingForm((current) => ({
-                            ...current,
-                            bankName: event.target.value
-                          }))
-                        }
-                        className="control-input"
-                      />
-                    </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      IFSC code
-                      <input
-                        value={bankingForm.bankIfscCode}
-                        onChange={(event) =>
-                          setBankingForm((current) => ({
-                            ...current,
-                            bankIfscCode: event.target.value
-                          }))
-                        }
-                        className="control-input"
-                      />
-                    </label>
-                      </div>
-                      <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    Bank account number
-                    <input
-                      value={bankingForm.bankAccountNumber}
-                      onChange={(event) =>
-                        setBankingForm((current) => ({
-                          ...current,
-                          bankAccountNumber: event.target.value
-                        }))
-                      }
-                      className="control-input"
-                    />
-                      </label>
-                      <div className="mt-4">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            saveSection(
-                              {
-                                bankName: bankingForm.bankName || null,
-                                bankIfscCode: bankingForm.bankIfscCode || null,
-                                bankAccountNumber: bankingForm.bankAccountNumber || null
-                              },
-                              'Banking details updated.',
-                              'banking'
-                            )
-                          }
-                          disabled={isSectionSaving('banking')}
-                          className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          {isSectionSaving('banking') ? 'Saving...' : 'Save Banking'}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </SectionCard>
-              ) : null}
-
-              {activeTab === 'documents' ? (
-                <div className="space-y-6">
-                  <SectionCard
-                    title="Employee documents"
-                    description="Register employee documents using the category master. File URL can point to local or cloud-hosted files."
-                    actions={
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setShowAddDocumentForm((current) => !current)}
-                          className="btn-primary"
-                        >
-                          {showAddDocumentForm ? 'Close Add Document' : 'Add Document'}
-                        </button>
-                        <Link
-                          href="/app/settings/document-categories"
-                          className="btn-secondary no-underline"
-                        >
-                          Document Categories
-                        </Link>
-                      </>
-                    }
-                  >
-                    <div className="relative">
-                      {renderSectionOverlay('documents', 'Saving document changes...')}
-                      <div className={getSectionContentClass('documents')}>
-                        {showAddDocumentForm ? (
-                          <div className="mb-6 rounded-3xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-5">
-                        <div className="grid gap-4 md:grid-cols-2">
-                          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                            Category
-                            <select
-                              value={documentForm.categoryId}
-                              onChange={(event) =>
-                                setDocumentForm((current) => ({
-                                  ...current,
-                                  categoryId: event.target.value
-                                }))
-                              }
-                              className="control-input"
-                            >
-                              <option value="">Select a category</option>
-                              {documentCategories.map((category) => (
-                                <option key={category.id} value={category.id}>
-                                  {category.name}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                            Title
-                            <input
-                              value={documentForm.title}
-                              onChange={(event) =>
-                                setDocumentForm((current) => ({
-                                  ...current,
-                                  title: event.target.value
-                                }))
-                              }
-                              className="control-input"
-                            />
-                          </label>
-                        </div>
-                        <div className="mt-4 grid gap-4 md:grid-cols-2">
-                          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                            File name
-                            <input
-                              value={documentForm.fileName}
-                              onChange={(event) =>
-                                setDocumentForm((current) => ({
-                                  ...current,
-                                  fileName: event.target.value
-                                }))
-                              }
-                              className="control-input"
-                            />
-                          </label>
-                          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                            MIME type
-                            <input
-                              value={documentForm.mimeType}
-                              onChange={(event) =>
-                                setDocumentForm((current) => ({
-                                  ...current,
-                                  mimeType: event.target.value
-                                }))
-                              }
-                              className="control-input"
-                            />
-                          </label>
-                        </div>
-                        <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
-                          File URL
-                          <input
-                            value={documentForm.fileUrl}
-                            onChange={(event) =>
-                              setDocumentForm((current) => ({
-                                ...current,
-                                fileUrl: event.target.value
-                              }))
-                            }
-                            className="control-input"
-                          />
-                        </label>
-                        <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
-                          Notes
-                          <textarea
-                            value={documentForm.notes}
-                            onChange={(event) =>
-                              setDocumentForm((current) => ({
-                                ...current,
-                                notes: event.target.value
-                              }))
-                            }
-                            className="control-textarea"
-                          />
-                        </label>
-                        <label className="mt-4 flex items-center gap-3 text-sm font-medium text-slate-900">
-                          <input
-                            type="checkbox"
-                            checked={documentForm.visibleToEmployee}
-                            onChange={(event) =>
-                              setDocumentForm((current) => ({
-                                ...current,
-                                visibleToEmployee: event.target.checked
-                              }))
-                            }
-                            className="h-4 w-4 rounded border-[color:var(--border-strong)]"
-                          />
-                          Visible in ESS
-                        </label>
-                            <div className="mt-4">
-                              <button
-                                type="button"
-                                onClick={createDocument}
-                                disabled={isSectionSaving('documents')}
-                                className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-                              >
-                                {isSectionSaving('documents') ? 'Saving...' : 'Save Document'}
-                              </button>
-                            </div>
-                          </div>
-                        ) : null}
-                        <div className="mt-6 table-shell divide-y divide-[color:var(--border)]">
-                      {documents.length ? (
-                        documents.map((document) => (
-                          <div
-                            key={document.id}
-                            className="flex flex-col gap-3 px-5 py-4 md:flex-row md:items-start md:justify-between"
-                          >
-                            <div>
-                              <p className="text-sm font-semibold text-slate-900">
-                                {document.title}
-                              </p>
-                              <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                                {document.category.name} | {document.fileName ?? 'Linked file'}
-                              </p>
-                              {document.notes ? (
-                                <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                                  {document.notes}
-                                </p>
-                              ) : null}
-                            </div>
-                            <div className="flex items-center gap-3">
-                              <span className="status-pill-neutral">
-                                {document.visibleToEmployee ? 'ESS visible' : 'Internal'}
-                              </span>
-                              <a
-                                href={document.fileUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="btn-secondary no-underline"
-                              >
-                                Open
-                              </a>
-                            </div>
-                          </div>
-                        ))
-                      ) : (
-                        <div className="px-5 py-6 text-sm text-[color:var(--text-muted)]">
-                          No employee documents have been added yet.
-                        </div>
-                      )}
-                        </div>
-                      </div>
-                    </div>
-                  </SectionCard>
-                </div>
-              ) : null}
-
-              {activeTab === 'assets' ? <EmployeeAssetsTab employeeId={employeeId} /> : null}
-
-              {activeTab === 'payslips' ? (
-                <SectionCard
-                  title="Payslips"
-                  description="Register payslips by month and year so they become available in ESS for download."
-                >
-                  <div className="relative">
-                    {renderSectionOverlay('payslips', 'Saving payslip...')}
-                    <div className={getSectionContentClass('payslips')}>
-                      <div className="grid gap-4 md:grid-cols-2">
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Pay month
-                      <input
-                        type="number"
-                        min="1"
-                        max="12"
-                        value={payslipForm.payMonth}
-                        onChange={(event) =>
-                          setPayslipForm((current) => ({
-                            ...current,
-                            payMonth: Number(event.target.value)
-                          }))
-                        }
-                        className="control-input"
-                      />
-                    </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Pay year
-                      <input
-                        type="number"
-                        min="2000"
-                        max="2100"
-                        value={payslipForm.payYear}
-                        onChange={(event) =>
-                          setPayslipForm((current) => ({
-                            ...current,
-                            payYear: Number(event.target.value)
-                          }))
-                        }
-                        className="control-input"
-                      />
-                    </label>
-                      </div>
-                      <div className="mt-4 grid gap-4 md:grid-cols-2">
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Title
-                      <input
-                        value={payslipForm.title}
-                        onChange={(event) =>
-                          setPayslipForm((current) => ({
-                            ...current,
-                            title: event.target.value
-                          }))
-                        }
-                        className="control-input"
-                      />
-                    </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Payslip file
-                      <input
-                        type="file"
-                        accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx"
-                        onChange={(event) =>
-                          setPayslipUploadFile(event.target.files?.[0] ?? null)
-                        }
-                        className="control-input"
-                      />
-                    </label>
-                      </div>
-                      {payslipUploadFile ? (
-                        <p className="mt-3 text-sm text-[color:var(--text-muted)]">
-                          Selected file: {payslipUploadFile.name}
-                        </p>
-                      ) : null}
-                      <label className="mt-4 flex items-center gap-3 text-sm font-medium text-slate-900">
-                    <input
-                      type="checkbox"
-                      checked={payslipForm.visibleToEmployee}
-                      onChange={(event) =>
-                        setPayslipForm((current) => ({
-                          ...current,
-                          visibleToEmployee: event.target.checked
-                        }))
-                      }
-                      className="h-4 w-4 rounded border-[color:var(--border-strong)]"
-                    />
-                    Visible in ESS
-                      </label>
-                      <div className="mt-4">
-                        <button
-                          type="button"
-                          onClick={createPayslip}
-                          disabled={isSectionSaving('payslips')}
-                          className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          {isSectionSaving('payslips') ? 'Saving...' : 'Save Payslip'}
-                        </button>
-                      </div>
-                      <div className="mt-6 table-shell divide-y divide-[color:var(--border)]">
-                    {payslips.length ? (
-                      payslips.map((payslip) => (
-                        <div
-                          key={payslip.id}
-                          className="flex flex-col gap-3 px-5 py-4 md:flex-row md:items-start md:justify-between"
-                        >
-                          <div>
-                            <p className="text-sm font-semibold text-slate-900">{payslip.title}</p>
-                            <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                              {String(payslip.payMonth).padStart(2, '0')}/{payslip.payYear} |{' '}
-                              {payslip.fileName ?? 'Linked file'}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-3">
-                            <span className="status-pill-neutral">
-                              {payslip.visibleToEmployee ? 'ESS visible' : 'Internal'}
-                            </span>
-                            <a
-                              href={payslip.fileUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="btn-secondary no-underline"
-                            >
-                              Open
-                            </a>
-                          </div>
-                        </div>
-                      ))
-                    ) : (
-                      <div className="px-5 py-6 text-sm text-[color:var(--text-muted)]">
-                        No payslips have been added yet.
-                      </div>
-                    )}
-                      </div>
-                    </div>
-                  </div>
-                </SectionCard>
-              ) : null}
-
-              {activeTab === 'exit' ? (
-                <SectionCard
-                  title="Exit and separation details"
-                  description="Track resignation, last working day, settlement, and letter references."
-                >
-                  <div className="relative">
-                    {renderSectionOverlay('exit', 'Saving exit details...')}
-                    <div className={getSectionContentClass('exit')}>
-                      <div className="grid gap-4 md:grid-cols-2">
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Employment status
-                      <select
-                        value={exitForm.employmentStatus}
-                        onChange={(event) =>
-                          setExitForm((current) => ({
-                            ...current,
-                            employmentStatus: event.target.value as typeof current.employmentStatus
-                          }))
-                        }
-                        className="control-input"
-                      >
-                        <option value="active">Active</option>
-                        <option value="inactive">Inactive</option>
-                        <option value="resigned">Resigned</option>
-                        <option value="terminated">Terminated</option>
-                        <option value="absconding">Absconding</option>
-                      </select>
-                    </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Resignation date
-                      <input
-                        type="date"
-                        value={exitForm.resignationDate}
-                        onChange={(event) =>
-                          setExitForm((current) => ({
-                            ...current,
-                            resignationDate: event.target.value
-                          }))
-                        }
-                        className="control-input"
-                      />
-                    </label>
-                      </div>
-                      <div className="mt-4 grid gap-4 md:grid-cols-2">
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Last working day
-                      <input
-                        type="date"
-                        value={exitForm.lastWorkingDay}
-                        onChange={(event) =>
-                          setExitForm((current) => ({
-                            ...current,
-                            lastWorkingDay: event.target.value
-                          }))
-                        }
-                        className="control-input"
-                      />
-                    </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      F&F settlement date
-                      <input
-                        type="date"
-                        value={exitForm.fullAndFinalSettlementDate}
-                        onChange={(event) =>
-                          setExitForm((current) => ({
-                            ...current,
-                            fullAndFinalSettlementDate: event.target.value
-                          }))
-                        }
-                        className="control-input"
-                      />
-                    </label>
-                      </div>
-                      <div className="mt-4 grid gap-4 md:grid-cols-2">
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Experience letter serial number
-                      <input
-                        value={exitForm.experienceLetterSerialNumber}
-                        onChange={(event) =>
-                          setExitForm((current) => ({
-                            ...current,
-                            experienceLetterSerialNumber: event.target.value
-                          }))
-                        }
-                        className="control-input"
-                      />
-                    </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Relieving letter serial number
-                      <input
-                        value={exitForm.relievingLetterSerialNumber}
-                        onChange={(event) =>
-                          setExitForm((current) => ({
-                            ...current,
-                            relievingLetterSerialNumber: event.target.value
-                          }))
-                        }
-                        className="control-input"
-                      />
-                    </label>
-                      </div>
-                      <div className="mt-4">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            saveSection(
-                              {
-                                employmentStatus: exitForm.employmentStatus,
-                                resignationDate: exitForm.resignationDate || null,
-                                lastWorkingDay: exitForm.lastWorkingDay || null,
-                                fullAndFinalSettlementDate:
-                                  exitForm.fullAndFinalSettlementDate || null,
-                                experienceLetterSerialNumber:
-                                  exitForm.experienceLetterSerialNumber || null,
-                                relievingLetterSerialNumber:
-                                  exitForm.relievingLetterSerialNumber || null
-                              },
-                              'Exit details updated.',
-                              'exit'
-                            )
-                          }
-                          disabled={isSectionSaving('exit')}
-                          className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          {isSectionSaving('exit') ? 'Saving...' : 'Save Exit'}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </SectionCard>
-              ) : null}
-
-              {activeTab === 'settings' ? (
-                <div className="space-y-6">
-                  <SectionCard
-                    title="Account and access settings"
-                    description="Keep login access visibly linked to the employee record without merging access state into HR status."
-                  >
-                    <div className="relative">
-                      {renderSectionOverlay('settings', 'Saving access settings...')}
-                      <div className={getSectionContentClass('settings')}>
-                        <div className="grid gap-4 md:grid-cols-2">
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Employee timezone
-                        <select
-                          value={settingsForm.timezone}
-                          onChange={(event) =>
-                            setSettingsForm((current) => ({
-                              ...current,
-                              timezone: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        >
-                          <option value="">Use fallback timezone</option>
-                          {timezoneOptions.map((option) => (
-                            <option key={option} value={option}>
-                              {option}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <div className="surface-muted p-4">
-                        <p className="text-sm font-semibold text-slate-900">Account state</p>
-                        <p className="mt-2 text-sm text-[color:var(--text-muted)]">
-                          {employee.accountStateLabel}
-                        </p>
-                      </div>
-                        </div>
-
-                        <div className="mt-4 surface-muted p-5">
-                      <label className="flex items-center gap-3 text-sm font-semibold text-slate-900">
-                        <input
-                          type="checkbox"
-                          checked={settingsForm.loginAccessEnabled}
-                          onChange={(event) =>
-                            setSettingsForm((current) => ({
-                              ...current,
-                              loginAccessEnabled: event.target.checked
-                            }))
-                          }
-                          className="h-4 w-4 rounded border-[color:var(--border-strong)]"
-                        />
-                        Login access enabled
-                      </label>
-                        </div>
-
-                        {settingsForm.loginAccessEnabled ? (
-                          <div className="mt-4 grid gap-4">
-                        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                          Login email
-                          <input
-                            value={settingsForm.loginEmail}
-                            onChange={(event) =>
-                              setSettingsForm((current) => ({
-                                ...current,
-                                loginEmail: event.target.value
-                              }))
-                            }
-                            className="control-input"
-                          />
-                        </label>
-                        <div className="grid gap-3 md:grid-cols-3">
-                          <label className="flex items-center gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-3 text-sm font-medium text-slate-800">
-                            <input
-                              type="checkbox"
-                              checked={settingsForm.allowPasswordLogin}
-                              onChange={(event) =>
-                                setSettingsForm((current) => ({
-                                  ...current,
-                                  allowPasswordLogin: event.target.checked
-                                }))
-                              }
-                              className="h-4 w-4 rounded border-[color:var(--border-strong)]"
-                            />
-                            Email and Password
-                          </label>
-                          <label className="flex items-center gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-3 text-sm font-medium text-slate-800">
-                            <input
-                              type="checkbox"
-                              checked={settingsForm.allowGoogleLogin}
-                              onChange={(event) =>
-                                setSettingsForm((current) => ({
-                                  ...current,
-                                  allowGoogleLogin: event.target.checked
-                                }))
-                              }
-                              className="h-4 w-4 rounded border-[color:var(--border-strong)]"
-                            />
-                            Google
-                          </label>
-                          <label className="flex items-center gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-3 text-sm font-medium text-slate-800">
-                            <input
-                              type="checkbox"
-                              checked={settingsForm.allowMicrosoftLogin}
-                              onChange={(event) =>
-                                setSettingsForm((current) => ({
-                                  ...current,
-                                  allowMicrosoftLogin: event.target.checked
-                                }))
-                              }
-                              className="h-4 w-4 rounded border-[color:var(--border-strong)]"
-                            />
-                            Microsoft
-                          </label>
-                        </div>
-                        <div className="grid gap-4 md:grid-cols-2">
-                          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                            App role
-                            <select
-                              value={settingsForm.loginRole}
-                              onChange={(event) =>
-                                setSettingsForm((current) => ({
-                                  ...current,
-                                  loginRole: event.target.value as 'tenant_admin' | 'employee'
-                                }))
-                              }
-                              className="control-input"
-                            >
-                              <option value="employee">Employee</option>
-                              <option value="tenant_admin">Tenant admin</option>
-                            </select>
-                          </label>
-                          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                            Reset password
-                            <input
-                              type="password"
-                              value={settingsForm.loginPassword}
-                              onChange={(event) =>
-                                setSettingsForm((current) => ({
-                                  ...current,
-                                  loginPassword: event.target.value
-                                }))
-                              }
-                              className="control-input"
-                              placeholder={
-                                settingsForm.allowPasswordLogin
-                                  ? 'Leave blank to keep current password'
-                                  : 'Password not required unless Email and Password is enabled'
-                              }
-                              disabled={!settingsForm.allowPasswordLogin}
-                            />
-                          </label>
-                        </div>
-                          </div>
-                        ) : null}
-
-                        <div className="mt-4">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              saveSection(
-                                {
-                                  loginAccessEnabled: settingsForm.loginAccessEnabled,
-                                  loginEmail: settingsForm.loginAccessEnabled
-                                    ? settingsForm.loginEmail || employee.email
-                                    : null,
-                                  loginRole:
-                                    settingsForm.loginRole === 'tenant_admin'
-                                      ? 'tenant_admin'
-                                      : 'employee',
-                                  allowPasswordLogin: settingsForm.loginAccessEnabled
-                                    ? settingsForm.allowPasswordLogin
-                                    : false,
-                                  allowGoogleLogin: settingsForm.loginAccessEnabled
-                                    ? settingsForm.allowGoogleLogin
-                                    : false,
-                                  allowMicrosoftLogin: settingsForm.loginAccessEnabled
-                                    ? settingsForm.allowMicrosoftLogin
-                                    : false,
-                                  loginPassword: settingsForm.loginPassword || undefined,
-                                  timezone: settingsForm.timezone || null
-                                },
-                                'Settings updated.',
-                                'settings'
-                              )
-                            }
-                            disabled={isSectionSaving('settings')}
-                            className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-                          >
-                            {isSectionSaving('settings') ? 'Saving...' : 'Save Settings'}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </SectionCard>
-
-                  <SectionCard
-                    title="Employee schedule override"
-                    description="Use this only when the employee needs a schedule different from department, office, or tenant fallback."
-                  >
-                    <div className="relative">
-                      {renderSectionOverlay('scheduleOverride', 'Saving schedule override...')}
-                      <div className={getSectionContentClass('scheduleOverride')}>
-                        <div className="grid gap-4 md:grid-cols-2">
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Override schedule
-                        <select
-                          value={scheduleForm.workScheduleId}
-                          onChange={(event) =>
-                            setScheduleForm((current) => ({
-                              ...current,
-                              workScheduleId: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        >
-                          <option value="">Select a work schedule</option>
-                          {workSchedules.map((schedule) => (
-                            <option key={schedule.id} value={schedule.id}>
-                              {schedule.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Effective from
-                        <input
-                          type="date"
-                          value={scheduleForm.effectiveFrom}
-                          onChange={(event) =>
-                            setScheduleForm((current) => ({
-                              ...current,
-                              effectiveFrom: event.target.value
-                            }))
-                          }
-                          className="control-input"
-                        />
-                      </label>
-                        </div>
-
-                        <div className="mt-4 flex flex-wrap gap-3">
-                          <button
-                            type="button"
-                            onClick={() => saveEmployeeScheduleOverride(false)}
-                            disabled={
-                              !scheduleForm.workScheduleId || isSectionSaving('scheduleOverride')
-                            }
-                            className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-                          >
-                            {isSectionSaving('scheduleOverride') ? 'Saving...' : 'Save Override'}
-                          </button>
-                          {employee.resolvedWorkSchedule?.source === 'employee' &&
-                          employee.resolvedWorkSchedule.assignmentId ? (
-                            <button
-                              type="button"
-                              onClick={() => saveEmployeeScheduleOverride(true)}
-                              disabled={isSectionSaving('scheduleOverride')}
-                              className="btn-secondary disabled:cursor-not-allowed disabled:opacity-60"
-                            >
-                              {isSectionSaving('scheduleOverride')
-                                ? 'Saving...'
-                                : 'End Current Override'}
-                            </button>
-                          ) : null}
-                        </div>
-                      </div>
-                    </div>
-                  </SectionCard>
-                </div>
-              ) : null}
-            </div>
-          </SectionCard>
-        }
-        aside={
-          <div className="space-y-6">
-            <SectionCard
-              label="Employee summary"
-              title={employee.displayName}
-              description={employee.designation ?? 'Designation not yet set'}
+      <div className="border-b border-[color:var(--border)]">
+        <div className="flex flex-wrap gap-6">
+          {tabs.map((tab) => (
+            <button
+              key={tab.value}
+              type="button"
+              onClick={() => {
+                setActiveTab(tab.value);
+                void loadTab(tab.value);
+              }}
+              className={`tab-button ${activeTab === tab.value ? 'tab-button-active' : ''}`}
             >
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className={getPrimaryStatusPillClass(employee)}>
-                    {getPrimaryStatusLabel(employee)}
-                  </span>
-                  <span className="status-pill-brand">{employee.employeeStatusLabel}</span>
-                  <span className="status-pill-neutral">{employee.accountStateLabel}</span>
-                </div>
-                {summaryItems.map(([label, value]) => (
-                  <div
-                    key={label}
-                    className="flex items-start justify-between gap-3 border-t border-[color:var(--border)] pt-3"
-                  >
-                    <p className="text-sm font-medium text-slate-500">{label}</p>
-                    <p className="text-right text-sm text-slate-800">{value}</p>
-                  </div>
-                ))}
-              </div>
-            </SectionCard>
-
-            <InfoCard label="Employment snapshot">
-              <ul className="space-y-3 pl-4">
-                <li>Join date: {employee.joinDate ? employee.joinDate.slice(0, 10) : 'Not set'}</li>
-                <li>Employee code: {employee.employeeCode ?? 'Not set'}</li>
-                <li>Tenure: {employee.tenureLabel ?? 'Not available yet'}</li>
-                <li>Employment status: {employee.employmentStatusLabel}</li>
-              </ul>
-            </InfoCard>
-          </div>
-        }
-      />
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
-      {error ? <p className="feedback-error">{error}</p> : null}
-      {pending ? <p className="text-sm text-[color:var(--text-muted)]">Saving changes…</p> : null}
+
+      {activeTabState.loading ? (
+        <EmployeeDetailTabSkeleton
+          label={tabs.find((tab) => tab.value === activeTab)?.label ?? 'Tab'}
+        />
+      ) : null}
+
+      {!activeTabState.loading && activeTab === 'general' ? (
+        <GeneralTab
+          error={tabState.general.error}
+          form={generalForm}
+          saving={savingSection === 'general'}
+          onChange={(patch) => setGeneralForm((current) => ({ ...current, ...patch }))}
+          onSave={() =>
+            saveSection(
+              'general',
+              {
+                firstName: generalForm.firstName,
+                lastName: generalForm.lastName,
+                email: generalForm.email,
+                phone: generalForm.phone || null,
+                dateOfBirth: generalForm.dateOfBirth || null,
+                gender: generalForm.gender || null,
+                address: generalForm.address || null
+              },
+              'General details updated.'
+            )
+          }
+        />
+      ) : null}
+
+      {!activeTabState.loading && activeTab === 'employment' ? (
+        <EmploymentTab
+          error={tabState.employment.error}
+          form={employmentForm}
+          options={employmentOptions}
+          saving={savingSection === 'employment'}
+          onChange={(patch) => setEmploymentForm((current) => ({ ...current, ...patch }))}
+          onSave={() =>
+            saveSection(
+              'employment',
+              {
+                employeeCode: employmentForm.employeeCode || null,
+                joinDate: employmentForm.joinDate || null,
+                joiningCompanyName: employmentForm.joiningCompanyName || null,
+                designation: employmentForm.designation || null,
+                departmentId: employmentForm.departmentId || null,
+                office: employmentForm.office || null,
+                managerEmployeeId: employmentForm.managerEmployeeId || null,
+                lineManagerName: employmentForm.lineManagerName || null,
+                workMode: employmentForm.workMode || null,
+                standardWorkingDays: employmentForm.standardWorkingDays
+                  ? Number(employmentForm.standardWorkingDays)
+                  : null,
+                plannedConfirmationDate: employmentForm.plannedConfirmationDate || null,
+                actualConfirmationDate: employmentForm.actualConfirmationDate || null,
+                oneYearCompletionDate: employmentForm.oneYearCompletionDate || null,
+                oneYearSalaryRevisionDate:
+                  employmentForm.oneYearSalaryRevisionDate || null,
+                employeeStatus: employmentForm.employeeStatus
+              },
+              'Employment details updated.'
+            )
+          }
+        />
+      ) : null}
+
+      {!activeTabState.loading && activeTab === 'compliance' ? (
+        <ComplianceTab
+          error={tabState.compliance.error}
+          form={complianceForm}
+          saving={savingSection === 'compliance'}
+          onChange={(patch) => setComplianceForm((current) => ({ ...current, ...patch }))}
+          onSave={() =>
+            saveSection(
+              'compliance',
+              {
+                panNumber: complianceForm.panNumber || null,
+                aadhaarNumber: complianceForm.aadhaarNumber || null,
+                uanNumber: complianceForm.uanNumber || null,
+                epsAccountNumber: complianceForm.epsAccountNumber || null
+              },
+              'Compliance details updated.'
+            )
+          }
+        />
+      ) : null}
+
+      {!activeTabState.loading && activeTab === 'banking' ? (
+        <BankingTab
+          error={tabState.banking.error}
+          form={bankingForm}
+          saving={savingSection === 'banking'}
+          onChange={(patch) => setBankingForm((current) => ({ ...current, ...patch }))}
+          onSave={() =>
+            saveSection(
+              'banking',
+              {
+                bankName: bankingForm.bankName || null,
+                bankIfscCode: bankingForm.bankIfscCode || null,
+                bankAccountNumber: bankingForm.bankAccountNumber || null
+              },
+              'Banking details updated.'
+            )
+          }
+        />
+      ) : null}
+
+      {!activeTabState.loading && activeTab === 'documents' ? (
+        <DocumentsTab
+          categories={documentCategories}
+          documents={documents}
+          error={tabState.documents.error}
+          form={documentForm}
+          saving={savingSection === 'documents'}
+          showAddDocumentForm={showAddDocumentForm}
+          onChange={(patch) => setDocumentForm((current) => ({ ...current, ...patch }))}
+          onSave={createDocument}
+          onToggleForm={() => setShowAddDocumentForm((current) => !current)}
+        />
+      ) : null}
+
+      {!activeTabState.loading && activeTab === 'payslips' ? (
+        <PayslipsTab
+          error={tabState.payslips.error}
+          form={payslipForm}
+          payslips={payslips}
+          saving={savingSection === 'payslips'}
+          uploadFile={payslipUploadFile}
+          onChange={(patch) => setPayslipForm((current) => ({ ...current, ...patch }))}
+          onFileChange={setPayslipUploadFile}
+          onSave={createPayslip}
+        />
+      ) : null}
+
+      {!activeTabState.loading && activeTab === 'exit' ? (
+        <ExitTab
+          error={tabState.exit.error}
+          form={exitForm}
+          saving={savingSection === 'exit'}
+          onChange={(patch) => setExitForm((current) => ({ ...current, ...patch }))}
+          onSave={() =>
+            saveSection(
+              'exit',
+              {
+                employmentStatus: exitForm.employmentStatus,
+                resignationDate: exitForm.resignationDate || null,
+                lastWorkingDay: exitForm.lastWorkingDay || null,
+                fullAndFinalSettlementDate: exitForm.fullAndFinalSettlementDate || null,
+                experienceLetterSerialNumber:
+                  exitForm.experienceLetterSerialNumber || null,
+                relievingLetterSerialNumber:
+                  exitForm.relievingLetterSerialNumber || null
+              },
+              'Exit details updated.'
+            )
+          }
+        />
+      ) : null}
+
+      {!activeTabState.loading && activeTab === 'settings' ? (
+        <SettingsTab
+          accountStateLabel={settingsAccountStateLabel}
+          error={tabState.settings.error}
+          form={settingsForm}
+          saving={savingSection === 'settings'}
+          timezoneOptions={timezoneOptions}
+          onChange={(patch) => setSettingsForm((current) => ({ ...current, ...patch }))}
+          onSave={() =>
+            saveSection(
+              'settings',
+              {
+                loginAccessEnabled: settingsForm.loginAccessEnabled,
+                loginEmail: settingsForm.loginAccessEnabled
+                  ? settingsForm.loginEmail || generalForm.email
+                  : null,
+                loginRole:
+                  settingsForm.loginRole === 'tenant_admin' ? 'tenant_admin' : 'employee',
+                allowPasswordLogin: settingsForm.loginAccessEnabled
+                  ? settingsForm.allowPasswordLogin
+                  : false,
+                allowGoogleLogin: settingsForm.loginAccessEnabled
+                  ? settingsForm.allowGoogleLogin
+                  : false,
+                allowMicrosoftLogin: settingsForm.loginAccessEnabled
+                  ? settingsForm.allowMicrosoftLogin
+                  : false,
+                loginPassword: settingsForm.loginPassword || undefined,
+                timezone: settingsForm.timezone || null
+              },
+              'Settings updated.'
+            )
+          }
+        />
+      ) : null}
+
+      {!activeTabState.loading && activeTab === 'scheduleOverride' ? (
+        <ScheduleOverrideTab
+          error={tabState.scheduleOverride.error}
+          form={scheduleForm}
+          resolvedWorkSchedule={resolvedWorkSchedule}
+          saving={savingSection === 'scheduleOverride'}
+          workSchedules={workSchedules}
+          onChange={(patch) => setScheduleForm((current) => ({ ...current, ...patch }))}
+          onEndOverride={() => saveEmployeeScheduleOverride(true)}
+          onSave={() => saveEmployeeScheduleOverride(false)}
+        />
+      ) : null}
+
+      {!activeTabState.loading && activeTab === 'assets' ? (
+        <EmployeeAssetsTab employeeId={employeeId} />
+      ) : null}
+
+      {pending ? <p className="text-sm text-[color:var(--text-muted)]">Saving changes...</p> : null}
     </div>
+  );
+}
+
+type GeneralTabProps = {
+  error: string | null;
+  form: GeneralForm;
+  saving: boolean;
+  onChange: (patch: Partial<GeneralForm>) => void;
+  onSave: () => void;
+};
+
+function GeneralTab({ error, form, saving, onChange, onSave }: GeneralTabProps) {
+  return (
+    <SectionCard
+      title="Personal and contact info"
+      description="Capture identity and contact data."
+    >
+      {renderTabFeedback(error)}
+      <div className="relative">
+        {renderSavingOverlay(saving, 'Saving general details...')}
+        <div className={getSavingClass(saving)}>
+          <div className="grid gap-4 md:grid-cols-2">
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              First name
+              <input
+                value={form.firstName}
+                onChange={(event) => onChange({ firstName: event.target.value })}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Last name
+              <input
+                value={form.lastName}
+                onChange={(event) => onChange({ lastName: event.target.value })}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Work email
+              <input
+                value={form.email}
+                onChange={(event) => onChange({ email: event.target.value })}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Phone
+              <input
+                value={form.phone}
+                onChange={(event) => onChange({ phone: event.target.value })}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Birth date
+              <input
+                type="date"
+                value={form.dateOfBirth}
+                onChange={(event) => onChange({ dateOfBirth: event.target.value })}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Gender
+              <select
+                value={form.gender}
+                onChange={(event) =>
+                  onChange({ gender: event.target.value as GeneralForm['gender'] })
+                }
+                className="control-input"
+              >
+                <option value="">Not set</option>
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+                <option value="other">Other</option>
+                <option value="prefer_not_to_say">Prefer not to say</option>
+              </select>
+            </label>
+          </div>
+
+          <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
+            Address
+            <textarea
+              value={form.address}
+              onChange={(event) => onChange({ address: event.target.value })}
+              className="control-textarea"
+            />
+          </label>
+
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={onSave}
+              disabled={saving}
+              className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {saving ? 'Saving...' : 'Save General'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </SectionCard>
+  );
+}
+
+type EmploymentTabProps = {
+  error: string | null;
+  form: EmploymentForm;
+  options: EmployeeEditorOptions;
+  saving: boolean;
+  onChange: (patch: Partial<EmploymentForm>) => void;
+  onSave: () => void;
+};
+
+function EmploymentTab({
+  error,
+  form,
+  options,
+  saving,
+  onChange,
+  onSave
+}: EmploymentTabProps) {
+  return (
+    <SectionCard
+      title="Employment and assignment"
+      description="Track assignment, lifecycle milestones, and core employment context."
+    >
+      {renderTabFeedback(error)}
+      <div className="relative">
+        {renderSavingOverlay(saving, 'Saving employment details...')}
+        <div className={getSavingClass(saving)}>
+          <div className="grid gap-4 md:grid-cols-2">
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Employee code
+              <input
+                value={form.employeeCode}
+                onChange={(event) => onChange({ employeeCode: event.target.value })}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Joining company
+              <input
+                value={form.joiningCompanyName}
+                onChange={(event) => onChange({ joiningCompanyName: event.target.value })}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Join date
+              <input
+                type="date"
+                value={form.joinDate}
+                onChange={(event) => onChange({ joinDate: event.target.value })}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Work mode
+              <select
+                value={form.workMode}
+                onChange={(event) =>
+                  onChange({ workMode: event.target.value as EmploymentForm['workMode'] })
+                }
+                className="control-input"
+              >
+                <option value="">Not set</option>
+                <option value="wfo">Work from office</option>
+                <option value="wfh">Work from home</option>
+                <option value="hybrid">Hybrid</option>
+              </select>
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Job title
+              <select
+                value={form.designation}
+                onChange={(event) => onChange({ designation: event.target.value })}
+                className="control-input"
+              >
+                <option value="">No job title linked</option>
+                {options.jobTitles.map((jobTitle) => (
+                  <option key={jobTitle.id} value={jobTitle.title}>
+                    {jobTitle.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Department
+              <select
+                value={form.departmentId}
+                onChange={(event) => onChange({ departmentId: event.target.value })}
+                className="control-input"
+              >
+                <option value="">No department linked</option>
+                {options.departments.map((department) => (
+                  <option key={department.id} value={department.id}>
+                    {department.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Office
+              <select
+                value={form.office}
+                onChange={(event) => onChange({ office: event.target.value })}
+                className="control-input"
+              >
+                <option value="">No office linked</option>
+                {options.offices.map((office) => (
+                  <option key={office.id} value={office.name}>
+                    {office.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Line manager
+              <select
+                value={form.managerEmployeeId}
+                onChange={(event) =>
+                  onChange({
+                    managerEmployeeId: event.target.value,
+                    lineManagerName:
+                      options.managers.find((manager) => manager.id === event.target.value)
+                        ?.displayName ?? ''
+                  })
+                }
+                className="control-input"
+              >
+                <option value="">No manager linked</option>
+                {options.managers.map((manager) => (
+                  <option key={manager.id} value={manager.id}>
+                    {manager.displayName}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Standard working days
+              <input
+                type="number"
+                min="0"
+                max="31"
+                value={form.standardWorkingDays}
+                onChange={(event) => onChange({ standardWorkingDays: event.target.value })}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Employee status
+              <select
+                value={form.employeeStatus}
+                onChange={(event) =>
+                  onChange({ employeeStatus: event.target.value as EmployeeStatus })
+                }
+                className="control-input"
+              >
+                <option value="active">Active</option>
+                <option value="onboarding">Onboarding</option>
+                <option value="probation">Probation</option>
+                <option value="on_leave">On Leave</option>
+              </select>
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Planned confirmation date
+              <input
+                type="date"
+                value={form.plannedConfirmationDate}
+                onChange={(event) => onChange({ plannedConfirmationDate: event.target.value })}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Actual confirmation date
+              <input
+                type="date"
+                value={form.actualConfirmationDate}
+                onChange={(event) => onChange({ actualConfirmationDate: event.target.value })}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              1-year completion date
+              <input
+                type="date"
+                value={form.oneYearCompletionDate}
+                onChange={(event) => onChange({ oneYearCompletionDate: event.target.value })}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              1-year salary revision date
+              <input
+                type="date"
+                value={form.oneYearSalaryRevisionDate}
+                onChange={(event) =>
+                  onChange({ oneYearSalaryRevisionDate: event.target.value })
+                }
+                className="control-input"
+              />
+            </label>
+          </div>
+
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={onSave}
+              disabled={saving}
+              className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {saving ? 'Saving...' : 'Save Employment'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </SectionCard>
+  );
+}
+
+type ComplianceTabProps = {
+  error: string | null;
+  form: ComplianceForm;
+  saving: boolean;
+  onChange: (patch: Partial<ComplianceForm>) => void;
+  onSave: () => void;
+};
+
+function ComplianceTab({ error, form, saving, onChange, onSave }: ComplianceTabProps) {
+  return (
+    <SectionCard
+      title="Statutory and compliance details"
+      description="Store statutory identifiers separately from the basic HR profile."
+    >
+      {renderTabFeedback(error)}
+      <div className="relative">
+        {renderSavingOverlay(saving, 'Saving compliance details...')}
+        <div className={getSavingClass(saving)}>
+          <div className="grid gap-4 md:grid-cols-2">
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              PAN number
+              <input
+                value={form.panNumber}
+                onChange={(event) => onChange({ panNumber: event.target.value })}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Aadhaar number
+              <input
+                value={form.aadhaarNumber}
+                onChange={(event) => onChange({ aadhaarNumber: event.target.value })}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              UAN number
+              <input
+                value={form.uanNumber}
+                onChange={(event) => onChange({ uanNumber: event.target.value })}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              EPS account number
+              <input
+                value={form.epsAccountNumber}
+                onChange={(event) => onChange({ epsAccountNumber: event.target.value })}
+                className="control-input"
+              />
+            </label>
+          </div>
+
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={onSave}
+              disabled={saving}
+              className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {saving ? 'Saving...' : 'Save Compliance'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </SectionCard>
+  );
+}
+
+type BankingTabProps = {
+  error: string | null;
+  form: BankingForm;
+  saving: boolean;
+  onChange: (patch: Partial<BankingForm>) => void;
+  onSave: () => void;
+};
+
+function BankingTab({ error, form, saving, onChange, onSave }: BankingTabProps) {
+  return (
+    <SectionCard
+      title="Banking details"
+      description="Keep payroll-facing bank fields in a dedicated section."
+    >
+      {renderTabFeedback(error)}
+      <div className="relative">
+        {renderSavingOverlay(saving, 'Saving banking details...')}
+        <div className={getSavingClass(saving)}>
+          <div className="grid gap-4 md:grid-cols-2">
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Bank name
+              <input
+                value={form.bankName}
+                onChange={(event) => onChange({ bankName: event.target.value })}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              IFSC code
+              <input
+                value={form.bankIfscCode}
+                onChange={(event) => onChange({ bankIfscCode: event.target.value })}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+              Account number
+              <input
+                value={form.bankAccountNumber}
+                onChange={(event) => onChange({ bankAccountNumber: event.target.value })}
+                className="control-input"
+              />
+            </label>
+          </div>
+
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={onSave}
+              disabled={saving}
+              className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {saving ? 'Saving...' : 'Save Banking'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </SectionCard>
+  );
+}
+
+type DocumentsTabProps = {
+  categories: EmployeeDocumentCategory[];
+  documents: EmployeeDocument[];
+  error: string | null;
+  form: DocumentForm;
+  saving: boolean;
+  showAddDocumentForm: boolean;
+  onChange: (patch: Partial<DocumentForm>) => void;
+  onSave: () => void;
+  onToggleForm: () => void;
+};
+
+function DocumentsTab({
+  categories,
+  documents,
+  error,
+  form,
+  saving,
+  showAddDocumentForm,
+  onChange,
+  onSave,
+  onToggleForm
+}: DocumentsTabProps) {
+  return (
+    <SectionCard
+      title="Employee documents"
+      description="Register employee documents using the category master."
+      actions={
+        <button type="button" onClick={onToggleForm} className="btn-secondary">
+          {showAddDocumentForm ? 'Close document form' : 'Add document'}
+        </button>
+      }
+    >
+      {renderTabFeedback(error)}
+      <div className="relative">
+        {renderSavingOverlay(saving, 'Saving document changes...')}
+        <div className={getSavingClass(saving)}>
+          {showAddDocumentForm ? (
+            <div className="mb-6 rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Category
+                  <select
+                    value={form.categoryId}
+                    onChange={(event) => onChange({ categoryId: event.target.value })}
+                    className="control-input"
+                  >
+                    <option value="">Select a category</option>
+                    {categories.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Title
+                  <input
+                    value={form.title}
+                    onChange={(event) => onChange({ title: event.target.value })}
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  File name
+                  <input
+                    value={form.fileName}
+                    onChange={(event) => onChange({ fileName: event.target.value })}
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  File URL
+                  <input
+                    value={form.fileUrl}
+                    onChange={(event) => onChange({ fileUrl: event.target.value })}
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  MIME type
+                  <input
+                    value={form.mimeType}
+                    onChange={(event) => onChange({ mimeType: event.target.value })}
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Visible to employee
+                  <select
+                    value={String(form.visibleToEmployee)}
+                    onChange={(event) =>
+                      onChange({ visibleToEmployee: event.target.value === 'true' })
+                    }
+                    className="control-input"
+                  >
+                    <option value="true">Yes</option>
+                    <option value="false">No</option>
+                  </select>
+                </label>
+              </div>
+
+              <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Notes
+                <textarea
+                  value={form.notes}
+                  onChange={(event) => onChange({ notes: event.target.value })}
+                  className="control-textarea"
+                />
+              </label>
+
+              <div className="mt-4">
+                <button
+                  type="button"
+                  onClick={onSave}
+                  disabled={saving || !form.categoryId || !form.title || !form.fileUrl}
+                  className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {saving ? 'Saving...' : 'Save Document'}
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="space-y-3">
+            {documents.length === 0 ? (
+              <p className="text-sm text-[color:var(--text-muted)]">
+                No employee documents have been added yet.
+              </p>
+            ) : (
+              documents.map((document) => (
+                <div
+                  key={document.id}
+                  className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="font-semibold text-slate-900">{document.title}</p>
+                      <p className="text-sm text-[color:var(--text-muted)]">
+                        {document.category.name}
+                      </p>
+                    </div>
+                    <span className="status-pill-brand">
+                      {document.visibleToEmployee ? 'Visible in ESS' : 'Internal only'}
+                    </span>
+                  </div>
+                  <div className="mt-3 space-y-1 text-sm text-[color:var(--text-muted)]">
+                    <p>File: {document.fileName ?? 'Linked file'}</p>
+                    <p>
+                      URL:{' '}
+                      <a
+                        href={document.fileUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[color:var(--brand)] underline"
+                      >
+                        Open document
+                      </a>
+                    </p>
+                    {document.notes ? <p>Notes: {document.notes}</p> : null}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+    </SectionCard>
+  );
+}
+
+type PayslipsTabProps = {
+  error: string | null;
+  form: PayslipForm;
+  payslips: EmployeePayslip[];
+  saving: boolean;
+  uploadFile: File | null;
+  onChange: (patch: Partial<PayslipForm>) => void;
+  onFileChange: (file: File | null) => void;
+  onSave: () => void;
+};
+
+function PayslipsTab({
+  error,
+  form,
+  payslips,
+  saving,
+  uploadFile,
+  onChange,
+  onFileChange,
+  onSave
+}: PayslipsTabProps) {
+  return (
+    <SectionCard
+      title="Employee payslips"
+      description="Register payslips by month and year so they become available in ESS."
+    >
+      {renderTabFeedback(error)}
+      <div className="relative">
+        {renderSavingOverlay(saving, 'Saving payslip...')}
+        <div className={getSavingClass(saving)}>
+          <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+            <div className="grid gap-4 md:grid-cols-2">
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Title
+                <input
+                  value={form.title}
+                  onChange={(event) => onChange({ title: event.target.value })}
+                  className="control-input"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                File
+                <input
+                  type="file"
+                  onChange={(event) => onFileChange(event.target.files?.[0] ?? null)}
+                  className="control-input"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Month
+                <input
+                  type="number"
+                  min="1"
+                  max="12"
+                  value={form.payMonth}
+                  onChange={(event) => onChange({ payMonth: Number(event.target.value) })}
+                  className="control-input"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Year
+                <input
+                  type="number"
+                  min="2000"
+                  max="2100"
+                  value={form.payYear}
+                  onChange={(event) => onChange({ payYear: Number(event.target.value) })}
+                  className="control-input"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                Visible to employee
+                <select
+                  value={String(form.visibleToEmployee)}
+                  onChange={(event) =>
+                    onChange({ visibleToEmployee: event.target.value === 'true' })
+                  }
+                  className="control-input"
+                >
+                  <option value="true">Yes</option>
+                  <option value="false">No</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={onSave}
+                disabled={saving || !uploadFile}
+                className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {saving ? 'Saving...' : 'Save Payslip'}
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-6 space-y-3">
+            {payslips.length === 0 ? (
+              <p className="text-sm text-[color:var(--text-muted)]">
+                No payslips have been added yet.
+              </p>
+            ) : (
+              payslips.map((payslip) => (
+                <div
+                  key={payslip.id}
+                  className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="font-semibold text-slate-900">{payslip.title}</p>
+                      <p className="text-sm text-[color:var(--text-muted)]">
+                        {payslip.payMonth}/{payslip.payYear}
+                      </p>
+                    </div>
+                    <span className="status-pill-brand">
+                      {payslip.visibleToEmployee ? 'Visible in ESS' : 'Internal only'}
+                    </span>
+                  </div>
+                  <div className="mt-3 text-sm">
+                    <a
+                      href={payslip.fileUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[color:var(--brand)] underline"
+                    >
+                      Open payslip
+                    </a>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+    </SectionCard>
+  );
+}
+
+type ExitTabProps = {
+  error: string | null;
+  form: ExitForm;
+  saving: boolean;
+  onChange: (patch: Partial<ExitForm>) => void;
+  onSave: () => void;
+};
+
+function ExitTab({ error, form, saving, onChange, onSave }: ExitTabProps) {
+  return (
+    <SectionCard
+      title="Exit details"
+      description="Keep resignation and settlement fields isolated from active employment data."
+    >
+      {renderTabFeedback(error)}
+      <div className="relative">
+        {renderSavingOverlay(saving, 'Saving exit details...')}
+        <div className={getSavingClass(saving)}>
+          <div className="grid gap-4 md:grid-cols-2">
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Employment status
+              <select
+                value={form.employmentStatus}
+                onChange={(event) =>
+                  onChange({ employmentStatus: event.target.value as EmploymentStatus })
+                }
+                className="control-input"
+              >
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+                <option value="resigned">Resigned</option>
+                <option value="terminated">Terminated</option>
+                <option value="absconding">Absconding</option>
+              </select>
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Resignation date
+              <input
+                type="date"
+                value={form.resignationDate}
+                onChange={(event) => onChange({ resignationDate: event.target.value })}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Last working day
+              <input
+                type="date"
+                value={form.lastWorkingDay}
+                onChange={(event) => onChange({ lastWorkingDay: event.target.value })}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              F&F settlement date
+              <input
+                type="date"
+                value={form.fullAndFinalSettlementDate}
+                onChange={(event) =>
+                  onChange({ fullAndFinalSettlementDate: event.target.value })
+                }
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Experience letter serial number
+              <input
+                value={form.experienceLetterSerialNumber}
+                onChange={(event) =>
+                  onChange({ experienceLetterSerialNumber: event.target.value })
+                }
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Relieving letter serial number
+              <input
+                value={form.relievingLetterSerialNumber}
+                onChange={(event) =>
+                  onChange({ relievingLetterSerialNumber: event.target.value })
+                }
+                className="control-input"
+              />
+            </label>
+          </div>
+
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={onSave}
+              disabled={saving}
+              className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {saving ? 'Saving...' : 'Save Exit'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </SectionCard>
+  );
+}
+
+type SettingsTabProps = {
+  accountStateLabel: string;
+  error: string | null;
+  form: SettingsForm;
+  saving: boolean;
+  timezoneOptions: string[];
+  onChange: (patch: Partial<SettingsForm>) => void;
+  onSave: () => void;
+};
+
+function SettingsTab({
+  accountStateLabel,
+  error,
+  form,
+  saving,
+  timezoneOptions,
+  onChange,
+  onSave
+}: SettingsTabProps) {
+  return (
+    <SectionCard
+      title="Account and access settings"
+      description="Keep access state separate from employment and schedule data."
+    >
+      {renderTabFeedback(error)}
+      <div className="relative">
+        {renderSavingOverlay(saving, 'Saving access settings...')}
+        <div className={getSavingClass(saving)}>
+          <div className="grid gap-4 md:grid-cols-2">
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Employee timezone
+              <select
+                value={form.timezone}
+                onChange={(event) => onChange({ timezone: event.target.value })}
+                className="control-input"
+              >
+                <option value="">Use fallback timezone</option>
+                {timezoneOptions.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="surface-muted p-4">
+              <p className="text-sm font-semibold text-slate-900">Account state</p>
+              <p className="mt-2 text-sm text-[color:var(--text-muted)]">{accountStateLabel}</p>
+            </div>
+          </div>
+
+          <div className="mt-4 surface-muted p-5">
+            <label className="flex items-center gap-3 text-sm font-semibold text-slate-900">
+              <input
+                type="checkbox"
+                checked={form.loginAccessEnabled}
+                onChange={(event) => onChange({ loginAccessEnabled: event.target.checked })}
+                className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+              />
+              Login access enabled
+            </label>
+          </div>
+
+          {form.loginAccessEnabled ? (
+            <div className="mt-4 grid gap-4">
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Login email
+                <input
+                  value={form.loginEmail}
+                  onChange={(event) => onChange({ loginEmail: event.target.value })}
+                  className="control-input"
+                />
+              </label>
+
+              <div className="grid gap-3 md:grid-cols-3">
+                <label className="flex items-center gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-3 text-sm font-medium text-slate-800">
+                  <input
+                    type="checkbox"
+                    checked={form.allowPasswordLogin}
+                    onChange={(event) =>
+                      onChange({ allowPasswordLogin: event.target.checked })
+                    }
+                    className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                  />
+                  Email and Password
+                </label>
+                <label className="flex items-center gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-3 text-sm font-medium text-slate-800">
+                  <input
+                    type="checkbox"
+                    checked={form.allowGoogleLogin}
+                    onChange={(event) => onChange({ allowGoogleLogin: event.target.checked })}
+                    className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                  />
+                  Google
+                </label>
+                <label className="flex items-center gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-3 text-sm font-medium text-slate-800">
+                  <input
+                    type="checkbox"
+                    checked={form.allowMicrosoftLogin}
+                    onChange={(event) =>
+                      onChange({ allowMicrosoftLogin: event.target.checked })
+                    }
+                    className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                  />
+                  Microsoft
+                </label>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  App role
+                  <select
+                    value={form.loginRole}
+                    onChange={(event) =>
+                      onChange({ loginRole: event.target.value as SettingsForm['loginRole'] })
+                    }
+                    className="control-input"
+                  >
+                    <option value="employee">Employee</option>
+                    <option value="tenant_admin">Tenant admin</option>
+                  </select>
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Reset password
+                  <input
+                    type="password"
+                    value={form.loginPassword}
+                    onChange={(event) => onChange({ loginPassword: event.target.value })}
+                    className="control-input"
+                    placeholder={
+                      form.allowPasswordLogin
+                        ? 'Leave blank to keep current password'
+                        : 'Password not required unless Email and Password is enabled'
+                    }
+                    disabled={!form.allowPasswordLogin}
+                  />
+                </label>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={onSave}
+              disabled={saving}
+              className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {saving ? 'Saving...' : 'Save Settings'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </SectionCard>
+  );
+}
+
+type ScheduleOverrideTabProps = {
+  error: string | null;
+  form: ScheduleOverrideForm;
+  resolvedWorkSchedule: ResolvedWorkSchedule;
+  saving: boolean;
+  workSchedules: WorkScheduleOption[];
+  onChange: (patch: Partial<ScheduleOverrideForm>) => void;
+  onEndOverride: () => void;
+  onSave: () => void;
+};
+
+function ScheduleOverrideTab({
+  error,
+  form,
+  resolvedWorkSchedule,
+  saving,
+  workSchedules,
+  onChange,
+  onEndOverride,
+  onSave
+}: ScheduleOverrideTabProps) {
+  return (
+    <SectionCard
+      title="Employee schedule override"
+      description="Load and manage schedule resolution only when this tab is opened."
+    >
+      {renderTabFeedback(error)}
+      <div className="relative">
+        {renderSavingOverlay(saving, 'Saving schedule override...')}
+        <div className={getSavingClass(saving)}>
+          {resolvedWorkSchedule ? (
+            <div className="surface-muted mb-4 p-4 text-sm text-[color:var(--text-muted)]">
+              <p className="font-semibold text-slate-900">
+                Current source: {resolvedWorkSchedule.sourceLabel}
+              </p>
+              <p className="mt-2">
+                {resolvedWorkSchedule.workSchedule.name} ({resolvedWorkSchedule.workSchedule.timezone})
+              </p>
+              <p className="mt-1">
+                Effective from {resolvedWorkSchedule.effectiveFrom.slice(0, 10)}
+                {resolvedWorkSchedule.effectiveTo
+                  ? ` to ${resolvedWorkSchedule.effectiveTo.slice(0, 10)}`
+                  : ''}
+              </p>
+            </div>
+          ) : (
+            <div className="surface-muted mb-4 p-4 text-sm text-[color:var(--text-muted)]">
+              No active schedule could be resolved for this employee.
+            </div>
+          )}
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Override schedule
+              <select
+                value={form.workScheduleId}
+                onChange={(event) => onChange({ workScheduleId: event.target.value })}
+                className="control-input"
+              >
+                <option value="">Select a work schedule</option>
+                {workSchedules.map((schedule) => (
+                  <option key={schedule.id} value={schedule.id}>
+                    {schedule.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Effective from
+              <input
+                type="date"
+                value={form.effectiveFrom}
+                onChange={(event) => onChange({ effectiveFrom: event.target.value })}
+                className="control-input"
+              />
+            </label>
+          </div>
+
+          <div className="mt-4 flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={onSave}
+              disabled={saving || !form.workScheduleId}
+              className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {saving ? 'Saving...' : 'Save Override'}
+            </button>
+            {resolvedWorkSchedule?.source === 'employee' && resolvedWorkSchedule.assignmentId ? (
+              <button
+                type="button"
+                onClick={onEndOverride}
+                disabled={saving}
+                className="btn-secondary disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {saving ? 'Saving...' : 'End Current Override'}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    </SectionCard>
   );
 }

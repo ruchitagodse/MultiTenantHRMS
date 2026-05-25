@@ -506,7 +506,8 @@ const getFormattedScheduleForAttendance = async (
   return formatWorkSchedule(schedule);
 };
 
-const buildHolidaySnapshot = (holiday: {
+const buildHolidaySnapshot = (
+  holiday: {
   id: string;
   tenantId: string;
   name: string;
@@ -519,12 +520,14 @@ const buildHolidaySnapshot = (holiday: {
     id: string;
     name: string;
   } | null;
-}): AttendanceHolidaySnapshot => ({
+  },
+  timeZone = 'UTC'
+): AttendanceHolidaySnapshot => ({
   id: holiday.id,
   tenantId: holiday.tenantId,
   name: holiday.name,
   holidayDate: holiday.holidayDate,
-  holidayDateKey: holiday.holidayDate.toISOString().slice(0, 10),
+  holidayDateKey: getBusinessDateKey(holiday.holidayDate, timeZone),
   scope: holiday.scope,
   departmentId: holiday.departmentId,
   departmentName: holiday.department?.name ?? null,
@@ -1169,7 +1172,7 @@ const resolveMonthScheduleContextMap = async (
     scheduleContextByDateKey.set(businessDateKey, {
       resolution,
       scheduleDay: getScheduleDaySnapshot(resolution, businessDateKey),
-      holidayLookupKey: getBusinessDateKey(cursor, resolution.workSchedule.timezone)
+      holidayLookupKey: businessDateKey
     });
   }
 
@@ -1181,6 +1184,22 @@ const resolveMonthHolidayLookupMap = async (
   monthQueryStart: Date,
   monthQueryEnd: Date
 ) => {
+  const tenantTimezone =
+    (
+      await prisma.tenantSettings.findUnique({
+        where: {
+          tenantId: employee.tenantId
+        },
+        select: {
+          defaultTimezone: true
+        }
+      })
+    )?.defaultTimezone ?? 'Asia/Calcutta';
+  const monthBusinessDateKeys = new Set(
+    buildBusinessDateKeysInRange(monthQueryStart, monthQueryEnd)
+  );
+  const holidayQueryStart = addUtcDays(monthQueryStart, -1);
+  const holidayQueryEnd = addUtcDays(monthQueryEnd, 1);
   const holidays = await measureAsync(
     'attendance.ess.month.holidays',
     () =>
@@ -1188,8 +1207,8 @@ const resolveMonthHolidayLookupMap = async (
         where: {
           tenantId: employee.tenantId,
           holidayDate: {
-            gte: monthQueryStart,
-            lte: monthQueryEnd
+            gte: holidayQueryStart,
+            lte: holidayQueryEnd
           },
           OR: [
             {
@@ -1224,7 +1243,9 @@ const resolveMonthHolidayLookupMap = async (
   );
 
   return buildHolidayLookupMap(
-    holidays.map((holiday) => buildHolidaySnapshot(holiday)),
+    holidays
+      .map((holiday) => buildHolidaySnapshot(holiday, tenantTimezone))
+      .filter((holiday) => monthBusinessDateKeys.has(holiday.holidayDateKey)),
     employee.departmentId
   );
 };

@@ -257,6 +257,7 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [viewLoadingEmployeeId, setViewLoadingEmployeeId] = useState<string | null>(null);
 
   const loadEmployees = (nextFilters = filters) => {
     startTransition(async () => {
@@ -429,6 +430,13 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
             : 'Unable to create employee'
         );
       }
+    });
+  };
+
+  const openEmployeeDetail = (employeeId: string) => {
+    setViewLoadingEmployeeId(employeeId);
+    startTransition(() => {
+      router.push(`/app/employees/${employeeId}`);
     });
   };
 
@@ -611,10 +619,11 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                   <div>
                     <button
                       type="button"
-                      onClick={() => router.push(`/app/employees/${employee.id}`)}
+                      onClick={() => openEmployeeDetail(employee.id)}
+                      disabled={viewLoadingEmployeeId !== null}
                       className="btn-secondary !rounded-full !px-4 !py-2"
                     >
-                      View
+                      {viewLoadingEmployeeId === employee.id ? 'Opening...' : 'View'}
                     </button>
                   </div>
                 </div>

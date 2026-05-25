@@ -460,11 +460,218 @@ const employeeInclude = {
   }
 } as const;
 
+const employeeSummarySelect = {
+  id: true,
+  tenantId: true,
+  membershipId: true,
+  departmentId: true,
+  employeeCode: true,
+  firstName: true,
+  lastName: true,
+  displayName: true,
+  email: true,
+  designation: true,
+  office: true,
+  lineManagerName: true,
+  employeeStatus: true,
+  employmentStatus: true,
+  accessRole: true,
+  allowPasswordLogin: true,
+  allowGoogleLogin: true,
+  allowMicrosoftLogin: true,
+  joinDate: true,
+  membership: {
+    select: {
+      id: true,
+      role: true,
+      status: true,
+      user: {
+        select: {
+          id: true,
+          email: true,
+          displayName: true
+        }
+      }
+    }
+  },
+  department: {
+    select: {
+      id: true,
+      name: true,
+      code: true,
+      status: true
+    }
+  },
+  manager: {
+    select: {
+      id: true,
+      displayName: true,
+      email: true
+    }
+  }
+} as const;
+
 type EmployeeRecord = Prisma.EmployeeGetPayload<{
   include: typeof employeeInclude;
 }>;
 
-const formatEmployeeSummary = (employee: NonNullable<EmployeeRecord>) => {
+type EmployeeSummaryRecord = Prisma.EmployeeGetPayload<{
+  select: typeof employeeSummarySelect;
+}>;
+
+const employeeShellSelect = {
+  id: true,
+  displayName: true
+} as const;
+
+const employeeGeneralSelect = {
+  id: true,
+  displayName: true,
+  email: true,
+  phone: true,
+  dateOfBirth: true,
+  gender: true,
+  timezone: true,
+  address: true,
+  firstName: true,
+  lastName: true
+} as const;
+
+const employeeEmploymentSelect = {
+  id: true,
+  displayName: true,
+  employeeCode: true,
+  joinDate: true,
+  joiningCompanyName: true,
+  designation: true,
+  office: true,
+  workMode: true,
+  standardWorkingDays: true,
+  plannedConfirmationDate: true,
+  actualConfirmationDate: true,
+  oneYearCompletionDate: true,
+  oneYearSalaryRevisionDate: true,
+  lineManagerName: true,
+  employeeStatus: true,
+  employmentStatus: true,
+  department: {
+    select: {
+      id: true,
+      name: true
+    }
+  },
+  manager: {
+    select: {
+      id: true,
+      displayName: true,
+      email: true
+    }
+  }
+} as const;
+
+const employeeComplianceSelect = {
+  id: true,
+  displayName: true,
+  statutoryDetails: {
+    select: {
+      panNumber: true,
+      aadhaarNumber: true,
+      uanNumber: true,
+      epsAccountNumber: true
+    }
+  }
+} as const;
+
+const employeeBankingSelect = {
+  id: true,
+  displayName: true,
+  bankDetails: {
+    select: {
+      bankName: true,
+      bankIfscCode: true,
+      bankAccountNumber: true
+    }
+  }
+} as const;
+
+const employeeExitSelect = {
+  id: true,
+  displayName: true,
+  employmentStatus: true,
+  exitDetails: {
+    select: {
+      resignationDate: true,
+      lastWorkingDay: true,
+      fullAndFinalSettlementDate: true,
+      experienceLetterSerialNumber: true,
+      relievingLetterSerialNumber: true
+    }
+  }
+} as const;
+
+const employeeSettingsSelect = {
+  id: true,
+  displayName: true,
+  email: true,
+  timezone: true,
+  accessRole: true,
+  allowPasswordLogin: true,
+  allowGoogleLogin: true,
+  allowMicrosoftLogin: true,
+  membership: {
+    select: {
+      role: true,
+      status: true,
+      user: {
+        select: {
+          email: true
+        }
+      }
+    }
+  },
+  employmentStatus: true
+} as const;
+
+type EmployeeShellRecord = Prisma.EmployeeGetPayload<{
+  select: typeof employeeShellSelect;
+}>;
+
+type EmployeeGeneralRecord = Prisma.EmployeeGetPayload<{
+  select: typeof employeeGeneralSelect;
+}>;
+
+type EmployeeEmploymentRecord = Prisma.EmployeeGetPayload<{
+  select: typeof employeeEmploymentSelect;
+}>;
+
+type EmployeeComplianceRecord = Prisma.EmployeeGetPayload<{
+  select: typeof employeeComplianceSelect;
+}>;
+
+type EmployeeBankingRecord = Prisma.EmployeeGetPayload<{
+  select: typeof employeeBankingSelect;
+}>;
+
+type EmployeeExitRecord = Prisma.EmployeeGetPayload<{
+  select: typeof employeeExitSelect;
+}>;
+
+type EmployeeSettingsRecord = Prisma.EmployeeGetPayload<{
+  select: typeof employeeSettingsSelect;
+}>;
+
+export type EmployeeDetailTab =
+  | 'general'
+  | 'employment'
+  | 'compliance'
+  | 'banking'
+  | 'exit'
+  | 'settings'
+  | 'scheduleOverride';
+
+const formatEmployeeSummary = (
+  employee: NonNullable<EmployeeRecord | EmployeeSummaryRecord>
+) => {
   const accountState = resolveAccountState({
     membership: employee.membership,
     allowPasswordLogin: employee.allowPasswordLogin,
@@ -524,6 +731,97 @@ const formatEmployeeSummary = (employee: NonNullable<EmployeeRecord>) => {
           }
         }
       : null
+  };
+};
+
+const formatEmployeeShell = (employee: EmployeeShellRecord) => ({
+  id: employee.id,
+  displayName: employee.displayName
+});
+
+const formatEmployeeGeneral = (employee: EmployeeGeneralRecord) => ({
+  firstName: employee.firstName,
+  lastName: employee.lastName,
+  displayName: employee.displayName,
+  workEmail: employee.email,
+  phone: employee.phone,
+  dateOfBirth: formatDate(employee.dateOfBirth),
+  gender: employee.gender,
+  timezone: employee.timezone,
+  address: employee.address
+});
+
+const formatEmployeeEmployment = (employee: EmployeeEmploymentRecord) => ({
+  employeeCode: employee.employeeCode,
+  joinDate: formatDate(employee.joinDate),
+  tenureLabel: calculateTenure(employee.joinDate),
+  joiningCompanyName: employee.joiningCompanyName,
+  designation: employee.designation,
+  office: employee.office,
+  workMode: employee.workMode,
+  standardWorkingDays: employee.standardWorkingDays,
+  plannedConfirmationDate: formatDate(employee.plannedConfirmationDate),
+  actualConfirmationDate: formatDate(employee.actualConfirmationDate),
+  oneYearCompletionDate: formatDate(employee.oneYearCompletionDate),
+  oneYearSalaryRevisionDate: formatDate(employee.oneYearSalaryRevisionDate),
+  lineManagerName: employee.lineManagerName,
+  department: employee.department
+    ? {
+        id: employee.department.id,
+        name: employee.department.name
+      }
+    : null,
+  employeeStatus: employee.employeeStatus,
+  employmentStatus: employee.employmentStatus
+});
+
+const formatEmployeeCompliance = (employee: EmployeeComplianceRecord) => ({
+  panNumber: employee.statutoryDetails?.panNumber ?? null,
+  aadhaarNumber: employee.statutoryDetails?.aadhaarNumber ?? null,
+  uanNumber: employee.statutoryDetails?.uanNumber ?? null,
+  epsAccountNumber: employee.statutoryDetails?.epsAccountNumber ?? null
+});
+
+const formatEmployeeBanking = (employee: EmployeeBankingRecord) => ({
+  bankName: employee.bankDetails?.bankName ?? null,
+  bankIfscCode: employee.bankDetails?.bankIfscCode ?? null,
+  bankAccountNumber: employee.bankDetails?.bankAccountNumber ?? null
+});
+
+const formatEmployeeExit = (employee: EmployeeExitRecord) => ({
+  employmentStatus: employee.employmentStatus,
+  resignationDate: formatDate(employee.exitDetails?.resignationDate ?? null),
+  lastWorkingDay: formatDate(employee.exitDetails?.lastWorkingDay ?? null),
+  fullAndFinalSettlementDate: formatDate(
+    employee.exitDetails?.fullAndFinalSettlementDate ?? null
+  ),
+  experienceLetterSerialNumber:
+    employee.exitDetails?.experienceLetterSerialNumber ?? null,
+  relievingLetterSerialNumber:
+    employee.exitDetails?.relievingLetterSerialNumber ?? null
+});
+
+const formatEmployeeSettings = (employee: EmployeeSettingsRecord) => {
+  const accountState = resolveAccountState({
+    membership: employee.membership,
+    allowPasswordLogin: employee.allowPasswordLogin,
+    allowGoogleLogin: employee.allowGoogleLogin,
+    allowMicrosoftLogin: employee.allowMicrosoftLogin
+  });
+
+  return {
+    loginAccessEnabled: hasAnyAllowedLoginMethod(employee),
+    accountState,
+    accountStateLabel: formatAccountStateLabel(accountState),
+    loginEmail: employee.membership?.user.email ?? null,
+    loginRole: employee.accessRole ?? employee.membership?.role ?? null,
+    loginRoleLabel: formatMembershipRoleLabel(
+      employee.accessRole ?? employee.membership?.role ?? null
+    ),
+    allowPasswordLogin: employee.allowPasswordLogin,
+    allowGoogleLogin: employee.allowGoogleLogin,
+    allowMicrosoftLogin: employee.allowMicrosoftLogin,
+    timezone: employee.timezone
   };
 };
 
@@ -813,6 +1111,26 @@ const getEmployeeRecord = async (employeeId: string, tenantId: string) => {
   return employee;
 };
 
+const getEmployeeRecordBySelect = async <T extends Prisma.EmployeeSelect>(
+  employeeId: string,
+  tenantId: string,
+  select: T
+) => {
+  const employee = await prisma.employee.findFirst({
+    where: {
+      id: employeeId,
+      tenantId
+    },
+    select
+  });
+
+  if (!employee) {
+    throw new NotFoundError('Employee', employeeId);
+  }
+
+  return employee;
+};
+
 const getFilterOptions = async (tenantId: string) => {
   const [employees, offices, jobTitles] = await Promise.all([
     prisma.employee.findMany({
@@ -992,7 +1310,7 @@ export const listEmployees = async (
           }
         : {})
     },
-    include: employeeInclude,
+    select: employeeSummarySelect,
     orderBy: [{ employeeStatus: 'asc' }, { displayName: 'asc' }]
   });
 
@@ -1011,6 +1329,125 @@ export const getEmployeeById = async (
   ensureTenantScope(tenantId, ctx);
 
   return formatEmployeeDetail(await getEmployeeRecord(employeeId, tenantId), ctx);
+};
+
+export const getEmployeeShellById = async (
+  employeeId: string,
+  tenantId: string,
+  ctx: EmployeeContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(tenantId, ctx);
+
+  return formatEmployeeShell(
+    await getEmployeeRecordBySelect(employeeId, tenantId, employeeShellSelect)
+  );
+};
+
+export const getEmployeeTabDataById = async (
+  employeeId: string,
+  tenantId: string,
+  tab: EmployeeDetailTab,
+  ctx: EmployeeContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(tenantId, ctx);
+
+  if (tab === 'general') {
+    const employee = await getEmployeeRecordBySelect(
+      employeeId,
+      tenantId,
+      employeeGeneralSelect
+    );
+
+    return {
+      shell: formatEmployeeShell(employee),
+      general: formatEmployeeGeneral(employee)
+    };
+  }
+
+  if (tab === 'employment') {
+    const employee = await getEmployeeRecordBySelect(
+      employeeId,
+      tenantId,
+      employeeEmploymentSelect
+    );
+
+    return {
+      shell: formatEmployeeShell(employee),
+      employment: formatEmployeeEmployment(employee),
+      manager: employee.manager
+        ? {
+            id: employee.manager.id,
+            displayName: employee.manager.displayName,
+            email: employee.manager.email
+          }
+        : null
+    };
+  }
+
+  if (tab === 'compliance') {
+    const employee = await getEmployeeRecordBySelect(
+      employeeId,
+      tenantId,
+      employeeComplianceSelect
+    );
+
+    return {
+      shell: formatEmployeeShell(employee),
+      compliance: formatEmployeeCompliance(employee)
+    };
+  }
+
+  if (tab === 'banking') {
+    const employee = await getEmployeeRecordBySelect(
+      employeeId,
+      tenantId,
+      employeeBankingSelect
+    );
+
+    return {
+      shell: formatEmployeeShell(employee),
+      banking: formatEmployeeBanking(employee)
+    };
+  }
+
+  if (tab === 'exit') {
+    const employee = await getEmployeeRecordBySelect(employeeId, tenantId, employeeExitSelect);
+
+    return {
+      shell: formatEmployeeShell(employee),
+      exit: formatEmployeeExit(employee)
+    };
+  }
+
+  if (tab === 'settings') {
+    const employee = await getEmployeeRecordBySelect(
+      employeeId,
+      tenantId,
+      employeeSettingsSelect
+    );
+
+    return {
+      shell: formatEmployeeShell(employee),
+      settings: formatEmployeeSettings(employee)
+    };
+  }
+
+  const employee = await getEmployeeRecordBySelect(
+    employeeId,
+    tenantId,
+    employeeSettingsSelect
+  );
+  const resolvedWorkSchedule =
+    employee.employmentStatus === 'terminated'
+      ? null
+      : await resolveWorkScheduleForEmployee(employee.id, new Date(), ctx).catch(() => null);
+
+  return {
+    shell: formatEmployeeShell(employee),
+    resolvedWorkSchedule
+  };
 };
 
 export const createEmployee = async (
