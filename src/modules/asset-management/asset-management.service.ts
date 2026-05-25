@@ -1587,6 +1587,42 @@ export const listEssMyAssetHistory = async (session: TenantScopedSession) => {
   return allocations.map(formatAllocation);
 };
 
+export const getEssMyAssetWorkspace = async (session: TenantScopedSession) => {
+  const employee = await getEssEmployee(session);
+
+  const allocations = await prisma.employeeAssetAllocation.findMany({
+    where: {
+      tenantId: session.tenantId,
+      employeeId: employee.id
+    },
+    include: {
+      asset: {
+        include: {
+          images: {
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+          }
+        }
+      },
+      employee: {
+        select: {
+          id: true,
+          displayName: true,
+          email: true,
+          employeeCode: true
+        }
+      }
+    },
+    orderBy: [{ allocationDate: 'desc' }]
+  });
+
+  const historyAllocations = allocations.map(formatAllocation);
+
+  return {
+    activeAllocations: historyAllocations.filter((allocation) => allocation.status === 'active'),
+    historyAllocations
+  };
+};
+
 export const assetManagementUtils = {
   assetStatusSchema,
   allocateAssetSchema,

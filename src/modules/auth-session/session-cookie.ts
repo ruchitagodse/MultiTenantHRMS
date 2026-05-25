@@ -19,17 +19,24 @@ const decodeBase64Url = (value: string) =>
 
 const textEncoder = new TextEncoder();
 
-const importSigningKey = async () =>
-  crypto.subtle.importKey(
-    'raw',
-    textEncoder.encode(getEnv().SESSION_SECRET),
-    {
-      name: 'HMAC',
-      hash: 'SHA-256'
-    },
-    false,
-    ['sign']
-  );
+let signingKeyPromise: Promise<CryptoKey> | null = null;
+
+const importSigningKey = async () => {
+  if (!signingKeyPromise) {
+    signingKeyPromise = crypto.subtle.importKey(
+      'raw',
+      textEncoder.encode(getEnv().SESSION_SECRET),
+      {
+        name: 'HMAC',
+        hash: 'SHA-256'
+      },
+      false,
+      ['sign']
+    );
+  }
+
+  return signingKeyPromise;
+};
 
 const signValue = async (value: string) => {
   const key = await importSigningKey();

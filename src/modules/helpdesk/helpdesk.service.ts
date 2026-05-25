@@ -966,6 +966,33 @@ export const listHelpdeskTickets = async (
   };
 };
 
+export const getHelpdeskWorkspaceData = async (
+  input: {
+    tenantId: string;
+    view: 'own' | 'team' | 'all';
+  },
+  ctx: HelpdeskContext
+) => {
+  const [categories, ticketData] = await Promise.all([
+    listHelpdeskCategories(input.tenantId, ctx, {
+      includeInactive: ctx.role === 'tenant_admin'
+    }),
+    listHelpdeskTickets(
+      {
+        tenantId: input.tenantId,
+        view: input.view
+      },
+      ctx
+    )
+  ]);
+
+  return {
+    categories,
+    tickets: ticketData.tickets,
+    view: ticketData.view
+  };
+};
+
 export const createHelpdeskTicket = async (
   input: z.input<typeof createTicketSchema>,
   ctx: HelpdeskContext

@@ -3,6 +3,7 @@ export {
   closeHelpdeskTicket,
   createHelpdeskCategory,
   createHelpdeskTicket,
+  getHelpdeskWorkspaceData,
   getHelpdeskTicketById,
   helpdeskUtils,
   listHelpdeskCategories,

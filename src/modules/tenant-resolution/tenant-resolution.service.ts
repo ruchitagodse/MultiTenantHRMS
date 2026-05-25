@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { getRedis } from '@/shared/redis/redis';
 import { prisma } from '@/shared/db/prisma';
 import { ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
@@ -65,7 +66,7 @@ const normalizeTenantStatus = (
   throw new ValidationError('Unsupported tenant status');
 };
 
-export const resolveTenantByHost = async (
+export const resolveTenantByHost = cache(async (
   hostname: string
 ): Promise<RequestTenantContext | null> => {
   const subdomain = extractSubdomain(hostname);
@@ -125,7 +126,34 @@ export const resolveTenantByHost = async (
   }
 
   return resolvedTenant;
-};
+});
+
+export const getTenantById = cache(async (tenantId: string) => {
+  const tenant = await prisma.tenant.findUnique({
+    where: {
+      id: tenantId
+    },
+    select: {
+      id: true,
+      slug: true,
+      subdomain: true,
+      name: true,
+      status: true
+    }
+  });
+
+  if (!tenant) {
+    return null;
+  }
+
+  return {
+    tenantId: tenant.id,
+    slug: tenant.slug,
+    subdomain: tenant.subdomain,
+    name: tenant.name,
+    status: normalizeTenantStatus(tenant.status)
+  } satisfies RequestTenantContext;
+});
 
 export const assertTenantAccess = (
   resolvedTenant: RequestTenantContext | null

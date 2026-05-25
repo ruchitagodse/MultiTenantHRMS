@@ -34,6 +34,16 @@ type OverviewDay = {
   calendarDay: CalendarDayEntry | null;
 };
 
+type AttendanceOverview = {
+  monthLabel: string;
+  days: OverviewDay[];
+  presentCount: number;
+  missedCount: number;
+  offDayCount: number;
+  trackedWorkdays: number;
+  attendanceRate: number;
+};
+
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -127,6 +137,303 @@ const getStatusLabel = (status: OverviewStatus) => {
   }
 };
 
+const getDayPalette = (status: OverviewStatus) => {
+  switch (status) {
+    case 'today':
+      return 'border-emerald-500 bg-emerald-500 text-white shadow-[0_10px_30px_rgba(16,185,129,0.22)]';
+    case 'holiday_present':
+      return 'border-cyan-300 bg-cyan-50 text-cyan-900';
+    case 'on_leave':
+      return 'border-violet-300 bg-violet-50 text-violet-900';
+    case 'holiday':
+      return 'border-sky-200 bg-sky-50 text-sky-800';
+    case 'present':
+      return 'border-emerald-200 bg-emerald-50 text-emerald-900';
+    case 'missed':
+      return 'border-rose-200 bg-rose-50 text-rose-800';
+    case 'off_day':
+      return 'border-amber-200 bg-amber-50 text-amber-800';
+    case 'future':
+      return 'border-slate-200 bg-white text-slate-400';
+    default:
+      return 'border-transparent bg-transparent text-transparent';
+  }
+};
+
+function AttendanceMonthHeader({
+  monthLabel,
+  calendarRefreshing,
+  canGoPrevious,
+  canGoNext,
+  onPrevious,
+  onNext
+}: {
+  monthLabel: string;
+  calendarRefreshing: boolean;
+  canGoPrevious: boolean;
+  canGoNext: boolean;
+  onPrevious: () => void;
+  onNext: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <p className="section-label">Attendance overview</p>
+        <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
+          Your attendance overview
+        </h2>
+        <p className="mt-3 max-w-3xl text-sm leading-7 text-[color:var(--text-muted)]">
+          Explore the month at a glance, spot missed workdays quickly, and open a date to
+          review the saved session details.
+        </p>
+      </div>
+      <div className="space-y-2">
+        <div className="flex items-center gap-3 rounded-full border border-[color:var(--border)] bg-[color:var(--surface-muted)] px-3 py-2">
+          <button
+            type="button"
+            onClick={onPrevious}
+            aria-label="Previous month"
+            disabled={!canGoPrevious}
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-slate-700 transition hover:bg-[color:var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <span aria-hidden="true">&lt;</span>
+          </button>
+          <strong className="min-w-[9rem] text-center text-sm font-semibold text-slate-900">
+            {monthLabel}
+          </strong>
+          <button
+            type="button"
+            onClick={onNext}
+            aria-label="Next month"
+            disabled={!canGoNext}
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-slate-700 transition hover:bg-[color:var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <span aria-hidden="true">&gt;</span>
+          </button>
+        </div>
+        {calendarRefreshing ? (
+          <p className="text-right text-sm text-[color:var(--text-muted)]">Refreshing month...</p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function AttendanceCalendarGrid({
+  days,
+  selectedDateKey,
+  onSelectDate
+}: {
+  days: OverviewDay[];
+  selectedDateKey: string | null;
+  onSelectDate: (dateKey: string) => void;
+}) {
+  return (
+    <div className="rounded-[1.75rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-5">
+      <div className="grid grid-cols-7 gap-2 text-center text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+        {WEEKDAY_LABELS.map((label) => (
+          <span key={label}>{label}</span>
+        ))}
+      </div>
+
+      <div className="mt-4 grid grid-cols-7 gap-2">
+        {days.map((day) => (
+          <button
+            key={day.key}
+            type="button"
+            onClick={() => {
+              if (day.status !== 'empty') {
+                onSelectDate(day.key);
+              }
+            }}
+            disabled={day.status === 'empty'}
+            title={
+              day.status === 'on_leave'
+                ? `On leave${day.calendarDay?.leaveType ? ` (${day.calendarDay.leaveType})` : ''}`
+                : day.calendarDay?.holidayName ?? undefined
+            }
+            className={`aspect-square rounded-[1.1rem] border text-sm font-semibold transition ${getDayPalette(
+              day.status
+            )} ${day.key === selectedDateKey ? 'ring-2 ring-slate-900/10' : ''}`}
+            aria-label={
+              day.status === 'empty'
+                ? 'Empty'
+                : `${formatBusinessDate(day.key)} ${getStatusLabel(day.status)}${
+                    day.calendarDay?.holidayName ? ` ${day.calendarDay.holidayName}` : ''
+                  }`
+            }
+          >
+            {day.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-5 flex flex-wrap gap-3 text-xs font-medium text-[color:var(--text-muted)]">
+        <span className="inline-flex items-center gap-2">
+          <i className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+          Present
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <i className="h-2.5 w-2.5 rounded-full bg-rose-400" />
+          Missed
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <i className="h-2.5 w-2.5 rounded-full bg-sky-400" />
+          Holiday
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <i className="h-2.5 w-2.5 rounded-full bg-violet-400" />
+          On leave
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <i className="h-2.5 w-2.5 rounded-full bg-amber-400" />
+          Off day
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <i className="h-2.5 w-2.5 rounded-full bg-slate-300" />
+          Upcoming
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function AttendanceMonthStats({
+  attendanceRate,
+  presentCount,
+  missedCount,
+  offDayCount
+}: Pick<
+  AttendanceOverview,
+  'attendanceRate' | 'presentCount' | 'missedCount' | 'offDayCount'
+>) {
+  return (
+    <div className="rounded-[1.75rem] border border-[color:var(--border)] bg-white p-5">
+      <p className="section-label">Attendance</p>
+      <div
+        className="mx-auto mt-4 flex h-36 w-36 items-center justify-center rounded-full"
+        style={{
+          background: `conic-gradient(#0f766e 0deg ${attendanceRate * 3.6}deg, #e2e8f0 ${
+            attendanceRate * 3.6
+          }deg 360deg)`
+        }}
+      >
+        <div className="flex h-24 w-24 flex-col items-center justify-center rounded-full bg-white">
+          <strong className="text-2xl font-semibold text-slate-900">{attendanceRate}%</strong>
+          <span className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+            attendance
+          </span>
+        </div>
+      </div>
+
+      <div className="mt-5 grid gap-3">
+        <div className="rounded-[1.2rem] bg-[color:var(--surface-muted)] p-4">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+            Present
+          </p>
+          <p className="mt-2 text-xl font-semibold text-slate-900">{presentCount}</p>
+        </div>
+        <div className="rounded-[1.2rem] bg-[color:var(--surface-muted)] p-4">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+            Missed
+          </p>
+          <p className="mt-2 text-xl font-semibold text-slate-900">{missedCount}</p>
+        </div>
+        <div className="rounded-[1.2rem] bg-[color:var(--surface-muted)] p-4">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+            Holidays & off
+          </p>
+          <p className="mt-2 text-xl font-semibold text-slate-900">{offDayCount}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AttendanceSelectedDayPanel({
+  selectedDateKey,
+  selectedDay,
+  selectedEntry,
+  todayTimezone
+}: {
+  selectedDateKey: string | null;
+  selectedDay: OverviewDay | null;
+  selectedEntry: AttendanceEntry | null;
+  todayTimezone: string;
+}) {
+  const selectedSession = selectedEntry?.sessions[0] ?? null;
+  const timezone = selectedEntry?.timezone ?? todayTimezone;
+
+  return (
+    <div className="rounded-[1.75rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="section-label">Selected date</p>
+        <span className="rounded-full border border-[color:var(--border)] bg-white px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+          {selectedDateKey ? formatBusinessDate(selectedDateKey) : '--'}
+        </span>
+      </div>
+      <h3 className="mt-3 text-xl font-semibold text-slate-900">
+        {selectedDay ? getStatusLabel(selectedDay.status) : 'No day selected'}
+      </h3>
+      <div className="mt-4 grid gap-3">
+        <div className="rounded-[1.2rem] bg-white p-4">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+            Login
+          </p>
+          <p className="mt-2 text-base font-semibold text-slate-900">
+            {formatClock(selectedSession?.loginAt ?? null, timezone)}
+          </p>
+        </div>
+        <div className="rounded-[1.2rem] bg-white p-4">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+            Logout
+          </p>
+          <p className="mt-2 text-base font-semibold text-slate-900">
+            {formatClock(selectedSession?.logoutAt ?? null, timezone)}
+          </p>
+        </div>
+        <div className="rounded-[1.2rem] bg-white p-4">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+            Worked
+          </p>
+          <p className="mt-2 text-base font-semibold text-slate-900">
+            {selectedEntry?.totalWorkedLabel ?? '0h 00m'}
+          </p>
+        </div>
+        <div className="rounded-[1.2rem] bg-white p-4">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+            Break total
+          </p>
+          <p className="mt-2 text-base font-semibold text-slate-900">
+            {selectedEntry?.totalBreakLabel ?? '0h 00m'}
+          </p>
+          {selectedSession?.breaks.length ? (
+            <div className="mt-3 space-y-2 text-sm leading-7 text-[color:var(--text-muted)]">
+              {selectedSession.breaks.map((attendanceBreak, breakIndex) => (
+                <div
+                  key={attendanceBreak.id}
+                  className="rounded-xl bg-[color:var(--surface-muted)] px-3 py-2"
+                >
+                  <p>
+                    Break {breakIndex + 1}:{' '}
+                    {formatDateTime(attendanceBreak.breakStartAt, timezone)}
+                  </p>
+                  <p>
+                    End:{' '}
+                    {attendanceBreak.active
+                      ? 'Active'
+                      : formatDateTime(attendanceBreak.breakEndAt, timezone)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function EssAttendanceMonthSection({
   data,
   initialCalendarMonth
@@ -197,14 +504,16 @@ export function EssAttendanceMonthSection({
     return entries;
   }, [calendarMonth.entries, today]);
 
-  const calendarDayMap = useMemo(() => {
-    return new Map(calendarMonth.calendarDays.map((day) => [day.businessDateKey, day]));
-  }, [calendarMonth.calendarDays]);
+  const calendarDayMap = useMemo(
+    () => new Map(calendarMonth.calendarDays.map((day) => [day.businessDateKey, day])),
+    [calendarMonth.calendarDays]
+  );
 
   const currentMonthCap = useMemo(
     () => startOfMonth(parseBusinessDate(`${data.currentMonthKey}-01`)),
     [data.currentMonthKey]
   );
+
   const earliestCalendarMonth = useMemo(
     () =>
       startOfMonth(
@@ -213,7 +522,7 @@ export function EssAttendanceMonthSection({
     [data.currentMonthKey, employee.joinDate]
   );
 
-  const attendanceOverview = useMemo(() => {
+  const attendanceOverview = useMemo<AttendanceOverview>(() => {
     const monthStart = startOfMonth(selectedMonth);
     const monthEnd = new Date(
       Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 0, 12)
@@ -288,9 +597,6 @@ export function EssAttendanceMonthSection({
       });
     }
 
-    const attendanceRate =
-      trackedWorkdays > 0 ? Math.round((presentCount / trackedWorkdays) * 100) : 0;
-
     return {
       monthLabel: formatMonthLabel(monthStart),
       days,
@@ -298,7 +604,8 @@ export function EssAttendanceMonthSection({
       missedCount,
       offDayCount,
       trackedWorkdays,
-      attendanceRate
+      attendanceRate:
+        trackedWorkdays > 0 ? Math.round((presentCount / trackedWorkdays) * 100) : 0
     };
   }, [attendanceMap, calendarDayMap, currentMonthCap, selectedMonth, today.businessDateKey]);
 
@@ -329,65 +636,31 @@ export function EssAttendanceMonthSection({
   const selectedDay =
     attendanceOverview.days.find((day) => day.key === selectedDateKey) ?? null;
   const selectedEntry = selectedDay?.entry ?? null;
-  const selectedSession = selectedEntry?.sessions[0] ?? null;
 
   return (
     <section className="surface-card p-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="section-label">Attendance overview</p>
-          <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
-            Your attendance overview
-          </h2>
-          <p className="mt-3 max-w-3xl text-sm leading-7 text-[color:var(--text-muted)]">
-            Explore the month at a glance, spot missed workdays quickly, and open a date to
-            review the saved session details.
-          </p>
-        </div>
-        <div className="space-y-2">
-          <div className="flex items-center gap-3 rounded-full border border-[color:var(--border)] bg-[color:var(--surface-muted)] px-3 py-2">
-            <button
-              type="button"
-              onClick={() =>
-                setSelectedMonth(
-                  (current) =>
-                    new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth() - 1, 1, 12))
-                )
-              }
-              aria-label="Previous month"
-              disabled={
-                calendarRefreshing ||
-                toMonthKey(selectedMonth) <= toMonthKey(earliestCalendarMonth)
-              }
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-slate-700 transition hover:bg-[color:var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              <span aria-hidden="true">&lt;</span>
-            </button>
-            <strong className="min-w-[9rem] text-center text-sm font-semibold text-slate-900">
-              {attendanceOverview.monthLabel}
-            </strong>
-            <button
-              type="button"
-              onClick={() =>
-                setSelectedMonth(
-                  (current) =>
-                    new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth() + 1, 1, 12))
-                )
-              }
-              aria-label="Next month"
-              disabled={
-                calendarRefreshing || toMonthKey(selectedMonth) >= toMonthKey(currentMonthCap)
-              }
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-slate-700 transition hover:bg-[color:var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              <span aria-hidden="true">&gt;</span>
-            </button>
-          </div>
-          {calendarRefreshing ? (
-            <p className="text-right text-sm text-[color:var(--text-muted)]">Refreshing month...</p>
-          ) : null}
-        </div>
-      </div>
+      <AttendanceMonthHeader
+        monthLabel={attendanceOverview.monthLabel}
+        calendarRefreshing={calendarRefreshing}
+        canGoPrevious={
+          !calendarRefreshing && toMonthKey(selectedMonth) > toMonthKey(earliestCalendarMonth)
+        }
+        canGoNext={
+          !calendarRefreshing && toMonthKey(selectedMonth) < toMonthKey(currentMonthCap)
+        }
+        onPrevious={() =>
+          setSelectedMonth(
+            (current) =>
+              new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth() - 1, 1, 12))
+          )
+        }
+        onNext={() =>
+          setSelectedMonth(
+            (current) =>
+              new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth() + 1, 1, 12))
+          )
+        }
+      />
 
       {monthError ? <p className="feedback-error mt-4">{monthError}</p> : null}
 
@@ -396,212 +669,23 @@ export function EssAttendanceMonthSection({
           calendarRefreshing ? 'opacity-70' : 'opacity-100'
         }`}
       >
-        <div className="rounded-[1.75rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-5">
-          <div className="grid grid-cols-7 gap-2 text-center text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
-            {WEEKDAY_LABELS.map((label) => (
-              <span key={label}>{label}</span>
-            ))}
-          </div>
-
-          <div className="mt-4 grid grid-cols-7 gap-2">
-            {attendanceOverview.days.map((day) => {
-              const palette =
-                day.status === 'today'
-                  ? 'border-emerald-500 bg-emerald-500 text-white shadow-[0_10px_30px_rgba(16,185,129,0.22)]'
-                  : day.status === 'holiday_present'
-                    ? 'border-cyan-300 bg-cyan-50 text-cyan-900'
-                    : day.status === 'on_leave'
-                      ? 'border-violet-300 bg-violet-50 text-violet-900'
-                      : day.status === 'holiday'
-                        ? 'border-sky-200 bg-sky-50 text-sky-800'
-                        : day.status === 'present'
-                          ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                          : day.status === 'missed'
-                            ? 'border-rose-200 bg-rose-50 text-rose-800'
-                            : day.status === 'off_day'
-                              ? 'border-amber-200 bg-amber-50 text-amber-800'
-                              : day.status === 'future'
-                                ? 'border-slate-200 bg-white text-slate-400'
-                                : 'border-transparent bg-transparent text-transparent';
-
-              return (
-                <button
-                  key={day.key}
-                  type="button"
-                  onClick={() => {
-                    if (day.status !== 'empty') {
-                      setSelectedDateKey(day.key);
-                    }
-                  }}
-                  disabled={day.status === 'empty'}
-                  title={
-                    day.status === 'on_leave'
-                      ? `On leave${day.calendarDay?.leaveType ? ` (${day.calendarDay.leaveType})` : ''}`
-                      : day.calendarDay?.holidayName ?? undefined
-                  }
-                  className={`aspect-square rounded-[1.1rem] border text-sm font-semibold transition ${palette} ${
-                    day.key === selectedDateKey ? 'ring-2 ring-slate-900/10' : ''
-                  }`}
-                  aria-label={
-                    day.status === 'empty'
-                      ? 'Empty'
-                      : `${formatBusinessDate(day.key)} ${getStatusLabel(day.status)}${
-                          day.calendarDay?.holidayName ? ` ${day.calendarDay.holidayName}` : ''
-                        }`
-                  }
-                >
-                  {day.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="mt-5 flex flex-wrap gap-3 text-xs font-medium text-[color:var(--text-muted)]">
-            <span className="inline-flex items-center gap-2">
-              <i className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-              Present
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <i className="h-2.5 w-2.5 rounded-full bg-rose-400" />
-              Missed
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <i className="h-2.5 w-2.5 rounded-full bg-sky-400" />
-              Holiday
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <i className="h-2.5 w-2.5 rounded-full bg-violet-400" />
-              On leave
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <i className="h-2.5 w-2.5 rounded-full bg-amber-400" />
-              Off day
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <i className="h-2.5 w-2.5 rounded-full bg-slate-300" />
-              Upcoming
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-[1.75rem] border border-[color:var(--border)] bg-white p-5">
-          <p className="section-label">Attendance</p>
-          <div
-            className="mx-auto mt-4 flex h-36 w-36 items-center justify-center rounded-full"
-            style={{
-              background: `conic-gradient(#0f766e 0deg ${attendanceOverview.attendanceRate * 3.6}deg, #e2e8f0 ${attendanceOverview.attendanceRate * 3.6}deg 360deg)`
-            }}
-          >
-            <div className="flex h-24 w-24 flex-col items-center justify-center rounded-full bg-white">
-              <strong className="text-2xl font-semibold text-slate-900">
-                {attendanceOverview.attendanceRate}%
-              </strong>
-              <span className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
-                attendance
-              </span>
-            </div>
-          </div>
-
-          <div className="mt-5 grid gap-3">
-            <div className="rounded-[1.2rem] bg-[color:var(--surface-muted)] p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
-                Present
-              </p>
-              <p className="mt-2 text-xl font-semibold text-slate-900">
-                {attendanceOverview.presentCount}
-              </p>
-            </div>
-            <div className="rounded-[1.2rem] bg-[color:var(--surface-muted)] p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
-                Missed
-              </p>
-              <p className="mt-2 text-xl font-semibold text-slate-900">
-                {attendanceOverview.missedCount}
-              </p>
-            </div>
-            <div className="rounded-[1.2rem] bg-[color:var(--surface-muted)] p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
-                Holidays & off
-              </p>
-              <p className="mt-2 text-xl font-semibold text-slate-900">
-                {attendanceOverview.offDayCount}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="rounded-[1.75rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="section-label">Selected date</p>
-            <span className="rounded-full border border-[color:var(--border)] bg-white px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
-              {selectedDateKey ? formatBusinessDate(selectedDateKey) : '--'}
-            </span>
-          </div>
-          <h3 className="mt-3 text-xl font-semibold text-slate-900">
-            {selectedDay ? getStatusLabel(selectedDay.status) : 'No day selected'}
-          </h3>
-          <div className="mt-4 grid gap-3">
-            <div className="rounded-[1.2rem] bg-white p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
-                Login
-              </p>
-              <p className="mt-2 text-base font-semibold text-slate-900">
-                {formatClock(selectedSession?.loginAt ?? null, selectedEntry?.timezone ?? today.timezone)}
-              </p>
-            </div>
-            <div className="rounded-[1.2rem] bg-white p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
-                Logout
-              </p>
-              <p className="mt-2 text-base font-semibold text-slate-900">
-                {formatClock(selectedSession?.logoutAt ?? null, selectedEntry?.timezone ?? today.timezone)}
-              </p>
-            </div>
-            <div className="rounded-[1.2rem] bg-white p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
-                Worked
-              </p>
-              <p className="mt-2 text-base font-semibold text-slate-900">
-                {selectedEntry?.totalWorkedLabel ?? '0h 00m'}
-              </p>
-            </div>
-            <div className="rounded-[1.2rem] bg-white p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
-                Break total
-              </p>
-              <p className="mt-2 text-base font-semibold text-slate-900">
-                {selectedEntry?.totalBreakLabel ?? '0h 00m'}
-              </p>
-              {selectedSession?.breaks.length ? (
-                <div className="mt-3 space-y-2 text-sm leading-7 text-[color:var(--text-muted)]">
-                  {selectedSession.breaks.map((attendanceBreak, breakIndex) => (
-                    <div
-                      key={attendanceBreak.id}
-                      className="rounded-xl bg-[color:var(--surface-muted)] px-3 py-2"
-                    >
-                      <p>
-                        Break {breakIndex + 1}:{' '}
-                        {formatDateTime(
-                          attendanceBreak.breakStartAt,
-                          selectedEntry?.timezone ?? today.timezone
-                        )}
-                      </p>
-                      <p>
-                        End:{' '}
-                        {attendanceBreak.active
-                          ? 'Active'
-                          : formatDateTime(
-                              attendanceBreak.breakEndAt,
-                              selectedEntry?.timezone ?? today.timezone
-                            )}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          </div>
-        </div>
+        <AttendanceCalendarGrid
+          days={attendanceOverview.days}
+          selectedDateKey={selectedDateKey}
+          onSelectDate={setSelectedDateKey}
+        />
+        <AttendanceMonthStats
+          attendanceRate={attendanceOverview.attendanceRate}
+          presentCount={attendanceOverview.presentCount}
+          missedCount={attendanceOverview.missedCount}
+          offDayCount={attendanceOverview.offDayCount}
+        />
+        <AttendanceSelectedDayPanel
+          selectedDateKey={selectedDateKey}
+          selectedDay={selectedDay}
+          selectedEntry={selectedEntry}
+          todayTimezone={today.timezone}
+        />
       </div>
     </section>
   );
