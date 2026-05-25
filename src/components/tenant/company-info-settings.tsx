@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { FormLabel, SectionCard } from '@/components/ui/workspace-primitives';
 import {
@@ -362,9 +363,12 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
                 <div className="surface-card p-4">
                   <div className="flex flex-wrap items-center gap-4">
                     {logoPreviewUrl || settings?.logoUrl ? (
-                      <img
+                      <Image
                         src={logoPreviewUrl ?? settings?.logoUrl ?? ''}
                         alt="Company logo"
+                        width={64}
+                        height={64}
+                        unoptimized
                         className="h-16 w-16 rounded-xl border border-[color:var(--border)] bg-white object-contain p-1"
                       />
                     ) : (

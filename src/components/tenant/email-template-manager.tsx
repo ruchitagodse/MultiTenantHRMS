@@ -100,7 +100,6 @@ export function EmailTemplateManager({
   const [category, setCategory] = useState<TemplateCategory>(initialCategory);
   const [activeLeaveTab, setActiveLeaveTab] = useState<TemplateVariant>('manager');
   const [templates, setTemplates] = useState<EmailTemplate[]>(initialTemplates ?? []);
-  const [skipInitialLoad, setSkipInitialLoad] = useState(Boolean(initialTemplates));
   const [drafts, setDrafts] = useState<Record<string, { subject: string; bodyHtml: string }>>({});
   const [pending, startTransition] = useTransition();
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -124,13 +123,12 @@ export function EmailTemplateManager({
   };
 
   useEffect(() => {
-    if (skipInitialLoad && category === initialCategory) {
-      setSkipInitialLoad(false);
+    if (initialTemplates && category === initialCategory) {
       return;
     }
 
     loadCategory(category);
-  }, [category, initialCategory, skipInitialLoad]);
+  }, [category, initialCategory, initialTemplates]);
 
   const currentTemplate = useMemo(() => {
     if (category === 'leave_management') {

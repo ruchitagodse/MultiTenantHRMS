@@ -68,7 +68,6 @@ export function JobTitleManager({ initialJobTitles }: { initialJobTitles?: JobTi
 
   useEffect(() => {
     if (initialJobTitles) {
-      setJobTitles(initialJobTitles);
       return;
     }
 

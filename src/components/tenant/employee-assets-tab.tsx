@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 
 type AssetImage = {
@@ -89,7 +89,7 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
     </div>
   ) : null;
 
-  const loadData = () => {
+  const loadData = useCallback(() => {
     startTransition(async () => {
       setError(null);
       try {
@@ -114,11 +114,11 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load employee assets');
       }
     });
-  };
+  }, [employeeId, startTransition]);
 
   useEffect(() => {
     loadData();
-  }, [employeeId]);
+  }, [loadData]);
 
   const allocateAsset = () => {
     setStatusMessage(null);

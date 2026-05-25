@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, useTransition } from 'react';
+import Image from 'next/image';
 import {
   InfoCard,
   PageHeader,
@@ -765,9 +766,12 @@ export function EssProfileManager({ initialData }: EssProfileManagerProps) {
                       rel="noreferrer"
                       className="rounded-2xl border border-[color:var(--border)] bg-white p-3 no-underline"
                     >
-                      <img
+                      <Image
                         src={image.fileUrl}
                         alt={image.fileName}
+                        width={640}
+                        height={320}
+                        unoptimized
                         className="h-40 w-full rounded-xl object-cover"
                       />
                       <p className="mt-3 truncate text-sm font-medium text-slate-900">

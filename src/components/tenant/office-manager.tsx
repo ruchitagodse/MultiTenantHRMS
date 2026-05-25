@@ -141,16 +141,6 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
 
   useEffect(() => {
     if (initialData) {
-      setOffices(
-        initialData.offices.map((office) => ({
-          ...office,
-          timezone: normalizeTimezone(office.timezone) || DEFAULT_TIMEZONE
-        }))
-      );
-      setWorkSchedules(
-        initialData.workSchedules.filter((schedule) => schedule.status !== 'archived')
-      );
-      setAssignments(initialData.assignments);
       return;
     }
 

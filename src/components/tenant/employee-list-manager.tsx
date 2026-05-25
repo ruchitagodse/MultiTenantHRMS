@@ -284,12 +284,6 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
 
   useEffect(() => {
     if (initialData) {
-      setEmployees(initialData.employees);
-      setFilterOptions(initialData.filters);
-      setDepartments(initialData.options.departments);
-      setOffices(initialData.options.offices);
-      setJobTitles(initialData.options.jobTitles);
-      setManagers(initialData.options.managers);
       return;
     }
 

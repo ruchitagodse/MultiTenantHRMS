@@ -65,7 +65,6 @@ export function HelpdeskCategoryManager({
 
   useEffect(() => {
     if (initialCategories) {
-      setCategories(initialCategories);
       return;
     }
 

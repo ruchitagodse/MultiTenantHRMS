@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import {
   SectionCard,
   StatCard
@@ -131,12 +131,12 @@ export function PlatformDashboard({
   const isLoadingAction = (action: string) => loadingAction === action;
   const hasLoadingAction = loadingAction !== null;
 
-  const fetchTenants = async () => {
+  const fetchTenants = useCallback(async () => {
     const response = await fetchJson<{ tenants: TenantSummary[] }>('/api/platform/tenants');
     setTenants(response.tenants);
-  };
+  }, []);
 
-  const loadTenants = (actionKey?: string) => {
+  const loadTenants = useCallback((actionKey?: string) => {
     startTransition(async () => {
       if (actionKey) {
         setLoadingAction(actionKey);
@@ -152,11 +152,11 @@ export function PlatformDashboard({
         }
       }
     });
-  };
+  }, [fetchTenants, startTransition]);
 
   useEffect(() => {
     loadTenants();
-  }, []);
+  }, [loadTenants]);
 
   const resetDrawer = () => {
     setCreateState(emptyTenantState);

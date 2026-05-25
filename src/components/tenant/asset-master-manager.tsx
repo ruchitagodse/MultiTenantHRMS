@@ -1,6 +1,7 @@
 'use client';
 
-import { useDeferredValue, useEffect, useState, useTransition } from 'react';
+import Image from 'next/image';
+import { useCallback, useDeferredValue, useEffect, useState, useTransition } from 'react';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 
 type AssetImage = {
@@ -182,7 +183,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const loadAssets = (overrides?: {
+  const loadAssets = useCallback((overrides?: {
     page?: number;
     status?: 'all' | 'available' | 'allocated' | 'under_maintenance' | 'retired' | 'archived';
     search?: string;
@@ -216,9 +217,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         setError(loadError instanceof Error ? loadError.message : 'Unable to load assets');
       }
     });
-  };
+  }, [deferredSearch, filters.sortBy, filters.sortDirection, filters.status, page, pageSize, startTransition]);
 
-  const loadSummary = () => {
+  const loadSummary = useCallback(() => {
     startTransition(async () => {
       try {
         const [allResponse, availableResponse, allocatedResponse, archivedResponse] =
@@ -247,7 +248,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         // Keep the current summary visible even if the stats refresh fails.
       }
     });
-  };
+  }, [startTransition]);
 
   useEffect(() => {
     if (
@@ -264,7 +265,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     }
 
     loadAssets();
-  }, [deferredSearch, filters.sortBy, filters.sortDirection, filters.status, page, skipInitialLoad]);
+  }, [deferredSearch, filters.sortBy, filters.sortDirection, filters.status, loadAssets, loadSummary, page, skipInitialLoad]);
 
   useEffect(() => {
     const previews = newImages.map((file) => ({
@@ -952,9 +953,12 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     <div className="grid gap-3">
                       {existingImages.map((image, index) => (
                         <div key={image.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-[color:var(--border)] bg-white p-3">
-                          <img
+                          <Image
                             src={image.fileUrl}
                             alt={image.fileName}
+                            width={56}
+                            height={56}
+                            unoptimized
                             className="h-14 w-14 rounded-xl object-cover"
                           />
                           <div className="min-w-0 flex-1">
@@ -1021,9 +1025,12 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                         key={preview.id}
                         className="flex items-center gap-3 rounded-2xl border border-[color:var(--border)] bg-white p-3"
                       >
-                        <img
+                        <Image
                           src={preview.url}
                           alt={preview.name}
+                          width={56}
+                          height={56}
+                          unoptimized
                           className="h-14 w-14 rounded-xl object-cover"
                         />
                         <div className="min-w-0 flex-1">

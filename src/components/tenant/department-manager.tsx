@@ -127,16 +127,6 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
 
   useEffect(() => {
     if (initialData) {
-      setDepartments(
-        initialData.departments.map((department) => ({
-          ...department,
-          timezone: normalizeTimezone(department.timezone) || DEFAULT_TIMEZONE
-        }))
-      );
-      setWorkSchedules(
-        initialData.workSchedules.filter((schedule) => schedule.status !== 'archived')
-      );
-      setAssignments(initialData.assignments);
       return;
     }
 

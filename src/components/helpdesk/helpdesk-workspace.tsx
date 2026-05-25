@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState, useTransition } from 'react';
+import Image from 'next/image';
+import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 
 type HelpdeskMode = 'tenant_admin' | 'employee' | 'manager';
@@ -223,7 +224,7 @@ export function HelpdeskWorkspace({ mode, title, description }: HelpdeskWorkspac
     });
   };
 
-  const buildTicketsUrl = () => {
+  const buildTicketsUrl = useCallback(() => {
     const searchParams = new URLSearchParams();
     searchParams.set('view', defaultView);
     if (appliedFilters.search.trim()) {
@@ -239,9 +240,9 @@ export function HelpdeskWorkspace({ mode, title, description }: HelpdeskWorkspac
       searchParams.set('categoryId', appliedFilters.categoryId);
     }
     return `/api/tenant/helpdesk/tickets?${searchParams.toString()}`;
-  };
+  }, [appliedFilters.categoryId, appliedFilters.priority, appliedFilters.search, appliedFilters.status, defaultView]);
 
-  const loadTickets = (action?: HelpdeskAction) => {
+  const loadTickets = useCallback((action?: HelpdeskAction) => {
     if (action) {
       setActiveAction(action);
     }
@@ -264,7 +265,7 @@ export function HelpdeskWorkspace({ mode, title, description }: HelpdeskWorkspac
         }
       }
     });
-  };
+  }, [buildTicketsUrl, selectedTicketId, startTransition]);
 
   const loadTicketDetail = (ticketId: string) => {
     startDetailTransition(async () => {
@@ -288,7 +289,7 @@ export function HelpdeskWorkspace({ mode, title, description }: HelpdeskWorkspac
 
   useEffect(() => {
     loadTickets();
-  }, [appliedFilters.search, appliedFilters.status, appliedFilters.priority, appliedFilters.categoryId, defaultView]);
+  }, [loadTickets]);
 
   useEffect(() => {
     if (!selectedTicketId) {
@@ -1090,9 +1091,12 @@ export function HelpdeskWorkspace({ mode, title, description }: HelpdeskWorkspac
                                 {formatFileSize(filePreview.sizeBytes)} | {filePreview.mimeType}
                               </p>
                               {filePreview.previewUrl ? (
-                                <img
+                                <Image
                                   src={filePreview.previewUrl}
                                   alt={filePreview.name}
+                                  width={224}
+                                  height={112}
+                                  unoptimized
                                   className="mt-3 h-28 w-auto rounded-lg border border-[color:var(--border)] object-cover"
                                 />
                               ) : null}

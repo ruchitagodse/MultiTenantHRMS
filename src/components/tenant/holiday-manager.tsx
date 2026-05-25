@@ -92,8 +92,6 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
 
   useEffect(() => {
     if (initialData) {
-      setHolidays(initialData.holidays);
-      setDepartments(initialData.departments);
       return;
     }
 
