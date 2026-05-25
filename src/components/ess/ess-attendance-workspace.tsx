@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useMemo, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 import { PageHeader } from '@/components/ui/workspace-primitives';
 import type { getEssAttendancePageShellData } from '@/modules/attendance';
 
@@ -95,38 +94,31 @@ const calculateSessionWorkedSeconds = (
   return Math.max(0, durationSeconds - calculateSessionBreakSeconds(session, now));
 };
 
-export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWorkspaceProps) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [expandedSessionBreaks, setExpandedSessionBreaks] = useState<Record<string, boolean>>({});
+function AttendanceHero({
+  today,
+  initialNowIso,
+  pending,
+  employeeName,
+  subtitle,
+  onCheckIn,
+  onToggleBreak,
+  onCheckOut
+}: {
+  today: AttendanceEntry;
+  initialNowIso: string;
+  pending: boolean;
+  employeeName: string;
+  subtitle: string;
+  onCheckIn: () => void;
+  onToggleBreak: () => void;
+  onCheckOut: () => void;
+}) {
   const [currentTime, setCurrentTime] = useState(() => new Date(initialNowIso));
-  const { employee, today } = data;
 
   useEffect(() => {
     const timer = window.setInterval(() => setCurrentTime(new Date()), 1000);
     return () => window.clearInterval(timer);
   }, []);
-
-  const runAction = (path: string, successMessage: string) => {
-    setError(null);
-    setStatusMessage(null);
-
-    startTransition(async () => {
-      try {
-        await requestJson(path, {
-          method: 'POST'
-        });
-        setStatusMessage(successMessage);
-        router.refresh();
-      } catch (actionError) {
-        setError(
-          actionError instanceof Error ? actionError.message : 'Attendance action failed'
-        );
-      }
-    });
-  };
 
   const todayLive = useMemo(() => {
     const breakSeconds = today.sessions.reduce(
@@ -152,12 +144,8 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
     <>
       <PageHeader
         label=""
-        title={`Ready for the day, ${employee.displayName.split(' ')[0]}?`}
-        subtitle={
-          [employee.designation, employee.departmentName, employee.office]
-            .filter(Boolean)
-            .join(' | ') || 'Employee workspace'
-        }
+        title={`Ready for the day, ${employeeName.split(' ')[0]}?`}
+        subtitle={subtitle}
         actions={
           <div className="text-right">
             <p className="text-[3rem] font-semibold leading-none tracking-tight text-slate-900">
@@ -169,9 +157,6 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
           </div>
         }
       />
-
-      {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
-      {error ? <p className="feedback-error">{error}</p> : null}
 
       <section className="surface-card overflow-hidden p-0">
         <div className="bg-[linear-gradient(135deg,#123c36_0%,#10362f_52%,#0c2925_100%)] p-6 text-white md:p-8">
@@ -237,7 +222,7 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
             <div className="flex flex-col gap-3 xl:self-center">
               <button
                 type="button"
-                onClick={() => runAction('/api/tenant/attendance/login', 'Checked in successfully.')}
+                onClick={onCheckIn}
                 disabled={pending || today.state !== 'not_marked'}
                 className="min-w-[15rem] rounded-2xl border border-white/14 bg-white/8 px-5 py-3 text-lg font-semibold text-white transition hover:bg-white/14 disabled:cursor-not-allowed disabled:border-white/8 disabled:bg-white/25 disabled:text-white/55"
               >
@@ -250,11 +235,7 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  today.state === 'on_break'
-                    ? runAction('/api/tenant/attendance/breaks/end', 'Break ended successfully.')
-                    : runAction('/api/tenant/attendance/breaks/start', 'Break started successfully.')
-                }
+                onClick={onToggleBreak}
                 disabled={pending || today.state === 'not_marked' || today.state === 'completed'}
                 className="rounded-2xl border border-white/10 bg-white px-5 py-3 text-lg font-semibold text-slate-900 transition hover:bg-white/90 disabled:cursor-not-allowed disabled:bg-white/25 disabled:text-white/55"
               >
@@ -262,9 +243,7 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  runAction('/api/tenant/attendance/logout', 'Checked out successfully.')
-                }
+                onClick={onCheckOut}
                 disabled={pending || today.state === 'not_marked' || today.state === 'completed'}
                 className="rounded-2xl border border-white/14 bg-white/8 px-5 py-3 text-lg font-semibold text-white transition hover:bg-white/14 disabled:cursor-not-allowed disabled:border-white/8 disabled:bg-white/5 disabled:text-white/35"
               >
@@ -274,6 +253,69 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
           </div>
         </div>
       </section>
+    </>
+  );
+}
+
+export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWorkspaceProps) {
+  const [pending, startTransition] = useTransition();
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [expandedSessionBreaks, setExpandedSessionBreaks] = useState<Record<string, boolean>>({});
+  const [today, setToday] = useState(data.today);
+  const { employee } = data;
+
+  const runAction = async (path: string, successMessage: string) => {
+    setError(null);
+    setStatusMessage(null);
+
+    startTransition(async () => {
+      try {
+        const response = await requestJson<{ attendance: AttendanceEntry }>(path, {
+          method: 'POST'
+        });
+        setToday(response.attendance);
+        setStatusMessage(successMessage);
+      } catch (actionError) {
+        setError(
+          actionError instanceof Error ? actionError.message : 'Attendance action failed'
+        );
+      }
+    });
+  };
+
+  return (
+    <>
+      <AttendanceHero
+        today={today}
+        initialNowIso={initialNowIso}
+        pending={pending}
+        employeeName={employee.displayName}
+        subtitle={
+          [employee.designation, employee.departmentName, employee.office]
+            .filter(Boolean)
+            .join(' | ') || 'Employee workspace'
+        }
+        onCheckIn={() =>
+          void runAction('/api/tenant/attendance/login', 'Checked in successfully.')
+        }
+        onToggleBreak={() =>
+          void runAction(
+            today.state === 'on_break'
+              ? '/api/tenant/attendance/breaks/end'
+              : '/api/tenant/attendance/breaks/start',
+            today.state === 'on_break'
+              ? 'Break ended successfully.'
+              : 'Break started successfully.'
+          )
+        }
+        onCheckOut={() =>
+          void runAction('/api/tenant/attendance/logout', 'Checked out successfully.')
+        }
+      />
+
+      {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
+      {error ? <p className="feedback-error">{error}</p> : null}
 
       <section className="surface-card p-6">
         <div className="grid gap-4 lg:grid-cols-2">
@@ -338,11 +380,11 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
                       </p>
                       <p>
                         <strong className="text-slate-900">Worked:</strong>{' '}
-                        {session.active ? todayLive.workedLabel : session.workedLabel}
+                        {session.workedLabel}
                       </p>
                       <p>
                         <strong className="text-slate-900">Breaks:</strong>{' '}
-                        {session.active ? todayLive.breakLabel : session.breakLabel}
+                        {session.breakLabel}
                       </p>
                       {session.breaks.length > 0 ? (
                         <div>

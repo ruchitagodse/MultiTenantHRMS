@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { cache } from 'react';
 import type { TenantSettings } from '@prisma/client';
 import { prisma } from '@/shared/db/prisma';
 import { NotFoundError, ValidationError } from '@/shared/errors';
@@ -100,7 +101,7 @@ const assertValidTimezone = (timezone: string) => {
   }
 };
 
-const resolveEffectiveSettings = async (tenantId: string) => {
+const resolveEffectiveSettings = cache(async (tenantId: string) => {
   const tenant = await prisma.tenant.findUnique({
     where: {
       id: tenantId
@@ -138,7 +139,7 @@ const resolveEffectiveSettings = async (tenantId: string) => {
       tenant.settings?.onboardingCompleted ??
       settingsDefaults.onboardingCompleted
   };
-};
+});
 
 const areRequiredOnboardingFieldsComplete = ({
   legalCompanyName,

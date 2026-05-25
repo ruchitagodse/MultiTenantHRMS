@@ -1,4 +1,5 @@
 import { cookies } from 'next/headers';
+import { cache } from 'react';
 import { getFirebaseAdminAuth } from '@/modules/auth-session/firebase-admin';
 import {
   buildClearedSessionCookie,
@@ -484,7 +485,7 @@ export const verifySessionCookie = async (
 
 export const clearSessionCookie = () => buildClearedSessionCookie();
 
-export const getCurrentSession = async (): Promise<AppSession | null> => {
+const getCurrentSessionCached = cache(async (): Promise<AppSession | null> => {
   const cookieStore = await cookies();
   const rawCookie = cookieStore.get(getSessionCookieName())?.value;
 
@@ -497,7 +498,10 @@ export const getCurrentSession = async (): Promise<AppSession | null> => {
   } catch {
     return null;
   }
-};
+});
+
+export const getCurrentSession = async (): Promise<AppSession | null> =>
+  getCurrentSessionCached();
 
 export const createSessionCookie = async (session: AppSession) =>
   buildSessionCookie(session);

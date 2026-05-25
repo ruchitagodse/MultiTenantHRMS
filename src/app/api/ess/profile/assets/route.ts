@@ -3,14 +3,14 @@ import {
   assertTenantSession,
   getCurrentSessionFromRequest
 } from '@/modules/auth-session';
-import { listEssMyAssets } from '@/modules/asset-management';
+import { getEssMyAssetWorkspace } from '@/modules/asset-management';
 import { toErrorResponse } from '@/shared/http/error-response';
 
 export async function GET(request: NextRequest) {
   try {
     const session = assertTenantSession(await getCurrentSessionFromRequest(request));
-    const allocations = await listEssMyAssets(session);
-    return NextResponse.json({ allocations });
+    const workspace = await getEssMyAssetWorkspace(session);
+    return NextResponse.json(workspace);
   } catch (error) {
     return toErrorResponse(error);
   }

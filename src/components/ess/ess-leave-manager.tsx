@@ -1,9 +1,15 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
-import { FormLabel, InfoCard, SectionCard, SplitPanel, StatCard } from '@/components/ui/workspace-primitives';
+import {
+  FormLabel,
+  InfoCard,
+  SectionCard,
+  SplitPanel,
+  StatCard
+} from '@/components/ui/workspace-primitives';
 
-type LeaveRequest = {
+export type LeaveRequest = {
   id: string;
   leaveType: string;
   startDateKey: string;
@@ -18,7 +24,7 @@ type LeaveRequest = {
   createdAt: string;
 };
 
-type LeavePolicy = {
+export type LeavePolicy = {
   paidLeavesPerMonth: number;
   accrualEnabled: boolean;
   accrualStartsAfterProbation: boolean;
@@ -47,7 +53,7 @@ type LeavePolicy = {
   finalApprovalAuthority: 'manager' | 'hr' | 'both';
 };
 
-type LeaveTypeOption = {
+export type LeaveTypeOption = {
   id: string;
   code: string;
   name: string;
@@ -57,7 +63,7 @@ type LeaveTypeOption = {
   defaultColor: string | null;
 };
 
-type LeaveWorkspace = {
+export type LeaveWorkspace = {
   policy: LeavePolicy;
   leaveTypes: LeaveTypeOption[];
   employeeContext: {
@@ -73,7 +79,7 @@ type LeaveWorkspace = {
   };
 };
 
-type LeavePreview = {
+export type LeavePreview = {
   startDateKey: string;
   endDateKey: string;
   totalCalendarDays: number;
@@ -101,7 +107,17 @@ type LeaveFormState = {
   reason: string;
 };
 
+export type EssLeaveInitialData = {
+  leaveRequests: LeaveRequest[];
+  workspace: LeaveWorkspace;
+};
+
+type EssLeaveManagerProps = {
+  initialData: EssLeaveInitialData;
+};
+
 const todayKey = new Date().toISOString().slice(0, 10);
+const PREVIEW_DEBOUNCE_MS = 350;
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const response = await fetch(input, {
@@ -131,8 +147,12 @@ const getStatusClassName = (status: LeaveRequest['status']) =>
         : 'status-pill-warning';
 
 const getPolicySummaryLines = (policy: LeavePolicy) => [
-  policy.excludeWeekends ? 'Weekends are excluded from normal day count.' : 'Weekends count in the normal day count.',
-  policy.excludeHolidays ? 'Holidays are excluded from normal day count.' : 'Holidays count in the normal day count.',
+  policy.excludeWeekends
+    ? 'Weekends are excluded from normal day count.'
+    : 'Weekends count in the normal day count.',
+  policy.excludeHolidays
+    ? 'Holidays are excluded from normal day count.'
+    : 'Holidays count in the normal day count.',
   policy.sandwichRuleEnabled
     ? `Sandwich rule is enabled with a ${policy.sandwichAdvanceNoticeExemptionDays}-day advance exemption.`
     : 'Sandwich rule is disabled.',
@@ -141,87 +161,7 @@ const getPolicySummaryLines = (policy: LeavePolicy) => [
     : 'No minimum service rule is set for leave requests.'
 ];
 
-export function EssLeaveManager() {
-  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
-  const [workspace, setWorkspace] = useState<LeaveWorkspace | null>(null);
-  const [preview, setPreview] = useState<LeavePreview | null>(null);
-  const [showPolicySignals, setShowPolicySignals] = useState(false);
-  const [formState, setFormState] = useState<LeaveFormState>({
-    leaveType: '',
-    startDate: todayKey,
-    endDate: todayKey,
-    reason: ''
-  });
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-  const [previewPending, startPreviewTransition] = useTransition();
-  const previewRequestIdRef = useRef(0);
-
-  const loadLeaveRequests = () => {
-    startTransition(async () => {
-      setError(null);
-      try {
-        const response = await requestJson<LeaveRequestsResponse>('/api/tenant/leave-requests');
-        setLeaveRequests(response.leaveRequests);
-        setWorkspace(response.workspace ?? null);
-        const nextDefaultType = response.workspace?.leaveTypes[0]?.code ?? '';
-        setFormState((current) => ({
-          ...current,
-          leaveType: current.leaveType || nextDefaultType
-        }));
-      } catch (loadError) {
-        setError(loadError instanceof Error ? loadError.message : 'Unable to load leave requests');
-      }
-    });
-  };
-
-  useEffect(() => {
-    loadLeaveRequests();
-  }, []);
-
-  useEffect(() => {
-    if (!workspace || !formState.leaveType || !formState.startDate || !formState.endDate) {
-      return;
-    }
-
-    const requestId = previewRequestIdRef.current + 1;
-    previewRequestIdRef.current = requestId;
-
-    startPreviewTransition(async () => {
-      try {
-        const response = await requestJson<{ preview: LeavePreview }>(
-          '/api/tenant/leave-requests/preview',
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              leaveType: formState.leaveType,
-              startDate: formState.startDate,
-              endDate: formState.endDate,
-              reason: formState.reason || null
-            })
-          }
-        );
-
-        if (previewRequestIdRef.current !== requestId) {
-          return;
-        }
-
-        setError(null);
-        setPreview(response.preview);
-      } catch (previewError) {
-        if (previewRequestIdRef.current !== requestId) {
-          return;
-        }
-
-        setPreview(null);
-        setError(
-          previewError instanceof Error ? previewError.message : 'Unable to preview leave request'
-        );
-      }
-    });
-  }, [formState.endDate, formState.leaveType, formState.reason, formState.startDate, workspace]);
-
+function LeaveStats({ leaveRequests }: { leaveRequests: LeaveRequest[] }) {
   const stats = useMemo(() => {
     const pendingCount = leaveRequests.filter((request) => request.status === 'pending').length;
     const approvedCount = leaveRequests.filter((request) => request.status === 'approved').length;
@@ -234,316 +174,283 @@ export function EssLeaveManager() {
     };
   }, [leaveRequests]);
 
+  return (
+    <div className="grid gap-4 xl:grid-cols-3">
+      <StatCard
+        label="Pending"
+        value={stats.pendingCount}
+        hint="Leave requests waiting for approval."
+        tone="warning"
+      />
+      <StatCard
+        label="Approved"
+        value={stats.approvedCount}
+        hint="Requests already approved for you."
+        tone="success"
+      />
+      <StatCard
+        label="Latest"
+        value={stats.latestRequest ? stats.latestRequest.leaveType : 'No requests'}
+        hint={
+          stats.latestRequest
+            ? `${stats.latestRequest.startDateKey} to ${stats.latestRequest.endDateKey}`
+            : 'Your first leave request will appear here.'
+        }
+        tone="neutral"
+      />
+    </div>
+  );
+}
+
+function LeaveRequestForm({
+  workspace,
+  formState,
+  preview,
+  pending,
+  previewPending,
+  onChange,
+  onSubmit,
+  onOpenPolicySignals
+}: {
+  workspace: LeaveWorkspace;
+  formState: LeaveFormState;
+  preview: LeavePreview | null;
+  pending: boolean;
+  previewPending: boolean;
+  onChange: <K extends keyof LeaveFormState>(key: K, value: LeaveFormState[K]) => void;
+  onSubmit: () => void;
+  onOpenPolicySignals: () => void;
+}) {
   const selectedLeaveType = useMemo(
-    () => workspace?.leaveTypes.find((leaveType) => leaveType.code === formState.leaveType) ?? null,
-    [formState.leaveType, workspace]
+    () =>
+      workspace.leaveTypes.find((leaveType) => leaveType.code === formState.leaveType) ?? null,
+    [formState.leaveType, workspace.leaveTypes]
   );
 
-  const submitLeaveRequest = () => {
-    setStatusMessage(null);
-    setError(null);
-
-    startTransition(async () => {
-      try {
-        await requestJson<{ leaveRequest: LeaveRequest }>('/api/tenant/leave-requests', {
-          method: 'POST',
-          body: JSON.stringify({
-            leaveType: formState.leaveType,
-            startDate: formState.startDate,
-            endDate: formState.endDate,
-            reason: formState.reason || null
-          })
-        });
-
-        setStatusMessage('Leave request submitted.');
-        setFormState((current) => ({
-          leaveType: workspace?.leaveTypes[0]?.code ?? current.leaveType,
-          startDate: todayKey,
-          endDate: todayKey,
-          reason: ''
-        }));
-        loadLeaveRequests();
-      } catch (submitError) {
-        setError(
-          submitError instanceof Error ? submitError.message : 'Unable to submit leave request'
-        );
-      }
-    });
-  };
-
-  const cancelLeaveRequest = (requestId: string) => {
-    setStatusMessage(null);
-    setError(null);
-
-    startTransition(async () => {
-      try {
-        await requestJson(`/api/tenant/leave-requests/${requestId}`, {
-          method: 'DELETE',
-          body: JSON.stringify({})
-        });
-
-        setStatusMessage('Leave request cancelled.');
-        loadLeaveRequests();
-      } catch (cancelError) {
-        setError(cancelError instanceof Error ? cancelError.message : 'Unable to cancel leave request');
-      }
-    });
-  };
-
-  if (!workspace) {
-    return (
-      <SectionCard
-        label="Leave"
-        title="Employee leave workspace"
-        description="Loading the tenant leave policy, active leave types, and your request history."
-      >
-        <p className="text-sm text-[color:var(--text-muted)]">Loading leave workspace...</p>
-      </SectionCard>
-    );
-  }
-
   return (
-    <div className="space-y-6">
-      <div className="grid gap-4 xl:grid-cols-3">
-        <StatCard
-          label="Pending"
-          value={stats.pendingCount}
-          hint="Leave requests waiting for approval."
-          tone="warning"
-        />
-        <StatCard
-          label="Approved"
-          value={stats.approvedCount}
-          hint="Requests already approved for you."
-          tone="success"
-        />
-        <StatCard
-          label="Latest"
-          value={stats.latestRequest ? stats.latestRequest.leaveType : 'No requests'}
-          hint={
-            stats.latestRequest
-              ? `${stats.latestRequest.startDateKey} to ${stats.latestRequest.endDateKey}`
-              : 'Your first leave request will appear here.'
-          }
-          tone="neutral"
-        />
+    <section className="surface-card p-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h2 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
+          Request Leave
+        </h2>
+        <button
+          type="button"
+          onClick={onOpenPolicySignals}
+          className="inline-flex items-center gap-3 rounded-full border border-[color:var(--border)] bg-white px-4 py-2.5 text-sm font-semibold tracking-[0.14em] text-[color:var(--brand-deep)] transition hover:-translate-y-0.5 hover:border-[color:var(--brand)] hover:bg-[color:var(--surface-muted)]"
+        >
+          <span>Policy Signals</span>
+          <span className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[color:var(--border)] bg-[color:var(--surface-muted)] text-[color:var(--brand-deep)]">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 20 20"
+              className="h-4 w-4 fill-none stroke-current"
+            >
+              <circle cx="10" cy="10" r="7.25" strokeWidth="1.5" />
+              <path d="M10 8.1v4.4" strokeWidth="1.7" strokeLinecap="round" />
+              <circle cx="10" cy="5.7" r="0.9" fill="currentColor" stroke="none" />
+            </svg>
+          </span>
+        </button>
       </div>
 
-      {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
-      {error ? <p className="feedback-error">{error}</p> : null}
-
-      <SplitPanel
-        main={
-          <section className="surface-card p-6">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <h2 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
-                Request Leave
-              </h2>
-              <button
-                type="button"
-                onClick={() => setShowPolicySignals(true)}
-                className="inline-flex items-center gap-3 rounded-full border border-[color:var(--border)] bg-white px-4 py-2.5 text-sm font-semibold tracking-[0.14em] text-[color:var(--brand-deep)] transition hover:-translate-y-0.5 hover:border-[color:var(--brand)] hover:bg-[color:var(--surface-muted)]"
-              >
-                <span>Policy Signals</span>
-                <span className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[color:var(--border)] bg-[color:var(--surface-muted)] text-[color:var(--brand-deep)]">
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 20 20"
-                    className="h-4 w-4 fill-none stroke-current"
-                  >
-                    <circle cx="10" cy="10" r="7.25" strokeWidth="1.5" />
-                    <path d="M10 8.1v4.4" strokeWidth="1.7" strokeLinecap="round" />
-                    <circle cx="10" cy="5.7" r="0.9" fill="currentColor" stroke="none" />
-                  </svg>
-                </span>
-              </button>
-            </div>
-
-            <div className="mt-8 grid gap-4 md:grid-cols-2">
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                <FormLabel required>Leave type</FormLabel>
-                <select
-                  value={formState.leaveType}
-                  onChange={(event) => {
-                    setError(null);
-                    setPreview(null);
-                    setFormState((current) => ({ ...current, leaveType: event.target.value }));
-                  }}
-                  className="control-input"
-                >
-                  {workspace.leaveTypes.length === 0 ? (
-                    <option value="">No leave types configured</option>
-                  ) : null}
-                  {workspace.leaveTypes.map((leaveType) => (
-                    <option key={leaveType.id} value={leaveType.code}>
-                      {leaveType.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Reason
-                <input
-                  value={formState.reason}
-                  onChange={(event) => {
-                    setError(null);
-                    setPreview(null);
-                    setFormState((current) => ({ ...current, reason: event.target.value }));
-                  }}
-                  className="control-input"
-                  placeholder="Family event or medical visit"
-                />
-              </label>
-            </div>
-
-            <div className="mt-4 grid gap-4 md:grid-cols-2">
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                <FormLabel required>Start date</FormLabel>
-                <input
-                  type="date"
-                  value={formState.startDate}
-                  onChange={(event) => {
-                    setError(null);
-                    setPreview(null);
-                    setFormState((current) => ({ ...current, startDate: event.target.value }));
-                  }}
-                  className="control-input"
-                />
-              </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                <FormLabel required>End date</FormLabel>
-                <input
-                  type="date"
-                  value={formState.endDate}
-                  onChange={(event) => {
-                    setError(null);
-                    setPreview(null);
-                    setFormState((current) => ({ ...current, endDate: event.target.value }));
-                  }}
-                  className="control-input"
-                />
-              </label>
-            </div>
-
-            {selectedLeaveType ? (
-              <div className="mt-4 rounded-3xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
-                <div className="flex flex-wrap items-center gap-3">
-                  <span
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-2xl text-xs font-semibold tracking-[0.14em] text-white"
-                    style={{ backgroundColor: selectedLeaveType.defaultColor ?? '#0b6e69' }}
-                  >
-                    {selectedLeaveType.code}
-                  </span>
-                  <div>
-                    <p className="text-sm font-semibold text-slate-900">{selectedLeaveType.name}</p>
-                    <p className="text-sm text-[color:var(--text-muted)]">
-                      {selectedLeaveType.description || 'No extra description saved for this leave type.'}
-                    </p>
-                  </div>
-                </div>
-                <p className="mt-3 text-sm text-[color:var(--text-muted)]">
-                  {selectedLeaveType.isPaid ? 'Paid leave type' : 'Unpaid leave type'} |{' '}
-                  {selectedLeaveType.countsTowardBalance
-                    ? 'Consumes leave balance'
-                    : 'Does not consume leave balance'}
-                </p>
-              </div>
+      <div className="mt-8 grid gap-4 md:grid-cols-2">
+        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+          <FormLabel required>Leave type</FormLabel>
+          <select
+            value={formState.leaveType}
+            onChange={(event) => onChange('leaveType', event.target.value)}
+            className="control-input"
+          >
+            {workspace.leaveTypes.length === 0 ? (
+              <option value="">No leave types configured</option>
             ) : null}
+            {workspace.leaveTypes.map((leaveType) => (
+              <option key={leaveType.id} value={leaveType.code}>
+                {leaveType.name}
+              </option>
+            ))}
+          </select>
+        </label>
 
-            <div className="mt-5 flex flex-wrap gap-3">
-              <button
-                type="button"
-                onClick={submitLeaveRequest}
-                disabled={pending || workspace.leaveTypes.length === 0 || (preview?.blocks.length ?? 0) > 0}
-                className="btn-primary"
-              >
-                {pending ? 'Submitting...' : 'Submit leave request'}
-              </button>
-              {previewPending ? (
-                <span className="inline-flex items-center rounded-full bg-[color:var(--surface-muted)] px-4 py-2 text-sm text-[color:var(--text-muted)]">
-                  Updating policy preview...
-                </span>
-              ) : null}
-            </div>
-          </section>
-        }
-        aside={
-          <div className="space-y-6">
-            <InfoCard label="Approval Flow">
-              <p>{workspace.guidance.approvalFlow}</p>
-              <p className="mt-3">
-                Final approval authority: <strong className="text-slate-900">{workspace.policy.finalApprovalAuthority}</strong>
+        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+          Reason
+          <input
+            value={formState.reason}
+            onChange={(event) => onChange('reason', event.target.value)}
+            className="control-input"
+            placeholder="Family event or medical visit"
+          />
+        </label>
+      </div>
+
+      <div className="mt-4 grid gap-4 md:grid-cols-2">
+        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+          <FormLabel required>Start date</FormLabel>
+          <input
+            type="date"
+            value={formState.startDate}
+            onChange={(event) => onChange('startDate', event.target.value)}
+            className="control-input"
+          />
+        </label>
+        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+          <FormLabel required>End date</FormLabel>
+          <input
+            type="date"
+            value={formState.endDate}
+            onChange={(event) => onChange('endDate', event.target.value)}
+            className="control-input"
+          />
+        </label>
+      </div>
+
+      {selectedLeaveType ? (
+        <div className="mt-4 rounded-3xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <span
+              className="inline-flex h-10 w-10 items-center justify-center rounded-2xl text-xs font-semibold tracking-[0.14em] text-white"
+              style={{ backgroundColor: selectedLeaveType.defaultColor ?? '#0b6e69' }}
+            >
+              {selectedLeaveType.code}
+            </span>
+            <div>
+              <p className="text-sm font-semibold text-slate-900">{selectedLeaveType.name}</p>
+              <p className="text-sm text-[color:var(--text-muted)]">
+                {selectedLeaveType.description ||
+                  'No extra description saved for this leave type.'}
               </p>
-            </InfoCard>
-
-            <InfoCard label="Policy Preview">
-              {preview ? (
-                <div className="space-y-3">
-                  <p>
-                    <strong className="text-slate-900">{preview.countedLeaveDays}</strong> leave day(s) will be counted from{' '}
-                    <strong className="text-slate-900">{preview.startDateKey}</strong> to{' '}
-                    <strong className="text-slate-900">{preview.endDateKey}</strong>.
-                  </p>
-                  <p>Calendar span: {preview.totalCalendarDays} day(s)</p>
-                  <p>Weekend exclusions: {preview.excludedWeekendDays}</p>
-                  <p>Holiday exclusions: {preview.excludedHolidayDays}</p>
-                  <p>Sandwich-counted days: {preview.sandwichDays}</p>
-                  <p>Applied in advance: {preview.requestLeadDays} day(s)</p>
-                </div>
-              ) : (
-                <p>Select dates and a leave type to see the policy-aware preview.</p>
-              )}
-            </InfoCard>
-
-            <InfoCard label="Eligibility">
-              <div className="space-y-3">
-                <p>
-                  Employee status: <strong className="text-slate-900">{workspace.employeeContext.employeeStatus}</strong>
-                </p>
-                <p>
-                  Join date: <strong className="text-slate-900">{workspace.employeeContext.joinDateKey ?? 'Not set'}</strong>
-                </p>
-                <p>
-                  Service days today:{' '}
-                  <strong className="text-slate-900">
-                    {workspace.employeeContext.serviceDays ?? 'Not available'}
-                  </strong>
-                </p>
-                <p>{workspace.guidance.lopPolicy}</p>
-              </div>
-            </InfoCard>
-          </div>
-        }
-      />
-
-      <SectionCard
-        label="History"
-        title="Leave history"
-        description="Every request remains visible after review so you can track both pending and completed decisions."
-      >
-        <div className="table-shell">
-          {leaveRequests.length === 0 ? (
-            <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
-              No leave requests yet.
             </div>
-          ) : (
-            <>
-              <div className="table-grid-header lg:grid-cols-[1fr_0.8fr_0.8fr_0.75fr_1.15fr_0.85fr]">
-                <span>Leave Type</span>
-                <span>Start Date</span>
-                <span>End Date</span>
-                <span>Status</span>
-                <span>Notes</span>
-                <span>Action</span>
-              </div>
+          </div>
+          <p className="mt-3 text-sm text-[color:var(--text-muted)]">
+            {selectedLeaveType.isPaid ? 'Paid leave type' : 'Unpaid leave type'} |{' '}
+            {selectedLeaveType.countsTowardBalance
+              ? 'Consumes leave balance'
+              : 'Does not consume leave balance'}
+          </p>
+        </div>
+      ) : null}
 
-              {leaveRequests.map((request) => (
-                (() => {
-                  const canCancel =
-                    request.status === 'pending' ||
-                    (request.status === 'approved' && request.startDateKey > todayKey);
-                  return (
+      <div className="mt-5 flex flex-wrap gap-3">
+        <button
+          type="button"
+          onClick={onSubmit}
+          disabled={
+            pending ||
+            workspace.leaveTypes.length === 0 ||
+            (preview?.blocks.length ?? 0) > 0
+          }
+          className="btn-primary"
+        >
+          {pending ? 'Submitting...' : 'Submit leave request'}
+        </button>
+        {previewPending ? (
+          <span className="inline-flex items-center rounded-full bg-[color:var(--surface-muted)] px-4 py-2 text-sm text-[color:var(--text-muted)]">
+            Updating policy preview...
+          </span>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function LeaveSidebar({
+  workspace,
+  preview
+}: {
+  workspace: LeaveWorkspace;
+  preview: LeavePreview | null;
+}) {
+  return (
+    <div className="space-y-6">
+      <InfoCard label="Approval Flow">
+        <p>{workspace.guidance.approvalFlow}</p>
+        <p className="mt-3">
+          Final approval authority:{' '}
+          <strong className="text-slate-900">{workspace.policy.finalApprovalAuthority}</strong>
+        </p>
+      </InfoCard>
+
+      <InfoCard label="Policy Preview">
+        {preview ? (
+          <div className="space-y-3">
+            <p>
+              <strong className="text-slate-900">{preview.countedLeaveDays}</strong> leave day(s)
+              will be counted from <strong className="text-slate-900">{preview.startDateKey}</strong>{' '}
+              to <strong className="text-slate-900">{preview.endDateKey}</strong>.
+            </p>
+            <p>Calendar span: {preview.totalCalendarDays} day(s)</p>
+            <p>Weekend exclusions: {preview.excludedWeekendDays}</p>
+            <p>Holiday exclusions: {preview.excludedHolidayDays}</p>
+            <p>Sandwich-counted days: {preview.sandwichDays}</p>
+            <p>Applied in advance: {preview.requestLeadDays} day(s)</p>
+          </div>
+        ) : (
+          <p>Select dates and a leave type to see the policy-aware preview.</p>
+        )}
+      </InfoCard>
+
+      <InfoCard label="Eligibility">
+        <div className="space-y-3">
+          <p>
+            Employee status:{' '}
+            <strong className="text-slate-900">{workspace.employeeContext.employeeStatus}</strong>
+          </p>
+          <p>
+            Join date:{' '}
+            <strong className="text-slate-900">
+              {workspace.employeeContext.joinDateKey ?? 'Not set'}
+            </strong>
+          </p>
+          <p>
+            Service days today:{' '}
+            <strong className="text-slate-900">
+              {workspace.employeeContext.serviceDays ?? 'Not available'}
+            </strong>
+          </p>
+          <p>{workspace.guidance.lopPolicy}</p>
+        </div>
+      </InfoCard>
+    </div>
+  );
+}
+
+function LeaveHistory({
+  leaveRequests,
+  pending,
+  onCancel
+}: {
+  leaveRequests: LeaveRequest[];
+  pending: boolean;
+  onCancel: (requestId: string) => void;
+}) {
+  return (
+    <SectionCard
+      label="History"
+      title="Leave history"
+      description="Every request remains visible after review so you can track both pending and completed decisions."
+    >
+      <div className="table-shell">
+        {leaveRequests.length === 0 ? (
+          <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
+            No leave requests yet.
+          </div>
+        ) : (
+          <>
+            <div className="table-grid-header lg:grid-cols-[1fr_0.8fr_0.8fr_0.75fr_1.15fr_0.85fr]">
+              <span>Leave Type</span>
+              <span>Start Date</span>
+              <span>End Date</span>
+              <span>Status</span>
+              <span>Notes</span>
+              <span>Action</span>
+            </div>
+
+            {leaveRequests.map((request) => {
+              const canCancel =
+                request.status === 'pending' ||
+                (request.status === 'approved' && request.startDateKey > todayKey);
+
+              return (
                 <div
                   key={request.id}
                   className="table-grid-row lg:grid-cols-[1fr_0.8fr_0.8fr_0.75fr_1.15fr_0.85fr]"
@@ -569,7 +476,7 @@ export function EssLeaveManager() {
                     {canCancel ? (
                       <button
                         type="button"
-                        onClick={() => cancelLeaveRequest(request.id)}
+                        onClick={() => onCancel(request.id)}
                         disabled={pending}
                         className="btn-secondary !rounded-full !px-4 !py-2"
                       >
@@ -580,96 +487,299 @@ export function EssLeaveManager() {
                     )}
                   </div>
                 </div>
-                  );
-                })()
-              ))}
-            </>
-          )}
-        </div>
-      </SectionCard>
+              );
+            })}
+          </>
+        )}
+      </div>
+    </SectionCard>
+  );
+}
 
-      {showPolicySignals ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-sm">
-          <div className="relative max-h-[min(88vh,960px)] w-full max-w-4xl overflow-hidden rounded-[2rem] border border-white/60 bg-[linear-gradient(160deg,rgba(255,255,255,0.98),rgba(240,247,246,0.98))] shadow-[0_32px_80px_rgba(15,23,42,0.18)]">
-            <div className="absolute inset-x-0 top-0 h-1.5 bg-[linear-gradient(90deg,var(--brand),#14b8a6)]" />
-            <div className="max-h-[min(88vh,960px)] overflow-y-auto p-7 sm:p-8">
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="section-label">Policy Signals</p>
-                  <h3 className="mt-3 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
-                    How your leave is evaluated
-                  </h3>
-                  <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                    These summaries come from tenant leave settings so you can understand why the request preview changes.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  aria-label="Close policy signals popup"
-                  onClick={() => setShowPolicySignals(false)}
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-slate-500 transition hover:border-[color:var(--brand)] hover:text-[color:var(--brand-deep)]"
-                >
-                  <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 stroke-current">
-                    <path d="M5 5l10 10M15 5L5 15" strokeWidth="1.75" strokeLinecap="round" />
-                  </svg>
-                </button>
+function LeavePolicyModal({
+  open,
+  workspace,
+  preview,
+  onClose
+}: {
+  open: boolean;
+  workspace: LeaveWorkspace;
+  preview: LeavePreview | null;
+  onClose: () => void;
+}) {
+  if (!open) {
+    return null;
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-sm">
+      <div className="relative max-h-[min(88vh,960px)] w-full max-w-4xl overflow-hidden rounded-[2rem] border border-white/60 bg-[linear-gradient(160deg,rgba(255,255,255,0.98),rgba(240,247,246,0.98))] shadow-[0_32px_80px_rgba(15,23,42,0.18)]">
+        <div className="absolute inset-x-0 top-0 h-1.5 bg-[linear-gradient(90deg,var(--brand),#14b8a6)]" />
+        <div className="max-h-[min(88vh,960px)] overflow-y-auto p-7 sm:p-8">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="section-label">Policy Signals</p>
+              <h3 className="mt-3 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
+                How your leave is evaluated
+              </h3>
+              <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                These summaries come from tenant leave settings so you can understand why the
+                request preview changes.
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Close policy signals popup"
+              onClick={onClose}
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-slate-500 transition hover:border-[color:var(--brand)] hover:text-[color:var(--brand-deep)]"
+            >
+              <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 stroke-current">
+                <path d="M5 5l10 10M15 5L5 15" strokeWidth="1.75" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
+
+          <div className="mt-8 grid gap-3 md:grid-cols-2">
+            {getPolicySummaryLines(workspace.policy).map((line) => (
+              <div
+                key={line}
+                className="rounded-3xl border border-[color:var(--border)] bg-white/90 p-5 text-sm leading-7 text-[color:var(--text-muted)]"
+              >
+                {line}
               </div>
+            ))}
+          </div>
 
-              <div className="mt-8 grid gap-3 md:grid-cols-2">
-                {getPolicySummaryLines(workspace.policy).map((line) => (
-                  <div
-                    key={line}
-                    className="rounded-3xl border border-[color:var(--border)] bg-white/90 p-5 text-sm leading-7 text-[color:var(--text-muted)]"
-                  >
-                    {line}
-                  </div>
+          {preview?.holidayNames.length ? (
+            <div className="mt-6 rounded-3xl border border-[color:var(--border)] bg-white/90 p-5">
+              <p className="text-sm font-semibold text-slate-900">Holidays inside this request</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {preview.holidayNames.map((holiday) => (
+                  <span key={holiday} className="status-pill-neutral">
+                    {holiday}
+                  </span>
                 ))}
               </div>
-
-              {preview?.holidayNames.length ? (
-                <div className="mt-6 rounded-3xl border border-[color:var(--border)] bg-white/90 p-5">
-                  <p className="text-sm font-semibold text-slate-900">Holidays inside this request</p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {preview.holidayNames.map((holiday) => (
-                      <span key={holiday} className="status-pill-neutral">
-                        {holiday}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
-              {preview?.warnings.length ? (
-                <div className="mt-6 rounded-3xl border border-amber-200 bg-amber-50 p-5">
-                  <p className="text-sm font-semibold text-amber-900">Warnings</p>
-                  <div className="mt-3 space-y-2 text-sm leading-6 text-amber-900">
-                    {preview.warnings.map((warning) => (
-                      <p key={warning}>{warning}</p>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
-              {preview?.blocks.length ? (
-                <div className="mt-6 rounded-3xl border border-rose-200 bg-rose-50 p-5">
-                  <p className="text-sm font-semibold text-rose-900">Blocked by policy</p>
-                  <div className="mt-3 space-y-2 text-sm leading-6 text-rose-900">
-                    {preview.blocks.map((block) => (
-                      <p key={block}>{block}</p>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
             </div>
-          </div>
-          <button
-            type="button"
-            aria-label="Close policy signals popup"
-            onClick={() => setShowPolicySignals(false)}
-            className="absolute inset-0 -z-10"
-          />
+          ) : null}
+
+          {preview?.warnings.length ? (
+            <div className="mt-6 rounded-3xl border border-amber-200 bg-amber-50 p-5">
+              <p className="text-sm font-semibold text-amber-900">Warnings</p>
+              <div className="mt-3 space-y-2 text-sm leading-6 text-amber-900">
+                {preview.warnings.map((warning) => (
+                  <p key={warning}>{warning}</p>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {preview?.blocks.length ? (
+            <div className="mt-6 rounded-3xl border border-rose-200 bg-rose-50 p-5">
+              <p className="text-sm font-semibold text-rose-900">Blocked by policy</p>
+              <div className="mt-3 space-y-2 text-sm leading-6 text-rose-900">
+                {preview.blocks.map((block) => (
+                  <p key={block}>{block}</p>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </div>
-      ) : null}
+      </div>
+      <button
+        type="button"
+        aria-label="Close policy signals popup"
+        onClick={onClose}
+        className="absolute inset-0 -z-10"
+      />
+    </div>
+  );
+}
+
+export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
+  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>(initialData.leaveRequests);
+  const [workspace, setWorkspace] = useState<LeaveWorkspace>(initialData.workspace);
+  const [preview, setPreview] = useState<LeavePreview | null>(null);
+  const [showPolicySignals, setShowPolicySignals] = useState(false);
+  const [formState, setFormState] = useState<LeaveFormState>({
+    leaveType: initialData.workspace.leaveTypes[0]?.code ?? '',
+    startDate: todayKey,
+    endDate: todayKey,
+    reason: ''
+  });
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const [previewPending, startPreviewTransition] = useTransition();
+  const previewRequestIdRef = useRef(0);
+
+  const updateForm = <K extends keyof LeaveFormState>(key: K, value: LeaveFormState[K]) => {
+    setError(null);
+    setPreview(null);
+    setFormState((current) => ({
+      ...current,
+      [key]: value
+    }));
+  };
+
+  const loadLeaveData = () => {
+    startTransition(async () => {
+      setError(null);
+      try {
+        const response = await requestJson<LeaveRequestsResponse>('/api/tenant/leave-requests');
+        setLeaveRequests(response.leaveRequests);
+        if (response.workspace) {
+          setWorkspace(response.workspace);
+          setFormState((current) => ({
+            ...current,
+            leaveType: current.leaveType || response.workspace?.leaveTypes[0]?.code || ''
+          }));
+        }
+      } catch (loadError) {
+        setError(loadError instanceof Error ? loadError.message : 'Unable to load leave requests');
+      }
+    });
+  };
+
+  useEffect(() => {
+    if (!workspace || !formState.leaveType || !formState.startDate || !formState.endDate) {
+      setPreview(null);
+      return;
+    }
+
+    const requestId = previewRequestIdRef.current + 1;
+    previewRequestIdRef.current = requestId;
+    const timeoutId = window.setTimeout(() => {
+      startPreviewTransition(async () => {
+        try {
+          const response = await requestJson<{ preview: LeavePreview }>(
+            '/api/tenant/leave-requests/preview',
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                leaveType: formState.leaveType,
+                startDate: formState.startDate,
+                endDate: formState.endDate,
+                reason: formState.reason || null
+              })
+            }
+          );
+
+          if (previewRequestIdRef.current !== requestId) {
+            return;
+          }
+
+          setError(null);
+          setPreview(response.preview);
+        } catch (previewError) {
+          if (previewRequestIdRef.current !== requestId) {
+            return;
+          }
+
+          setPreview(null);
+          setError(
+            previewError instanceof Error
+              ? previewError.message
+              : 'Unable to preview leave request'
+          );
+        }
+      });
+    }, PREVIEW_DEBOUNCE_MS);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
+  }, [formState.endDate, formState.leaveType, formState.reason, formState.startDate, workspace]);
+
+  const submitLeaveRequest = () => {
+    setStatusMessage(null);
+    setError(null);
+
+    startTransition(async () => {
+      try {
+        await requestJson<{ leaveRequest: LeaveRequest }>('/api/tenant/leave-requests', {
+          method: 'POST',
+          body: JSON.stringify({
+            leaveType: formState.leaveType,
+            startDate: formState.startDate,
+            endDate: formState.endDate,
+            reason: formState.reason || null
+          })
+        });
+
+        setStatusMessage('Leave request submitted.');
+        setFormState({
+          leaveType: workspace.leaveTypes[0]?.code ?? '',
+          startDate: todayKey,
+          endDate: todayKey,
+          reason: ''
+        });
+        setPreview(null);
+        loadLeaveData();
+      } catch (submitError) {
+        setError(
+          submitError instanceof Error ? submitError.message : 'Unable to submit leave request'
+        );
+      }
+    });
+  };
+
+  const cancelLeaveRequest = (requestId: string) => {
+    setStatusMessage(null);
+    setError(null);
+
+    startTransition(async () => {
+      try {
+        await requestJson(`/api/tenant/leave-requests/${requestId}`, {
+          method: 'DELETE',
+          body: JSON.stringify({})
+        });
+
+        setStatusMessage('Leave request cancelled.');
+        loadLeaveData();
+      } catch (cancelError) {
+        setError(
+          cancelError instanceof Error ? cancelError.message : 'Unable to cancel leave request'
+        );
+      }
+    });
+  };
+
+  return (
+    <div className="space-y-6">
+      <LeaveStats leaveRequests={leaveRequests} />
+
+      {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
+      {error ? <p className="feedback-error">{error}</p> : null}
+
+      <SplitPanel
+        main={
+          <LeaveRequestForm
+            workspace={workspace}
+            formState={formState}
+            preview={preview}
+            pending={pending}
+            previewPending={previewPending}
+            onChange={updateForm}
+            onSubmit={submitLeaveRequest}
+            onOpenPolicySignals={() => setShowPolicySignals(true)}
+          />
+        }
+        aside={<LeaveSidebar workspace={workspace} preview={preview} />}
+      />
+
+      <LeaveHistory
+        leaveRequests={leaveRequests}
+        pending={pending}
+        onCancel={cancelLeaveRequest}
+      />
+
+      <LeavePolicyModal
+        open={showPolicySignals}
+        workspace={workspace}
+        preview={preview}
+        onClose={() => setShowPolicySignals(false)}
+      />
     </div>
   );
 }
