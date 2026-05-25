@@ -188,6 +188,14 @@ const deriveSaturdayPattern = (
     return 'first_third_fifth';
   }
 
+  if (saturdayEnabled && enabledOccurrences === '2,4') {
+    return 'second_fourth';
+  }
+
+  if (saturdayEnabled && enabledOccurrences === '2,4,5') {
+    return 'second_fourth_fifth';
+  }
+
   if (!saturdayEnabled && enabledOccurrences === '2,4') {
     return 'second_fourth';
   }

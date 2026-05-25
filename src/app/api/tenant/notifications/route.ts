@@ -7,6 +7,7 @@ import { listNotificationsForRecipient } from '@/modules/notifications';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
 import { ValidationError } from '@/shared/errors';
 import { toErrorResponse } from '@/shared/http/error-response';
+import { measureAsync } from '@/shared/perf/timing';
 
 const parseStatus = (value: string | null) => {
   if (value === 'read' || value === 'unread' || value === 'all') {
@@ -19,23 +20,42 @@ const parseStatus = (value: string | null) => {
 export async function GET(request: NextRequest) {
   try {
     const session = assertTenantSession(
-      await getCurrentSessionFromRequest(request)
+      await measureAsync('notifications.route.session', () =>
+        getCurrentSessionFromRequest(request)
+      )
     );
-    const tenant = await getTenantContextFromRequest(request, { allowDraft: true });
+    const tenant = await measureAsync('notifications.route.tenant', () =>
+      getTenantContextFromRequest(request, { allowDraft: true })
+    );
 
     if (!tenant) {
       throw new ValidationError('Tenant context is required');
     }
 
     const { searchParams } = request.nextUrl;
-    const result = await listNotificationsForRecipient(
+    const status = parseStatus(searchParams.get('status'));
+    const page = Number(searchParams.get('page') ?? '1');
+    const pageSize = Number(searchParams.get('pageSize') ?? '10');
+
+    const result = await measureAsync(
+      'notifications.route.list',
+      () =>
+        listNotificationsForRecipient(
+          {
+            tenantId: tenant.tenantId,
+            status,
+            page,
+            pageSize
+          },
+          session
+        ),
       {
         tenantId: tenant.tenantId,
-        status: parseStatus(searchParams.get('status')),
-        page: Number(searchParams.get('page') ?? '1'),
-        pageSize: Number(searchParams.get('pageSize') ?? '10')
+        membershipId: session.membershipId,
+        status,
+        page,
+        pageSize
       },
-      session
     );
 
     return NextResponse.json(result);

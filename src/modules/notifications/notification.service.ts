@@ -9,6 +9,7 @@ import { getFirebaseAdminFirestore } from '@/modules/auth-session/firebase-admin
 import { prisma } from '@/shared/db/prisma';
 import { ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
+import { measureAsync } from '@/shared/perf/timing';
 
 type NotificationContext = TenantScopedSession | PlatformAdminSession;
 
@@ -164,17 +165,43 @@ export const listNotificationsForRecipient = async (
   };
   const skip = (parsedInput.page - 1) * parsedInput.pageSize;
   const [recipients, total, unreadCount] = await Promise.all([
-    prisma.notificationRecipient.findMany({
-      where,
-      include: {
-        notification: true
-      },
-      orderBy: [{ notification: { createdAt: 'desc' } }, { createdAt: 'desc' }],
-      skip,
-      take: parsedInput.pageSize
-    }),
-    prisma.notificationRecipient.count({ where }),
-    getUnreadNotificationCount(parsedInput.tenantId, session)
+    measureAsync(
+      'notifications.service.list.recipients',
+      () =>
+        prisma.notificationRecipient.findMany({
+          where,
+          include: {
+            notification: true
+          },
+          orderBy: [{ notification: { createdAt: 'desc' } }, { createdAt: 'desc' }],
+          skip,
+          take: parsedInput.pageSize
+        }),
+      {
+        tenantId: parsedInput.tenantId,
+        membershipId: session.membershipId,
+        page: parsedInput.page,
+        pageSize: parsedInput.pageSize,
+        status: parsedInput.status
+      }
+    ),
+    measureAsync(
+      'notifications.service.list.total',
+      () => prisma.notificationRecipient.count({ where }),
+      {
+        tenantId: parsedInput.tenantId,
+        membershipId: session.membershipId,
+        status: parsedInput.status
+      }
+    ),
+    measureAsync(
+      'notifications.service.list.unread',
+      () => getUnreadNotificationCount(parsedInput.tenantId, session),
+      {
+        tenantId: parsedInput.tenantId,
+        membershipId: session.membershipId
+      }
+    )
   ]);
 
   return {
