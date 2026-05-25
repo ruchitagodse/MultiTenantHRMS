@@ -4,8 +4,9 @@ import {
   getCurrentSessionFromRequest
 } from '@/modules/auth-session';
 import {
+  type EmployeeDetailTab,
   getEmployeeEditorOptions,
-  getEmployeeById,
+  getEmployeeTabDataById,
   updateEmployee
 } from '@/modules/employees';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
@@ -76,13 +77,41 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     }
 
     const { employeeId } = await params;
-    const employee = await getEmployeeById(employeeId, tenant.tenantId, session);
-    const options = await getEmployeeEditorOptions(tenant.tenantId, session);
+    const searchParams = request.nextUrl.searchParams;
+    const tabParam = searchParams.get('tab');
+    const includeOptions = searchParams.get('includeOptions') === '1';
 
-    return NextResponse.json({
-      employee,
-      options
-    });
+    if (
+      tabParam === 'general' ||
+      tabParam === 'employment' ||
+      tabParam === 'compliance' ||
+      tabParam === 'banking' ||
+      tabParam === 'exit' ||
+      tabParam === 'settings' ||
+      tabParam === 'scheduleOverride'
+    ) {
+      const tab = tabParam as EmployeeDetailTab;
+      const data = await getEmployeeTabDataById(
+        employeeId,
+        tenant.tenantId,
+        tab,
+        session
+      );
+
+      const options =
+        includeOptions && tab === 'employment'
+          ? await getEmployeeEditorOptions(tenant.tenantId, session)
+          : null;
+
+      return NextResponse.json({
+        ...data,
+        ...(options ? { options } : {})
+      });
+    }
+
+    return NextResponse.json(
+      await getEmployeeTabDataById(employeeId, tenant.tenantId, 'general', session)
+    );
   } catch (error) {
     return toErrorResponse(error);
   }
