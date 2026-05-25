@@ -4,6 +4,7 @@ import {
   getEssAttendancePageShellData
 } from '@/modules/attendance';
 import { EssAttendanceMonthSection } from '@/components/ess/ess-attendance-month-section';
+import { measureAsync } from '@/shared/perf/timing';
 
 type AttendanceMonthStreamProps = {
   session: TenantScopedSession;
@@ -14,9 +15,14 @@ export async function AttendanceMonthStream({
   session,
   data
 }: AttendanceMonthStreamProps) {
-  const calendarMonth = await getEssAttendanceCalendarMonthData(
-    session,
-    data.currentMonthKey
+  const calendarMonth = await measureAsync(
+    'ess.attendance.page.month',
+    () => getEssAttendanceCalendarMonthData(session, data.currentMonthKey),
+    {
+      tenantId: session.tenantId,
+      membershipId: session.membershipId,
+      monthKey: data.currentMonthKey
+    }
   );
 
   return <EssAttendanceMonthSection data={data} initialCalendarMonth={calendarMonth} />;

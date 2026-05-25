@@ -101,6 +101,34 @@ const formatDateTime = (value: string | null, timeZone: string) =>
       }).format(new Date(value))
     : 'Active';
 
+const formatSaturdayPatternLabel = (pattern: string) => {
+  switch (pattern) {
+    case 'all_working':
+      return 'All Saturdays working';
+    case 'first_third_fifth':
+      return '1st / 3rd / 5th Saturday working';
+    case 'second_fourth':
+      return '2nd / 4th Saturday working';
+    case 'second_fourth_fifth':
+      return '2nd / 4th / 5th Saturday working';
+    case 'all_off':
+      return 'All Saturdays off';
+    default:
+      return pattern.replaceAll('_', ' ');
+  }
+};
+
+const formatOccurrenceLabel = (occurrenceNumber: number | null) => {
+  if (!occurrenceNumber) {
+    return 'Saturday';
+  }
+
+  const suffix =
+    occurrenceNumber === 1 ? 'st' : occurrenceNumber === 2 ? 'nd' : occurrenceNumber === 3 ? 'rd' : 'th';
+
+  return `${occurrenceNumber}${suffix} Saturday`;
+};
+
 const startOfMonth = (date: Date) =>
   new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1, 12));
 
@@ -363,6 +391,11 @@ function AttendanceSelectedDayPanel({
 }) {
   const selectedSession = selectedEntry?.sessions[0] ?? null;
   const timezone = selectedEntry?.timezone ?? todayTimezone;
+  const selectedSaturdayPattern = selectedEntry?.schedule?.saturdayPattern ?? null;
+  const selectedSaturdayOccurrence =
+    selectedEntry?.scheduleDay.weekday === 'saturday'
+      ? selectedEntry.scheduleDay.occurrenceNumber
+      : null;
 
   return (
     <div className="rounded-[1.75rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-5">
@@ -429,6 +462,21 @@ function AttendanceSelectedDayPanel({
             </div>
           ) : null}
         </div>
+        {selectedSaturdayPattern ? (
+          <div className="rounded-[1.2rem] bg-white p-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+              Saturday pattern
+            </p>
+            <p className="mt-2 text-base font-semibold text-slate-900">
+              {formatSaturdayPatternLabel(selectedSaturdayPattern)}
+            </p>
+            {selectedSaturdayOccurrence ? (
+              <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                {formatOccurrenceLabel(selectedSaturdayOccurrence)}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </div>
   );

@@ -36,6 +36,13 @@ type WorkSchedule = {
   totalWeeklyMinutes: number;
   totalWeeklyHoursLabel: string;
   saturdayPattern: string;
+  occurrenceRules: Array<{
+    id: string;
+    dayOfWeek: string;
+    label: string;
+    occurrenceNumber: number;
+    enabled: boolean;
+  }>;
   createdAt: string;
   updatedAt: string;
   days: WorkScheduleDay[];
@@ -153,6 +160,10 @@ const deriveWeeklyMinutes = (
   days: WorkScheduleDayFormState[]
 ) => days.reduce((sum, day) => sum + deriveDailyMinutes(scheduleType, day), 0);
 
+const isSaturdayEnabledForPattern = (
+  pattern: WorkScheduleFormState['saturdayPattern']
+) => pattern === 'all_working' || pattern === 'first_third_fifth';
+
 const buildOccurrenceRules = (pattern: WorkScheduleFormState['saturdayPattern']) => {
   switch (pattern) {
     case 'all_off':
@@ -190,6 +201,73 @@ const toSaturdayPattern = (
   }
 
   return 'all_off';
+};
+
+const deriveSaturdayPatternFromSchedule = (
+  schedule: Pick<WorkSchedule, 'saturdayPattern' | 'days' | 'occurrenceRules'>
+): WorkScheduleFormState['saturdayPattern'] => {
+  const saturday = schedule.days.find((day) => day.dayOfWeek === 'saturday');
+  const saturdayEnabled = saturday?.enabled ?? false;
+  const saturdayOccurrences = schedule.occurrenceRules
+    .filter((rule) => rule.dayOfWeek === 'saturday')
+    .map((rule) => ({
+      occurrenceNumber: rule.occurrenceNumber,
+      enabled: rule.enabled
+    }));
+
+  const enabledOccurrences = saturdayOccurrences
+    .filter((rule) => rule.enabled)
+    .map((rule) => rule.occurrenceNumber)
+    .sort((left, right) => left - right)
+    .join(',');
+  const disabledOccurrences = saturdayOccurrences
+    .filter((rule) => !rule.enabled)
+    .map((rule) => rule.occurrenceNumber)
+    .sort((left, right) => left - right)
+    .join(',');
+
+  if (!saturdayOccurrences.length) {
+    return saturdayEnabled ? 'all_working' : 'all_off';
+  }
+
+  if (saturdayEnabled && disabledOccurrences === '2,4') {
+    return 'first_third_fifth';
+  }
+
+  if (saturdayEnabled && enabledOccurrences === '2,4') {
+    return 'second_fourth';
+  }
+
+  if (saturdayEnabled && enabledOccurrences === '2,4,5') {
+    return 'second_fourth_fifth';
+  }
+
+  if (!saturdayEnabled && enabledOccurrences === '2,4') {
+    return 'second_fourth';
+  }
+
+  if (!saturdayEnabled && enabledOccurrences === '2,4,5') {
+    return 'second_fourth_fifth';
+  }
+
+  return toSaturdayPattern(schedule.saturdayPattern);
+};
+
+const formatSaturdayPatternLabel = (
+  pattern: WorkScheduleFormState['saturdayPattern']
+) => {
+  switch (pattern) {
+    case 'all_working':
+      return 'All Saturdays working';
+    case 'first_third_fifth':
+      return '1st / 3rd / 5th working';
+    case 'second_fourth':
+      return '2nd / 4th working';
+    case 'second_fourth_fifth':
+      return '2nd / 4th / 5th working';
+    default:
+      return 'All Saturdays off';
+  }
 };
 
 export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSchedules?: WorkSchedule[] }) {
@@ -258,6 +336,11 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
 
   const activeSchedules = workSchedules.filter((schedule) => schedule.status === 'active');
   const defaultSchedule = activeSchedules.find((schedule) => schedule.isDefault);
+  const workingDayCount = formState.days.filter((day) => day.enabled).length;
+  const weeklyMinutes = deriveWeeklyMinutes(formState.scheduleType, formState.days);
+  const scheduleTypeLabel =
+    formState.scheduleType === 'duration_based' ? 'Duration-based' : 'Clock-based';
+  const saturdayPatternLabel = formatSaturdayPatternLabel(formState.saturdayPattern);
 
   const resetForm = () => {
     setEditingScheduleId(null);
@@ -282,7 +365,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
       standardHoursPerDayMinutes: schedule.standardHoursPerDayMinutes,
       scheduleType: schedule.scheduleType,
       isDefault: schedule.isDefault,
-      saturdayPattern: toSaturdayPattern(schedule.saturdayPattern),
+      saturdayPattern: deriveSaturdayPatternFromSchedule(schedule),
       days: schedule.days.map((day) => ({
         dayOfWeek: day.dayOfWeek,
         label: day.label,
@@ -315,6 +398,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
 
     startTransition(async () => {
       try {
+        const saturdayEnabled = isSaturdayEnabledForPattern(formState.saturdayPattern);
         const payload = {
           name: formState.name,
           effectiveFrom: formState.effectiveFrom,
@@ -325,12 +409,22 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
           occurrenceRules: buildOccurrenceRules(formState.saturdayPattern),
           days: formState.days.map((day) => ({
             dayOfWeek: day.dayOfWeek,
-            enabled: day.enabled,
-            dailyMinutes: day.enabled ? day.dailyMinutes : null,
+            enabled:
+              day.dayOfWeek === 'saturday' ? saturdayEnabled : day.enabled,
+            dailyMinutes:
+              (day.dayOfWeek === 'saturday' ? saturdayEnabled : day.enabled)
+                ? day.dailyMinutes
+                : null,
             startTime:
-              formState.scheduleType === 'clock_based' && day.enabled ? day.startTime : null,
+              formState.scheduleType === 'clock_based' &&
+              (day.dayOfWeek === 'saturday' ? saturdayEnabled : day.enabled)
+                ? day.startTime
+                : null,
             endTime:
-              formState.scheduleType === 'clock_based' && day.enabled ? day.endTime : null
+              formState.scheduleType === 'clock_based' &&
+              (day.dayOfWeek === 'saturday' ? saturdayEnabled : day.enabled)
+                ? day.endTime
+                : null
           }))
         };
 
@@ -612,73 +706,108 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
             </div>
 
             <div className="mt-8 space-y-5">
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                <FormLabel required>Schedule name</FormLabel>
-                <input
-                  value={formState.name}
-                  onChange={(event) =>
-                    setFormState((current) => ({ ...current, name: event.target.value }))
-                  }
-                  className="control-input"
-                  placeholder="Mon-Fri, Duration 40h/week"
-                />
-              </label>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  <FormLabel required>Effective from</FormLabel>
-                  <input
-                    type="date"
-                    value={formState.effectiveFrom}
-                    onChange={(event) =>
-                      setFormState((current) => ({
-                        ...current,
-                        effectiveFrom: event.target.value
-                      }))
-                    }
-                    className="control-input"
-                  />
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  <FormLabel required>Timezone</FormLabel>
-                  <select
-                    value={formState.timezone}
-                    onChange={(event) =>
-                      setFormState((current) => ({
-                        ...current,
-                        timezone: event.target.value
-                      }))
-                    }
-                    className="control-input"
-                  >
-                    {timezoneOptions.map((option) => (
-                      <option key={option} value={option}>
-                        {option}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  <FormLabel required>Standard hours/day</FormLabel>
-                  <input
-                    type="number"
-                    min={30}
-                    step={30}
-                    value={formState.standardHoursPerDayMinutes}
-                    onChange={(event) =>
-                      setFormState((current) => ({
-                        ...current,
-                        standardHoursPerDayMinutes: Number(event.target.value || 0)
-                      }))
-                    }
-                    className="control-input"
-                  />
-                </label>
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                <div className="rounded-3xl border border-[color:var(--border-soft)] bg-[color:var(--surface-muted)] p-4">
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                    Schedule mode
+                  </p>
+                  <p className="mt-3 text-lg font-semibold text-slate-900">{scheduleTypeLabel}</p>
+                </div>
+                <div className="rounded-3xl border border-[color:var(--border-soft)] bg-[color:var(--surface-muted)] p-4">
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                    Weekly total
+                  </p>
+                  <p className="mt-3 text-lg font-semibold text-slate-900">
+                    {minutesToDisplay(weeklyMinutes)}
+                  </p>
+                </div>
+                <div className="rounded-3xl border border-[color:var(--border-soft)] bg-[color:var(--surface-muted)] p-4">
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                    Working days
+                  </p>
+                  <p className="mt-3 text-lg font-semibold text-slate-900">{workingDayCount}</p>
+                </div>
+                <div className="rounded-3xl border border-[color:var(--border-soft)] bg-[color:var(--surface-muted)] p-4">
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                    Saturday rule
+                  </p>
+                  <p className="mt-3 text-lg font-semibold text-slate-900">{saturdayPatternLabel}</p>
+                </div>
               </div>
 
-              <div className="space-y-3">
-                <p className="text-sm font-semibold text-slate-900">Schedule type</p>
-                <div className="grid gap-3 md:grid-cols-2">
+              <section className="surface-card p-5">
+                <p className="section-label">Basics</p>
+                <div className="mt-4 grid gap-4">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <FormLabel required>Schedule name</FormLabel>
+                    <input
+                      value={formState.name}
+                      onChange={(event) =>
+                        setFormState((current) => ({ ...current, name: event.target.value }))
+                      }
+                      className="control-input"
+                      placeholder="Mon-Fri, Duration 40h/week"
+                    />
+                  </label>
+
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Effective from</FormLabel>
+                      <input
+                        type="date"
+                        value={formState.effectiveFrom}
+                        onChange={(event) =>
+                          setFormState((current) => ({
+                            ...current,
+                            effectiveFrom: event.target.value
+                          }))
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Timezone</FormLabel>
+                      <select
+                        value={formState.timezone}
+                        onChange={(event) =>
+                          setFormState((current) => ({
+                            ...current,
+                            timezone: event.target.value
+                          }))
+                        }
+                        className="control-input"
+                      >
+                        {timezoneOptions.map((option) => (
+                          <option key={option} value={option}>
+                            {option}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:max-w-xs">
+                    <FormLabel required>Standard hours/day</FormLabel>
+                    <input
+                      type="number"
+                      min={30}
+                      step={30}
+                      value={formState.standardHoursPerDayMinutes}
+                      onChange={(event) =>
+                        setFormState((current) => ({
+                          ...current,
+                          standardHoursPerDayMinutes: Number(event.target.value || 0)
+                        }))
+                      }
+                      className="control-input"
+                    />
+                  </label>
+                </div>
+              </section>
+
+              <section className="surface-card p-5">
+                <p className="section-label">Tracking Model</p>
+                <div className="mt-4 grid gap-3 md:grid-cols-2">
                   <button
                     type="button"
                     onClick={() =>
@@ -689,7 +818,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                     }
                     className={
                       formState.scheduleType === 'duration_based'
-                        ? 'surface-card border-[color:var(--brand)] px-4 py-4 text-left'
+                        ? 'surface-card border-[color:var(--brand)] px-4 py-4 text-left shadow-sm'
                         : 'surface-muted px-4 py-4 text-left'
                     }
                   >
@@ -708,7 +837,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                     }
                     className={
                       formState.scheduleType === 'clock_based'
-                        ? 'surface-card border-[color:var(--brand)] px-4 py-4 text-left'
+                        ? 'surface-card border-[color:var(--brand)] px-4 py-4 text-left shadow-sm'
                         : 'surface-muted px-4 py-4 text-left'
                     }
                   >
@@ -718,83 +847,99 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                     </p>
                   </button>
                 </div>
-              </div>
+              </section>
 
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Saturday pattern
-                <select
-                  value={formState.saturdayPattern}
-                  onChange={(event) =>
-                    setFormState((current) => ({
-                      ...current,
-                      saturdayPattern: event.target.value as WorkScheduleFormState['saturdayPattern'],
-                      days: current.days.map((day) =>
-                        day.dayOfWeek === 'saturday'
-                          ? {
-                              ...day,
-                              enabled:
-                                event.target.value === 'all_working' ||
-                                event.target.value === 'first_third_fifth'
-                            }
-                          : day
-                      )
-                    }))
-                  }
-                  className="control-input"
-                >
-                  <option value="all_off">All Saturdays off</option>
-                  <option value="all_working">All Saturdays working</option>
-                  <option value="first_third_fifth">1st / 3rd / 5th Saturday working</option>
-                  <option value="second_fourth">2nd / 4th Saturday working</option>
-                  <option value="second_fourth_fifth">2nd / 4th / 5th Saturday working</option>
-                </select>
-              </label>
+              <section className="surface-card p-5">
+                <p className="section-label">Rules</p>
+                <div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <FormLabel>Saturday pattern</FormLabel>
+                    <select
+                      value={formState.saturdayPattern}
+                      onChange={(event) =>
+                        setFormState((current) => ({
+                          ...current,
+                          saturdayPattern: event.target.value as WorkScheduleFormState['saturdayPattern'],
+                          days: current.days.map((day) =>
+                            day.dayOfWeek === 'saturday'
+                              ? {
+                                  ...day,
+                                  enabled: isSaturdayEnabledForPattern(
+                                    event.target.value as WorkScheduleFormState['saturdayPattern']
+                                  )
+                                }
+                              : day
+                          )
+                        }))
+                      }
+                      className="control-input"
+                    >
+                      <option value="all_off">All Saturdays off</option>
+                      <option value="all_working">All Saturdays working</option>
+                      <option value="first_third_fifth">1st / 3rd / 5th Saturday working</option>
+                      <option value="second_fourth">2nd / 4th Saturday working</option>
+                      <option value="second_fourth_fifth">2nd / 4th / 5th Saturday working</option>
+                    </select>
+                  </label>
 
-              <label className="flex items-center gap-3 text-sm font-semibold text-slate-900">
-                <input
-                  type="checkbox"
-                  checked={formState.isDefault}
-                  onChange={(event) =>
-                    setFormState((current) => ({ ...current, isDefault: event.target.checked }))
-                  }
-                  className="h-4 w-4 rounded border-[color:var(--border-strong)]"
-                />
-                Mark as default work schedule
-              </label>
+                  <label className="flex items-center gap-3 rounded-2xl border border-[color:var(--border-soft)] px-4 py-3 text-sm font-semibold text-slate-900">
+                    <input
+                      type="checkbox"
+                      checked={formState.isDefault}
+                      onChange={(event) =>
+                        setFormState((current) => ({ ...current, isDefault: event.target.checked }))
+                      }
+                      className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                    />
+                    Mark as default work schedule
+                  </label>
+                </div>
+              </section>
 
-              <div className="surface-muted p-4">
-                <div className="flex items-center justify-between gap-4">
-                  <p className="text-sm font-semibold text-slate-900">Working time</p>
-                  <p className="text-sm text-[color:var(--text-muted)]">
-                    Weekly total:{' '}
-                    {minutesToDisplay(
-                      deriveWeeklyMinutes(formState.scheduleType, formState.days)
-                    )}
+              <section className="surface-muted p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="section-label">Working Days</p>
+                    <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                      Turn each day on or off, then define minutes or fixed time windows.
+                    </p>
+                  </div>
+                  <p className="text-sm font-semibold text-slate-900">
+                    Weekly total: {minutesToDisplay(weeklyMinutes)}
                   </p>
                 </div>
 
-                <div className="mt-4 space-y-3">
+                <div className="mt-5 space-y-3">
                   {formState.days.map((day) => (
                     <div
                       key={day.dayOfWeek}
                       className="rounded-2xl border border-[color:var(--border-soft)] bg-white p-4"
                     >
-                      <div className="grid gap-3 md:grid-cols-[1.1fr_auto_1fr]">
-                        <div className="flex items-center gap-3">
-                          <input
-                            type="checkbox"
-                            checked={day.enabled}
-                            onChange={(event) =>
-                              updateDay(day.dayOfWeek, { enabled: event.target.checked })
-                            }
-                            className="h-4 w-4 rounded border-[color:var(--border-strong)]"
-                          />
-                          <p className="text-sm font-semibold text-slate-900">{day.label}</p>
+                      <div className="grid gap-3 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto] md:items-end">
+                        <div className="space-y-2">
+                          <label className="flex items-center gap-3">
+                            <input
+                              type="checkbox"
+                              checked={day.enabled}
+                              onChange={(event) =>
+                                updateDay(day.dayOfWeek, { enabled: event.target.checked })
+                              }
+                              className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                            />
+                            <span className="text-sm font-semibold text-slate-900">{day.label}</span>
+                          </label>
+                          <p className="text-xs uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                            {day.enabled
+                              ? formState.scheduleType === 'duration_based'
+                                ? minutesToDisplay(deriveDailyMinutes(formState.scheduleType, day))
+                                : `${day.startTime} - ${day.endTime}`
+                              : 'Off day'}
+                          </p>
                         </div>
 
                         {formState.scheduleType === 'duration_based' ? (
-                          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                            Minutes
+                          <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:max-w-xs">
+                            <FormLabel>Minutes</FormLabel>
                             <input
                               type="number"
                               min={30}
@@ -812,7 +957,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                         ) : (
                           <div className="grid gap-3 md:grid-cols-2">
                             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                              Start
+                              <FormLabel>Start</FormLabel>
                               <input
                                 type="time"
                                 disabled={!day.enabled}
@@ -824,7 +969,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                               />
                             </label>
                             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                              End
+                              <FormLabel>End</FormLabel>
                               <input
                                 type="time"
                                 disabled={!day.enabled}
@@ -840,14 +985,14 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
 
                         <div className="flex items-center justify-end">
                           <span className={day.enabled ? 'status-pill-success' : 'status-pill-neutral'}>
-                            {day.enabled ? 'Enabled' : 'Off'}
+                            {day.enabled ? 'Working' : 'Off'}
                           </span>
                         </div>
                       </div>
                     </div>
                   ))}
                 </div>
-              </div>
+              </section>
 
               <div className="flex flex-wrap gap-3">
                 <button

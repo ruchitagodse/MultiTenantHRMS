@@ -62,6 +62,23 @@ const formatDuration = (totalSeconds: number) => {
   return `${hours}h ${String(minutes).padStart(2, '0')}m`;
 };
 
+const formatSaturdayPatternLabel = (pattern: string) => {
+  switch (pattern) {
+    case 'all_working':
+      return 'All Saturdays working';
+    case 'first_third_fifth':
+      return '1st / 3rd / 5th Saturday working';
+    case 'second_fourth':
+      return '2nd / 4th Saturday working';
+    case 'second_fourth_fifth':
+      return '2nd / 4th / 5th Saturday working';
+    case 'all_off':
+      return 'All Saturdays off';
+    default:
+      return pattern.replaceAll('_', ' ');
+  }
+};
+
 const calculateSessionBreakSeconds = (
   session: AttendanceEntry['sessions'][number],
   now: Date
@@ -346,6 +363,22 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
                   {today.scheduleDay.enabled ? today.scheduleDay.dailyHoursLabel : 'Off day'}
                 </strong>
               </div>
+              <div className="flex items-start justify-between gap-4 border-b border-[color:var(--border)] py-2">
+                <span>Saturday pattern</span>
+                <strong className="text-right text-slate-900">
+                  {formatSaturdayPatternLabel(today.schedule.saturdayPattern)}
+                </strong>
+              </div>
+              {today.scheduleDay.weekday === 'saturday' ? (
+                <div className="flex items-start justify-between gap-4 border-b border-[color:var(--border)] py-2">
+                  <span>Saturday occurrence</span>
+                  <strong className="text-right text-slate-900">
+                    {today.scheduleDay.occurrenceNumber
+                      ? `${today.scheduleDay.occurrenceNumber}${today.scheduleDay.occurrenceNumber === 1 ? 'st' : today.scheduleDay.occurrenceNumber === 2 ? 'nd' : today.scheduleDay.occurrenceNumber === 3 ? 'rd' : 'th'} Saturday`
+                      : 'Saturday'}
+                  </strong>
+                </div>
+              ) : null}
               <div className="flex items-start justify-between gap-4 py-2">
                 <span>Holiday</span>
                 <strong className="text-right text-slate-900">

@@ -1,4 +1,5 @@
 import { HolidayScope, WorkScheduleAssigneeType } from '@prisma/client';
+import { cache } from 'react';
 import { resolveHolidayForDepartment } from '@/modules/holidays';
 import type { TenantScopedSession } from '@/modules/auth-session/types';
 import { prisma } from '@/shared/db/prisma';
@@ -9,6 +10,7 @@ import {
   ValidationError
 } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
+import { measureAsync } from '@/shared/perf/timing';
 import { formatWorkSchedule, resolveWorkScheduleForEmployee } from '@/modules/work-schedules';
 
 type EmployeeEssSession = TenantScopedSession & {
@@ -199,10 +201,15 @@ const ensureAttendanceCorrectionAuthority = async (
 };
 
 const getEmployeeBySession = async (session: EmployeeEssSession) => {
+  return getEmployeeBySessionCached(session.tenantId, session.membershipId);
+};
+
+const getEmployeeBySessionCached = cache(
+  async (tenantId: string, membershipId: string) => {
   const employee = await prisma.employee.findFirst({
     where: {
-      tenantId: session.tenantId,
-      membershipId: session.membershipId
+      tenantId,
+      membershipId
     },
     include: {
       department: {
@@ -236,7 +243,8 @@ const getEmployeeBySession = async (session: EmployeeEssSession) => {
   }
 
   return employee;
-};
+  }
+);
 
 const businessDateFormatterCache = new Map<string, Intl.DateTimeFormat>();
 
@@ -402,7 +410,18 @@ const getScheduleDaySnapshot = (
           (rule) => rule.dayOfWeek === 'saturday' && rule.occurrenceNumber === occurrenceNumber
         )
       : null;
-  const enabled = occurrenceRule ? occurrenceRule.enabled : weekdayConfig.enabled;
+  const enabled =
+    weekday === 'saturday' && occurrenceNumber
+      ? resolution.workSchedule.saturdayPattern === 'second_fourth'
+        ? occurrenceNumber === 2 || occurrenceNumber === 4
+        : resolution.workSchedule.saturdayPattern === 'second_fourth_fifth'
+          ? occurrenceNumber === 2 || occurrenceNumber === 4 || occurrenceNumber === 5
+          : occurrenceRule
+            ? occurrenceRule.enabled
+            : weekdayConfig.enabled
+      : occurrenceRule
+        ? occurrenceRule.enabled
+        : weekdayConfig.enabled;
   const dailyMinutes = enabled ? weekdayConfig.dailyMinutes ?? 0 : 0;
 
   return {
@@ -428,20 +447,24 @@ const formatAssignmentTypeLabel = (assigneeType: WorkScheduleAssigneeType) =>
 
 const getEmployeeOffice = async (employee: EmployeeScheduleResolutionSubject) =>
   employee.office
-    ? prisma.office.findFirst({
-        where: {
-          tenantId: employee.tenantId,
-          name: {
-            equals: employee.office,
-            mode: 'insensitive'
-          }
-        },
-        select: {
-          id: true,
-          name: true
-        }
-      })
+    ? getEmployeeOfficeCached(employee.tenantId, employee.office)
     : null;
+
+const getEmployeeOfficeCached = cache(async (tenantId: string, officeName: string) =>
+  prisma.office.findFirst({
+    where: {
+      tenantId,
+      name: {
+        equals: officeName,
+        mode: 'insensitive'
+      }
+    },
+    select: {
+      id: true,
+      name: true
+    }
+  })
+);
 
 const buildScheduleResolutionLayers = (
   employee: EmployeeScheduleResolutionSubject,
@@ -456,6 +479,32 @@ const buildScheduleResolutionLayers = (
   { assigneeType: 'office' as const, assigneeId: officeId, label: 'Office assignment' },
   { assigneeType: 'tenant' as const, assigneeId: null, label: 'Tenant default schedule' }
 ];
+
+const getFormattedScheduleForAttendance = async (
+  tenantId: string,
+  workScheduleId: string
+): Promise<AttendanceResolutionSnapshot['workSchedule']> => {
+  const schedule = await prisma.workSchedule.findFirst({
+    where: {
+      id: workScheduleId,
+      tenantId,
+      status: 'active'
+    },
+    include: {
+      days: {
+        include: {
+          occurrences: true
+        }
+      }
+    }
+  });
+
+  if (!schedule) {
+    throw new NotFoundError('Work schedule', workScheduleId);
+  }
+
+  return formatWorkSchedule(schedule);
+};
 
 const buildHolidaySnapshot = (holiday: {
   id: string;
@@ -512,6 +561,129 @@ const buildHolidayLookupMap = (
   }
 
   return mergedHolidayByKey;
+};
+
+const resolveWorkScheduleForAttendanceEmployee = async (
+  employee: EmployeeAttendanceRecord,
+  targetDate: Date
+) => {
+  const office = await measureAsync(
+    'attendance.ess.schedule.office',
+    () => getEmployeeOffice(employee),
+    {
+      tenantId: employee.tenantId,
+      employeeId: employee.id
+    }
+  );
+  const layers = buildScheduleResolutionLayers(employee, office?.id ?? null);
+  const resolvedAssignment = await measureAsync(
+    'attendance.ess.schedule.assignments',
+    async () => {
+      for (const layer of layers) {
+        if (layer.assigneeType !== 'tenant' && !layer.assigneeId) {
+          continue;
+        }
+
+        const assignment = await prisma.workScheduleAssignment.findFirst({
+          where: {
+            tenantId: employee.tenantId,
+            assigneeType: layer.assigneeType,
+            assigneeId: layer.assigneeId,
+            effectiveFrom: {
+              lte: targetDate
+            },
+            OR: [{ effectiveTo: null }, { effectiveTo: { gte: targetDate } }],
+            workSchedule: {
+              status: 'active'
+            }
+          },
+          select: {
+            id: true,
+            workScheduleId: true,
+            effectiveFrom: true,
+            effectiveTo: true
+          },
+          orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }]
+        });
+
+        if (assignment) {
+          return {
+            source: layer.assigneeType,
+            sourceLabel: layer.label,
+            assignmentId: assignment.id,
+            effectiveFrom: assignment.effectiveFrom.toISOString(),
+            effectiveTo: assignment.effectiveTo?.toISOString() ?? null,
+            workScheduleId: assignment.workScheduleId
+          };
+        }
+      }
+
+      return null;
+    },
+    {
+      tenantId: employee.tenantId,
+      employeeId: employee.id
+    }
+  );
+
+  if (resolvedAssignment) {
+    return {
+      source: resolvedAssignment.source,
+      sourceLabel: resolvedAssignment.sourceLabel,
+      assignmentId: resolvedAssignment.assignmentId,
+      effectiveFrom: resolvedAssignment.effectiveFrom,
+      effectiveTo: resolvedAssignment.effectiveTo,
+      workSchedule: await measureAsync(
+        'attendance.ess.schedule.assignmentWorkSchedule',
+        () =>
+          getFormattedScheduleForAttendance(
+            employee.tenantId,
+            resolvedAssignment.workScheduleId
+          ),
+        {
+          tenantId: employee.tenantId,
+          employeeId: employee.id,
+          workScheduleId: resolvedAssignment.workScheduleId
+        }
+      )
+    };
+  }
+
+  const defaultSchedule = await measureAsync(
+    'attendance.ess.schedule.default',
+    () =>
+      prisma.workSchedule.findFirst({
+        where: {
+          tenantId: employee.tenantId,
+          isDefault: true,
+          status: 'active'
+        },
+        include: {
+          days: {
+            include: {
+              occurrences: true
+            }
+          }
+        }
+      }),
+    {
+      tenantId: employee.tenantId,
+      employeeId: employee.id
+    }
+  );
+
+  if (defaultSchedule) {
+    return {
+      source: 'tenant' as const,
+      sourceLabel: 'Tenant default schedule',
+      assignmentId: null,
+      effectiveFrom: defaultSchedule.effectiveFrom.toISOString(),
+      effectiveTo: null,
+      workSchedule: formatWorkSchedule(defaultSchedule)
+    };
+  }
+
+  throw new ValidationError('No resolved work schedule is available for this employee and date');
 };
 
 const resolveScheduleResolutionForDate = ({
@@ -635,6 +807,28 @@ const formatAttendanceDay = (
   businessDateKeyOverride?: string
 ) => {
   const state = buildAttendanceState(day, referenceNow);
+  const sessions =
+    day?.sessions.map((session) => {
+      const workedMinutes = calculateSessionWorkedMinutes(session, referenceNow);
+      const breakMinutes = Math.round(calculateBreakMinutes(session.breaks, referenceNow));
+
+      return {
+        id: session.id,
+        loginAt: formatTimestamp(session.loginAt),
+        logoutAt: formatTimestamp(session.logoutAt),
+        workedMinutes,
+        workedLabel: formatMinutesAsHours(workedMinutes),
+        breakMinutes,
+        breakLabel: formatMinutesAsHours(breakMinutes),
+        active: session.logoutAt === null,
+        breaks: session.breaks.map((attendanceBreak) => ({
+          id: attendanceBreak.id,
+          breakStartAt: formatTimestamp(attendanceBreak.breakStartAt),
+          breakEndAt: formatTimestamp(attendanceBreak.breakEndAt),
+          active: attendanceBreak.breakEndAt === null
+        }))
+      };
+    }) ?? [];
 
   return {
     id: day?.id ?? null,
@@ -669,27 +863,59 @@ const formatAttendanceDay = (
     totalWorkedLabel: formatMinutesAsHours(state.totalWorkedMinutes),
     totalBreakMinutes: state.totalBreakMinutes,
     totalBreakLabel: formatMinutesAsHours(state.totalBreakMinutes),
-    sessions:
-      day?.sessions.map((session) => ({
-        id: session.id,
-        loginAt: formatTimestamp(session.loginAt),
-        logoutAt: formatTimestamp(session.logoutAt),
-        workedMinutes: calculateSessionWorkedMinutes(session, referenceNow),
-        workedLabel: formatMinutesAsHours(calculateSessionWorkedMinutes(session, referenceNow)),
-        breakMinutes: Math.round(calculateBreakMinutes(session.breaks, referenceNow)),
-        breakLabel: formatMinutesAsHours(
-          Math.round(calculateBreakMinutes(session.breaks, referenceNow))
-        ),
-        active: session.logoutAt === null,
-        breaks: session.breaks.map((attendanceBreak) => ({
-          id: attendanceBreak.id,
-          breakStartAt: formatTimestamp(attendanceBreak.breakStartAt),
-          breakEndAt: formatTimestamp(attendanceBreak.breakEndAt),
-          active: attendanceBreak.breakEndAt === null
-        }))
-      })) ?? []
+    sessions
   };
 };
+
+const buildAttendanceResolutionSnapshotFromDay = (
+  employeeTenantId: string,
+  day: AttendanceDayRecord
+): AttendanceResolutionSnapshot => ({
+  source: (day.workScheduleSource ?? 'tenant') as WorkScheduleAssigneeType,
+  sourceLabel: day.workScheduleSourceLabel ?? 'Schedule snapshot',
+  assignmentId: day.workScheduleAssignmentId,
+  effectiveFrom: day.createdAt.toISOString(),
+  effectiveTo: null,
+  workSchedule: {
+    id: day.workScheduleId ?? '',
+    tenantId: employeeTenantId,
+    name: day.workScheduleName ?? 'Schedule snapshot unavailable',
+    effectiveFrom: day.createdAt.toISOString(),
+    timezone: day.timezone,
+    standardHoursPerDayMinutes: 0,
+    standardHoursPerDayLabel: '0h 00m',
+    scheduleType: 'duration_based',
+    isDefault: false,
+    status: 'active',
+    activeDayCount: 0,
+    totalWeeklyMinutes: 0,
+    totalWeeklyHoursLabel: '0h 00m',
+    saturdayPattern: 'all_off',
+    occurrenceRules: [],
+    createdAt: day.createdAt.toISOString(),
+    updatedAt: day.updatedAt.toISOString(),
+    days: []
+  }
+});
+
+const buildAttendanceHolidaySnapshotFromDay = (
+  employeeTenantId: string,
+  day: AttendanceDayRecord
+) =>
+  day.isHoliday && day.holidayName
+    ? {
+        id: day.holidayId ?? 'snapshot',
+        tenantId: employeeTenantId,
+        name: day.holidayName,
+        holidayDate: day.businessDate,
+        holidayDateKey: day.businessDateKey,
+        scope: 'tenant' as const,
+        departmentId: null,
+        departmentName: null,
+        createdAt: day.createdAt,
+        updatedAt: day.updatedAt
+      }
+    : null;
 
 const formatAttendanceDayFromSnapshot = (
   employeeTenantId: string,
@@ -698,47 +924,8 @@ const formatAttendanceDayFromSnapshot = (
 ) =>
   formatAttendanceDay(
     day,
-    {
-      source: (day.workScheduleSource ?? 'tenant') as WorkScheduleAssigneeType,
-      sourceLabel: day.workScheduleSourceLabel ?? 'Schedule snapshot',
-      assignmentId: day.workScheduleAssignmentId,
-      effectiveFrom: day.createdAt.toISOString(),
-      effectiveTo: null,
-      workSchedule: {
-        id: day.workScheduleId ?? '',
-        tenantId: employeeTenantId,
-        name: day.workScheduleName ?? 'Schedule snapshot unavailable',
-        effectiveFrom: day.createdAt.toISOString(),
-        timezone: day.timezone,
-        standardHoursPerDayMinutes: 0,
-        standardHoursPerDayLabel: '0h 00m',
-        scheduleType: 'duration_based',
-        isDefault: false,
-        status: 'active',
-        activeDayCount: 0,
-        totalWeeklyMinutes: 0,
-        totalWeeklyHoursLabel: '0h 00m',
-        saturdayPattern: 'all_off',
-        occurrenceRules: [],
-        createdAt: day.createdAt.toISOString(),
-        updatedAt: day.updatedAt.toISOString(),
-        days: []
-      }
-    },
-    day.isHoliday && day.holidayName
-      ? {
-          id: day.holidayId ?? 'snapshot',
-          tenantId: employeeTenantId,
-          name: day.holidayName,
-          holidayDate: day.businessDate,
-          holidayDateKey: day.businessDateKey,
-          scope: 'tenant',
-          departmentId: null,
-          departmentName: null,
-          createdAt: day.createdAt,
-          updatedAt: day.updatedAt
-        }
-      : null,
+    buildAttendanceResolutionSnapshotFromDay(employeeTenantId, day),
+    buildAttendanceHolidaySnapshotFromDay(employeeTenantId, day),
     {
       weekday: getWeekdayFromBusinessDateKey(day.businessDateKey),
       label: getWeekdayFromBusinessDateKey(day.businessDateKey),
@@ -836,53 +1023,86 @@ const resolveMonthScheduleContextMap = async (
   monthQueryEnd: Date
 ) => {
   const [office, assignmentRows, defaultSchedule] = await Promise.all([
-    getEmployeeOffice(employee),
-    prisma.workScheduleAssignment.findMany({
-      where: {
-        tenantId: employee.tenantId,
-        AND: [
-          {
-            OR: [
+    measureAsync('attendance.ess.month.office', () => getEmployeeOffice(employee), {
+      tenantId: employee.tenantId,
+      employeeId: employee.id
+    }),
+    measureAsync(
+      'attendance.ess.month.assignments',
+      () =>
+        prisma.workScheduleAssignment.findMany({
+          where: {
+            tenantId: employee.tenantId,
+            AND: [
               {
-                assigneeType: 'employee',
-                assigneeId: employee.id
+                OR: [
+                  {
+                    assigneeType: 'employee',
+                    assigneeId: employee.id
+                  },
+                  ...(employee.departmentId
+                    ? [
+                        {
+                          assigneeType: 'department' as const,
+                          assigneeId: employee.departmentId
+                        }
+                      ]
+                    : []),
+                  ...(employee.office
+                    ? [
+                        {
+                          assigneeType: 'office' as const
+                        }
+                      ]
+                    : []),
+                  {
+                    assigneeType: 'tenant',
+                    assigneeId: null
+                  }
+                ]
               },
-              ...(employee.departmentId
-                ? [
-                    {
-                      assigneeType: 'department' as const,
-                      assigneeId: employee.departmentId
-                    }
-                  ]
-                : []),
-              ...(employee.office
-                ? [
-                    {
-                      assigneeType: 'office' as const
-                    }
-                  ]
-                : []),
               {
-                assigneeType: 'tenant',
-                assigneeId: null
+                effectiveFrom: {
+                  lte: monthQueryEnd
+                }
+              },
+              {
+                OR: [{ effectiveTo: null }, { effectiveTo: { gte: monthQueryStart } }]
               }
-            ]
-          },
-          {
-            effectiveFrom: {
-              lte: monthQueryEnd
+            ],
+            workSchedule: {
+              status: 'active'
             }
           },
-          {
-            OR: [{ effectiveTo: null }, { effectiveTo: { gte: monthQueryStart } }]
-          }
-        ],
-        workSchedule: {
-          status: 'active'
-        }
-      },
-      include: {
-        workSchedule: {
+          include: {
+            workSchedule: {
+              include: {
+                days: {
+                  include: {
+                    occurrences: true
+                  }
+                }
+              }
+            }
+          },
+          orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }]
+        }),
+      {
+        tenantId: employee.tenantId,
+        employeeId: employee.id,
+        monthQueryStart: monthQueryStart.toISOString(),
+        monthQueryEnd: monthQueryEnd.toISOString()
+      }
+    ),
+    measureAsync(
+      'attendance.ess.month.defaultSchedule',
+      () =>
+        prisma.workSchedule.findFirst({
+          where: {
+            tenantId: employee.tenantId,
+            isDefault: true,
+            status: 'active'
+          },
           include: {
             days: {
               include: {
@@ -890,24 +1110,12 @@ const resolveMonthScheduleContextMap = async (
               }
             }
           }
-        }
-      },
-      orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }]
-    }),
-    prisma.workSchedule.findFirst({
-      where: {
+        }),
+      {
         tenantId: employee.tenantId,
-        isDefault: true,
-        status: 'active'
-      },
-      include: {
-        days: {
-          include: {
-            occurrences: true
-          }
-        }
+        employeeId: employee.id
       }
-    })
+    )
   ]);
 
   const officeId = office?.id ?? null;
@@ -973,38 +1181,47 @@ const resolveMonthHolidayLookupMap = async (
   monthQueryStart: Date,
   monthQueryEnd: Date
 ) => {
-  const holidays = await prisma.holiday.findMany({
-    where: {
-      tenantId: employee.tenantId,
-      holidayDate: {
-        gte: monthQueryStart,
-        lte: monthQueryEnd
-      },
-      OR: [
-        {
-          scope: 'tenant',
-          departmentId: null
+  const holidays = await measureAsync(
+    'attendance.ess.month.holidays',
+    () =>
+      prisma.holiday.findMany({
+        where: {
+          tenantId: employee.tenantId,
+          holidayDate: {
+            gte: monthQueryStart,
+            lte: monthQueryEnd
+          },
+          OR: [
+            {
+              scope: 'tenant',
+              departmentId: null
+            },
+            ...(employee.departmentId
+              ? [
+                  {
+                    scope: 'department' as const,
+                    departmentId: employee.departmentId
+                  }
+                ]
+              : [])
+          ]
         },
-        ...(employee.departmentId
-          ? [
-              {
-                scope: 'department' as const,
-                departmentId: employee.departmentId
-              }
-            ]
-          : [])
-      ]
-    },
-    include: {
-      department: {
-        select: {
-          id: true,
-          name: true
-        }
-      }
-    },
-    orderBy: [{ holidayDate: 'asc' }, { scope: 'asc' }]
-  });
+        include: {
+          department: {
+            select: {
+              id: true,
+              name: true
+            }
+          }
+        },
+        orderBy: [{ holidayDate: 'asc' }, { scope: 'asc' }]
+      }),
+    {
+      tenantId: employee.tenantId,
+      monthQueryStart: monthQueryStart.toISOString(),
+      monthQueryEnd: monthQueryEnd.toISOString()
+    }
+  );
 
   return buildHolidayLookupMap(
     holidays.map((holiday) => buildHolidaySnapshot(holiday)),
@@ -1017,15 +1234,27 @@ const resolveAttendanceContext = async (
   targetDate: Date,
   session: EmployeeEssSession
 ) => {
-  const resolution = await resolveWorkScheduleForEmployee(employee.id, targetDate, session);
-  const businessDateKey = getBusinessDateKey(targetDate, resolution.workSchedule.timezone);
-  const businessDate = toBusinessDate(businessDateKey);
-  const holiday = await resolveHolidayForDepartment(
-    employee.departmentId,
-    toBusinessDateReference(businessDateKey),
+  const resolution = await measureAsync(
+    'attendance.ess.context.schedule',
+    () => resolveWorkScheduleForAttendanceEmployee(employee, targetDate),
     {
       tenantId: employee.tenantId,
-      timeZone: resolution.workSchedule.timezone
+      employeeId: employee.id
+    }
+  );
+  const businessDateKey = getBusinessDateKey(targetDate, resolution.workSchedule.timezone);
+  const businessDate = toBusinessDate(businessDateKey);
+  const holiday = await measureAsync(
+    'attendance.ess.context.holiday',
+    () =>
+      resolveHolidayForDepartment(employee.departmentId, toBusinessDateReference(businessDateKey), {
+        tenantId: employee.tenantId,
+        timeZone: resolution.workSchedule.timezone
+      }),
+    {
+      tenantId: employee.tenantId,
+      employeeId: employee.id,
+      businessDateKey
     }
   );
   const scheduleDay = getScheduleDaySnapshot(resolution, businessDateKey);
@@ -1160,8 +1389,15 @@ const getTodayAttendanceForEmployee = async (
 ) => {
   const employeeSession = ensureEmployeeSession(session);
   const context = await resolveAttendanceContext(employee, now, employeeSession);
-  await closeStaleAttendanceSessions(employee, context.businessDateKey);
-  const day = await getAttendanceDayRecord(employee.tenantId, employee.id, context.businessDateKey);
+  const day = await measureAsync(
+    'attendance.ess.today.dayRecord',
+    () => getAttendanceDayRecord(employee.tenantId, employee.id, context.businessDateKey),
+    {
+      tenantId: employee.tenantId,
+      employeeId: employee.id,
+      businessDateKey: context.businessDateKey
+    }
+  );
 
   return formatAttendanceDay(day, context.resolution, context.holiday, context.scheduleDay, now);
 };
@@ -1252,7 +1488,6 @@ const formatMonthData = async (
   monthKey: string,
   referenceNow: Date
 ) => {
-  await closeStaleAttendanceSessions(employee, getBusinessDateKey(referenceNow, 'UTC'));
   const { monthStart, monthEnd } = getMonthBounds(monthKey);
   const monthStartKey = `${monthKey}-01`;
   const monthStartCursor = toBusinessDateReference(monthStartKey);
@@ -1270,78 +1505,146 @@ const formatMonthData = async (
 
   const [attendanceDays, approvedLeaveRequests, scheduleContextByDateKey, holidayByDateKey] =
     await Promise.all([
-      prisma.attendanceDay.findMany({
-        where: {
-          tenantId: employee.tenantId,
-          employeeId: employee.id,
-          businessDate: {
-            gte: monthStart,
-            lte: monthEnd
-          }
-        },
-        include: {
-          sessions: {
+      measureAsync(
+        'attendance.ess.month.attendanceDays',
+        () =>
+          prisma.attendanceDay.findMany({
+            where: {
+              tenantId: employee.tenantId,
+              employeeId: employee.id,
+              businessDate: {
+                gte: monthStart,
+                lte: monthEnd
+              }
+            },
             include: {
-              breaks: {
+              sessions: {
+                include: {
+                  breaks: {
+                    orderBy: {
+                      breakStartAt: 'asc'
+                    }
+                  }
+                },
                 orderBy: {
-                  breakStartAt: 'asc'
+                  loginAt: 'asc'
                 }
               }
             },
             orderBy: {
-              loginAt: 'asc'
+              businessDate: 'desc'
             }
-          }
-        },
-        orderBy: {
-          businessDate: 'desc'
-        }
-      }),
-      prisma.leaveRequest.findMany({
-        where: {
+          }),
+        {
           tenantId: employee.tenantId,
           employeeId: employee.id,
-          status: 'approved',
-          startDate: {
-            lte: monthEnd
-          },
-          endDate: {
-            gte: monthStart
-          }
-        },
-        select: {
-          leaveType: true,
-          startDate: true,
-          endDate: true
+          monthKey
         }
-      }),
-      resolveMonthScheduleContextMap(
-        employee,
-        monthStartCursor,
-        monthEndCursor,
-        monthStart,
-        monthEnd
       ),
-      resolveMonthHolidayLookupMap(employee, monthStart, monthEnd)
+      measureAsync(
+        'attendance.ess.month.leaveRequests',
+        () =>
+          prisma.leaveRequest.findMany({
+            where: {
+              tenantId: employee.tenantId,
+              employeeId: employee.id,
+              status: 'approved',
+              startDate: {
+                lte: monthEnd
+              },
+              endDate: {
+                gte: monthStart
+              }
+            },
+            select: {
+              leaveType: true,
+              startDate: true,
+              endDate: true
+            }
+          }),
+        {
+          tenantId: employee.tenantId,
+          employeeId: employee.id,
+          monthKey
+        }
+      ),
+      measureAsync(
+        'attendance.ess.month.scheduleContext',
+        () =>
+          resolveMonthScheduleContextMap(
+            employee,
+            monthStartCursor,
+            monthEndCursor,
+            monthStart,
+            monthEnd
+          ),
+        {
+          tenantId: employee.tenantId,
+          employeeId: employee.id,
+          monthKey
+        }
+      ),
+      measureAsync(
+        'attendance.ess.month.holidayLookup',
+        () => resolveMonthHolidayLookupMap(employee, monthStart, monthEnd),
+        {
+          tenantId: employee.tenantId,
+          employeeId: employee.id,
+          monthKey
+        }
+      )
     ]);
 
-  const attendanceEntries = attendanceDays.map((day) =>
-    formatAttendanceDayFromSnapshot(employee.tenantId, day, referenceNow)
+  const attendanceEntries = await measureAsync(
+    'attendance.ess.month.entries',
+    async () =>
+      attendanceDays.map((day) => {
+        const scheduleContext = scheduleContextByDateKey.get(day.businessDateKey);
+
+        if (!scheduleContext) {
+          throw new ValidationError(
+            'Schedule context could not be resolved for an attendance entry'
+          );
+        }
+
+        return formatAttendanceDay(
+          day,
+          buildAttendanceResolutionSnapshotFromDay(employee.tenantId, day),
+          buildAttendanceHolidaySnapshotFromDay(employee.tenantId, day),
+          scheduleContext.scheduleDay,
+          referenceNow
+        );
+      }),
+    {
+      tenantId: employee.tenantId,
+      employeeId: employee.id,
+      monthKey
+    }
   );
   const leaveByBusinessDateKey = new Map<string, { leaveType: string }>();
 
-  for (const leaveRequest of approvedLeaveRequests) {
-    const clampedStart =
-      leaveRequest.startDate < monthStart ? monthStart : leaveRequest.startDate;
-    const clampedEnd = leaveRequest.endDate > monthEnd ? monthEnd : leaveRequest.endDate;
-    const leaveKeys = buildBusinessDateKeysInRange(clampedStart, clampedEnd);
+  await measureAsync(
+    'attendance.ess.month.leaveMap',
+    async () => {
+      for (const leaveRequest of approvedLeaveRequests) {
+        const clampedStart =
+          leaveRequest.startDate < monthStart ? monthStart : leaveRequest.startDate;
+        const clampedEnd = leaveRequest.endDate > monthEnd ? monthEnd : leaveRequest.endDate;
+        const leaveKeys = buildBusinessDateKeysInRange(clampedStart, clampedEnd);
 
-    for (const key of leaveKeys) {
-      if (!leaveByBusinessDateKey.has(key)) {
-        leaveByBusinessDateKey.set(key, { leaveType: leaveRequest.leaveType });
+        for (const key of leaveKeys) {
+          if (!leaveByBusinessDateKey.has(key)) {
+            leaveByBusinessDateKey.set(key, { leaveType: leaveRequest.leaveType });
+          }
+        }
       }
+    },
+    {
+      tenantId: employee.tenantId,
+      employeeId: employee.id,
+      monthKey
     }
-  }
+  );
 
   const calendarDays: Array<{
     businessDateKey: string;
@@ -1359,37 +1662,49 @@ const formatMonthData = async (
     };
   }> = [];
 
-  for (
-    let cursor = monthStartCursor;
-    cursor <= monthEndCursor;
-    cursor = addUtcDays(cursor, 1)
-  ) {
-    const businessDateKey = getBusinessDateKey(cursor, 'UTC');
-    const scheduleContext = scheduleContextByDateKey.get(businessDateKey);
+  await measureAsync(
+    'attendance.ess.month.calendarDays',
+    async () => {
+      for (
+        let cursor = monthStartCursor;
+        cursor <= monthEndCursor;
+        cursor = addUtcDays(cursor, 1)
+      ) {
+        const businessDateKey = getBusinessDateKey(cursor, 'UTC');
+        const scheduleContext = scheduleContextByDateKey.get(businessDateKey);
 
-    if (!scheduleContext) {
-      throw new ValidationError('Schedule context could not be resolved for the attendance month');
-    }
+        if (!scheduleContext) {
+          throw new ValidationError(
+            'Schedule context could not be resolved for the attendance month'
+          );
+        }
 
-    const holiday = holidayByDateKey.get(scheduleContext.holidayLookupKey) ?? null;
-    const { scheduleDay } = scheduleContext;
+        const holiday = holidayByDateKey.get(scheduleContext.holidayLookupKey) ?? null;
+        const { scheduleDay } = scheduleContext;
 
-    calendarDays.push({
-      businessDateKey,
-      holidayName: holiday?.name ?? null,
-      isHoliday: Boolean(holiday),
-      hasApprovedLeave: leaveByBusinessDateKey.has(businessDateKey),
-      leaveType: leaveByBusinessDateKey.get(businessDateKey)?.leaveType ?? null,
-      isWorkingDay: scheduleDay.enabled,
-      scheduleDay: {
-        weekday: scheduleDay.weekday,
-        label: scheduleDay.label,
-        enabled: scheduleDay.enabled,
-        dailyHoursLabel: scheduleDay.dailyHoursLabel,
-        occurrenceNumber: scheduleDay.occurrenceNumber
+        calendarDays.push({
+          businessDateKey,
+          holidayName: holiday?.name ?? null,
+          isHoliday: Boolean(holiday),
+          hasApprovedLeave: leaveByBusinessDateKey.has(businessDateKey),
+          leaveType: leaveByBusinessDateKey.get(businessDateKey)?.leaveType ?? null,
+          isWorkingDay: scheduleDay.enabled,
+          scheduleDay: {
+            weekday: scheduleDay.weekday,
+            label: scheduleDay.label,
+            enabled: scheduleDay.enabled,
+            dailyHoursLabel: scheduleDay.dailyHoursLabel,
+            occurrenceNumber: scheduleDay.occurrenceNumber
+          }
+        });
       }
-    });
-  }
+    },
+    {
+      tenantId: employee.tenantId,
+      employeeId: employee.id,
+      monthKey
+    }
+  );
 
   return {
     monthKey,
@@ -1714,9 +2029,23 @@ export const getEssAttendanceWorkspaceData = async (session: TenantScopedSession
 
 export const getEssAttendancePageShellData = async (session: TenantScopedSession) => {
   const employeeSession = ensureEmployeeSession(session);
-  const employee = await getEmployeeBySession(employeeSession);
+  const employee = await measureAsync(
+    'attendance.ess.shell.employee',
+    () => getEmployeeBySession(employeeSession),
+    {
+      tenantId: employeeSession.tenantId,
+      membershipId: employeeSession.membershipId
+    }
+  );
   const referenceNow = new Date();
-  const today = await getTodayAttendanceForEmployee(employee, employeeSession, referenceNow);
+  const today = await measureAsync(
+    'attendance.ess.shell.today',
+    () => getTodayAttendanceForEmployee(employee, employeeSession, referenceNow),
+    {
+      tenantId: employeeSession.tenantId,
+      employeeId: employee.id
+    }
+  );
 
   return {
     employee: {
@@ -1740,8 +2069,25 @@ export const getEssAttendanceCalendarMonthData = async (
   monthKey: string
 ) => {
   const employeeSession = ensureEmployeeSession(session);
-  const employee = await getEmployeeBySession(employeeSession);
-  return formatMonthData(employee, employeeSession, monthKey, new Date());
+  const employee = await measureAsync(
+    'attendance.ess.month.employee',
+    () => getEmployeeBySession(employeeSession),
+    {
+      tenantId: employeeSession.tenantId,
+      membershipId: employeeSession.membershipId,
+      monthKey
+    }
+  );
+
+  return measureAsync(
+    'attendance.ess.month.format',
+    () => formatMonthData(employee, employeeSession, monthKey, new Date()),
+    {
+      tenantId: employeeSession.tenantId,
+      employeeId: employee.id,
+      monthKey
+    }
+  );
 };
 
 export const getManagerTeamAttendanceSummary = async (

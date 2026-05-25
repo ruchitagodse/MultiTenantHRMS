@@ -1305,6 +1305,7 @@ model LeaveRequest {
   @@index([tenantId])
   @@index([employeeId])
   @@index([tenantId, status])
+  @@index([tenantId, employeeId, status, startDate, endDate], map: "leave_requests_attendance_month_idx")
   @@index([managerReviewedByMembershipId])
   @@index([hrReviewedByMembershipId])
   @@index([reviewedByMembershipId])
@@ -1520,6 +1521,7 @@ model WorkScheduleAssignment {
   @@index([workScheduleId])
   @@index([tenantId, assigneeType, assigneeId], map: "work_schedule_assignments_assignee_idx")
   @@index([tenantId, assigneeType, assigneeId, effectiveFrom], map: "work_schedule_assignments_assignee_effective_idx")
+  @@index([tenantId, assigneeType, assigneeId, effectiveFrom, effectiveTo], map: "work_schedule_assignments_attendance_lookup_idx")
   @@map("work_schedule_assignments")
 }
 
@@ -1540,6 +1542,8 @@ model Holiday {
   @@index([tenantId])
   @@index([departmentId])
   @@index([tenantId, holidayDate])
+  @@index([tenantId, departmentId, scope, holidayDate], map: "holidays_department_scope_date_idx")
+  @@index([tenantId, scope, holidayDate], map: "holidays_tenant_scope_date_idx")
   @@map("holidays")
 }
 
@@ -1570,6 +1574,7 @@ model AttendanceDay {
   @@index([tenantId])
   @@index([employeeId])
   @@index([tenantId, businessDate])
+  @@index([tenantId, employeeId, businessDate], map: "attendance_days_employee_month_idx")
   @@map("attendance_days")
 }
 

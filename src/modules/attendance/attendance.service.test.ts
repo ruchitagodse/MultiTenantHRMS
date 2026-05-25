@@ -272,6 +272,42 @@ describe('attendanceUtils', () => {
     expect(snapshot.occurrenceNumber).toBe(2);
   });
 
+  it('treats second/fourth/fifth saturday patterns as off on first saturday for legacy saved schedules', () => {
+    const legacyResolution = createResolution({
+      effectiveFrom: '2026-01-01T00:00:00.000Z',
+      saturdayRules: [
+        { occurrenceNumber: 2, enabled: true },
+        { occurrenceNumber: 4, enabled: true },
+        { occurrenceNumber: 5, enabled: true }
+      ]
+    });
+
+    const resolution = {
+      ...legacyResolution,
+      workSchedule: {
+        ...legacyResolution.workSchedule,
+        saturdayPattern: 'second_fourth_fifth' as const,
+        days: legacyResolution.workSchedule.days.map((day) =>
+          day.dayOfWeek === 'saturday' ? { ...day, enabled: true } : day
+        )
+      }
+    };
+
+    const firstSaturday = attendanceUtils.getScheduleDaySnapshot(
+      resolution,
+      '2026-08-01'
+    );
+    const secondSaturday = attendanceUtils.getScheduleDaySnapshot(
+      resolution,
+      '2026-08-08'
+    );
+
+    expect(firstSaturday.enabled).toBe(false);
+    expect(firstSaturday.occurrenceNumber).toBe(1);
+    expect(secondSaturday.enabled).toBe(true);
+    expect(secondSaturday.occurrenceNumber).toBe(2);
+  });
+
   it('adds multiple breaks correctly, including an active break up to the reference time', () => {
     const totalBreakMinutes = attendanceUtils.calculateBreakMinutes(
       [

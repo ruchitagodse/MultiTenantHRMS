@@ -198,7 +198,7 @@ function LeaveStats({ leaveRequests }: { leaveRequests: LeaveRequest[] }) {
         }
         tone="neutral"
       />
-    </div>
+    </div> 
   );
 }
 

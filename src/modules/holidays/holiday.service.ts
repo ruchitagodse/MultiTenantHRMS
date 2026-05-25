@@ -8,6 +8,7 @@ import {
   ValidationError
 } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
+import { measureAsync } from '@/shared/perf/timing';
 import type {
   PlatformAdminSession,
   TenantScopedSession
@@ -442,50 +443,67 @@ export const resolveHolidayForDepartment = async (
   const { start, end } = getUtcRangeForBusinessDateKey(businessDateKey);
 
   if (departmentId) {
-    const departmentHoliday = await prisma.holiday.findFirst({
-      where: {
+    const departmentHoliday = await measureAsync(
+      'holidays.resolve.department',
+      () =>
+        prisma.holiday.findFirst({
+          where: {
+            tenantId: ctx.tenantId,
+            departmentId,
+            scope: 'department',
+            holidayDate: {
+              gte: start,
+              lt: end
+            }
+          },
+          include: {
+            department: {
+              select: {
+                id: true,
+                name: true
+              }
+            }
+          }
+        }),
+      {
         tenantId: ctx.tenantId,
         departmentId,
-        scope: 'department',
-        holidayDate: {
-          gte: start,
-          lt: end
-        }
-      },
-      include: {
-        department: {
-          select: {
-            id: true,
-            name: true
-          }
-        }
+        businessDateKey
       }
-    });
+    );
 
     if (departmentHoliday) {
       return formatHoliday(departmentHoliday);
     }
   }
 
-  const tenantHoliday = await prisma.holiday.findFirst({
-    where: {
-      tenantId: ctx.tenantId,
-      departmentId: null,
-      scope: 'tenant',
-      holidayDate: {
-        gte: start,
-        lt: end
-      }
-    },
-    include: {
-      department: {
-        select: {
-          id: true,
-          name: true
+  const tenantHoliday = await measureAsync(
+    'holidays.resolve.tenant',
+    () =>
+      prisma.holiday.findFirst({
+        where: {
+          tenantId: ctx.tenantId,
+          departmentId: null,
+          scope: 'tenant',
+          holidayDate: {
+            gte: start,
+            lt: end
+          }
+        },
+        include: {
+          department: {
+            select: {
+              id: true,
+              name: true
+            }
+          }
         }
-      }
+      }),
+    {
+      tenantId: ctx.tenantId,
+      businessDateKey
     }
-  });
+  );
 
   return tenantHoliday ? formatHoliday(tenantHoliday) : null;
 };
