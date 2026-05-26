@@ -25,7 +25,7 @@ const sanitizeFileName = (value: string) =>
 
 const parseStatus = (value: FormDataEntryValue | null) => {
   if (typeof value !== 'string' || value.trim().length === 0) {
-    return 'available';
+    return 'inventory';
   }
 
   const parsed = assetManagementUtils.assetStatusSchema.safeParse(value);
@@ -33,6 +33,49 @@ const parseStatus = (value: FormDataEntryValue | null) => {
     throw new ValidationError('Invalid asset status');
   }
   return parsed.data;
+};
+
+const parseConditionStatus = (value: FormDataEntryValue | null) => {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    return undefined;
+  }
+  const parsed = assetManagementUtils.assetConditionStatusSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new ValidationError('Invalid condition status');
+  }
+  return parsed.data;
+};
+
+const parseNullableString = (value: FormDataEntryValue | null) =>
+  typeof value === 'string' ? value : null;
+
+const parseNullableNumber = (value: FormDataEntryValue | null) => {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  const parsed = Number(trimmed.replace(/[, ]/g, ''));
+  if (!Number.isFinite(parsed)) {
+    throw new ValidationError('Invalid numeric value');
+  }
+  return parsed;
+};
+
+const parseBooleanLike = (value: FormDataEntryValue | null, fallback: boolean) => {
+  if (typeof value !== 'string') {
+    return fallback;
+  }
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'true' || normalized === '1' || normalized === 'yes') {
+    return true;
+  }
+  if (normalized === 'false' || normalized === '0' || normalized === 'no') {
+    return false;
+  }
+  return fallback;
 };
 
 const getImageFiles = (formData: FormData) =>
@@ -149,9 +192,26 @@ export async function POST(request: NextRequest) {
     }
 
     const assetName = formData.get('assetName');
+    const assetTag = formData.get('assetTag');
+    const itemType = formData.get('itemType');
     const assetCategory = formData.get('assetCategory');
     const assetCode = formData.get('assetCode');
     const serialNumber = formData.get('serialNumber');
+    const ownerName = formData.get('ownerName');
+    const currentUserDisplayName = formData.get('currentUserDisplayName');
+    const previousUserDisplayName = formData.get('previousUserDisplayName');
+    const manufacturer = formData.get('manufacturer');
+    const model = formData.get('model');
+    const color = formData.get('color');
+    const conditionStatus = parseConditionStatus(formData.get('conditionStatus'));
+    const contents = formData.get('contents');
+    const specifications = formData.get('specifications');
+    const purchaseOrRentalPrice = parseNullableNumber(formData.get('purchaseOrRentalPrice'));
+    const isRental = parseBooleanLike(formData.get('isRental'), false);
+    const orderNumber = formData.get('orderNumber');
+    const vendorDetails = formData.get('vendorDetails');
+    const remarks = formData.get('remarks');
+    const assignableToEmployee = parseBooleanLike(formData.get('assignableToEmployee'), true);
     const description = formData.get('description');
     const status = parseStatus(formData.get('status'));
     const procuredOn = formData.get('procuredOn');
@@ -170,10 +230,27 @@ export async function POST(request: NextRequest) {
       {
         tenantId: tenant.tenantId,
         assetName,
+        assetTag: parseNullableString(assetTag),
+        itemType: parseNullableString(itemType),
         assetCategory,
         assetCode,
-        serialNumber: typeof serialNumber === 'string' ? serialNumber : null,
-        description: typeof description === 'string' ? description : null,
+        serialNumber: parseNullableString(serialNumber),
+        ownerName: parseNullableString(ownerName),
+        currentUserDisplayName: parseNullableString(currentUserDisplayName),
+        previousUserDisplayName: parseNullableString(previousUserDisplayName),
+        manufacturer: parseNullableString(manufacturer),
+        model: parseNullableString(model),
+        color: parseNullableString(color),
+        conditionStatus,
+        contents: parseNullableString(contents),
+        specifications: parseNullableString(specifications),
+        purchaseOrRentalPrice,
+        isRental,
+        orderNumber: parseNullableString(orderNumber),
+        vendorDetails: parseNullableString(vendorDetails),
+        remarks: parseNullableString(remarks),
+        assignableToEmployee,
+        description: parseNullableString(description),
         status,
         procuredOn: typeof procuredOn === 'string' && procuredOn ? new Date(procuredOn).toISOString() : null,
         images: uploadedImages

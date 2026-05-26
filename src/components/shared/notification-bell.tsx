@@ -185,7 +185,7 @@ export function NotificationBell({
       </button>
 
       {open ? (
-        <div className="absolute right-0 top-[calc(100%+0.75rem)] z-40 w-[22rem] overflow-hidden rounded-[1.4rem] border border-[color:var(--border)] bg-white shadow-[0_20px_48px_rgba(15,23,42,0.12)]">
+        <div className="fixed left-1/2 top-[4.5rem] z-40 w-[min(22rem,calc(100vw-1.5rem))] -translate-x-1/2 overflow-hidden rounded-[1.4rem] border border-[color:var(--border)] bg-white shadow-[0_20px_48px_rgba(15,23,42,0.12)] md:absolute md:left-auto md:right-0 md:top-[calc(100%+0.75rem)] md:w-[22rem] md:translate-x-0">
           <div className="flex items-center justify-between border-b border-[color:var(--border)] px-5 py-4">
             <div>
               <p className="text-sm font-semibold text-slate-900">Notifications</p>

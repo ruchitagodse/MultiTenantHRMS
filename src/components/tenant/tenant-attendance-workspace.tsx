@@ -488,6 +488,8 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
       'Date',
       'Login',
       'Logout',
+      'Total working hours',
+      'Total break hours',
       'Status'
     ];
 
@@ -496,9 +498,11 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
         report.displayName,
         report.employeeCode,
         report.departmentName,
-        report.businessDateKey,
+        report.businessDateKey ? formatDisplayDate(report.businessDateKey) : '--',
         report.loginTimeLabel,
         report.logoutTimeLabel,
+        report.totalWorkedLabel,
+        report.totalBreakLabel,
         report.attendanceLabel
       ]
         .map((value) => toCsvValue(value))

@@ -612,19 +612,6 @@ export function UnifiedShell({
         aria-hidden="true"
       />
       <div className="app-shell-frame">
-        <div className="xl:hidden">
-          <button
-            type="button"
-            onClick={() => setMobileOpen(true)}
-            className="btn-secondary !rounded-full !px-4 !py-2"
-          >
-            <span className="mr-2 inline-flex">
-              <ShellIcon icon="menu" />
-            </span>
-            Menu
-          </button>
-        </div>
-
         {mobileOpen ? (
           <button
             type="button"
@@ -918,8 +905,16 @@ export function UnifiedShell({
 
         <div className="min-w-0">
           <header className="sticky top-0 z-30 border-b border-[color:var(--border)] bg-white px-5 py-3.5 md:px-6">
-            <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center justify-between gap-2 md:gap-4">
               <div className="flex min-w-0 items-center gap-4">
+                <button
+                  type="button"
+                  onClick={() => setMobileOpen(true)}
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-[color:var(--sidebar-muted)] transition hover:bg-slate-50 md:hidden"
+                  aria-label="Open sidebar menu"
+                >
+                  <ShellIcon icon="menu" />
+                </button>
                 <div className="hidden min-w-0 items-center gap-3 md:flex">
                   <div className="min-w-0">
                     <p className="truncate text-base font-semibold text-slate-900">SaaSHRMS</p>
@@ -934,7 +929,7 @@ export function UnifiedShell({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex shrink-0 items-center gap-2 md:gap-3">
                 {headerActions ? (
                   <div className="flex flex-wrap items-center gap-3">{headerActions}</div>
                 ) : null}
@@ -950,14 +945,14 @@ export function UnifiedShell({
                   <button
                     type="button"
                     onClick={() => setProfileMenuOpen((current) => !current)}
-                    className="flex items-center gap-3 rounded-2xl bg-white px-2 py-1.5 transition hover:bg-slate-50"
+                    className="flex items-center gap-2 rounded-2xl bg-white px-1.5 py-1.5 transition hover:bg-slate-50 md:gap-3 md:px-2"
                     aria-label="Open profile menu"
                     aria-expanded={profileMenuOpen}
                   >
                     <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-[color:var(--brand-soft)] text-sm font-semibold text-[color:var(--brand)]">
                       {user.displayName.slice(0, 1).toUpperCase()}
                     </div>
-                    <div className="min-w-0 text-left">
+                    <div className="hidden min-w-0 text-left md:block">
                       <p className="truncate text-sm font-semibold text-[color:var(--text)]">
                         {user.displayName}
                       </p>
@@ -965,7 +960,7 @@ export function UnifiedShell({
                     <span
                       className={`text-[color:var(--text-soft)] transition-transform ${
                         profileMenuOpen ? 'rotate-180' : ''
-                      }`}
+                      } hidden md:block`}
                     >
                       <ShellIcon icon="chevronDown" />
                     </span>

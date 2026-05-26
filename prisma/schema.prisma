@@ -174,10 +174,17 @@ enum EmployeeDocumentCategoryStatus {
 }
 
 enum AssetStatus {
+  in_use
+  returned
+  in_storage
+  not_in_use
+  inventory
+  faulty
   available
   allocated
   under_maintenance
   retired
+  disposed
   archived
 }
 
@@ -199,6 +206,20 @@ enum EmployeeAssetEventType {
   image_added
   image_removed
   image_reordered
+}
+
+enum AssetConditionStatus {
+  working
+  repaired
+  not_working
+  unknown
+}
+
+enum AssetMaintenanceEventType {
+  repair
+  inspection
+  issue_logged
+  issue_resolved
 }
 
 enum HelpdeskPriority {
@@ -351,6 +372,8 @@ model Tenant {
   assetImages                AssetImage[]
   employeeAssetAllocations   EmployeeAssetAllocation[]
   employeeAssetEvents        EmployeeAssetEvent[]
+  assetMaintenanceEvents     AssetMaintenanceEvent[]
+  assetDisposals             AssetDisposal[]
   notifications              Notification[]
   notificationRecipients     NotificationRecipient[]
   notificationPreferences    NotificationPreference[]
@@ -463,6 +486,8 @@ model Membership {
   createdTenantDocuments       TenantDocument[]           @relation("TenantDocumentCreatedByMembership")
   assetAllocations             EmployeeAssetAllocation[]  @relation("EmployeeAssetAllocationAllocatedByMembership")
   assetEvents                  EmployeeAssetEvent[]       @relation("EmployeeAssetEventActorMembership")
+  assetMaintenanceEvents       AssetMaintenanceEvent[]    @relation("AssetMaintenanceEventActorMembership")
+  approvedAssetDisposals       AssetDisposal[]            @relation("AssetDisposalApprovedByMembership")
   createdScrumProjects         ScrumProject[]             @relation("ScrumProjectCreatedByMembership")
   scrumProjectMembers          ScrumProjectMember[]
   createdScrumStories          ScrumStory[]               @relation("ScrumStoryCreatedByMembership")
@@ -1171,13 +1196,32 @@ model TenantDocument {
 model Asset {
   id            String      @id @default(cuid())
   tenantId      String      @map("tenant_id")
+  assetTag      String?     @map("asset_tag")
   assetName     String      @map("asset_name")
+  itemType      String?     @map("item_type")
   assetCategory String      @map("asset_category")
   assetCode     String      @map("asset_code")
   serialNumber  String?     @map("serial_number")
+  ownerName     String?     @map("owner_name")
+  currentUserDisplayName  String?               @map("current_user_display_name")
+  previousUserDisplayName String?               @map("previous_user_display_name")
+  manufacturer  String?     @map("manufacturer")
+  model         String?     @map("model")
+  color         String?     @map("color")
+  contents      String?     @map("contents")
+  specifications String?    @map("specifications")
+  conditionStatus AssetConditionStatus @default(unknown) @map("condition_status")
+  purchaseOrRentalPrice Decimal? @map("purchase_or_rental_price") @db.Decimal(12, 2)
+  isRental      Boolean     @default(false) @map("is_rental")
+  orderNumber   String?     @map("order_number")
+  vendorDetails String?     @map("vendor_details")
+  remarks       String?     @map("remarks")
+  assignableToEmployee Boolean @default(true) @map("assignable_to_employee")
   description   String?     @map("description")
   status        AssetStatus @default(available)
   procuredOn    DateTime?   @map("procured_on")
+  disposedAt    DateTime?   @map("disposed_at")
+  disposalReason String?    @map("disposal_reason")
   archivedAt    DateTime?   @map("archived_at")
   createdAt     DateTime    @default(now()) @map("created_at")
   updatedAt     DateTime    @updatedAt @map("updated_at")
@@ -1186,10 +1230,15 @@ model Asset {
   images      AssetImage[]
   allocations EmployeeAssetAllocation[]
   events      EmployeeAssetEvent[]
+  maintenanceEvents AssetMaintenanceEvent[]
+  disposals   AssetDisposal[]
 
+  @@unique([tenantId, assetTag])
   @@unique([tenantId, assetCode])
   @@unique([tenantId, serialNumber])
   @@index([tenantId, status, updatedAt])
+  @@index([tenantId, itemType, assetCategory])
+  @@index([tenantId, conditionStatus, updatedAt])
   @@index([tenantId, archivedAt, createdAt])
   @@map("assets")
 }
@@ -1267,6 +1316,48 @@ model EmployeeAssetEvent {
   @@index([tenantId, allocationId, eventAt])
   @@index([actorMembershipId])
   @@map("employee_asset_events")
+}
+
+model AssetMaintenanceEvent {
+  id                String                    @id @default(cuid())
+  tenantId          String                    @map("tenant_id")
+  assetId           String                    @map("asset_id")
+  eventDate         DateTime                  @map("event_date")
+  eventType         AssetMaintenanceEventType @map("event_type")
+  notes             String?                   @map("notes")
+  vendorDetails     String?                   @map("vendor_details")
+  costAmount        Decimal?                  @map("cost_amount") @db.Decimal(12, 2)
+  actorMembershipId String                    @map("actor_membership_id")
+  createdAt         DateTime                  @default(now()) @map("created_at")
+
+  tenant          Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset           Asset      @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  actorMembership Membership @relation("AssetMaintenanceEventActorMembership", fields: [actorMembershipId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, assetId, eventDate])
+  @@index([tenantId, eventType, eventDate])
+  @@index([actorMembershipId])
+  @@map("asset_maintenance_events")
+}
+
+model AssetDisposal {
+  id                     String   @id @default(cuid())
+  tenantId               String   @map("tenant_id")
+  assetId                String   @map("asset_id")
+  disposalDate           DateTime @map("disposal_date")
+  disposalMethod         String   @map("disposal_method")
+  disposalReason         String   @map("disposal_reason")
+  approvedByMembershipId String   @map("approved_by_membership_id")
+  remarks                String?  @map("remarks")
+  createdAt              DateTime @default(now()) @map("created_at")
+
+  tenant               Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset                Asset      @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  approvedByMembership Membership @relation("AssetDisposalApprovedByMembership", fields: [approvedByMembershipId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, assetId, disposalDate])
+  @@index([approvedByMembershipId])
+  @@map("asset_disposals")
 }
 
 model LeaveRequest {

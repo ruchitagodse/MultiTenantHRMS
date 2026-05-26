@@ -5,23 +5,54 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@
 import { logger } from '@/shared/logging/logger';
 
 const assetStatusSchema = z.enum([
+  'in_use',
+  'returned',
+  'in_storage',
+  'not_in_use',
+  'inventory',
+  'faulty',
   'available',
   'allocated',
   'under_maintenance',
   'retired',
+  'disposed',
   'archived'
 ]);
 
 const allocationStatusSchema = z.enum(['active', 'returned', 'replaced', 'cancelled']);
+const assetConditionStatusSchema = z.enum(['working', 'repaired', 'not_working', 'unknown']);
+const assetMaintenanceEventTypeSchema = z.enum([
+  'repair',
+  'inspection',
+  'issue_logged',
+  'issue_resolved'
+]);
 
 const createAssetSchema = z.object({
   tenantId: z.string().min(1),
   assetName: z.string().trim().min(2).max(160),
+  assetTag: z.string().trim().min(2).max(80).optional().nullable(),
+  itemType: z.string().trim().min(2).max(120).optional().nullable(),
   assetCategory: z.string().trim().min(2).max(120),
   assetCode: z.string().trim().min(2).max(80),
   serialNumber: z.string().trim().max(120).optional().nullable(),
+  ownerName: z.string().trim().max(160).optional().nullable(),
+  currentUserDisplayName: z.string().trim().max(160).optional().nullable(),
+  previousUserDisplayName: z.string().trim().max(160).optional().nullable(),
+  manufacturer: z.string().trim().max(160).optional().nullable(),
+  model: z.string().trim().max(160).optional().nullable(),
+  color: z.string().trim().max(80).optional().nullable(),
+  conditionStatus: assetConditionStatusSchema.optional().default('unknown'),
+  contents: z.string().trim().max(400).optional().nullable(),
+  specifications: z.string().trim().max(1500).optional().nullable(),
+  purchaseOrRentalPrice: z.coerce.number().min(0).max(999_999_999).optional().nullable(),
+  isRental: z.boolean().optional().default(false),
+  orderNumber: z.string().trim().max(120).optional().nullable(),
+  vendorDetails: z.string().trim().max(400).optional().nullable(),
+  remarks: z.string().trim().max(600).optional().nullable(),
+  assignableToEmployee: z.boolean().optional().default(true),
   description: z.string().trim().max(400).optional().nullable(),
-  status: assetStatusSchema.default('available'),
+  status: assetStatusSchema.default('inventory'),
   procuredOn: z.string().datetime().optional().nullable(),
   images: z
     .array(
@@ -42,9 +73,26 @@ const updateAssetSchema = z.object({
   tenantId: z.string().min(1),
   assetId: z.string().min(1),
   assetName: z.string().trim().min(2).max(160).optional(),
+  assetTag: z.string().trim().min(2).max(80).optional().nullable(),
+  itemType: z.string().trim().min(2).max(120).optional().nullable(),
   assetCategory: z.string().trim().min(2).max(120).optional(),
   assetCode: z.string().trim().min(2).max(80).optional(),
   serialNumber: z.string().trim().max(120).optional().nullable(),
+  ownerName: z.string().trim().max(160).optional().nullable(),
+  currentUserDisplayName: z.string().trim().max(160).optional().nullable(),
+  previousUserDisplayName: z.string().trim().max(160).optional().nullable(),
+  manufacturer: z.string().trim().max(160).optional().nullable(),
+  model: z.string().trim().max(160).optional().nullable(),
+  color: z.string().trim().max(80).optional().nullable(),
+  conditionStatus: assetConditionStatusSchema.optional(),
+  contents: z.string().trim().max(400).optional().nullable(),
+  specifications: z.string().trim().max(1500).optional().nullable(),
+  purchaseOrRentalPrice: z.coerce.number().min(0).max(999_999_999).optional().nullable(),
+  isRental: z.boolean().optional(),
+  orderNumber: z.string().trim().max(120).optional().nullable(),
+  vendorDetails: z.string().trim().max(400).optional().nullable(),
+  remarks: z.string().trim().max(600).optional().nullable(),
+  assignableToEmployee: z.boolean().optional(),
   description: z.string().trim().max(400).optional().nullable(),
   status: assetStatusSchema.optional(),
   procuredOn: z.string().datetime().optional().nullable(),
@@ -82,7 +130,9 @@ const replaceAssetSchema = z.object({
   allocationDate: z.string().datetime().optional().nullable(),
   expectedReturnDate: z.string().datetime().optional().nullable(),
   notes: z.string().trim().max(400).optional().nullable(),
-  previousAssetNextStatus: z.enum(['available', 'under_maintenance']).default('available')
+  previousAssetNextStatus: z
+    .enum(['available', 'inventory', 'in_storage', 'not_in_use', 'under_maintenance', 'faulty'])
+    .default('inventory')
 });
 
 const deallocateAssetSchema = z.object({
@@ -91,8 +141,71 @@ const deallocateAssetSchema = z.object({
   allocationId: z.string().min(1),
   returnDate: z.string().datetime().optional().nullable(),
   notes: z.string().trim().max(400).optional().nullable(),
-  nextAssetStatus: z.enum(['available', 'under_maintenance']).default('available')
+  nextAssetStatus: z
+    .enum(['available', 'inventory', 'in_storage', 'not_in_use', 'under_maintenance', 'faulty'])
+    .default('inventory')
 });
+
+const changeAssetStatusSchema = z.object({
+  tenantId: z.string().min(1),
+  assetId: z.string().min(1),
+  status: assetStatusSchema,
+  notes: z.string().trim().max(400).optional().nullable()
+});
+
+const createMaintenanceEventSchema = z.object({
+  tenantId: z.string().min(1),
+  assetId: z.string().min(1),
+  eventDate: z.string().datetime().optional().nullable(),
+  eventType: assetMaintenanceEventTypeSchema,
+  notes: z.string().trim().max(2000).optional().nullable(),
+  vendorDetails: z.string().trim().max(400).optional().nullable(),
+  costAmount: z.coerce.number().min(0).max(999_999_999).optional().nullable()
+});
+
+const createAssetDisposalSchema = z.object({
+  tenantId: z.string().min(1),
+  assetId: z.string().min(1),
+  disposalDate: z.string().datetime().optional().nullable(),
+  disposalMethod: z.string().trim().min(2).max(160),
+  disposalReason: z.string().trim().min(2).max(400),
+  remarks: z.string().trim().max(600).optional().nullable()
+});
+
+type AssetImportRow = {
+  rowNumber: number;
+  values: Record<string, string | null | undefined>;
+};
+
+type AssetImportPreviewRow = {
+  rowNumber: number;
+  action: 'create' | 'update' | 'skip';
+  assetTag: string | null;
+  assetName: string | null;
+  status: z.infer<typeof assetStatusSchema>;
+  itemType: string | null;
+  assetCategory: string | null;
+  conditionStatus: z.infer<typeof assetConditionStatusSchema>;
+};
+
+type AssetImportIssue = {
+  rowNumber: number;
+  field: string;
+  message: string;
+};
+
+type AssetImportPreview = {
+  summary: {
+    totalRows: number;
+    validRows: number;
+    createRows: number;
+    updateRows: number;
+    skippedRows: number;
+    errorCount: number;
+  };
+  issues: AssetImportIssue[];
+  rows: AssetImportPreviewRow[];
+};
 
 const normalizeValue = (value: string | null | undefined) => {
   const trimmed = value?.trim();
@@ -100,6 +213,125 @@ const normalizeValue = (value: string | null | undefined) => {
 };
 
 const normalizeCode = (value: string) => value.trim().toUpperCase();
+const normalizeLegacyCell = (value: string | null | undefined) => {
+  const normalized = normalizeValue(value);
+  if (!normalized) {
+    return null;
+  }
+  const lower = normalized.toLowerCase();
+  if (lower === 'na' || lower === 'n/a' || lower === 'nil' || lower === 'null' || lower === '-') {
+    return null;
+  }
+  return normalized;
+};
+
+const normalizeLegacyStatus = (value: string | null | undefined): z.infer<typeof assetStatusSchema> => {
+  const normalized = normalizeLegacyCell(value)?.toLowerCase();
+  if (!normalized) {
+    return 'inventory';
+  }
+  if (normalized === 'in use') {
+    return 'in_use';
+  }
+  if (normalized === 'returned') {
+    return 'returned';
+  }
+  if (normalized === 'in storage') {
+    return 'in_storage';
+  }
+  if (normalized === 'not in use') {
+    return 'not_in_use';
+  }
+  if (normalized === 'inventory') {
+    return 'inventory';
+  }
+  if (normalized === 'faulty') {
+    return 'faulty';
+  }
+  if (normalized === 'available') {
+    return 'available';
+  }
+  if (normalized === 'allocated') {
+    return 'allocated';
+  }
+  if (normalized === 'under maintenance' || normalized === 'under_maintenance') {
+    return 'under_maintenance';
+  }
+  if (normalized === 'retired') {
+    return 'retired';
+  }
+  if (normalized === 'disposed') {
+    return 'disposed';
+  }
+  if (normalized === 'archived') {
+    return 'archived';
+  }
+  return 'inventory';
+};
+
+const normalizeLegacyConditionStatus = (
+  value: string | null | undefined
+): z.infer<typeof assetConditionStatusSchema> => {
+  const normalized = normalizeLegacyCell(value)?.toLowerCase();
+  if (!normalized) {
+    return 'unknown';
+  }
+  if (normalized === 'working') {
+    return 'working';
+  }
+  if (normalized === 'repaired') {
+    return 'repaired';
+  }
+  if (normalized === 'not working' || normalized === 'not_working') {
+    return 'not_working';
+  }
+  return 'unknown';
+};
+
+const parseLegacyPrice = (value: string | null | undefined) => {
+  const normalized = normalizeLegacyCell(value);
+  if (!normalized) {
+    return null;
+  }
+  const numericText = normalized.replace(/[^\d.-]/g, '');
+  if (!numericText) {
+    return null;
+  }
+  const amount = Number(numericText);
+  if (!Number.isFinite(amount)) {
+    return null;
+  }
+  return amount;
+};
+
+const parseLooseDateOrNull = (value: string | null | undefined) => {
+  const normalized = normalizeLegacyCell(value);
+  if (!normalized) {
+    return null;
+  }
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+  return parsed.toISOString();
+};
+const normalizeAssetStatus = (value: z.infer<typeof assetStatusSchema>) => {
+  if (value === 'in_use') {
+    return 'allocated' as const;
+  }
+  if (value === 'in_storage' || value === 'not_in_use' || value === 'returned') {
+    return 'available' as const;
+  }
+  return value;
+};
+
+const isAllocatedLikeStatus = (value: z.infer<typeof assetStatusSchema>) =>
+  value === 'allocated' || value === 'in_use';
+
+const canAllocateAssetStatus = (value: z.infer<typeof assetStatusSchema>) => {
+  const normalized = normalizeAssetStatus(value);
+  return normalized === 'available' || normalized === 'inventory';
+};
 
 const ensureTenantAdmin = (tenantId: string, session: TenantScopedSession) => {
   if (session.tenantId !== tenantId) {
@@ -162,13 +394,32 @@ const formatAssetImage = (image: {
 const formatAsset = (asset: {
   id: string;
   tenantId: string;
+  assetTag: string | null;
   assetName: string;
+  itemType: string | null;
   assetCategory: string;
   assetCode: string;
   serialNumber: string | null;
+  ownerName: string | null;
+  currentUserDisplayName: string | null;
+  previousUserDisplayName: string | null;
+  manufacturer: string | null;
+  model: string | null;
+  color: string | null;
+  conditionStatus: z.infer<typeof assetConditionStatusSchema>;
+  contents: string | null;
+  specifications: string | null;
+  purchaseOrRentalPrice: { toString(): string } | null;
+  isRental: boolean;
+  orderNumber: string | null;
+  vendorDetails: string | null;
+  remarks: string | null;
+  assignableToEmployee: boolean;
   description: string | null;
   status: z.infer<typeof assetStatusSchema>;
   procuredOn: Date | null;
+  disposedAt: Date | null;
+  disposalReason: string | null;
   archivedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -197,13 +448,32 @@ const formatAsset = (asset: {
 }) => ({
   id: asset.id,
   tenantId: asset.tenantId,
+  assetTag: asset.assetTag,
   assetName: asset.assetName,
+  itemType: asset.itemType,
   assetCategory: asset.assetCategory,
   assetCode: asset.assetCode,
   serialNumber: asset.serialNumber,
+  ownerName: asset.ownerName,
+  currentUserDisplayName: asset.currentUserDisplayName,
+  previousUserDisplayName: asset.previousUserDisplayName,
+  manufacturer: asset.manufacturer,
+  model: asset.model,
+  color: asset.color,
+  conditionStatus: asset.conditionStatus,
+  contents: asset.contents,
+  specifications: asset.specifications,
+  purchaseOrRentalPrice: asset.purchaseOrRentalPrice ? Number(asset.purchaseOrRentalPrice.toString()) : null,
+  isRental: asset.isRental,
+  orderNumber: asset.orderNumber,
+  vendorDetails: asset.vendorDetails,
+  remarks: asset.remarks,
+  assignableToEmployee: asset.assignableToEmployee,
   description: asset.description,
   status: asset.status,
   procuredOn: asset.procuredOn?.toISOString() ?? null,
+  disposedAt: asset.disposedAt?.toISOString() ?? null,
+  disposalReason: asset.disposalReason,
   archivedAt: asset.archivedAt?.toISOString() ?? null,
   createdAt: asset.createdAt.toISOString(),
   updatedAt: asset.updatedAt.toISOString(),
@@ -358,13 +628,7 @@ export const listAssets = async (tenantId: string, session: TenantScopedSession)
 };
 
 type ListAssetsFilter = {
-  status?:
-    | 'all'
-    | 'available'
-    | 'allocated'
-    | 'under_maintenance'
-    | 'retired'
-    | 'archived';
+  status?: 'all' | z.infer<typeof assetStatusSchema>;
   search?: string;
   sortBy?: 'updatedAt' | 'assetName' | 'status';
   sortDirection?: 'asc' | 'desc';
@@ -394,10 +658,15 @@ export const listAssetsWithFilter = async (
           ...(searchTerm
             ? {
                 OR: [
+                  { assetTag: { contains: searchTerm, mode: 'insensitive' as const } },
                   { assetName: { contains: searchTerm, mode: 'insensitive' as const } },
+                  { itemType: { contains: searchTerm, mode: 'insensitive' as const } },
                   { assetCategory: { contains: searchTerm, mode: 'insensitive' as const } },
                   { assetCode: { contains: searchTerm, mode: 'insensitive' as const } },
-                  { serialNumber: { contains: searchTerm, mode: 'insensitive' as const } }
+                  { serialNumber: { contains: searchTerm, mode: 'insensitive' as const } },
+                  { manufacturer: { contains: searchTerm, mode: 'insensitive' as const } },
+                  { model: { contains: searchTerm, mode: 'insensitive' as const } },
+                  { currentUserDisplayName: { contains: searchTerm, mode: 'insensitive' as const } }
                 ]
               }
             : {})
@@ -409,10 +678,15 @@ export const listAssetsWithFilter = async (
             ...(searchTerm
               ? {
                   OR: [
+                    { assetTag: { contains: searchTerm, mode: 'insensitive' as const } },
                     { assetName: { contains: searchTerm, mode: 'insensitive' as const } },
+                    { itemType: { contains: searchTerm, mode: 'insensitive' as const } },
                     { assetCategory: { contains: searchTerm, mode: 'insensitive' as const } },
                     { assetCode: { contains: searchTerm, mode: 'insensitive' as const } },
-                    { serialNumber: { contains: searchTerm, mode: 'insensitive' as const } }
+                    { serialNumber: { contains: searchTerm, mode: 'insensitive' as const } },
+                    { manufacturer: { contains: searchTerm, mode: 'insensitive' as const } },
+                    { model: { contains: searchTerm, mode: 'insensitive' as const } },
+                    { currentUserDisplayName: { contains: searchTerm, mode: 'insensitive' as const } }
                   ]
                 }
               : {})
@@ -424,10 +698,15 @@ export const listAssetsWithFilter = async (
             ...(searchTerm
               ? {
                   OR: [
+                    { assetTag: { contains: searchTerm, mode: 'insensitive' as const } },
                     { assetName: { contains: searchTerm, mode: 'insensitive' as const } },
+                    { itemType: { contains: searchTerm, mode: 'insensitive' as const } },
                     { assetCategory: { contains: searchTerm, mode: 'insensitive' as const } },
                     { assetCode: { contains: searchTerm, mode: 'insensitive' as const } },
-                    { serialNumber: { contains: searchTerm, mode: 'insensitive' as const } }
+                    { serialNumber: { contains: searchTerm, mode: 'insensitive' as const } },
+                    { manufacturer: { contains: searchTerm, mode: 'insensitive' as const } },
+                    { model: { contains: searchTerm, mode: 'insensitive' as const } },
+                    { currentUserDisplayName: { contains: searchTerm, mode: 'insensitive' as const } }
                   ]
                 }
               : {})
@@ -610,25 +889,33 @@ export const createAsset = async (
   ensureTenantAdmin(parsed.tenantId, session);
   assertImageLimit(parsed.images.length);
 
+  const assetTag = normalizeCode(parsed.assetTag ?? parsed.assetCode);
   const assetCode = normalizeCode(parsed.assetCode);
   const serialNumber = normalizeValue(parsed.serialNumber);
-  const status = parsed.status === 'archived' ? 'available' : parsed.status;
+  const status =
+    parsed.status === 'archived'
+      ? 'inventory'
+      : normalizeAssetStatus(parsed.status);
 
   const duplicate = await prisma.asset.findFirst({
     where: {
       tenantId: parsed.tenantId,
       archivedAt: null,
       OR: [
+        { assetTag: { equals: assetTag, mode: 'insensitive' } },
         { assetCode: { equals: assetCode, mode: 'insensitive' } },
         ...(serialNumber
           ? [{ serialNumber: { equals: serialNumber, mode: 'insensitive' as const } }]
           : [])
       ]
     },
-    select: { id: true, assetCode: true, serialNumber: true }
+    select: { id: true, assetTag: true, assetCode: true, serialNumber: true }
   });
 
   if (duplicate) {
+    if ((duplicate.assetTag ?? '').toLowerCase() === assetTag.toLowerCase()) {
+      throw new ConflictError('Asset tag already exists for this tenant');
+    }
     if (duplicate.assetCode.toLowerCase() === assetCode.toLowerCase()) {
       throw new ConflictError('Asset code already exists for this tenant');
     }
@@ -639,10 +926,30 @@ export const createAsset = async (
     const created = await tx.asset.create({
       data: {
         tenantId: parsed.tenantId,
+        assetTag,
         assetName: parsed.assetName.trim(),
+        itemType: normalizeValue(parsed.itemType),
         assetCategory: parsed.assetCategory.trim(),
         assetCode,
         serialNumber,
+        ownerName: normalizeValue(parsed.ownerName),
+        currentUserDisplayName: normalizeValue(parsed.currentUserDisplayName),
+        previousUserDisplayName: normalizeValue(parsed.previousUserDisplayName),
+        manufacturer: normalizeValue(parsed.manufacturer),
+        model: normalizeValue(parsed.model),
+        color: normalizeValue(parsed.color),
+        conditionStatus: parsed.conditionStatus,
+        contents: normalizeValue(parsed.contents),
+        specifications: normalizeValue(parsed.specifications),
+        purchaseOrRentalPrice:
+          parsed.purchaseOrRentalPrice === null || parsed.purchaseOrRentalPrice === undefined
+            ? null
+            : parsed.purchaseOrRentalPrice,
+        isRental: parsed.isRental,
+        orderNumber: normalizeValue(parsed.orderNumber),
+        vendorDetails: normalizeValue(parsed.vendorDetails),
+        remarks: normalizeValue(parsed.remarks),
+        assignableToEmployee: parsed.assignableToEmployee,
         description: normalizeValue(parsed.description),
         status,
         procuredOn: parseDateOrNull(parsed.procuredOn)
@@ -720,12 +1027,16 @@ export const updateAsset = async (
     throw new NotFoundError('Asset', parsed.assetId);
   }
 
+  const nextAssetTag =
+    parsed.assetTag === undefined
+      ? asset.assetTag
+      : normalizeCode(parsed.assetTag ?? parsed.assetCode ?? asset.assetCode);
   const nextAssetCode = parsed.assetCode ? normalizeCode(parsed.assetCode) : asset.assetCode;
   const nextSerialNumber =
     parsed.serialNumber === undefined
       ? asset.serialNumber
       : normalizeValue(parsed.serialNumber);
-  const nextStatus = parsed.status ?? asset.status;
+  const nextStatus = parsed.status ? normalizeAssetStatus(parsed.status) : asset.status;
 
   if (nextStatus === 'archived') {
     throw new ValidationError('Use archive endpoint to archive an asset');
@@ -737,6 +1048,9 @@ export const updateAsset = async (
       archivedAt: null,
       id: { not: asset.id },
       OR: [
+        ...(nextAssetTag
+          ? [{ assetTag: { equals: nextAssetTag, mode: 'insensitive' as const } }]
+          : []),
         { assetCode: { equals: nextAssetCode, mode: 'insensitive' } },
         ...(nextSerialNumber
           ? [{ serialNumber: { equals: nextSerialNumber, mode: 'insensitive' as const } }]
@@ -746,6 +1060,9 @@ export const updateAsset = async (
   });
 
   if (duplicate) {
+    if ((duplicate.assetTag ?? '').toLowerCase() === (nextAssetTag ?? '').toLowerCase()) {
+      throw new ConflictError('Asset tag already exists for this tenant');
+    }
     if (duplicate.assetCode.toLowerCase() === nextAssetCode.toLowerCase()) {
       throw new ConflictError('Asset code already exists for this tenant');
     }
@@ -761,13 +1078,13 @@ export const updateAsset = async (
     select: { id: true }
   });
 
-  if (activeAllocation && nextStatus !== 'allocated') {
+  if (activeAllocation && !isAllocatedLikeStatus(nextStatus)) {
     throw new ConflictError(
       'Asset with active allocation must remain in allocated status'
     );
   }
 
-  if (!activeAllocation && nextStatus === 'allocated') {
+  if (!activeAllocation && isAllocatedLikeStatus(nextStatus)) {
     throw new ValidationError(
       'Use employee allocation flow to move an asset into allocated status'
     );
@@ -783,10 +1100,55 @@ export const updateAsset = async (
     await tx.asset.update({
       where: { id: asset.id },
       data: {
+        assetTag: nextAssetTag,
         assetName: parsed.assetName?.trim() ?? asset.assetName,
+        itemType:
+          parsed.itemType === undefined ? asset.itemType : normalizeValue(parsed.itemType),
         assetCategory: parsed.assetCategory?.trim() ?? asset.assetCategory,
         assetCode: nextAssetCode,
         serialNumber: nextSerialNumber,
+        ownerName:
+          parsed.ownerName === undefined ? asset.ownerName : normalizeValue(parsed.ownerName),
+        currentUserDisplayName:
+          parsed.currentUserDisplayName === undefined
+            ? asset.currentUserDisplayName
+            : normalizeValue(parsed.currentUserDisplayName),
+        previousUserDisplayName:
+          parsed.previousUserDisplayName === undefined
+            ? asset.previousUserDisplayName
+            : normalizeValue(parsed.previousUserDisplayName),
+        manufacturer:
+          parsed.manufacturer === undefined
+            ? asset.manufacturer
+            : normalizeValue(parsed.manufacturer),
+        model: parsed.model === undefined ? asset.model : normalizeValue(parsed.model),
+        color: parsed.color === undefined ? asset.color : normalizeValue(parsed.color),
+        conditionStatus:
+          parsed.conditionStatus === undefined ? asset.conditionStatus : parsed.conditionStatus,
+        contents:
+          parsed.contents === undefined ? asset.contents : normalizeValue(parsed.contents),
+        specifications:
+          parsed.specifications === undefined
+            ? asset.specifications
+            : normalizeValue(parsed.specifications),
+        purchaseOrRentalPrice:
+          parsed.purchaseOrRentalPrice === undefined
+            ? asset.purchaseOrRentalPrice
+            : parsed.purchaseOrRentalPrice,
+        isRental: parsed.isRental === undefined ? asset.isRental : parsed.isRental,
+        orderNumber:
+          parsed.orderNumber === undefined
+            ? asset.orderNumber
+            : normalizeValue(parsed.orderNumber),
+        vendorDetails:
+          parsed.vendorDetails === undefined
+            ? asset.vendorDetails
+            : normalizeValue(parsed.vendorDetails),
+        remarks: parsed.remarks === undefined ? asset.remarks : normalizeValue(parsed.remarks),
+        assignableToEmployee:
+          parsed.assignableToEmployee === undefined
+            ? asset.assignableToEmployee
+            : parsed.assignableToEmployee,
         description:
           parsed.description === undefined
             ? asset.description
@@ -1041,7 +1403,7 @@ export const restoreAsset = async (
     const next = await tx.asset.update({
       where: { id: asset.id },
       data: {
-        status: 'available',
+        status: 'inventory',
         archivedAt: null
       },
       include: {
@@ -1059,7 +1421,7 @@ export const restoreAsset = async (
         actorMembershipId: session.membershipId,
         payloadJson: {
           previousStatus: 'archived',
-          nextStatus: 'available',
+          nextStatus: 'inventory',
           action: 'restored'
         }
       }
@@ -1078,6 +1440,701 @@ export const restoreAsset = async (
   });
 
   return formatAsset(restored);
+};
+
+export const changeAssetStatus = async (
+  input: z.input<typeof changeAssetStatusSchema>,
+  session: TenantScopedSession
+) => {
+  const parsed = changeAssetStatusSchema.parse(input);
+  ensureTenantAdmin(parsed.tenantId, session);
+
+  const asset = await prisma.asset.findFirst({
+    where: {
+      id: parsed.assetId,
+      tenantId: parsed.tenantId,
+      archivedAt: null
+    },
+    include: {
+      images: {
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+      }
+    }
+  });
+
+  if (!asset) {
+    throw new NotFoundError('Asset', parsed.assetId);
+  }
+
+  const nextStatus = normalizeAssetStatus(parsed.status);
+  if (nextStatus === 'archived') {
+    throw new ValidationError('Use archive endpoint to archive an asset');
+  }
+
+  const activeAllocation = await prisma.employeeAssetAllocation.findFirst({
+    where: {
+      tenantId: parsed.tenantId,
+      assetId: asset.id,
+      status: 'active'
+    },
+    select: { id: true }
+  });
+
+  if (activeAllocation && !isAllocatedLikeStatus(nextStatus)) {
+    throw new ConflictError(
+      'Asset with active allocation must remain in allocated status'
+    );
+  }
+
+  if (!activeAllocation && isAllocatedLikeStatus(nextStatus)) {
+    throw new ValidationError(
+      'Use employee allocation flow to move an asset into allocated status'
+    );
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const next = await tx.asset.update({
+      where: { id: asset.id },
+      data: {
+        status: nextStatus,
+        disposedAt: nextStatus === 'disposed' ? new Date() : null,
+        disposalReason:
+          nextStatus === 'disposed' ? normalizeValue(parsed.notes) : null
+      },
+      include: {
+        images: {
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+        }
+      }
+    });
+
+    await tx.employeeAssetEvent.create({
+      data: {
+        tenantId: parsed.tenantId,
+        assetId: asset.id,
+        eventType: 'status_changed',
+        actorMembershipId: session.membershipId,
+        payloadJson: {
+          previousStatus: asset.status,
+          nextStatus,
+          notes: normalizeValue(parsed.notes)
+        }
+      }
+    });
+
+    return next;
+  });
+
+  logger.info({
+    service: 'asset-management',
+    auditEvent: true,
+    message: 'Asset status updated',
+    tenantId: parsed.tenantId,
+    actorUserId: session.userId,
+    assetId: asset.id,
+    nextStatus
+  });
+
+  return formatAsset(updated);
+};
+
+export const listAssetMaintenanceEvents = async (
+  assetId: string,
+  tenantId: string,
+  session: TenantScopedSession
+) => {
+  ensureTenantAdmin(tenantId, session);
+
+  const asset = await prisma.asset.findFirst({
+    where: {
+      id: assetId,
+      tenantId
+    },
+    select: { id: true }
+  });
+
+  if (!asset) {
+    throw new NotFoundError('Asset', assetId);
+  }
+
+  const events = await prisma.assetMaintenanceEvent.findMany({
+    where: {
+      tenantId,
+      assetId
+    },
+    orderBy: [{ eventDate: 'desc' }, { createdAt: 'desc' }]
+  });
+
+  return events.map((event) => ({
+    id: event.id,
+    tenantId: event.tenantId,
+    assetId: event.assetId,
+    eventDate: event.eventDate.toISOString(),
+    eventType: event.eventType,
+    notes: event.notes,
+    vendorDetails: event.vendorDetails,
+    costAmount: event.costAmount ? Number(event.costAmount.toString()) : null,
+    actorMembershipId: event.actorMembershipId,
+    createdAt: event.createdAt.toISOString()
+  }));
+};
+
+export const createAssetMaintenanceEvent = async (
+  input: z.input<typeof createMaintenanceEventSchema>,
+  session: TenantScopedSession
+) => {
+  const parsed = createMaintenanceEventSchema.parse(input);
+  ensureTenantAdmin(parsed.tenantId, session);
+
+  const asset = await prisma.asset.findFirst({
+    where: {
+      id: parsed.assetId,
+      tenantId: parsed.tenantId,
+      archivedAt: null
+    },
+    select: {
+      id: true,
+      status: true
+    }
+  });
+
+  if (!asset) {
+    throw new NotFoundError('Asset', parsed.assetId);
+  }
+
+  const created = await prisma.$transaction(async (tx) => {
+    const event = await tx.assetMaintenanceEvent.create({
+      data: {
+        tenantId: parsed.tenantId,
+        assetId: parsed.assetId,
+        eventDate: parseDateOrNull(parsed.eventDate) ?? new Date(),
+        eventType: parsed.eventType,
+        notes: normalizeValue(parsed.notes),
+        vendorDetails: normalizeValue(parsed.vendorDetails),
+        costAmount:
+          parsed.costAmount === null || parsed.costAmount === undefined
+            ? null
+            : parsed.costAmount,
+        actorMembershipId: session.membershipId
+      }
+    });
+
+    if (parsed.eventType === 'issue_logged' || parsed.eventType === 'repair') {
+      await tx.asset.update({
+        where: { id: parsed.assetId },
+        data: {
+          status: 'under_maintenance'
+        }
+      });
+    }
+
+    return event;
+  });
+
+  logger.info({
+    service: 'asset-management',
+    auditEvent: true,
+    message: 'Asset maintenance event created',
+    tenantId: parsed.tenantId,
+    actorUserId: session.userId,
+    assetId: parsed.assetId,
+    eventType: parsed.eventType
+  });
+
+  return {
+    id: created.id,
+    tenantId: created.tenantId,
+    assetId: created.assetId,
+    eventDate: created.eventDate.toISOString(),
+    eventType: created.eventType,
+    notes: created.notes,
+    vendorDetails: created.vendorDetails,
+    costAmount: created.costAmount ? Number(created.costAmount.toString()) : null,
+    actorMembershipId: created.actorMembershipId,
+    createdAt: created.createdAt.toISOString()
+  };
+};
+
+export const listAssetDisposals = async (
+  assetId: string,
+  tenantId: string,
+  session: TenantScopedSession
+) => {
+  ensureTenantAdmin(tenantId, session);
+
+  const asset = await prisma.asset.findFirst({
+    where: {
+      id: assetId,
+      tenantId
+    },
+    select: { id: true }
+  });
+
+  if (!asset) {
+    throw new NotFoundError('Asset', assetId);
+  }
+
+  const disposals = await prisma.assetDisposal.findMany({
+    where: {
+      tenantId,
+      assetId
+    },
+    orderBy: [{ disposalDate: 'desc' }, { createdAt: 'desc' }]
+  });
+
+  return disposals.map((disposal) => ({
+    id: disposal.id,
+    tenantId: disposal.tenantId,
+    assetId: disposal.assetId,
+    disposalDate: disposal.disposalDate.toISOString(),
+    disposalMethod: disposal.disposalMethod,
+    disposalReason: disposal.disposalReason,
+    approvedByMembershipId: disposal.approvedByMembershipId,
+    remarks: disposal.remarks,
+    createdAt: disposal.createdAt.toISOString()
+  }));
+};
+
+export const createAssetDisposal = async (
+  input: z.input<typeof createAssetDisposalSchema>,
+  session: TenantScopedSession
+) => {
+  const parsed = createAssetDisposalSchema.parse(input);
+  ensureTenantAdmin(parsed.tenantId, session);
+
+  const asset = await prisma.asset.findFirst({
+    where: {
+      id: parsed.assetId,
+      tenantId: parsed.tenantId,
+      archivedAt: null
+    },
+    select: {
+      id: true,
+      status: true
+    }
+  });
+
+  if (!asset) {
+    throw new NotFoundError('Asset', parsed.assetId);
+  }
+
+  const activeAllocation = await prisma.employeeAssetAllocation.findFirst({
+    where: {
+      tenantId: parsed.tenantId,
+      assetId: asset.id,
+      status: 'active'
+    },
+    select: { id: true }
+  });
+
+  if (activeAllocation) {
+    throw new ConflictError('Allocated asset cannot be disposed');
+  }
+
+  const result = await prisma.$transaction(async (tx) => {
+    const disposal = await tx.assetDisposal.create({
+      data: {
+        tenantId: parsed.tenantId,
+        assetId: parsed.assetId,
+        disposalDate: parseDateOrNull(parsed.disposalDate) ?? new Date(),
+        disposalMethod: parsed.disposalMethod.trim(),
+        disposalReason: parsed.disposalReason.trim(),
+        approvedByMembershipId: session.membershipId,
+        remarks: normalizeValue(parsed.remarks)
+      }
+    });
+
+    const updatedAsset = await tx.asset.update({
+      where: { id: parsed.assetId },
+      data: {
+        status: 'disposed',
+        disposedAt: disposal.disposalDate,
+        disposalReason: disposal.disposalReason
+      },
+      include: {
+        images: {
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+        }
+      }
+    });
+
+    await tx.employeeAssetEvent.create({
+      data: {
+        tenantId: parsed.tenantId,
+        assetId: parsed.assetId,
+        eventType: 'status_changed',
+        actorMembershipId: session.membershipId,
+        payloadJson: {
+          previousStatus: asset.status,
+          nextStatus: 'disposed',
+          disposalMethod: disposal.disposalMethod,
+          disposalReason: disposal.disposalReason
+        }
+      }
+    });
+
+    return { disposal, updatedAsset };
+  });
+
+  logger.info({
+    service: 'asset-management',
+    auditEvent: true,
+    message: 'Asset disposed',
+    tenantId: parsed.tenantId,
+    actorUserId: session.userId,
+    assetId: parsed.assetId
+  });
+
+  return {
+    disposal: {
+      id: result.disposal.id,
+      tenantId: result.disposal.tenantId,
+      assetId: result.disposal.assetId,
+      disposalDate: result.disposal.disposalDate.toISOString(),
+      disposalMethod: result.disposal.disposalMethod,
+      disposalReason: result.disposal.disposalReason,
+      approvedByMembershipId: result.disposal.approvedByMembershipId,
+      remarks: result.disposal.remarks,
+      createdAt: result.disposal.createdAt.toISOString()
+    },
+    asset: formatAsset(result.updatedAsset)
+  };
+};
+
+const buildAssetImportPreview = async (
+  rows: AssetImportRow[],
+  tenantId: string
+): Promise<AssetImportPreview> => {
+  const issues: AssetImportIssue[] = [];
+  const normalizedRows = rows
+    .map((row) => {
+      const assetTagRaw = normalizeLegacyCell(row.values['Asset Tag'] ?? row.values.assetTag);
+      const assetTag = assetTagRaw ? normalizeCode(assetTagRaw) : null;
+      const assetName =
+        normalizeLegacyCell(row.values['Asset Description']) ??
+        normalizeLegacyCell(row.values['Asset type']) ??
+        normalizeLegacyCell(row.values.assetName);
+      const itemType =
+        normalizeLegacyCell(row.values['Item Type']) ??
+        normalizeLegacyCell(row.values.itemType);
+      const assetCategory =
+        normalizeLegacyCell(row.values['Asset type']) ??
+        normalizeLegacyCell(row.values.assetCategory);
+      const serialNumber =
+        normalizeLegacyCell(row.values['Serial number']) ??
+        normalizeLegacyCell(row.values.serialNumber);
+      const ownerName =
+        normalizeLegacyCell(row.values.Owner) ??
+        normalizeLegacyCell(row.values.ownerName);
+      const currentUserDisplayName =
+        normalizeLegacyCell(row.values['Current user']) ??
+        normalizeLegacyCell(row.values.currentUserDisplayName);
+      const previousUserDisplayName =
+        normalizeLegacyCell(row.values['Previous user']) ??
+        normalizeLegacyCell(row.values.previousUserDisplayName);
+      const manufacturer =
+        normalizeLegacyCell(row.values.Manufacturer) ??
+        normalizeLegacyCell(row.values.manufacturer);
+      const model = normalizeLegacyCell(row.values.Model) ?? normalizeLegacyCell(row.values.model);
+      const color =
+        normalizeLegacyCell(row.values.Colour) ?? normalizeLegacyCell(row.values.color);
+      const conditionStatus = normalizeLegacyConditionStatus(
+        row.values.is ?? row.values.conditionStatus
+      );
+      const contents =
+        normalizeLegacyCell(row.values.Contents) ??
+        normalizeLegacyCell(row.values.contents);
+      const specifications =
+        normalizeLegacyCell(row.values['Asset Specifications']) ??
+        normalizeLegacyCell(row.values.specifications);
+      const purchaseOrRentalPrice = parseLegacyPrice(
+        row.values['Purchase / Rental price'] ?? row.values.purchaseOrRentalPrice
+      );
+      const orderNumber =
+        normalizeLegacyCell(row.values['Order Number']) ??
+        normalizeLegacyCell(row.values.orderNumber);
+      const vendorDetails =
+        normalizeLegacyCell(row.values['Vendor Details']) ??
+        normalizeLegacyCell(row.values.vendorDetails);
+      const remarks =
+        normalizeLegacyCell(row.values.Remarks) ?? normalizeLegacyCell(row.values.remarks);
+      const description = remarks;
+      const procuredOn = parseLooseDateOrNull(
+        row.values['Purchase date/ Use Date'] ?? row.values.procuredOn
+      );
+      const status = normalizeLegacyStatus(row.values.Status ?? row.values.status);
+
+      if (!assetTag) {
+        issues.push({
+          rowNumber: row.rowNumber,
+          field: 'Asset Tag',
+          message: 'Asset Tag is required'
+        });
+      }
+
+      if (!assetName) {
+        issues.push({
+          rowNumber: row.rowNumber,
+          field: 'Asset Description',
+          message: 'Asset name/description is required'
+        });
+      }
+
+      if (!assetCategory) {
+        issues.push({
+          rowNumber: row.rowNumber,
+          field: 'Asset type',
+          message: 'Asset type/category is required'
+        });
+      }
+
+      return {
+        rowNumber: row.rowNumber,
+        assetTag,
+        assetName,
+        itemType,
+        assetCategory,
+        assetCode: assetTag ?? '',
+        serialNumber,
+        ownerName,
+        currentUserDisplayName,
+        previousUserDisplayName,
+        manufacturer,
+        model,
+        color,
+        conditionStatus,
+        contents,
+        specifications,
+        purchaseOrRentalPrice,
+        isRental: false,
+        orderNumber,
+        vendorDetails,
+        remarks,
+        description,
+        status,
+        procuredOn,
+        assignableToEmployee: true
+      };
+    })
+    .filter((row) => row.assetTag || row.assetName || row.assetCategory);
+
+  const fileTagMap = new Map<string, number[]>();
+  normalizedRows.forEach((row) => {
+    if (!row.assetTag) {
+      return;
+    }
+    const key = row.assetTag.toLowerCase();
+    const current = fileTagMap.get(key) ?? [];
+    current.push(row.rowNumber);
+    fileTagMap.set(key, current);
+  });
+
+  fileTagMap.forEach((rowsForTag, assetTagKey) => {
+    if (rowsForTag.length > 1) {
+      rowsForTag.forEach((rowNumber) =>
+        issues.push({
+          rowNumber,
+          field: 'Asset Tag',
+          message: `Duplicate Asset Tag in import file (${assetTagKey})`
+        })
+      );
+    }
+  });
+
+  const importTags = normalizedRows
+    .map((row) => row.assetTag)
+    .filter((value): value is string => Boolean(value));
+  const existingAssets = importTags.length
+    ? await prisma.asset.findMany({
+        where: {
+          tenantId,
+          assetTag: {
+            in: importTags
+          }
+        },
+        select: {
+          id: true,
+          assetTag: true
+        }
+      })
+    : [];
+  const existingByTag = new Map(
+    existingAssets
+      .filter((asset) => asset.assetTag)
+      .map((asset) => [asset.assetTag!.toLowerCase(), asset.id])
+  );
+
+  const previewRows: AssetImportPreviewRow[] = normalizedRows.map((row) => {
+    const hasIssue = issues.some((issue) => issue.rowNumber === row.rowNumber);
+    const action = hasIssue
+      ? 'skip'
+      : existingByTag.has((row.assetTag ?? '').toLowerCase())
+        ? 'update'
+        : 'create';
+
+    return {
+      rowNumber: row.rowNumber,
+      action,
+      assetTag: row.assetTag,
+      assetName: row.assetName,
+      status: row.status,
+      itemType: row.itemType,
+      assetCategory: row.assetCategory,
+      conditionStatus: row.conditionStatus
+    };
+  });
+
+  return {
+    summary: {
+      totalRows: rows.length,
+      validRows: previewRows.filter((row) => row.action !== 'skip').length,
+      createRows: previewRows.filter((row) => row.action === 'create').length,
+      updateRows: previewRows.filter((row) => row.action === 'update').length,
+      skippedRows: previewRows.filter((row) => row.action === 'skip').length,
+      errorCount: issues.length
+    },
+    issues,
+    rows: previewRows
+  };
+};
+
+export const previewAssetImport = async (
+  tenantId: string,
+  session: TenantScopedSession,
+  rows: AssetImportRow[]
+) => {
+  ensureTenantAdmin(tenantId, session);
+  return buildAssetImportPreview(rows, tenantId);
+};
+
+export const applyAssetImport = async (
+  tenantId: string,
+  session: TenantScopedSession,
+  rows: AssetImportRow[]
+) => {
+  ensureTenantAdmin(tenantId, session);
+  const preview = await buildAssetImportPreview(rows, tenantId);
+
+  if (preview.issues.length > 0) {
+    throw new ValidationError('Resolve import errors before apply');
+  }
+
+  const normalizedRows = rows
+    .map((row) => {
+      const assetTagRaw = normalizeLegacyCell(row.values['Asset Tag'] ?? row.values.assetTag);
+      const assetTag = assetTagRaw ? normalizeCode(assetTagRaw) : null;
+      if (!assetTag) {
+        return null;
+      }
+      const assetName =
+        normalizeLegacyCell(row.values['Asset Description']) ??
+        normalizeLegacyCell(row.values['Asset type']);
+      const assetCategory =
+        normalizeLegacyCell(row.values['Asset type']) ??
+        normalizeLegacyCell(row.values['Item Type']);
+      if (!assetName || !assetCategory) {
+        return null;
+      }
+
+      return {
+        rowNumber: row.rowNumber,
+        assetTag,
+        assetName,
+        itemType: normalizeLegacyCell(row.values['Item Type']),
+        assetCategory,
+        assetCode: assetTag,
+        serialNumber: normalizeLegacyCell(row.values['Serial number']),
+        ownerName: normalizeLegacyCell(row.values.Owner),
+        currentUserDisplayName: normalizeLegacyCell(row.values['Current user']),
+        previousUserDisplayName: normalizeLegacyCell(row.values['Previous user']),
+        manufacturer: normalizeLegacyCell(row.values.Manufacturer),
+        model: normalizeLegacyCell(row.values.Model),
+        color: normalizeLegacyCell(row.values.Colour),
+        conditionStatus: normalizeLegacyConditionStatus(row.values.is),
+        contents: normalizeLegacyCell(row.values.Contents),
+        specifications: normalizeLegacyCell(row.values['Asset Specifications']),
+        purchaseOrRentalPrice: parseLegacyPrice(row.values['Purchase / Rental price']),
+        isRental: false,
+        orderNumber: normalizeLegacyCell(row.values['Order Number']),
+        vendorDetails: normalizeLegacyCell(row.values['Vendor Details']),
+        remarks: normalizeLegacyCell(row.values.Remarks),
+        description: normalizeLegacyCell(row.values.Remarks),
+        status: normalizeAssetStatus(normalizeLegacyStatus(row.values.Status)),
+        procuredOn: parseLooseDateOrNull(row.values['Purchase date/ Use Date']),
+        assignableToEmployee: true
+      };
+    })
+    .filter((row): row is NonNullable<typeof row> => Boolean(row));
+
+  for (const row of normalizedRows) {
+    await prisma.asset.upsert({
+      where: {
+        tenantId_assetTag: {
+          tenantId,
+          assetTag: row.assetTag
+        }
+      },
+      create: {
+        tenantId,
+        assetTag: row.assetTag,
+        assetName: row.assetName,
+        itemType: row.itemType,
+        assetCategory: row.assetCategory,
+        assetCode: row.assetCode,
+        serialNumber: row.serialNumber,
+        ownerName: row.ownerName,
+        currentUserDisplayName: row.currentUserDisplayName,
+        previousUserDisplayName: row.previousUserDisplayName,
+        manufacturer: row.manufacturer,
+        model: row.model,
+        color: row.color,
+        conditionStatus: row.conditionStatus,
+        contents: row.contents,
+        specifications: row.specifications,
+        purchaseOrRentalPrice: row.purchaseOrRentalPrice,
+        isRental: row.isRental,
+        orderNumber: row.orderNumber,
+        vendorDetails: row.vendorDetails,
+        remarks: row.remarks,
+        description: row.description,
+        status: row.status,
+        procuredOn: parseDateOrNull(row.procuredOn),
+        assignableToEmployee: row.assignableToEmployee
+      },
+      update: {
+        assetName: row.assetName,
+        itemType: row.itemType,
+        assetCategory: row.assetCategory,
+        assetCode: row.assetCode,
+        serialNumber: row.serialNumber,
+        ownerName: row.ownerName,
+        currentUserDisplayName: row.currentUserDisplayName,
+        previousUserDisplayName: row.previousUserDisplayName,
+        manufacturer: row.manufacturer,
+        model: row.model,
+        color: row.color,
+        conditionStatus: row.conditionStatus,
+        contents: row.contents,
+        specifications: row.specifications,
+        purchaseOrRentalPrice: row.purchaseOrRentalPrice,
+        isRental: row.isRental,
+        orderNumber: row.orderNumber,
+        vendorDetails: row.vendorDetails,
+        remarks: row.remarks,
+        description: row.description,
+        status: row.status,
+        procuredOn: parseDateOrNull(row.procuredOn),
+        assignableToEmployee: row.assignableToEmployee,
+        archivedAt: null
+      }
+    });
+  }
+
+  return {
+    appliedRows: normalizedRows.length,
+    createdOrUpdatedRows: normalizedRows.length,
+    preview
+  };
 };
 
 export const allocateAssetToEmployee = async (
@@ -1101,8 +2158,12 @@ export const allocateAssetToEmployee = async (
       throw new NotFoundError('Asset', parsed.assetId);
     }
 
-    if (asset.status !== 'available') {
-      throw new ConflictError('Only available assets can be allocated');
+    if (!asset.assignableToEmployee) {
+      throw new ConflictError('This asset is marked as non-assignable');
+    }
+
+    if (!canAllocateAssetStatus(asset.status)) {
+      throw new ConflictError('Only inventory-ready assets can be allocated');
     }
 
     const activeAllocation = await tx.employeeAssetAllocation.findFirst({
@@ -1150,7 +2211,10 @@ export const allocateAssetToEmployee = async (
 
     await tx.asset.update({
       where: { id: asset.id },
-      data: { status: 'allocated' }
+      data: {
+        status: 'allocated',
+        currentUserDisplayName: null
+      }
     });
 
     await tx.employeeAssetEvent.create({
@@ -1221,7 +2285,11 @@ export const replaceEmployeeAsset = async (
       throw new NotFoundError('Asset', parsed.replacementAssetId);
     }
 
-    if (replacementAsset.status !== 'available') {
+    if (!replacementAsset.assignableToEmployee) {
+      throw new ConflictError('Replacement asset is marked as non-assignable');
+    }
+
+    if (!canAllocateAssetStatus(replacementAsset.status)) {
       throw new ConflictError('Replacement asset is not available');
     }
 
@@ -1271,7 +2339,10 @@ export const replaceEmployeeAsset = async (
 
     await tx.asset.update({
       where: { id: replacementAsset.id },
-      data: { status: 'allocated' }
+      data: {
+        status: 'allocated',
+        currentUserDisplayName: null
+      }
     });
 
     await tx.employeeAssetEvent.createMany({
@@ -1625,6 +2696,11 @@ export const getEssMyAssetWorkspace = async (session: TenantScopedSession) => {
 
 export const assetManagementUtils = {
   assetStatusSchema,
+  assetConditionStatusSchema,
+  assetMaintenanceEventTypeSchema,
   allocateAssetSchema,
+  changeAssetStatusSchema,
+  createMaintenanceEventSchema,
+  createAssetDisposalSchema,
   allocationStatusSchema
 };

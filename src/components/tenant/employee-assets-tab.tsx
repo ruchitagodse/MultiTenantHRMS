@@ -24,7 +24,19 @@ type EmployeeAssetAllocation = {
     assetCategory: string;
     assetCode: string;
     serialNumber: string | null;
-    status: 'available' | 'allocated' | 'under_maintenance' | 'retired' | 'archived';
+    status:
+      | 'in_use'
+      | 'returned'
+      | 'in_storage'
+      | 'not_in_use'
+      | 'inventory'
+      | 'faulty'
+      | 'available'
+      | 'allocated'
+      | 'under_maintenance'
+      | 'retired'
+      | 'disposed'
+      | 'archived';
     images: AssetImage[];
   } | null;
 };
@@ -34,8 +46,28 @@ type AssetOption = {
   assetName: string;
   assetCategory: string;
   assetCode: string;
-  status: 'available' | 'allocated' | 'under_maintenance' | 'retired' | 'archived';
+  status:
+    | 'in_use'
+    | 'returned'
+    | 'in_storage'
+    | 'not_in_use'
+    | 'inventory'
+    | 'faulty'
+    | 'available'
+    | 'allocated'
+    | 'under_maintenance'
+    | 'retired'
+    | 'disposed'
+    | 'archived';
 };
+
+const ALLOCATION_READY_STATUSES = new Set([
+  'available',
+  'inventory',
+  'in_storage',
+  'not_in_use',
+  'returned'
+]);
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const response = await fetch(input, {
@@ -130,7 +162,7 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
     startTransition(async () => {
       setError(null);
       try {
-        const [allocationResponse, historyResponse, assetsResponse] = await Promise.all([
+        const [allocationResponse, historyResponse, availableResponse, inventoryResponse, inStorageResponse, notInUseResponse, returnedResponse] = await Promise.all([
           requestJson<{ allocations: EmployeeAssetAllocation[] }>(
             `/api/tenant/employees/${employeeId}/assets`
           ),
@@ -139,14 +171,32 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
           ),
           requestJson<{ assets: AssetOption[] }>(
             '/api/tenant/assets?status=available&page=1&pageSize=100&sortBy=assetName&sortDirection=asc'
+          ),
+          requestJson<{ assets: AssetOption[] }>(
+            '/api/tenant/assets?status=inventory&page=1&pageSize=100&sortBy=assetName&sortDirection=asc'
+          ),
+          requestJson<{ assets: AssetOption[] }>(
+            '/api/tenant/assets?status=in_storage&page=1&pageSize=100&sortBy=assetName&sortDirection=asc'
+          ),
+          requestJson<{ assets: AssetOption[] }>(
+            '/api/tenant/assets?status=not_in_use&page=1&pageSize=100&sortBy=assetName&sortDirection=asc'
+          ),
+          requestJson<{ assets: AssetOption[] }>(
+            '/api/tenant/assets?status=returned&page=1&pageSize=100&sortBy=assetName&sortDirection=asc'
           )
         ]);
 
         setAllocations(allocationResponse.allocations);
         setHistory(historyResponse.allocations);
-        setAssetOptions(
-          assetsResponse.assets.filter((asset) => asset.status === 'available')
-        );
+        const merged = [
+          ...availableResponse.assets,
+          ...inventoryResponse.assets,
+          ...inStorageResponse.assets,
+          ...notInUseResponse.assets,
+          ...returnedResponse.assets
+        ];
+        const deduped = Array.from(new Map(merged.map((asset) => [asset.id, asset])).values());
+        setAssetOptions(deduped);
         setLoaded(true);
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load employee assets');
@@ -283,8 +333,8 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
 
   const activeCount = allocations.length;
   const historyCount = history.length;
-  const availableOptions = useMemo(
-    () => assetOptions.filter((asset) => asset.status === 'available'),
+  const allocatableOptions = useMemo(
+    () => assetOptions.filter((asset) => ALLOCATION_READY_STATUSES.has(asset.status)),
     [assetOptions]
   );
 
@@ -305,7 +355,7 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
         />
         <StatCard
           label="Available inventory"
-          value={availableOptions.length}
+          value={allocatableOptions.length}
           hint="Assets available right now for allocation."
           tone="success"
         />
@@ -345,10 +395,10 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                     onChange={(event) => setSelectedAssetId(event.target.value)}
                     className="control-input"
                   >
-                    <option value="">Select available asset</option>
-                    {availableOptions.map((asset) => (
+                    <option value="">Select allocation-ready asset</option>
+                    {allocatableOptions.map((asset) => (
                       <option key={asset.id} value={asset.id}>
-                        {asset.assetName} - {asset.assetCode}
+                        {asset.assetName} - {asset.assetCode} ({asset.status.replaceAll('_', ' ')})
                       </option>
                     ))}
                   </select>
@@ -480,9 +530,9 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                     className="control-input"
                   >
                     <option value="">Select asset</option>
-                    {availableOptions.map((asset) => (
+                    {allocatableOptions.map((asset) => (
                       <option key={asset.id} value={asset.id}>
-                        {asset.assetName} - {asset.assetCode}
+                        {asset.assetName} - {asset.assetCode} ({asset.status.replaceAll('_', ' ')})
                       </option>
                     ))}
                   </select>

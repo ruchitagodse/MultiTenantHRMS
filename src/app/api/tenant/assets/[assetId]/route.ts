@@ -35,6 +35,46 @@ const parseStatus = (value: FormDataEntryValue | null) => {
   return parsed.data;
 };
 
+const parseConditionStatus = (value: FormDataEntryValue | null) => {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    return undefined;
+  }
+  const parsed = assetManagementUtils.assetConditionStatusSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new ValidationError('Invalid condition status');
+  }
+  return parsed.data;
+};
+
+const parseNullableNumber = (value: FormDataEntryValue | null) => {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  const parsed = Number(trimmed.replace(/[, ]/g, ''));
+  if (!Number.isFinite(parsed)) {
+    throw new ValidationError('Invalid numeric value');
+  }
+  return parsed;
+};
+
+const parseBooleanLike = (value: FormDataEntryValue | null) => {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'true' || normalized === '1' || normalized === 'yes') {
+    return true;
+  }
+  if (normalized === 'false' || normalized === '0' || normalized === 'no') {
+    return false;
+  }
+  return undefined;
+};
+
 const getImageFiles = (formData: FormData) =>
   [...formData.entries()]
     .filter(([key, value]) => (key === 'images' || key === 'images[]') && value instanceof File)
@@ -143,9 +183,26 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         : undefined;
 
     const assetName = formData.get('assetName');
+    const assetTag = formData.get('assetTag');
+    const itemType = formData.get('itemType');
     const assetCategory = formData.get('assetCategory');
     const assetCode = formData.get('assetCode');
     const serialNumber = formData.get('serialNumber');
+    const ownerName = formData.get('ownerName');
+    const currentUserDisplayName = formData.get('currentUserDisplayName');
+    const previousUserDisplayName = formData.get('previousUserDisplayName');
+    const manufacturer = formData.get('manufacturer');
+    const model = formData.get('model');
+    const color = formData.get('color');
+    const conditionStatus = parseConditionStatus(formData.get('conditionStatus'));
+    const contents = formData.get('contents');
+    const specifications = formData.get('specifications');
+    const purchaseOrRentalPrice = parseNullableNumber(formData.get('purchaseOrRentalPrice'));
+    const isRental = parseBooleanLike(formData.get('isRental'));
+    const orderNumber = formData.get('orderNumber');
+    const vendorDetails = formData.get('vendorDetails');
+    const remarks = formData.get('remarks');
+    const assignableToEmployee = parseBooleanLike(formData.get('assignableToEmployee'));
     const description = formData.get('description');
 
     const asset = await updateAsset(
@@ -153,9 +210,28 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         tenantId: tenant.tenantId,
         assetId,
         assetName: typeof assetName === 'string' ? assetName : undefined,
+        assetTag: typeof assetTag === 'string' ? assetTag : undefined,
+        itemType: typeof itemType === 'string' ? itemType : undefined,
         assetCategory: typeof assetCategory === 'string' ? assetCategory : undefined,
         assetCode: typeof assetCode === 'string' ? assetCode : undefined,
         serialNumber: typeof serialNumber === 'string' ? serialNumber : undefined,
+        ownerName: typeof ownerName === 'string' ? ownerName : undefined,
+        currentUserDisplayName:
+          typeof currentUserDisplayName === 'string' ? currentUserDisplayName : undefined,
+        previousUserDisplayName:
+          typeof previousUserDisplayName === 'string' ? previousUserDisplayName : undefined,
+        manufacturer: typeof manufacturer === 'string' ? manufacturer : undefined,
+        model: typeof model === 'string' ? model : undefined,
+        color: typeof color === 'string' ? color : undefined,
+        conditionStatus,
+        contents: typeof contents === 'string' ? contents : undefined,
+        specifications: typeof specifications === 'string' ? specifications : undefined,
+        purchaseOrRentalPrice,
+        isRental,
+        orderNumber: typeof orderNumber === 'string' ? orderNumber : undefined,
+        vendorDetails: typeof vendorDetails === 'string' ? vendorDetails : undefined,
+        remarks: typeof remarks === 'string' ? remarks : undefined,
+        assignableToEmployee,
         description: typeof description === 'string' ? description : undefined,
         status,
         procuredOn:

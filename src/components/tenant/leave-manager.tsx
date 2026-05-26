@@ -102,9 +102,11 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
   const [appliedFilters, setAppliedFilters] = useState<FiltersState>(DEFAULT_FILTERS);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [activeAction, setActiveAction] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const loadLeaveRequests = () => {
+  const loadLeaveRequests = (actionId: string = 'refresh') => {
+    setActiveAction(actionId);
     startTransition(async () => {
       setError(null);
       try {
@@ -114,6 +116,8 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
         setLeaveRequests(response.leaveRequests);
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load leave requests');
+      } finally {
+        setActiveAction(null);
       }
     });
   };
@@ -170,6 +174,8 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
   }, [appliedFilters, leaveRequests]);
 
   const reviewLeaveRequest = (requestId: string, action: 'approve' | 'decline') => {
+    const actionId = `${action}:${requestId}`;
+    setActiveAction(actionId);
     setStatusMessage(null);
     setError(null);
 
@@ -186,9 +192,15 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
         setStatusMessage(
           action === 'approve' ? 'Leave request approved.' : 'Leave request declined.'
         );
-        loadLeaveRequests();
+        await requestJson<{ leaveRequests: LeaveRequest[] }>('/api/tenant/leave-requests').then(
+          (response) => {
+            setLeaveRequests(response.leaveRequests);
+          }
+        );
       } catch (reviewError) {
         setError(reviewError instanceof Error ? reviewError.message : 'Unable to review request');
+      } finally {
+        setActiveAction(null);
       }
     });
   };
@@ -200,6 +212,7 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
       return;
     }
 
+    setActiveAction(`cancel:${requestId}`);
     setStatusMessage(null);
     setError(null);
 
@@ -211,9 +224,15 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
         });
 
         setStatusMessage('Leave request cancelled.');
-        loadLeaveRequests();
+        await requestJson<{ leaveRequests: LeaveRequest[] }>('/api/tenant/leave-requests').then(
+          (response) => {
+            setLeaveRequests(response.leaveRequests);
+          }
+        );
       } catch (cancelError) {
         setError(cancelError instanceof Error ? cancelError.message : 'Unable to cancel request');
+      } finally {
+        setActiveAction(null);
       }
     });
   };
@@ -278,8 +297,13 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
             <button type="button" onClick={downloadCsv} className="btn-secondary">
               Export
             </button>
-            <button type="button" onClick={loadLeaveRequests} className="btn-secondary">
-              Refresh
+            <button
+              type="button"
+              onClick={() => loadLeaveRequests('refresh')}
+              disabled={pending}
+              className="btn-secondary"
+            >
+              {pending && activeAction === 'refresh' ? 'Refreshing...' : 'Refresh'}
             </button>
           </div>
         }
@@ -330,22 +354,28 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
             <button
               type="button"
               onClick={() => {
+                setActiveAction('apply-filters');
                 setAppliedFilters(filters);
                 setStatusMessage(null);
+                setTimeout(() => setActiveAction(null), 0);
               }}
+              disabled={pending}
               className="btn-primary"
             >
-              Apply filters
+              {pending && activeAction === 'apply-filters' ? 'Applying...' : 'Apply filters'}
             </button>
             <button
               type="button"
               onClick={() => {
+                setActiveAction('reset-filters');
                 setFilters(DEFAULT_FILTERS);
                 setAppliedFilters(DEFAULT_FILTERS);
+                setTimeout(() => setActiveAction(null), 0);
               }}
+              disabled={pending}
               className="btn-secondary"
             >
-              Reset
+              {pending && activeAction === 'reset-filters' ? 'Resetting...' : 'Reset'}
             </button>
           </div>
 
@@ -437,7 +467,9 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
                           disabled={pending}
                           className="btn-primary"
                         >
-                          Approve
+                          {pending && activeAction === `approve:${request.id}`
+                            ? 'Approving...'
+                            : 'Approve'}
                         </button>
                         <button
                           type="button"
@@ -445,7 +477,9 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
                           disabled={pending}
                           className="btn-accent"
                         >
-                          Decline
+                          {pending && activeAction === `decline:${request.id}`
+                            ? 'Declining...'
+                            : 'Decline'}
                         </button>
                       </div>
                     </div>
@@ -457,7 +491,9 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
                         disabled={pending}
                         className="btn-secondary"
                       >
-                        Cancel leave
+                        {pending && activeAction === `cancel:${request.id}`
+                          ? 'Cancelling...'
+                          : 'Cancel leave'}
                       </button>
                     </div>
                   ) : (

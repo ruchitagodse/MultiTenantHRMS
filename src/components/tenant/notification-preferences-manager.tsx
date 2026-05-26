@@ -179,6 +179,7 @@ export function NotificationPreferencesManager({
           <ul className="space-y-3 pl-4">
             <li>In App controls bell, dropdown, and notifications page delivery.</li>
             <li>Email controls email-capable delivery for supported events.</li>
+            <li>Onboarding channel settings apply to onboarding lifecycle notification events.</li>
             <li>These settings do not alter historical notification records.</li>
             <li>The bell inbox and delivery records remain owned by the notifications module.</li>
           </ul>
