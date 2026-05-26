@@ -8,6 +8,7 @@ import {
   SplitPanel,
   StatCard
 } from '@/components/ui/workspace-primitives';
+import { formatDisplayDate } from '@/shared/config/date-display';
 
 export type LeaveRequest = {
   id: string;
@@ -193,7 +194,7 @@ function LeaveStats({ leaveRequests }: { leaveRequests: LeaveRequest[] }) {
         value={stats.latestRequest ? stats.latestRequest.leaveType : 'No requests'}
         hint={
           stats.latestRequest
-            ? `${stats.latestRequest.startDateKey} to ${stats.latestRequest.endDateKey}`
+            ? `${formatDisplayDate(stats.latestRequest.startDateKey)} to ${formatDisplayDate(stats.latestRequest.endDateKey)}`
             : 'Your first leave request will appear here.'
         }
         tone="neutral"
@@ -458,11 +459,11 @@ function LeaveHistory({
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-slate-900">{request.leaveType}</p>
                     <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                      Requested on {request.createdAt.slice(0, 10)}
+                      Requested on {formatDisplayDate(request.createdAt)}
                     </p>
                   </div>
-                  <p className="text-sm text-slate-700">{request.startDateKey}</p>
-                  <p className="text-sm text-slate-700">{request.endDateKey}</p>
+                  <p className="text-sm text-slate-700">{formatDisplayDate(request.startDateKey)}</p>
+                  <p className="text-sm text-slate-700">{formatDisplayDate(request.endDateKey)}</p>
                   <div>
                     <span className={getStatusClassName(request.status)}>{request.status}</span>
                   </div>

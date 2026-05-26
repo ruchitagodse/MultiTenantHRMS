@@ -6,6 +6,7 @@ import type {
   TenantScopedSession
 } from '@/modules/auth-session/types';
 import { getFirebaseAdminFirestore } from '@/modules/auth-session/firebase-admin';
+import { isNotificationChannelEnabled } from '@/modules/notification-preferences';
 import { prisma } from '@/shared/db/prisma';
 import { ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
@@ -51,6 +52,28 @@ const getExpiryDate = () => {
 };
 
 const dedupe = (values: string[]) => Array.from(new Set(values.filter(Boolean)));
+
+const resolvePreferenceCategoryForEvent = (
+  eventType: string
+): 'announcements' | 'onboarding' | 'leave_management' | 'helpdesk' | null => {
+  if (eventType.startsWith('helpdesk.')) {
+    return 'helpdesk';
+  }
+
+  if (eventType.startsWith('leave.')) {
+    return 'leave_management';
+  }
+
+  if (eventType.startsWith('onboarding.')) {
+    return 'onboarding';
+  }
+
+  if (eventType.startsWith('announcement.')) {
+    return 'announcements';
+  }
+
+  return null;
+};
 
 const serializeNotificationRecipient = (recipient: {
   id: string;
@@ -304,6 +327,14 @@ export const notifyEvent = async (
   _ctx?: NotificationContext
 ) => {
   const parsedInput = notifyEventSchema.parse(input);
+  const preferenceCategory = resolvePreferenceCategoryForEvent(parsedInput.eventType);
+  if (
+    preferenceCategory &&
+    !(await isNotificationChannelEnabled(parsedInput.tenantId, preferenceCategory, 'in_app'))
+  ) {
+    return null;
+  }
+
   const employeeRecipients = parsedInput.recipientEmployeeIds.length
     ? await prisma.employee.findMany({
         where: {

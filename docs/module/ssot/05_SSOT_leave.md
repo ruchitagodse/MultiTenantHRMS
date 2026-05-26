@@ -132,6 +132,8 @@ Expected ESS surfaces:
 - approved/declined requests remain stored and queryable; they do not disappear from history
 - leave classification in reporting must account for holiday precedence supplied by holidays module
 - successful review actions must trigger notification workflow through notifications module contract
+- leave notification delivery channels are resolved through `notification-preferences` category `leave_management`
+- leave channel configuration can enable or disable optional email-capable delivery while respecting mandatory in-app rules declared in notifications contracts
 
 ## 6. Failure Cases
 - cross-tenant leave access -> not found

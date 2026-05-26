@@ -10,6 +10,7 @@ import {
   mergeTimezoneOptions,
   normalizeTimezone
 } from '@/shared/config/timezones';
+import { formatDisplayDate } from '@/shared/config/date-display';
 
 type DepartmentOption = {
   id: string;
@@ -2213,9 +2214,9 @@ function ScheduleOverrideTab({
                 {resolvedWorkSchedule.workSchedule.name} ({resolvedWorkSchedule.workSchedule.timezone})
               </p>
               <p className="mt-1">
-                Effective from {resolvedWorkSchedule.effectiveFrom.slice(0, 10)}
+                Effective from {formatDisplayDate(resolvedWorkSchedule.effectiveFrom)}
                 {resolvedWorkSchedule.effectiveTo
-                  ? ` to ${resolvedWorkSchedule.effectiveTo.slice(0, 10)}`
+                  ? ` to ${formatDisplayDate(resolvedWorkSchedule.effectiveTo)}`
                   : ''}
               </p>
             </div>

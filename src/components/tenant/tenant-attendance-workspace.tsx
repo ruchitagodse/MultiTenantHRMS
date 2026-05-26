@@ -11,6 +11,7 @@ import {
   parseTimeZoneDateTimeLocalValue,
   toTimeZoneDateTimeLocalValue
 } from '@/shared/config/timezone-date-time';
+import { formatDisplayDate } from '@/shared/config/date-display';
 
 type TenantAttendanceWorkspaceProps = {
   data: Awaited<ReturnType<typeof getTenantAttendanceWorkspaceData>>;
@@ -1070,22 +1071,34 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
           </div>
 
           <div className="mt-6 flex flex-wrap gap-3">
-            <button type="button" onClick={applyFilters} className="btn-primary">
-              Apply filters
+            <button
+              type="button"
+              onClick={applyFilters}
+              disabled={pending}
+              className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {pending ? 'Applying filters...' : 'Apply filters'}
             </button>
-            <button type="button" onClick={resetFilters} className="btn-secondary">
-              Reset
+            <button
+              type="button"
+              onClick={resetFilters}
+              disabled={pending}
+              className="btn-secondary disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {pending ? 'Resetting...' : 'Reset'}
             </button>
           </div>
 
           <div className="table-shell mt-6">
             <div className="max-h-[68vh] overflow-y-auto">
-              <div className="table-grid-header sticky top-0 z-10 bg-white lg:grid-cols-[1.4fr_0.9fr_0.9fr_0.8fr_0.8fr_0.9fr_0.55fr]">
+              <div className="table-grid-header sticky top-0 z-10 bg-white lg:grid-cols-[1.3fr_0.85fr_0.8fr_0.8fr_0.8fr_0.8fr_0.8fr_0.9fr_0.55fr]">
                 <span>Employee</span>
                 <span>Department</span>
                 <span>Date</span>
                 <span>Login</span>
                 <span>Logout</span>
+                <span>Total working</span>
+                <span>Total break</span>
                 <span>Status</span>
                 <span>View</span>
               </div>
@@ -1098,7 +1111,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                 visibleReports.map((report) => (
                   <div
                     key={report.reportId}
-                    className="table-grid-row lg:grid-cols-[1.4fr_0.9fr_0.9fr_0.8fr_0.8fr_0.9fr_0.55fr]"
+                    className="table-grid-row lg:grid-cols-[1.3fr_0.85fr_0.8fr_0.8fr_0.8fr_0.8fr_0.8fr_0.9fr_0.55fr]"
                   >
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-slate-900">{report.displayName}</p>
@@ -1109,11 +1122,13 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                     <p className="text-sm text-slate-700">
                       {report.departmentName ?? 'Not linked'}
                     </p>
-                    <p className="text-sm text-slate-700">{report.businessDateKey}</p>
+                  <p className="text-sm text-slate-700">{formatDisplayDate(report.businessDateKey)}</p>
                     <div className="min-w-0">
                       <p className="text-sm text-slate-700">{report.loginTimeLabel}</p>
                     </div>
                     <p className="text-sm text-slate-700">{report.logoutTimeLabel}</p>
+                    <p className="text-sm text-slate-700">{report.totalWorkedLabel}</p>
+                    <p className="text-sm text-slate-700">{report.totalBreakLabel}</p>
                     <div>
                       <span className={getStatusPillClass(report)}>{report.attendanceLabel}</span>
                     </div>
@@ -1343,7 +1358,9 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                     <section key={day.businessDateKey ?? 'empty'} className="surface-card p-5">
                       <div className="flex flex-wrap items-start justify-between gap-4">
                         <div>
-                          <p className="section-label">{day.businessDateKey ?? 'Attendance day'}</p>
+                          <p className="section-label">
+                            {day.businessDateKey ? formatDisplayDate(day.businessDateKey, 'Attendance day') : 'Attendance day'}
+                          </p>
                           <h3 className="mt-2 text-lg font-semibold text-slate-900">{day.label}</h3>
                           <p className="mt-2 text-sm text-[color:var(--text-muted)]">
                             Worked {day.totalWorkedLabel} | Breaks {day.totalBreakLabel} | {day.timezone}

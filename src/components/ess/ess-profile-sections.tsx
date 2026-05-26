@@ -7,6 +7,7 @@ import {
   SplitPanel
 } from '@/components/ui/workspace-primitives';
 import type { EssProfileData } from '@/modules/ess-portal';
+import { formatDisplayDate } from '@/shared/config/date-display';
 
 export type EssAssetAllocation = {
   id: string;
@@ -125,7 +126,7 @@ export function ProfileOverviewTab({
             <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               <span>Date of birth</span>
               <div className="surface-muted px-4 py-3 text-slate-800">
-                {profile.dateOfBirth ? profile.dateOfBirth.slice(0, 10) : 'Not set'}
+                {profile.dateOfBirth ? formatDisplayDate(profile.dateOfBirth, 'Not set') : 'Not set'}
               </div>
             </div>
             <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -174,7 +175,7 @@ export function ProfileOverviewTab({
                 { label: 'Department', value: profile.departmentName },
                 { label: 'Office', value: profile.office },
                 { label: 'Line manager', value: profile.lineManagerName },
-                { label: 'Join date', value: profile.joinDate?.slice(0, 10) },
+                { label: 'Join date', value: formatDisplayDate(profile.joinDate, 'Not set') },
                 { label: 'Tenure', value: profile.tenureLabel }
               ])}
             </div>
@@ -199,7 +200,7 @@ export function EmploymentTab({ profile }: { profile: EssProfileData['profile'] 
       <div className="grid gap-4 md:grid-cols-2">
         {renderRows([
           { label: 'Employee code', value: profile.employeeCode },
-          { label: 'Join date', value: profile.joinDate?.slice(0, 10) },
+          { label: 'Join date', value: formatDisplayDate(profile.joinDate, 'Not set') },
           { label: 'Tenure', value: profile.tenureLabel },
           { label: 'Designation', value: profile.designation },
           { label: 'Department', value: profile.departmentName },
@@ -230,8 +231,8 @@ export function WorkScheduleTab({ schedule }: { schedule: EssProfileData['schedu
             { label: 'Schedule', value: schedule.workSchedule.name },
             { label: 'Source', value: schedule.sourceLabel },
             { label: 'Timezone', value: schedule.workSchedule.timezone },
-            { label: 'Effective from', value: schedule.effectiveFrom.slice(0, 10) },
-            { label: 'Effective to', value: schedule.effectiveTo?.slice(0, 10) },
+            { label: 'Effective from', value: formatDisplayDate(schedule.effectiveFrom, 'Not set') },
+            { label: 'Effective to', value: formatDisplayDate(schedule.effectiveTo, 'Not set') },
             {
               label: 'Weekly hours',
               value: schedule.workSchedule.totalWeeklyHoursLabel
@@ -274,7 +275,7 @@ export function DocumentsTab({ documents }: { documents: EssProfileData['documen
                 </p>
               </div>
               <p className="text-sm text-slate-700">{document.category.name}</p>
-              <p className="text-sm text-slate-700">{document.createdAt.slice(0, 10)}</p>
+              <p className="text-sm text-slate-700">{formatDisplayDate(document.createdAt)}</p>
               <a
                 href={document.fileUrl}
                 target="_blank"
@@ -411,7 +412,7 @@ export function AssetsTab({
                   <p className="text-sm text-slate-700">
                     {allocation.asset?.assetCategory ?? 'N/A'}
                   </p>
-                  <p className="text-sm text-slate-700">{allocation.allocationDate.slice(0, 10)}</p>
+                  <p className="text-sm text-slate-700">{formatDisplayDate(allocation.allocationDate)}</p>
                   <span className="status-pill-brand">{allocation.status}</span>
                   <div>
                     {allocation.asset?.images?.length ? (
@@ -478,9 +479,9 @@ export function AssetsTab({
                       {allocation.asset?.assetCode ?? 'No code'}
                     </p>
                   </div>
-                  <p className="text-sm text-slate-700">{allocation.allocationDate.slice(0, 10)}</p>
+                  <p className="text-sm text-slate-700">{formatDisplayDate(allocation.allocationDate)}</p>
                   <p className="text-sm text-slate-700">
-                    {allocation.actualReturnDate ? allocation.actualReturnDate.slice(0, 10) : '-'}
+                    {allocation.actualReturnDate ? formatDisplayDate(allocation.actualReturnDate) : '-'}
                   </p>
                   <span className="status-pill-neutral">{allocation.status}</span>
                   <div>
@@ -539,7 +540,7 @@ export function PayslipsTab({ payslips }: { payslips: EssProfileData['payslips']
               <p className="text-sm text-slate-700">
                 {String(payslip.payMonth).padStart(2, '0')}/{payslip.payYear}
               </p>
-              <p className="text-sm text-slate-700">{payslip.createdAt.slice(0, 10)}</p>
+              <p className="text-sm text-slate-700">{formatDisplayDate(payslip.createdAt)}</p>
               <a
                 href={payslip.fileUrl}
                 target="_blank"

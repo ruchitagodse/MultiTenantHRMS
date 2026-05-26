@@ -20,7 +20,7 @@ It does not own:
 - job title catalogs
 - work schedule templates
 - leave policy settings
-- notification preferences
+- notification preference routing rules (it only hosts settings entry surfaces)
 - subscription visibility or billing history
 - employee records
 - holiday records themselves
@@ -39,6 +39,10 @@ Settings explicitly deferred unless later approved:
 - advanced workflow automation
 - complex org-level policies engine
 - custom billing settings
+
+Notification settings surface note:
+- tenant settings workspace hosts `/app/settings/notifications` for tenant-admin configuration
+- notification preference semantics and channel policy remain owned by `notification-preferences` and `notifications` modules
 
 ## 3. Data Ownership
 
