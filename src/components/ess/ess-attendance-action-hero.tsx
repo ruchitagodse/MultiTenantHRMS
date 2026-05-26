@@ -1,0 +1,251 @@
+'use client';
+
+import { useEffect, useMemo, useState, useTransition } from 'react';
+import type { getTodayAttendance } from '@/modules/attendance';
+
+type AttendanceEntry = Awaited<ReturnType<typeof getTodayAttendance>>;
+
+type EssAttendanceActionHeroProps = {
+  initialToday: AttendanceEntry;
+  initialNowIso: string;
+  employeeDisplayName: string;
+};
+
+const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const response = await fetch(input, {
+    ...init,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {})
+    }
+  });
+  const payload = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    throw new Error(payload?.error?.message ?? 'Request failed');
+  }
+
+  return payload as T;
+};
+
+const formatDateTime = (value: string | null, timeZone: string) =>
+  value
+    ? new Intl.DateTimeFormat('en-GB', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone
+      }).format(new Date(value))
+    : 'Active';
+
+const formatDuration = (totalSeconds: number) => {
+  const safeSeconds = Math.max(0, totalSeconds);
+  const hours = Math.floor(safeSeconds / 3600);
+  const minutes = Math.floor((safeSeconds % 3600) / 60);
+  return `${hours}h ${String(minutes).padStart(2, '0')}m`;
+};
+
+const calculateSessionBreakSeconds = (
+  session: AttendanceEntry['sessions'][number],
+  now: Date
+) =>
+  session.breaks.reduce((sum, currentBreak) => {
+    const breakStart = currentBreak.breakStartAt ? new Date(currentBreak.breakStartAt) : null;
+    const breakEnd = currentBreak.breakEndAt ? new Date(currentBreak.breakEndAt) : now;
+
+    if (!breakStart) {
+      return sum;
+    }
+
+    return sum + Math.max(0, Math.floor((breakEnd.getTime() - breakStart.getTime()) / 1000));
+  }, 0);
+
+const calculateSessionWorkedSeconds = (
+  session: AttendanceEntry['sessions'][number],
+  now: Date
+) => {
+  if (!session.loginAt) {
+    return 0;
+  }
+
+  const loginAt = new Date(session.loginAt);
+  const sessionEnd = session.logoutAt ? new Date(session.logoutAt) : now;
+  const durationSeconds = Math.max(
+    0,
+    Math.floor((sessionEnd.getTime() - loginAt.getTime()) / 1000)
+  );
+  return Math.max(0, durationSeconds - calculateSessionBreakSeconds(session, now));
+};
+
+export function EssAttendanceActionHero({
+  initialToday,
+  initialNowIso,
+  employeeDisplayName
+}: EssAttendanceActionHeroProps) {
+  const [today, setToday] = useState(initialToday);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const [currentTime, setCurrentTime] = useState(() => new Date(initialNowIso));
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCurrentTime(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const todayLive = useMemo(() => {
+    const breakSeconds = today.sessions.reduce(
+      (sum, session) => sum + calculateSessionBreakSeconds(session, currentTime),
+      0
+    );
+    const workedSeconds = today.sessions.reduce(
+      (sum, session) => sum + calculateSessionWorkedSeconds(session, currentTime),
+      0
+    );
+    const activeSession = today.sessions.find((session) => session.active) ?? null;
+
+    return {
+      workedLabel: formatDuration(workedSeconds),
+      breakLabel: formatDuration(breakSeconds),
+      activeSession
+    };
+  }, [currentTime, today.sessions]);
+
+  const runAction = async (path: string, successMessage: string) => {
+    setError(null);
+    setStatusMessage(null);
+
+    startTransition(async () => {
+      try {
+        const response = await requestJson<{ attendance: AttendanceEntry }>(path, {
+          method: 'POST'
+        });
+        setToday(response.attendance);
+        setStatusMessage(successMessage);
+      } catch (actionError) {
+        setError(
+          actionError instanceof Error ? actionError.message : 'Attendance action failed'
+        );
+      }
+    });
+  };
+
+  return (
+    <section className="surface-card overflow-hidden p-0">
+      <div className="grid gap-0 xl:grid-cols-[1.05fr_1.95fr]">
+        <div className="p-6 md:p-8">
+          <p className="section-label">ESS home</p>
+          <h1 className="mt-2 text-[2rem] font-semibold tracking-tight text-slate-900 md:text-[2.35rem]">
+            Welcome back, {employeeDisplayName}
+          </h1>
+          <p className="mt-3 max-w-4xl text-sm leading-7 text-[color:var(--text-muted)]">
+            This dashboard gives you live attendance actions with your current day context.
+          </p>
+        </div>
+
+        <div className="bg-[linear-gradient(135deg,#123c36_0%,#10362f_52%,#0c2925_100%)] p-6 text-white md:p-8">
+          <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_18rem] xl:items-start">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-5">
+              <div className="rounded-xl border border-white/14 bg-white/8 p-3">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/45">
+                  Status
+                </p>
+                <div className="mt-2 inline-flex items-center gap-2 rounded-lg border border-white/20 bg-white/8 px-2.5 py-1.5 text-sm font-semibold text-white">
+                  <span
+                    className={`h-2.5 w-2.5 rounded-full ${
+                      today.state === 'not_marked'
+                        ? 'bg-white/45'
+                        : today.state === 'completed'
+                          ? 'bg-sky-300'
+                          : 'bg-emerald-400'
+                    }`}
+                  />
+                  {today.state === 'not_marked' ? 'Not in' : 'Checked in'}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-white/14 bg-white/8 p-3">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/45">
+                  Check in
+                </p>
+                <p className="mt-2 text-base font-semibold leading-tight text-white">
+                  {today.state === 'not_marked'
+                    ? '--'
+                    : formatDateTime(
+                        todayLive.activeSession?.loginAt ?? today.sessions[0]?.loginAt ?? null,
+                        today.timezone
+                      )}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-white/14 bg-white/8 p-3">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/45">
+                  Work total
+                </p>
+                <p className="mt-2 text-[1.65rem] font-semibold leading-tight text-white">
+                  {todayLive.workedLabel}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-white/14 bg-white/8 p-3">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/45">
+                  Break total
+                </p>
+                <p className="mt-2 text-[1.65rem] font-semibold leading-tight text-white">
+                  {todayLive.breakLabel}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2.5 pt-1 xl:self-center">
+              <button
+                type="button"
+                onClick={() =>
+                  void runAction('/api/tenant/attendance/login', 'Checked in successfully.')
+                }
+                disabled={pending || today.state !== 'not_marked'}
+                className="min-w-[15rem] rounded-2xl border border-emerald-200/55 bg-gradient-to-r from-emerald-400 to-emerald-500 px-5 py-3 text-lg font-semibold text-slate-950 shadow-[0_10px_24px_rgba(16,185,129,0.22)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:border-white/8 disabled:from-white/35 disabled:to-white/35 disabled:text-white/55 disabled:shadow-none"
+              >
+                {pending ? 'Updating...' : today.state === 'not_marked' ? 'Clock In' : 'Clocked In'}
+                {today.state !== 'not_marked' ? (
+                  <span className="ml-3 rounded-full bg-white/80 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-[0.12em] text-emerald-700">
+                    active
+                  </span>
+                ) : null}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void runAction(
+                    today.state === 'on_break'
+                      ? '/api/tenant/attendance/breaks/end'
+                      : '/api/tenant/attendance/breaks/start',
+                    today.state === 'on_break'
+                      ? 'Break ended successfully.'
+                      : 'Break started successfully.'
+                  )
+                }
+                disabled={pending || today.state === 'not_marked' || today.state === 'completed'}
+                className="rounded-2xl border border-white/60 bg-white px-5 py-3 text-lg font-semibold text-slate-900 shadow-[0_8px_22px_rgba(255,255,255,0.16)] transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:bg-white/25 disabled:text-white/55 disabled:shadow-none"
+              >
+                {today.state === 'on_break' ? 'Resume Work' : 'Take Break'}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void runAction('/api/tenant/attendance/logout', 'Checked out successfully.')
+                }
+                disabled={pending || today.state === 'not_marked' || today.state === 'completed'}
+                className="rounded-2xl border border-cyan-200/70 bg-transparent px-5 py-3 text-lg font-semibold text-cyan-50 transition hover:bg-cyan-100/10 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-white/35"
+              >
+                End Day
+              </button>
+            </div>
+          </div>
+          {statusMessage ? <p className="feedback-success mt-4">{statusMessage}</p> : null}
+          {error ? <p className="feedback-error mt-4">{error}</p> : null}
+        </div>
+      </div>
+    </section>
+  );
+}
