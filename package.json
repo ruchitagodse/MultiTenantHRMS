@@ -13,6 +13,10 @@
     "infra:down": "docker compose down",
     "db:push": "prisma db push",
     "dev:bootstrap-user": "node --env-file=.env scripts/bootstrap-firebase-user.mjs",
+    "assets:master:import": "node --env-file=.env scripts/import-assets-master.mjs",
+    "assets:owners:map": "node --env-file=.env scripts/map-asset-owners.mjs",
+    "assets:owners:prepare": "node scripts/prepare-asset-owner-overrides.mjs",
+    "assets:owners:apply": "node --env-file=.env scripts/apply-asset-allocations-from-mapping.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"

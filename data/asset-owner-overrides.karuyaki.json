@@ -1,0 +1,19 @@
+{
+  "generatedAt": "2026-05-26T12:31:02.883Z",
+  "tenant": {
+    "id": "cmp27ofpx0005uugg6acdg6ux",
+    "name": "karuyaki",
+    "slug": "karuyaki",
+    "status": "active"
+  },
+  "instructions": "Fill employeeId for each sourceName where allocation should be created. Keep empty to skip.",
+  "entries": [
+    {
+      "sourceName": "Zahid Ansari",
+      "reason": "not_found",
+      "suggestedCandidates": [],
+      "employeeId": "",
+      "notes": ""
+    }
+  ]
+}

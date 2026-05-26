@@ -1,0 +1,16 @@
+{
+  "sourceFile": "C:\\KhizarShaikh\\Project\\saashrms\\data\\asset-master-raw.json",
+  "generatedAt": "2026-05-26T12:01:00.157Z",
+  "totalRows": 34,
+  "preparedWarnings": [
+    "Row 31: missing Asset Tag, generated AUTO-ASSET-0001.",
+    "Row 32: missing Asset Tag, generated AUTO-ASSET-0002."
+  ],
+  "validationWarnings": [],
+  "validationErrors": [],
+  "preview": {
+    "createRows": 34,
+    "updateRows": 0,
+    "existingRows": 0
+  }
+}

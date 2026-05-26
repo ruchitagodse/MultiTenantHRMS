@@ -1,0 +1,808 @@
+{
+  "generatedAt": "2026-05-26T12:20:36.514Z",
+  "tenant": {
+    "id": "cmp27ofpx0005uugg6acdg6ux",
+    "name": "karuyaki",
+    "slug": "karuyaki",
+    "status": "active"
+  },
+  "summary": {
+    "assetsScanned": 34,
+    "employeesScanned": 15,
+    "currentUser": {
+      "matched": 10,
+      "ambiguous": 0,
+      "not_found": 1,
+      "empty": 23
+    },
+    "previousUser": {
+      "matched": 5,
+      "ambiguous": 1,
+      "not_found": 24,
+      "empty": 4
+    }
+  },
+  "rows": [
+    {
+      "asset": {
+        "id": "cmpml3ome001nvr7s3rfxoiez",
+        "assetTag": "AUTO-ASSET-0001",
+        "assetCode": "AUTO-ASSET-0001",
+        "assetName": "Sony Music Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Suraj Sawant",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3osn001pvr7sc92k1pc2",
+        "assetTag": "AUTO-ASSET-0002",
+        "assetCode": "AUTO-ASSET-0002",
+        "assetName": "Sony Music Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Suraj Sawant",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3p5n001vvr7sdc1htgdl",
+        "assetTag": "EDIFY-18053",
+        "assetCode": "EDIFY-18053",
+        "assetName": "UJB Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": "Khizar Shaikh",
+        "mappingStatus": "matched",
+        "candidates": [
+          {
+            "employeeId": "cmp2bmlow004suuggmhwr0kkp",
+            "displayName": "Khizar Shaikh",
+            "employeeCode": null,
+            "email": "khizar.shaikh@karuyaki.com",
+            "employmentStatus": "active"
+          }
+        ]
+      },
+      "previousUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3il70001vr7swzadnqjz",
+        "assetTag": "UJB/CD/LAP/01",
+        "assetCode": "UJB/CD/LAP/01",
+        "assetName": "UJB CSR Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Farheen Sayyed",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3k8m000hvr7sipdkfycc",
+        "assetTag": "UJB/CD/LAP/02",
+        "assetCode": "UJB/CD/LAP/02",
+        "assetName": "UJB CSR Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Pratiksha Singh",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3iz50005vr7s3nggpcx0",
+        "assetTag": "UJB/CD/LAP/03",
+        "assetCode": "UJB/CD/LAP/03",
+        "assetName": "UJB CSR Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Chirag Patil",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3jaf0007vr7s486kqbzl",
+        "assetTag": "UJB/CD/LAP/04",
+        "assetCode": "UJB/CD/LAP/04",
+        "assetName": "UJB CSR Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Shreeya Pawar",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3jg30009vr7s12zivi2d",
+        "assetTag": "UJB/CD/LAP/05",
+        "assetCode": "UJB/CD/LAP/05",
+        "assetName": "UJB CSR Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Gayatri Ankuri",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3jls000bvr7st6qebwdk",
+        "assetTag": "UJB/CD/LAP/06",
+        "assetCode": "UJB/CD/LAP/06",
+        "assetName": "UJB CSR Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Shubhang Ram",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3p1v001tvr7ssfppj77n",
+        "assetTag": "UJB/CD/LAP/07",
+        "assetCode": "UJB/CD/LAP/07",
+        "assetName": "UJB CSR Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": "Zahid Ansari",
+        "mappingStatus": "not_found",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3k07000fvr7sfbjnc7qs",
+        "assetTag": "UJB/CD/LAP/08",
+        "assetCode": "UJB/CD/LAP/08",
+        "assetName": "UJB CSR Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Shreeya Pawar",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3kjz000jvr7stn5g2kxl",
+        "assetTag": "UJB/CD/LAP/09",
+        "assetCode": "UJB/CD/LAP/09",
+        "assetName": "UJB CSR Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Shifa Khan",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3itd0003vr7szvfowzz4",
+        "assetTag": "UJB/CD/LAP/10",
+        "assetCode": "UJB/CD/LAP/10",
+        "assetName": "UJB CSR Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Arunthathi Arumugam",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3kvb000lvr7s7rta64di",
+        "assetTag": "UJB/CD/LAP/11",
+        "assetCode": "UJB/CD/LAP/11",
+        "assetName": "UJB CSR Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Charulata Das",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3l13000nvr7st906cu1p",
+        "assetTag": "UJB/CD/LAP/12",
+        "assetCode": "UJB/CD/LAP/12",
+        "assetName": "UJB CSR Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Owais Shaikh",
+        "mappingStatus": "ambiguous",
+        "candidates": [
+          {
+            "employeeId": "cmp2b86ee0046uuggbbdqqd86",
+            "displayName": "Faisal Ali Shaikh",
+            "employeeCode": "KSPL000012",
+            "email": "faisal.shaikh@karuyaki.com",
+            "employmentStatus": "active"
+          },
+          {
+            "employeeId": "cmp2bmlow004suuggmhwr0kkp",
+            "displayName": "Khizar Shaikh",
+            "employeeCode": null,
+            "email": "khizar.shaikh@karuyaki.com",
+            "employmentStatus": "active"
+          }
+        ]
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3la7000pvr7sn6q6490e",
+        "assetTag": "UJB/CD/LAP/13",
+        "assetCode": "UJB/CD/LAP/13",
+        "assetName": "UJB CSR Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Shreeya Pawar",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3li9000rvr7sg0b841y6",
+        "assetTag": "UJB/CD/LAP/14",
+        "assetCode": "UJB/CD/LAP/14",
+        "assetName": "UJB CSR Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Rukhsar Khan",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3ltf000tvr7s9u20e0ja",
+        "assetTag": "UJB/CD/LAP/15",
+        "assetCode": "UJB/CD/LAP/15",
+        "assetName": "UJB CSR Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Aakanksha Chaudhary",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3jrh000dvr7ski9u9vop",
+        "assetTag": "UJB/CD/LAP/16",
+        "assetCode": "UJB/CD/LAP/16",
+        "assetName": "UJB CSR Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Farheen Sayyed",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3lz7000vvr7sqrejhosb",
+        "assetTag": "UJB/CD/LAP/17",
+        "assetCode": "UJB/CD/LAP/17",
+        "assetName": "UJB CSR Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Shreeya Pawar",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3m87000xvr7sgng9off9",
+        "assetTag": "UJB/LAP/01",
+        "assetCode": "UJB/LAP/01",
+        "assetName": "UJC Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Rajeev Ubhe",
+        "mappingStatus": "matched",
+        "candidates": [
+          {
+            "employeeId": "cmp299qzf003guugg043urbpb",
+            "displayName": "Rajive Ubhe",
+            "employeeCode": null,
+            "email": "rajeev.ubhe@karuyaki.com",
+            "employmentStatus": "active"
+          }
+        ]
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3mds000zvr7sksnmyy78",
+        "assetTag": "UJB/LAP/02",
+        "assetCode": "UJB/LAP/02",
+        "assetName": "UJB Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Gaurav Padma",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3mlv0011vr7sls2gw0aq",
+        "assetTag": "UJB/LAP/03",
+        "assetCode": "UJB/LAP/03",
+        "assetName": "UJC Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": "Ruchita Godse",
+        "mappingStatus": "matched",
+        "candidates": [
+          {
+            "employeeId": "cmp2bki2h004buuggmqhlff1m",
+            "displayName": "Ruchita Godse",
+            "employeeCode": "KSPL000004",
+            "email": "ruchita.godse@ujustbe.com",
+            "employmentStatus": "active"
+          }
+        ]
+      },
+      "previousUser": {
+        "sourceName": "Grace Naidu",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3mri0013vr7spv4bw4o7",
+        "assetTag": "UJB/LAP/04",
+        "assetCode": "UJB/LAP/04",
+        "assetName": "UJC Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": "Nandu Aiyer",
+        "mappingStatus": "matched",
+        "candidates": [
+          {
+            "employeeId": "cmp2b59gn0041uugg5z8u6u1p",
+            "displayName": "Nanadu Aiyer",
+            "employeeCode": "UJB000018",
+            "email": "nandu.aiyer@karuyaki.com",
+            "employmentStatus": "active"
+          }
+        ]
+      },
+      "previousUser": {
+        "sourceName": "Grace Naidu",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3mzm0015vr7sar1fzq24",
+        "assetTag": "UJB/LAP/05",
+        "assetCode": "UJB/LAP/05",
+        "assetName": "UJC Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": "Krishna Iyengar",
+        "mappingStatus": "matched",
+        "candidates": [
+          {
+            "employeeId": "cmpchu33v0039vr3sb3z521zn",
+            "displayName": "Krishna Iyengar",
+            "employeeCode": "KSPL000007",
+            "email": "krishna.iyengar@karuyaki.com",
+            "employmentStatus": "active"
+          }
+        ]
+      },
+      "previousUser": {
+        "sourceName": "Ganesh Pitre",
+        "mappingStatus": "matched",
+        "candidates": [
+          {
+            "employeeId": "cmpchuhmv0053vr3sodyipfjo",
+            "displayName": "Ganesh Pitre",
+            "employeeCode": "KSPL000003",
+            "email": "ganesh.pitre@karuyaki.com",
+            "employmentStatus": "active"
+          }
+        ]
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3nb20017vr7sm7jl9rx0",
+        "assetTag": "UJB/LAP/06",
+        "assetCode": "UJB/LAP/06",
+        "assetName": "UJC Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": "Prasad Mhaismale",
+        "mappingStatus": "matched",
+        "candidates": [
+          {
+            "employeeId": "cmpchu58e003nvr3sqrkbp4me",
+            "displayName": "Prasad Mhaismale",
+            "employeeCode": "KSPL000010",
+            "email": "prasad.mhaismale@karuyaki.com",
+            "employmentStatus": "active"
+          }
+        ]
+      },
+      "previousUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3nh20019vr7s28hm850q",
+        "assetTag": "UJB/LAP/07",
+        "assetCode": "UJB/LAP/07",
+        "assetName": "UJC Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Suraj Sawant",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3nw5001bvr7s3goxbsez",
+        "assetTag": "UJB/LAP/08",
+        "assetCode": "UJB/LAP/08",
+        "assetName": "UJC Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Ganesh Pitre",
+        "mappingStatus": "matched",
+        "candidates": [
+          {
+            "employeeId": "cmpchuhmv0053vr3sodyipfjo",
+            "displayName": "Ganesh Pitre",
+            "employeeCode": "KSPL000003",
+            "email": "ganesh.pitre@karuyaki.com",
+            "employmentStatus": "active"
+          }
+        ]
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3nzx001dvr7s3ktra5ry",
+        "assetTag": "UJB/LAP/09",
+        "assetCode": "UJB/LAP/09",
+        "assetName": "UJB Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": "Rajeev Ubhe",
+        "mappingStatus": "matched",
+        "candidates": [
+          {
+            "employeeId": "cmp299qzf003guugg043urbpb",
+            "displayName": "Rajive Ubhe",
+            "employeeCode": null,
+            "email": "rajeev.ubhe@karuyaki.com",
+            "employmentStatus": "active"
+          }
+        ]
+      },
+      "previousUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3o3k001fvr7s129vkio5",
+        "assetTag": "UJB/LAP/10",
+        "assetCode": "UJB/LAP/10",
+        "assetName": "UJB Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": "Dnyanesh Chavan",
+        "mappingStatus": "matched",
+        "candidates": [
+          {
+            "employeeId": "cmpchtxre002nvr3s3r2h249x",
+            "displayName": "Dnyanesh Chavan",
+            "employeeCode": "KSPL000013",
+            "email": "dnyanesh.chavan@karuyaki.com",
+            "employmentStatus": "active"
+          }
+        ]
+      },
+      "previousUser": {
+        "sourceName": "Charuta Agate",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3o7d001hvr7sti11ddrs",
+        "assetTag": "UJB/LAP/11",
+        "assetCode": "UJB/LAP/11",
+        "assetName": "UJB Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": "Ganesh Pitre",
+        "mappingStatus": "matched",
+        "candidates": [
+          {
+            "employeeId": "cmpchuhmv0053vr3sodyipfjo",
+            "displayName": "Ganesh Pitre",
+            "employeeCode": "KSPL000003",
+            "email": "ganesh.pitre@karuyaki.com",
+            "employmentStatus": "active"
+          }
+        ]
+      },
+      "previousUser": {
+        "sourceName": "Nishika Mehta",
+        "mappingStatus": "matched",
+        "candidates": [
+          {
+            "employeeId": "cmpchuil0005jvr3srm91p5wp",
+            "displayName": "Nishika Mehta",
+            "employeeCode": "KSPL00I01",
+            "email": "nishika.mehta@karuyaki.com",
+            "employmentStatus": "resigned"
+          }
+        ]
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3ob8001jvr7sti943cw6",
+        "assetTag": "UJB/LAP/12",
+        "assetCode": "UJB/LAP/12",
+        "assetName": "UJB Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": "Rahul Manchanda",
+        "mappingStatus": "matched",
+        "candidates": [
+          {
+            "employeeId": "cmpchu5mz003tvr3s7u1946b1",
+            "displayName": "Rahul Manchanda",
+            "employeeCode": "KSPL000008",
+            "email": "rahul.manchanda@karuyaki.com",
+            "employmentStatus": "active"
+          }
+        ]
+      },
+      "previousUser": {
+        "sourceName": "Ganesh Pitre",
+        "mappingStatus": "matched",
+        "candidates": [
+          {
+            "employeeId": "cmpchuhmv0053vr3sodyipfjo",
+            "displayName": "Ganesh Pitre",
+            "employeeCode": "KSPL000003",
+            "email": "ganesh.pitre@karuyaki.com",
+            "employmentStatus": "active"
+          }
+        ]
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3of8001lvr7s9hyrmd7s",
+        "assetTag": "UJB/LAP/13",
+        "assetCode": "UJB/LAP/13",
+        "assetName": "UJB Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": "Bhagesh Khavshe",
+        "mappingStatus": "matched",
+        "candidates": [
+          {
+            "employeeId": "cmpchtwt70029vr3sr70ij01f",
+            "displayName": "Bhagesh Khavshe",
+            "employeeCode": "KSPL000006",
+            "email": "bhagesh.khavshe@karuyaki.com",
+            "employmentStatus": "active"
+          }
+        ]
+      },
+      "previousUser": {
+        "sourceName": "Eshaan Raj",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    },
+    {
+      "asset": {
+        "id": "cmpml3oxs001rvr7szr0p9hj0",
+        "assetTag": "UJB/TV/LAP/01",
+        "assetCode": "UJB/TV/LAP/01",
+        "assetName": "TrendVision Laptop",
+        "status": "not_in_use"
+      },
+      "currentUser": {
+        "sourceName": null,
+        "mappingStatus": "empty",
+        "candidates": []
+      },
+      "previousUser": {
+        "sourceName": "Sandeep Singh",
+        "mappingStatus": "not_found",
+        "candidates": []
+      }
+    }
+  ]
+}

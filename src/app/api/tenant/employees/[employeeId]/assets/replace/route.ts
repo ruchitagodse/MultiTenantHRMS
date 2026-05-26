@@ -20,7 +20,13 @@ type ReplaceBody = {
   allocationDate?: string | null;
   expectedReturnDate?: string | null;
   notes?: string | null;
-  previousAssetNextStatus?: 'available' | 'under_maintenance';
+  previousAssetNextStatus?:
+    | 'available'
+    | 'inventory'
+    | 'in_storage'
+    | 'not_in_use'
+    | 'under_maintenance'
+    | 'faulty';
 };
 
 export async function POST(request: NextRequest, { params }: RouteParams) {

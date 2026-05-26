@@ -1,0 +1,25 @@
+{
+  "generatedAt": "2026-05-26T12:31:02.884Z",
+  "tenant": {
+    "id": "cmp27ofpx0005uugg6acdg6ux",
+    "name": "karuyaki",
+    "slug": "karuyaki",
+    "status": "active"
+  },
+  "summary": {
+    "unresolvedAssets": 1,
+    "unresolvedDistinctNames": 1
+  },
+  "rows": [
+    {
+      "assetId": "cmpml3p1v001tvr7ssfppj77n",
+      "assetTag": "UJB/CD/LAP/07",
+      "assetCode": "UJB/CD/LAP/07",
+      "assetName": "UJB CSR Laptop",
+      "assetStatus": "not_in_use",
+      "sourceName": "Zahid Ansari",
+      "mappingStatus": "not_found",
+      "candidates": []
+    }
+  ]
+}

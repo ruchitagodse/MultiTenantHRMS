@@ -1,7 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-import { useCallback, useDeferredValue, useEffect, useState, useTransition } from 'react';
+import { useCallback, useDeferredValue, useEffect, useRef, useState, useTransition } from 'react';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 
 type AssetImage = {
@@ -17,15 +17,50 @@ type AssetImage = {
   updatedAt: string;
 };
 
+type AssetStatus =
+  | 'in_use'
+  | 'returned'
+  | 'in_storage'
+  | 'not_in_use'
+  | 'inventory'
+  | 'faulty'
+  | 'available'
+  | 'allocated'
+  | 'under_maintenance'
+  | 'retired'
+  | 'disposed'
+  | 'archived';
+
+type AssetConditionStatus = 'working' | 'repaired' | 'not_working' | 'unknown';
+
 type Asset = {
   id: string;
   tenantId: string;
+  assetTag: string | null;
   assetName: string;
+  itemType: string | null;
   assetCategory: string;
   assetCode: string;
   serialNumber: string | null;
+  ownerName: string | null;
+  currentUserDisplayName: string | null;
+  previousUserDisplayName: string | null;
+  manufacturer: string | null;
+  model: string | null;
+  color: string | null;
+  conditionStatus: AssetConditionStatus;
+  contents: string | null;
+  specifications: string | null;
+  purchaseOrRentalPrice: number | null;
+  isRental: boolean;
+  orderNumber: string | null;
+  vendorDetails: string | null;
+  remarks: string | null;
+  assignableToEmployee: boolean;
   description: string | null;
-  status: 'available' | 'allocated' | 'under_maintenance' | 'retired' | 'archived';
+  status: AssetStatus;
+  disposedAt: string | null;
+  disposalReason: string | null;
   procuredOn: string | null;
   archivedAt: string | null;
   createdAt: string;
@@ -80,8 +115,45 @@ type AssetMasterManagerProps = {
   initialResponse?: AssetsResponse | null;
 };
 
+type AssetImportIssue = {
+  rowNumber: number;
+  field: string;
+  message: string;
+};
+
+type AssetImportPreviewResponse = {
+  summary: {
+    totalRows: number;
+    validRows: number;
+    createRows: number;
+    updateRows: number;
+    skippedRows: number;
+    errorCount: number;
+  };
+  issues: AssetImportIssue[];
+};
+
+type AssetMaintenanceEvent = {
+  id: string;
+  eventDate: string;
+  eventType: 'repair' | 'inspection' | 'issue_logged' | 'issue_resolved';
+  notes: string | null;
+  vendorDetails: string | null;
+  costAmount: number | null;
+  createdAt: string;
+};
+
+type AssetDisposalEvent = {
+  id: string;
+  disposalDate: string;
+  disposalMethod: string;
+  disposalReason: string;
+  remarks: string | null;
+  createdAt: string;
+};
+
 type AssetFilterState = {
-  status: 'all' | 'available' | 'allocated' | 'under_maintenance' | 'retired' | 'archived';
+  status: 'all' | AssetStatus;
   search: string;
   sortBy: 'updatedAt' | 'assetName' | 'status';
   sortDirection: 'asc' | 'desc';
@@ -93,6 +165,23 @@ const DEFAULT_ASSET_FILTERS: AssetFilterState = {
   sortBy: 'updatedAt',
   sortDirection: 'desc'
 };
+
+const STATUS_CHANGE_OPTIONS: Array<{
+  value: AssetStatus;
+  label: string;
+}> = [
+  { value: 'inventory', label: 'Inventory' },
+  { value: 'available', label: 'Available' },
+  { value: 'allocated', label: 'Allocated' },
+  { value: 'in_storage', label: 'In storage' },
+  { value: 'not_in_use', label: 'Not in use' },
+  { value: 'in_use', label: 'In use' },
+  { value: 'returned', label: 'Returned' },
+  { value: 'under_maintenance', label: 'Under maintenance' },
+  { value: 'faulty', label: 'Faulty' },
+  { value: 'retired', label: 'Retired' },
+  { value: 'disposed', label: 'Disposed' }
+];
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const response = await fetch(input, {
@@ -127,6 +216,19 @@ const requestForm = async <T,>(
   return data as T;
 };
 
+const requestUpload = async <T,>(input: RequestInfo, formData: FormData): Promise<T> => {
+  const response = await fetch(input, {
+    method: 'POST',
+    body: formData,
+    credentials: 'include'
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(data?.error?.message ?? 'Request failed');
+  }
+  return data as T;
+};
+
 const formatFileSize = (size: number) => {
   if (size < 1024) {
     return `${size} B`;
@@ -138,6 +240,7 @@ const formatFileSize = (size: number) => {
 };
 
 export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps) {
+  const importInputRef = useRef<HTMLInputElement | null>(null);
   const [assets, setAssets] = useState<Asset[]>(initialResponse?.assets ?? []);
   const [pageInfo, setPageInfo] = useState<AssetsPageInfo | null>(initialResponse?.pageInfo ?? null);
   const [summary, setSummary] = useState<AssetSummary>({
@@ -155,13 +258,17 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
   const [assetName, setAssetName] = useState('');
+  const [assetTag, setAssetTag] = useState('');
+  const [itemType, setItemType] = useState('');
   const [assetCategory, setAssetCategory] = useState('');
   const [assetCode, setAssetCode] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
+  const [ownerName, setOwnerName] = useState('');
+  const [manufacturer, setManufacturer] = useState('');
+  const [model, setModel] = useState('');
+  const [conditionStatus, setConditionStatus] = useState<AssetConditionStatus>('unknown');
   const [description, setDescription] = useState('');
-  const [status, setStatus] = useState<'available' | 'allocated' | 'under_maintenance' | 'retired'>(
-    'available'
-  );
+  const [status, setStatus] = useState<AssetStatus>('inventory');
   const [procuredOn, setProcuredOn] = useState('');
   const [newImages, setNewImages] = useState<File[]>([]);
   const [newImagePreviews, setNewImagePreviews] = useState<
@@ -179,13 +286,76 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [historyForAsset, setHistoryForAsset] = useState<Asset | null>(null);
   const [historyItems, setHistoryItems] = useState<AssetAllocationHistoryItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [lifecycleAsset, setLifecycleAsset] = useState<Asset | null>(null);
+  const [lifecycleLoading, setLifecycleLoading] = useState(false);
+  const [lifecycleStatus, setLifecycleStatus] = useState<AssetStatus>('inventory');
+  const [lifecycleStatusNotes, setLifecycleStatusNotes] = useState('');
+  const [maintenanceDate, setMaintenanceDate] = useState(new Date().toISOString().slice(0, 10));
+  const [maintenanceEventType, setMaintenanceEventType] = useState<
+    'repair' | 'inspection' | 'issue_logged' | 'issue_resolved'
+  >('inspection');
+  const [maintenanceNotes, setMaintenanceNotes] = useState('');
+  const [maintenanceVendor, setMaintenanceVendor] = useState('');
+  const [maintenanceCost, setMaintenanceCost] = useState('');
+  const [maintenanceEvents, setMaintenanceEvents] = useState<AssetMaintenanceEvent[]>([]);
+  const [disposalDate, setDisposalDate] = useState(new Date().toISOString().slice(0, 10));
+  const [disposalMethod, setDisposalMethod] = useState('');
+  const [disposalReason, setDisposalReason] = useState('');
+  const [disposalRemarks, setDisposalRemarks] = useState('');
+  const [disposalEvents, setDisposalEvents] = useState<AssetDisposalEvent[]>([]);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
+  const handleImportFile = (file: File) => {
+    setStatusMessage(null);
+    setError(null);
+    startTransition(async () => {
+      try {
+        const previewData = new FormData();
+        previewData.set('mode', 'preview');
+        previewData.set('file', file);
+        const preview = await requestUpload<AssetImportPreviewResponse>(
+          '/api/tenant/assets/import',
+          previewData
+        );
+
+        if (preview.summary.errorCount > 0) {
+          const firstIssue = preview.issues[0];
+          setError(
+            `Import preview found ${preview.summary.errorCount} issue(s). First: row ${firstIssue?.rowNumber} ${firstIssue?.field} - ${firstIssue?.message}`
+          );
+          return;
+        }
+
+        const proceed = window.confirm(
+          `Import preview ready: ${preview.summary.createRows} create, ${preview.summary.updateRows} update. Apply now?`
+        );
+        if (!proceed) {
+          setStatusMessage('Import preview completed. Apply skipped.');
+          return;
+        }
+
+        const applyData = new FormData();
+        applyData.set('mode', 'apply');
+        applyData.set('file', file);
+        const result = await requestUpload<{ appliedRows: number }>(
+          '/api/tenant/assets/import',
+          applyData
+        );
+        setStatusMessage(`Import applied for ${result.appliedRows} rows.`);
+        setPage(1);
+        loadAssets({ page: 1 });
+        loadSummary();
+      } catch (importError) {
+        setError(importError instanceof Error ? importError.message : 'Unable to import assets');
+      }
+    });
+  };
+
   const loadAssets = useCallback((overrides?: {
     page?: number;
-    status?: 'all' | 'available' | 'allocated' | 'under_maintenance' | 'retired' | 'archived';
+    status?: 'all' | AssetStatus;
     search?: string;
     sortBy?: 'updatedAt' | 'assetName' | 'status';
     sortDirection?: 'asc' | 'desc';
@@ -250,6 +420,30 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     });
   }, [startTransition]);
 
+  const loadLifecycleData = useCallback((assetId: string) => {
+    startTransition(async () => {
+      setLifecycleLoading(true);
+      try {
+        const [maintenanceResponse, disposalResponse] = await Promise.all([
+          requestJson<{ events: AssetMaintenanceEvent[] }>(
+            `/api/tenant/assets/${assetId}/maintenance`
+          ),
+          requestJson<{ disposals: AssetDisposalEvent[] }>(
+            `/api/tenant/assets/${assetId}/disposal`
+          )
+        ]);
+        setMaintenanceEvents(maintenanceResponse.events);
+        setDisposalEvents(disposalResponse.disposals);
+      } catch (loadError) {
+        setError(
+          loadError instanceof Error ? loadError.message : 'Unable to load lifecycle history'
+        );
+      } finally {
+        setLifecycleLoading(false);
+      }
+    });
+  }, [startTransition]);
+
   useEffect(() => {
     if (
       skipInitialLoad &&
@@ -285,20 +479,41 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const resetForm = () => {
     setEditingAssetId(null);
     setAssetName('');
+    setAssetTag('');
+    setItemType('');
     setAssetCategory('');
     setAssetCode('');
     setSerialNumber('');
+    setOwnerName('');
+    setManufacturer('');
+    setModel('');
+    setConditionStatus('unknown');
     setDescription('');
-    setStatus('available');
+    setStatus('inventory');
     setProcuredOn('');
     setNewImages([]);
     setExistingImages([]);
     setDrawerOpen(false);
   };
 
+  const closeHistoryDrawer = () => {
+    setHistoryForAsset(null);
+    setHistoryItems([]);
+    setHistoryLoading(false);
+  };
+
+  const closeLifecycleDrawer = () => {
+    setLifecycleAsset(null);
+    setMaintenanceEvents([]);
+    setDisposalEvents([]);
+    setLifecycleLoading(false);
+  };
+
   const openCreateDrawer = () => {
     setStatusMessage(null);
     setError(null);
+    closeHistoryDrawer();
+    closeLifecycleDrawer();
     resetForm();
     setDrawerOpen(true);
   };
@@ -306,14 +521,22 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const openEditDrawer = (asset: Asset) => {
     setStatusMessage(null);
     setError(null);
+    closeHistoryDrawer();
+    closeLifecycleDrawer();
     setEditingAssetId(asset.id);
     setAssetName(asset.assetName);
+    setAssetTag(asset.assetTag ?? '');
+    setItemType(asset.itemType ?? '');
     setAssetCategory(asset.assetCategory);
     setAssetCode(asset.assetCode);
     setSerialNumber(asset.serialNumber ?? '');
+    setOwnerName(asset.ownerName ?? '');
+    setManufacturer(asset.manufacturer ?? '');
+    setModel(asset.model ?? '');
+    setConditionStatus(asset.conditionStatus ?? 'unknown');
     setDescription(asset.description ?? '');
     setStatus(
-      asset.status === 'archived' ? 'available' : asset.status
+      asset.status === 'archived' ? 'inventory' : asset.status
     );
     setProcuredOn(asset.procuredOn ? asset.procuredOn.slice(0, 10) : '');
     setNewImages([]);
@@ -329,9 +552,15 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       try {
         const formData = new FormData();
         formData.set('assetName', assetName);
+        formData.set('assetTag', assetTag);
+        formData.set('itemType', itemType);
         formData.set('assetCategory', assetCategory);
         formData.set('assetCode', assetCode);
         formData.set('serialNumber', serialNumber);
+        formData.set('ownerName', ownerName);
+        formData.set('manufacturer', manufacturer);
+        formData.set('model', model);
+        formData.set('conditionStatus', conditionStatus);
         formData.set('description', description);
         formData.set('status', status);
         if (procuredOn) {
@@ -410,6 +639,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const openHistoryDrawer = (asset: Asset) => {
     setStatusMessage(null);
     setError(null);
+    setDrawerOpen(false);
+    closeLifecycleDrawer();
     setHistoryForAsset(asset);
     setHistoryLoading(true);
     startTransition(async () => {
@@ -422,6 +653,138 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         setError(historyError instanceof Error ? historyError.message : 'Unable to load asset history');
       } finally {
         setHistoryLoading(false);
+      }
+    });
+  };
+
+  const openLifecycleSection = (asset: Asset) => {
+    setStatusMessage(null);
+    setError(null);
+    setDrawerOpen(false);
+    closeHistoryDrawer();
+    setLifecycleAsset(asset);
+    setLifecycleStatus(asset.status);
+    setLifecycleStatusNotes('');
+    setMaintenanceDate(new Date().toISOString().slice(0, 10));
+    setMaintenanceEventType('inspection');
+    setMaintenanceNotes('');
+    setMaintenanceVendor('');
+    setMaintenanceCost('');
+    setDisposalDate(new Date().toISOString().slice(0, 10));
+    setDisposalMethod('');
+    setDisposalReason('');
+    setDisposalRemarks('');
+    loadLifecycleData(asset.id);
+  };
+
+  const refreshLifecycleAsset = async (assetId: string) => {
+    const response = await requestJson<{ asset: Asset }>(`/api/tenant/assets/${assetId}`);
+    setLifecycleAsset(response.asset);
+    setLifecycleStatus(response.asset.status);
+  };
+
+  const changeLifecycleStatus = () => {
+    if (!lifecycleAsset) {
+      return;
+    }
+    setStatusMessage(null);
+    setError(null);
+    startTransition(async () => {
+      try {
+        const response = await requestJson<{ asset: Asset }>(
+          `/api/tenant/assets/${lifecycleAsset.id}/status`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              status: lifecycleStatus,
+              notes: lifecycleStatusNotes || null
+            })
+          }
+        );
+        setLifecycleAsset(response.asset);
+        setLifecycleStatus(response.asset.status);
+        setLifecycleStatusNotes('');
+        setStatusMessage('Asset status updated.');
+        loadAssets();
+        loadSummary();
+      } catch (statusChangeError) {
+        setError(
+          statusChangeError instanceof Error
+            ? statusChangeError.message
+            : 'Unable to update asset status'
+        );
+      }
+    });
+  };
+
+  const addMaintenanceEvent = () => {
+    if (!lifecycleAsset) {
+      return;
+    }
+    setStatusMessage(null);
+    setError(null);
+    startTransition(async () => {
+      try {
+        await requestJson<{ event: AssetMaintenanceEvent }>(
+          `/api/tenant/assets/${lifecycleAsset.id}/maintenance`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              eventDate: maintenanceDate ? new Date(maintenanceDate).toISOString() : null,
+              eventType: maintenanceEventType,
+              notes: maintenanceNotes || null,
+              vendorDetails: maintenanceVendor || null,
+              costAmount: maintenanceCost.trim() ? Number(maintenanceCost) : null
+            })
+          }
+        );
+        setMaintenanceNotes('');
+        setMaintenanceVendor('');
+        setMaintenanceCost('');
+        await refreshLifecycleAsset(lifecycleAsset.id);
+        loadLifecycleData(lifecycleAsset.id);
+        loadAssets();
+        loadSummary();
+        setStatusMessage('Maintenance event added.');
+      } catch (maintenanceError) {
+        setError(
+          maintenanceError instanceof Error ? maintenanceError.message : 'Unable to add maintenance event'
+        );
+      }
+    });
+  };
+
+  const addDisposalEvent = () => {
+    if (!lifecycleAsset) {
+      return;
+    }
+    setStatusMessage(null);
+    setError(null);
+    startTransition(async () => {
+      try {
+        const response = await requestJson<{ disposal: AssetDisposalEvent; asset: Asset }>(
+          `/api/tenant/assets/${lifecycleAsset.id}/disposal`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              disposalDate: disposalDate ? new Date(disposalDate).toISOString() : null,
+              disposalMethod,
+              disposalReason,
+              remarks: disposalRemarks || null
+            })
+          }
+        );
+        setLifecycleAsset(response.asset);
+        setLifecycleStatus(response.asset.status);
+        setDisposalMethod('');
+        setDisposalReason('');
+        setDisposalRemarks('');
+        loadLifecycleData(lifecycleAsset.id);
+        loadAssets();
+        loadSummary();
+        setStatusMessage('Asset disposal recorded.');
+      } catch (disposalError) {
+        setError(disposalError instanceof Error ? disposalError.message : 'Unable to dispose asset');
       }
     });
   };
@@ -526,9 +889,29 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             <button type="button" onClick={downloadCsv} className="btn-secondary">
               Export
             </button>
+            <button
+              type="button"
+              onClick={() => importInputRef.current?.click()}
+              className="btn-secondary"
+            >
+              Import CSV
+            </button>
             <button type="button" onClick={openCreateDrawer} className="btn-primary">
               Add asset
             </button>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) {
+                  handleImportFile(file);
+                }
+                event.currentTarget.value = '';
+              }}
+            />
             <button
               type="button"
               onClick={() => setShowHelp((current) => !current)}
@@ -560,22 +943,23 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             <select
               value={draftFilters.status}
               onChange={(event) => {
-                const nextFilter = event.target.value as
-                  | 'all'
-                  | 'available'
-                  | 'allocated'
-                  | 'under_maintenance'
-                  | 'retired'
-                  | 'archived';
+                const nextFilter = event.target.value as 'all' | AssetStatus;
                 setDraftFilters((current) => ({ ...current, status: nextFilter }));
               }}
               className="control-input"
             >
               <option value="all">All statuses</option>
+              <option value="inventory">Inventory</option>
+              <option value="in_use">In use</option>
+              <option value="in_storage">In storage</option>
+              <option value="not_in_use">Not in use</option>
+              <option value="returned">Returned</option>
+              <option value="faulty">Faulty</option>
               <option value="available">Available</option>
               <option value="allocated">Allocated</option>
               <option value="under_maintenance">Under maintenance</option>
               <option value="retired">Retired</option>
+              <option value="disposed">Disposed</option>
               <option value="archived">Archived</option>
             </select>
             <select
@@ -657,14 +1041,14 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                           className={
                             asset.status === 'available'
                               ? 'status-pill-success'
-                              : asset.status === 'allocated'
+                              : asset.status === 'allocated' || asset.status === 'in_use'
                                 ? 'status-pill-brand'
-                                : asset.status === 'under_maintenance'
+                                : asset.status === 'under_maintenance' || asset.status === 'faulty'
                                   ? 'status-pill-warning'
                                   : 'status-pill-neutral'
                           }
                         >
-                          {asset.status}
+                          {asset.status.replaceAll('_', ' ')}
                         </span>
                       </td>
                       <td className="px-4 py-4">
@@ -698,6 +1082,14 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                             className="btn-secondary !rounded-full !px-4 !py-2"
                           >
                             History
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openLifecycleSection(asset)}
+                            className="btn-secondary !rounded-full !px-4 !py-2"
+                            disabled={asset.status === 'archived'}
+                          >
+                            Lifecycle
                           </button>
                           {asset.status === 'archived' ? (
                             <button
@@ -756,86 +1148,383 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       </SectionCard>
 
       {historyForAsset ? (
-        <SectionCard
-          title={`Allocation history - ${historyForAsset.assetName}`}
-          description="Track who held this asset, when it was assigned, and when it was returned."
-          actions={
-            <button
-              type="button"
-              onClick={() => {
-                setHistoryForAsset(null);
-                setHistoryItems([]);
-                setHistoryLoading(false);
-              }}
-              className="btn-secondary"
-            >
-              Close history
-            </button>
-          }
-        >
-          <div className="relative">
-            {historyLoading ? (
-              <div className="absolute inset-0 z-10 flex items-center justify-center rounded-[1.25rem] bg-white/60 backdrop-blur-[1px]">
-                <div className="flex items-center gap-2 rounded-full border border-[color:var(--border)] bg-white px-4 py-2 text-sm font-medium text-[color:var(--text-muted)] shadow-sm">
-                  <span
-                    className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[color:var(--brand)] border-r-transparent"
-                    aria-hidden="true"
-                  />
-                  Loading history...
+        <>
+          <button
+            type="button"
+            aria-label="Close history drawer"
+            className="app-drawer-backdrop"
+            onClick={closeHistoryDrawer}
+          />
+          <aside className="app-drawer-panel">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Asset history</p>
+                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                  {historyForAsset.assetName}
+                </h2>
+                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                  Track who held this asset, when it was assigned, and when it was returned.
+                </p>
+              </div>
+              <button type="button" onClick={closeHistoryDrawer} className="btn-secondary !px-4 !py-2">
+                Close
+              </button>
+            </div>
+            <div className="relative mt-8">
+              {historyLoading ? (
+                <div className="absolute inset-0 z-10 flex items-center justify-center rounded-[1.25rem] bg-white/60 backdrop-blur-[1px]">
+                  <div className="flex items-center gap-2 rounded-full border border-[color:var(--border)] bg-white px-4 py-2 text-sm font-medium text-[color:var(--text-muted)] shadow-sm">
+                    <span
+                      className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[color:var(--brand)] border-r-transparent"
+                      aria-hidden="true"
+                    />
+                    Loading history...
+                  </div>
+                </div>
+              ) : null}
+              <div
+                className={
+                  historyLoading
+                    ? 'table-shell overflow-x-auto pointer-events-none opacity-45 transition-opacity duration-150'
+                    : 'table-shell overflow-x-auto transition-opacity duration-150'
+                }
+              >
+                <table className="min-w-full text-sm">
+                  <thead className="bg-slate-50 text-left text-slate-600">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold">Employee</th>
+                      <th className="px-4 py-3 font-semibold">Allocated</th>
+                      <th className="px-4 py-3 font-semibold">Returned</th>
+                      <th className="px-4 py-3 font-semibold">Status</th>
+                      <th className="px-4 py-3 font-semibold">Notes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {historyItems.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="px-4 py-6 text-[color:var(--text-muted)]">
+                          No allocation history for this asset.
+                        </td>
+                      </tr>
+                    ) : (
+                      historyItems.map((item) => (
+                        <tr key={item.id} className="border-t border-[color:var(--border)]">
+                          <td className="px-4 py-4">
+                            <p className="font-medium text-slate-900">
+                              {item.employee?.displayName ?? '-'}
+                            </p>
+                            <p className="text-xs text-[color:var(--text-muted)]">
+                              {item.employee?.employeeCode ?? item.employee?.email ?? '-'}
+                            </p>
+                          </td>
+                          <td className="px-4 py-4">{item.allocationDate.slice(0, 10)}</td>
+                          <td className="px-4 py-4">
+                            {item.actualReturnDate ? item.actualReturnDate.slice(0, 10) : '-'}
+                          </td>
+                          <td className="px-4 py-4">
+                            <span className="status-pill-neutral">{item.status}</span>
+                          </td>
+                          <td className="px-4 py-4">{item.notes ?? '-'}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </aside>
+        </>
+      ) : null}
+
+      {lifecycleAsset ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close lifecycle drawer"
+            className="app-drawer-backdrop"
+            onClick={closeLifecycleDrawer}
+          />
+          <aside className="app-drawer-panel">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Asset lifecycle</p>
+                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                  {lifecycleAsset.assetName}
+                </h2>
+                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                  Change status, record maintenance, and capture disposal records for this asset.
+                </p>
+              </div>
+              <button type="button" onClick={closeLifecycleDrawer} className="btn-secondary !px-4 !py-2">
+                Close
+              </button>
+            </div>
+            <div className="mt-8 space-y-6">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
+                  <p className="text-sm font-semibold text-slate-900">Status update</p>
+                  <div className="mt-3 grid gap-3">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Next status
+                      <select
+                        value={lifecycleStatus}
+                        onChange={(event) => setLifecycleStatus(event.target.value as AssetStatus)}
+                        className="control-input"
+                      >
+                        {STATUS_CHANGE_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Notes
+                      <textarea
+                        value={lifecycleStatusNotes}
+                        onChange={(event) => setLifecycleStatusNotes(event.target.value)}
+                        className="control-input min-h-20"
+                        placeholder="Optional status update notes"
+                      />
+                    </label>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={changeLifecycleStatus}
+                        disabled={pending}
+                        className="btn-primary"
+                      >
+                        {pending ? 'Saving...' : 'Update status'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
+                  <p className="text-sm font-semibold text-slate-900">Current lifecycle snapshot</p>
+                  <div className="mt-3 grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <p>
+                      <span className="font-medium text-slate-900">Status:</span>{' '}
+                      {lifecycleAsset.status.replaceAll('_', ' ')}
+                    </p>
+                    <p>
+                      <span className="font-medium text-slate-900">Disposed at:</span>{' '}
+                      {lifecycleAsset.disposedAt ? lifecycleAsset.disposedAt.slice(0, 10) : '-'}
+                    </p>
+                    <p>
+                      <span className="font-medium text-slate-900">Disposal reason:</span>{' '}
+                      {lifecycleAsset.disposalReason ?? '-'}
+                    </p>
+                    <div className="pt-2">
+                      <button
+                        type="button"
+                        onClick={() => loadLifecycleData(lifecycleAsset.id)}
+                        disabled={pending}
+                        className="btn-secondary"
+                      >
+                        Refresh lifecycle logs
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
-            ) : null}
-            <div
-              className={
-                historyLoading
-                  ? 'table-shell overflow-x-auto pointer-events-none opacity-45 transition-opacity duration-150'
-                  : 'table-shell overflow-x-auto transition-opacity duration-150'
-              }
-            >
-              <table className="min-w-full text-sm">
-              <thead className="bg-slate-50 text-left text-slate-600">
-                <tr>
-                  <th className="px-4 py-3 font-semibold">Employee</th>
-                  <th className="px-4 py-3 font-semibold">Allocated</th>
-                  <th className="px-4 py-3 font-semibold">Returned</th>
-                  <th className="px-4 py-3 font-semibold">Status</th>
-                  <th className="px-4 py-3 font-semibold">Notes</th>
-                </tr>
-              </thead>
-              <tbody>
-                {historyItems.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="px-4 py-6 text-[color:var(--text-muted)]">
-                      No allocation history for this asset.
-                    </td>
-                  </tr>
-                ) : (
-                  historyItems.map((item) => (
-                    <tr key={item.id} className="border-t border-[color:var(--border)]">
-                      <td className="px-4 py-4">
-                        <p className="font-medium text-slate-900">
-                          {item.employee?.displayName ?? '-'}
-                        </p>
-                        <p className="text-xs text-[color:var(--text-muted)]">
-                          {item.employee?.employeeCode ?? item.employee?.email ?? '-'}
-                        </p>
-                      </td>
-                      <td className="px-4 py-4">{item.allocationDate.slice(0, 10)}</td>
-                      <td className="px-4 py-4">
-                        {item.actualReturnDate ? item.actualReturnDate.slice(0, 10) : '-'}
-                      </td>
-                      <td className="px-4 py-4">
-                        <span className="status-pill-neutral">{item.status}</span>
-                      </td>
-                      <td className="px-4 py-4">{item.notes ?? '-'}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-              </table>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
+                  <p className="text-sm font-semibold text-slate-900">Add maintenance entry</p>
+                  <div className="mt-3 grid gap-3">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Event date
+                      <input
+                        type="date"
+                        value={maintenanceDate}
+                        onChange={(event) => setMaintenanceDate(event.target.value)}
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Event type
+                      <select
+                        value={maintenanceEventType}
+                        onChange={(event) =>
+                          setMaintenanceEventType(
+                            event.target.value as
+                              | 'repair'
+                              | 'inspection'
+                              | 'issue_logged'
+                              | 'issue_resolved'
+                          )
+                        }
+                        className="control-input"
+                      >
+                        <option value="inspection">Inspection</option>
+                        <option value="issue_logged">Issue logged</option>
+                        <option value="repair">Repair</option>
+                        <option value="issue_resolved">Issue resolved</option>
+                      </select>
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Vendor details
+                      <input
+                        value={maintenanceVendor}
+                        onChange={(event) => setMaintenanceVendor(event.target.value)}
+                        className="control-input"
+                        placeholder="Optional vendor details"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Cost amount
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={maintenanceCost}
+                        onChange={(event) => setMaintenanceCost(event.target.value)}
+                        className="control-input"
+                        placeholder="Optional maintenance cost"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Notes
+                      <textarea
+                        value={maintenanceNotes}
+                        onChange={(event) => setMaintenanceNotes(event.target.value)}
+                        className="control-input min-h-20"
+                        placeholder="Maintenance remarks"
+                      />
+                    </label>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={addMaintenanceEvent}
+                        disabled={pending}
+                        className="btn-primary"
+                      >
+                        {pending ? 'Saving...' : 'Add maintenance entry'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
+                  <p className="text-sm font-semibold text-slate-900">Record disposal</p>
+                  <div className="mt-3 grid gap-3">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Disposal date
+                      <input
+                        type="date"
+                        value={disposalDate}
+                        onChange={(event) => setDisposalDate(event.target.value)}
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Disposal method
+                      <input
+                        value={disposalMethod}
+                        onChange={(event) => setDisposalMethod(event.target.value)}
+                        className="control-input"
+                        placeholder="Sale, scrap, recycling, etc."
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Disposal reason
+                      <input
+                        value={disposalReason}
+                        onChange={(event) => setDisposalReason(event.target.value)}
+                        className="control-input"
+                        placeholder="Reason for disposal"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Remarks
+                      <textarea
+                        value={disposalRemarks}
+                        onChange={(event) => setDisposalRemarks(event.target.value)}
+                        className="control-input min-h-20"
+                        placeholder="Optional disposal remarks"
+                      />
+                    </label>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={addDisposalEvent}
+                        disabled={pending || !disposalMethod.trim() || !disposalReason.trim()}
+                        className="btn-accent"
+                      >
+                        {pending ? 'Saving...' : 'Record disposal'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="table-shell overflow-x-auto">
+                  <table className="min-w-full text-sm">
+                    <thead className="bg-slate-50 text-left text-slate-600">
+                      <tr>
+                        <th className="px-4 py-3 font-semibold">Maintenance date</th>
+                        <th className="px-4 py-3 font-semibold">Type</th>
+                        <th className="px-4 py-3 font-semibold">Cost</th>
+                        <th className="px-4 py-3 font-semibold">Notes</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {maintenanceEvents.length === 0 ? (
+                        <tr>
+                          <td colSpan={4} className="px-4 py-6 text-[color:var(--text-muted)]">
+                            {lifecycleLoading ? 'Loading maintenance entries...' : 'No maintenance entries yet.'}
+                          </td>
+                        </tr>
+                      ) : (
+                        maintenanceEvents.map((event) => (
+                          <tr key={event.id} className="border-t border-[color:var(--border)]">
+                            <td className="px-4 py-4">{event.eventDate.slice(0, 10)}</td>
+                            <td className="px-4 py-4">{event.eventType.replaceAll('_', ' ')}</td>
+                            <td className="px-4 py-4">{event.costAmount ?? '-'}</td>
+                            <td className="px-4 py-4">{event.notes ?? '-'}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="table-shell overflow-x-auto">
+                  <table className="min-w-full text-sm">
+                    <thead className="bg-slate-50 text-left text-slate-600">
+                      <tr>
+                        <th className="px-4 py-3 font-semibold">Disposal date</th>
+                        <th className="px-4 py-3 font-semibold">Method</th>
+                        <th className="px-4 py-3 font-semibold">Reason</th>
+                        <th className="px-4 py-3 font-semibold">Remarks</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {disposalEvents.length === 0 ? (
+                        <tr>
+                          <td colSpan={4} className="px-4 py-6 text-[color:var(--text-muted)]">
+                            {lifecycleLoading ? 'Loading disposal entries...' : 'No disposal records yet.'}
+                          </td>
+                        </tr>
+                      ) : (
+                        disposalEvents.map((event) => (
+                          <tr key={event.id} className="border-t border-[color:var(--border)]">
+                            <td className="px-4 py-4">{event.disposalDate.slice(0, 10)}</td>
+                            <td className="px-4 py-4">{event.disposalMethod}</td>
+                            <td className="px-4 py-4">{event.disposalReason}</td>
+                            <td className="px-4 py-4">{event.remarks ?? '-'}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
-          </div>
-        </SectionCard>
+          </aside>
+        </>
       ) : null}
 
       {drawerOpen ? (
@@ -886,6 +1575,27 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Asset tag
+                  <input
+                    value={assetTag}
+                    onChange={(event) => setAssetTag(event.target.value)}
+                    className="control-input"
+                    placeholder="UJB/LAP/001"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Item type
+                  <input
+                    value={itemType}
+                    onChange={(event) => setItemType(event.target.value)}
+                    className="control-input"
+                    placeholder="Electronic Item"
+                  />
+                </label>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   <FormLabel required>Asset code</FormLabel>
                   <input
                     value={assetCode}
@@ -907,20 +1617,71 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Status
+                  Owner
+                  <input
+                    value={ownerName}
+                    onChange={(event) => setOwnerName(event.target.value)}
+                    className="control-input"
+                    placeholder="UJustBe"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Condition
                   <select
-                    value={status}
+                    value={conditionStatus}
                     onChange={(event) =>
-                      setStatus(
-                        event.target.value as 'available' | 'allocated' | 'under_maintenance' | 'retired'
-                      )
+                      setConditionStatus(event.target.value as AssetConditionStatus)
                     }
                     className="control-input"
                   >
+                    <option value="unknown">Unknown</option>
+                    <option value="working">Working</option>
+                    <option value="repaired">Repaired</option>
+                    <option value="not_working">Not working</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Manufacturer
+                  <input
+                    value={manufacturer}
+                    onChange={(event) => setManufacturer(event.target.value)}
+                    className="control-input"
+                    placeholder="Dell"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Model
+                  <input
+                    value={model}
+                    onChange={(event) => setModel(event.target.value)}
+                    className="control-input"
+                    placeholder="Latitude"
+                  />
+                </label>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Status
+                  <select
+                    value={status}
+                    onChange={(event) => setStatus(event.target.value as AssetStatus)}
+                    className="control-input"
+                  >
+                    <option value="inventory">Inventory</option>
+                    <option value="in_use">In use</option>
+                    <option value="in_storage">In storage</option>
+                    <option value="not_in_use">Not in use</option>
+                    <option value="returned">Returned</option>
+                    <option value="faulty">Faulty</option>
                     <option value="available">Available</option>
                     <option value="allocated">Allocated</option>
                     <option value="under_maintenance">Under maintenance</option>
                     <option value="retired">Retired</option>
+                    <option value="disposed">Disposed</option>
                   </select>
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
