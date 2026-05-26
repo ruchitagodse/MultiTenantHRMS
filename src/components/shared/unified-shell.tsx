@@ -377,6 +377,7 @@ export function UnifiedShell({
   const [logoutPending, startLogoutTransition] = useTransition();
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const navigationTimeoutRef = useRef<number | null>(null);
+  const hasAutoSelectedGroupRef = useRef(false);
 
   const initialGroups = useMemo(() => {
     const nextState: Record<string, boolean> = {};
@@ -474,10 +475,13 @@ export function UnifiedShell({
 
   useEffect(() => {
     if (!mobileOpen) {
+      hasAutoSelectedGroupRef.current = false;
       return;
     }
 
-    if (!selectedRailLabel && activeGroupLabel) {
+    // Auto-select only once per drawer open. This preserves manual "close menu" intent.
+    if (!hasAutoSelectedGroupRef.current && !selectedRailLabel && activeGroupLabel) {
+      hasAutoSelectedGroupRef.current = true;
       setSelectedRailLabel(activeGroupLabel);
     }
   }, [activeGroupLabel, mobileOpen, selectedRailLabel]);
@@ -738,7 +742,13 @@ export function UnifiedShell({
                     </div>
                     <button
                       type="button"
-                      onClick={() => setSelectedRailLabel(null)}
+                      onClick={() => {
+                        if (mobileOpen) {
+                          setMobileOpen(false);
+                          return;
+                        }
+                        setSelectedRailLabel(null);
+                      }}
                       className="flex h-10 w-10 items-center justify-center rounded-2xl border border-[color:var(--border)] bg-white text-[color:var(--sidebar-muted)] transition hover:bg-slate-50"
                       aria-label="Close menu"
                     >
