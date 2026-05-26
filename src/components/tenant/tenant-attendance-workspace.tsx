@@ -1079,61 +1079,63 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
           </div>
 
           <div className="table-shell mt-6">
-            <div className="table-grid-header lg:grid-cols-[1.4fr_0.9fr_0.9fr_0.8fr_0.8fr_0.9fr_0.55fr]">
-              <span>Employee</span>
-              <span>Department</span>
-              <span>Date</span>
-              <span>Login</span>
-              <span>Logout</span>
-              <span>Status</span>
-              <span>View</span>
-            </div>
-
-            {visibleReports.length === 0 ? (
-              <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
-                No attendance records match your current filters.
+            <div className="max-h-[68vh] overflow-y-auto">
+              <div className="table-grid-header sticky top-0 z-10 bg-white lg:grid-cols-[1.4fr_0.9fr_0.9fr_0.8fr_0.8fr_0.9fr_0.55fr]">
+                <span>Employee</span>
+                <span>Department</span>
+                <span>Date</span>
+                <span>Login</span>
+                <span>Logout</span>
+                <span>Status</span>
+                <span>View</span>
               </div>
-            ) : (
-              visibleReports.map((report) => (
-                <div
-                  key={report.reportId}
-                  className="table-grid-row lg:grid-cols-[1.4fr_0.9fr_0.9fr_0.8fr_0.8fr_0.9fr_0.55fr]"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-slate-900">{report.displayName}</p>
-                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                      {report.employeeCode ?? 'Code not set'}
-                    </p>
-                  </div>
-                  <p className="text-sm text-slate-700">
-                    {report.departmentName ?? 'Not linked'}
-                  </p>
-                  <p className="text-sm text-slate-700">{report.businessDateKey}</p>
-                  <div className="min-w-0">
-                    <p className="text-sm text-slate-700">{report.loginTimeLabel}</p>
-                  </div>
-                  <p className="text-sm text-slate-700">{report.logoutTimeLabel}</p>
-                  <div>
-                    <span className={getStatusPillClass(report)}>{report.attendanceLabel}</span>
-                  </div>
-                  <div>
-                    {canOpenDetail(report) ? (
-                      <button
-                        type="button"
-                        onClick={() => openDetail(report)}
-                        disabled={viewPendingReportId === report.reportId}
-                        className="btn-secondary !rounded-full !px-3 !py-2"
-                        aria-label={`Open attendance detail for ${report.displayName}`}
-                      >
-                        {viewPendingReportId === report.reportId ? spinnerIcon : eyeIcon}
-                      </button>
-                    ) : (
-                      <span className="text-sm text-[color:var(--text-muted)]">--</span>
-                    )}
-                  </div>
+
+              {visibleReports.length === 0 ? (
+                <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
+                  No attendance records match your current filters.
                 </div>
-              ))
-            )}
+              ) : (
+                visibleReports.map((report) => (
+                  <div
+                    key={report.reportId}
+                    className="table-grid-row lg:grid-cols-[1.4fr_0.9fr_0.9fr_0.8fr_0.8fr_0.9fr_0.55fr]"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-900">{report.displayName}</p>
+                      <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                        {report.employeeCode ?? 'Code not set'}
+                      </p>
+                    </div>
+                    <p className="text-sm text-slate-700">
+                      {report.departmentName ?? 'Not linked'}
+                    </p>
+                    <p className="text-sm text-slate-700">{report.businessDateKey}</p>
+                    <div className="min-w-0">
+                      <p className="text-sm text-slate-700">{report.loginTimeLabel}</p>
+                    </div>
+                    <p className="text-sm text-slate-700">{report.logoutTimeLabel}</p>
+                    <div>
+                      <span className={getStatusPillClass(report)}>{report.attendanceLabel}</span>
+                    </div>
+                    <div>
+                      {canOpenDetail(report) ? (
+                        <button
+                          type="button"
+                          onClick={() => openDetail(report)}
+                          disabled={viewPendingReportId === report.reportId}
+                          className="btn-secondary !rounded-full !px-3 !py-2"
+                          aria-label={`Open attendance detail for ${report.displayName}`}
+                        >
+                          {viewPendingReportId === report.reportId ? spinnerIcon : eyeIcon}
+                        </button>
+                      ) : (
+                        <span className="text-sm text-[color:var(--text-muted)]">--</span>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </SectionCard>
       </div>

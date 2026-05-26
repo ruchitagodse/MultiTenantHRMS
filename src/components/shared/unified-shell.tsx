@@ -574,11 +574,20 @@ export function UnifiedShell({
 
     try {
       const url = new URL(anchor.href, window.location.origin);
-      if (url.origin !== window.location.origin || !url.pathname.startsWith('/app')) {
+      const targetPath = `${url.pathname}${url.search}`;
+      const inManagedWorkspace =
+        url.pathname.startsWith('/app') || url.pathname.startsWith('/ess');
+
+      if (url.origin !== window.location.origin || !inManagedWorkspace) {
         return;
       }
 
-      startNavigationFeedback(`${url.pathname}${url.search}`);
+      if (targetPath !== pathname) {
+        setRoutePending(true);
+        setPendingHref(targetPath);
+      }
+
+      startNavigationFeedback(targetPath);
     } catch {
       // Ignore invalid URLs and let navigation continue.
     }
