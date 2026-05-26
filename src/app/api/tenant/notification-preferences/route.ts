@@ -14,7 +14,8 @@ import { toErrorResponse } from '@/shared/http/error-response';
 type UpdateNotificationPreferencesBody = {
   preferences?: Array<{
     category?: string;
-    enabled?: boolean;
+    inAppEnabled?: boolean;
+    emailEnabled?: boolean;
   }>;
 };
 
@@ -54,7 +55,8 @@ export async function PATCH(request: NextRequest) {
         tenantId: tenant.tenantId,
         preferences: (body.preferences ?? []).map((preference) => ({
           category: preference.category ?? '',
-          enabled: preference.enabled ?? true
+          inAppEnabled: preference.inAppEnabled ?? true,
+          emailEnabled: preference.emailEnabled ?? true
         }))
       },
       session

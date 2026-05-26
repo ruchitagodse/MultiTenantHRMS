@@ -8,7 +8,7 @@ import {
 import { z } from 'zod';
 import type { TenantScopedSession } from '@/modules/auth-session/types';
 import { sendConfiguredEmail } from '@/modules/email/emailjs-runtime';
-import { isTenantEmailDeliveryEnabled } from '@/modules/notification-preferences';
+import { isNotificationChannelEnabled } from '@/modules/notification-preferences';
 import {
   notifyHelpdeskTicketClosed,
   notifyHelpdeskTicketCreated,
@@ -602,7 +602,7 @@ const sendHelpdeskWorkflowEmail = async (input: {
   bodyFallback: string;
   templateData: Record<string, string | number | null | undefined>;
 }) => {
-  if (!(await isTenantEmailDeliveryEnabled(input.tenantId))) {
+  if (!(await isNotificationChannelEnabled(input.tenantId, 'helpdesk', 'email'))) {
     return;
   }
 

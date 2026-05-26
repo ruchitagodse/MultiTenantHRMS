@@ -1037,7 +1037,7 @@ export function UnifiedShell({
 
           <div className="relative bg-[#f4f7fb] p-4 md:p-5">
             {routePending ? (
-              <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#f4f7fb]/55 backdrop-blur-[1px]">
+              <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#f4f7fb]/55 backdrop-blur-[1px]">
                 <div className="flex items-center gap-3 rounded-full border border-[color:var(--border)] bg-white px-4 py-2 text-sm font-medium text-[color:var(--text-muted)] shadow-sm">
                   <span
                     className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[color:var(--brand)] border-r-transparent"

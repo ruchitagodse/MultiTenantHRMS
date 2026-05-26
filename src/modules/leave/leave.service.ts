@@ -19,7 +19,7 @@ import {
   notifyLeaveSubmitted
 } from '@/modules/notifications';
 import { sendConfiguredEmail } from '@/modules/email/emailjs-runtime';
-import { isTenantEmailDeliveryEnabled } from '@/modules/notification-preferences';
+import { isNotificationChannelEnabled } from '@/modules/notification-preferences';
 import { prisma } from '@/shared/db/prisma';
 import {
   ConflictError,
@@ -1069,7 +1069,7 @@ const sendLeaveWorkflowEmail = async (input: {
   body: string;
   templateData?: Record<string, string | number | null | undefined>;
 }) =>
-  (await isTenantEmailDeliveryEnabled(input.tenantId))
+  (await isNotificationChannelEnabled(input.tenantId, 'leave_management', 'email'))
     ? sendConfiguredEmail({
         tenantId: input.tenantId,
         category: EmailTemplateCategory.leave_management,

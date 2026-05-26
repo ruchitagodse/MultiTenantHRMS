@@ -7,15 +7,12 @@ type Preference = {
   category: string;
   label: string;
   description: string;
-  enabled: boolean;
-  locked: boolean;
+  inAppEnabled: boolean;
+  emailEnabled: boolean;
 };
 
 type NotificationPreferencesResponse = {
-  preferences: {
-    mandatory: Preference[];
-    optional: Preference[];
-  };
+  preferences: Preference[];
 };
 
 type NotificationPreferencesManagerProps = {
@@ -43,12 +40,7 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 export function NotificationPreferencesManager({
   initialPreferences
 }: NotificationPreferencesManagerProps) {
-  const [mandatoryPreferences, setMandatoryPreferences] = useState<Preference[]>(
-    initialPreferences?.mandatory ?? []
-  );
-  const [optionalPreferences, setOptionalPreferences] = useState<Preference[]>(
-    initialPreferences?.optional ?? []
-  );
+  const [preferences, setPreferences] = useState<Preference[]>(initialPreferences ?? []);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -60,8 +52,7 @@ export function NotificationPreferencesManager({
         const response = await requestJson<NotificationPreferencesResponse>(
           '/api/tenant/notification-preferences'
         );
-        setMandatoryPreferences(response.preferences.mandatory);
-        setOptionalPreferences(response.preferences.optional);
+        setPreferences(response.preferences);
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load notification preferences');
       }
@@ -86,15 +77,15 @@ export function NotificationPreferencesManager({
           {
             method: 'PATCH',
             body: JSON.stringify({
-              preferences: optionalPreferences.map((preference) => ({
+              preferences: preferences.map((preference) => ({
                 category: preference.category,
-                enabled: preference.enabled
+                inAppEnabled: preference.inAppEnabled,
+                emailEnabled: preference.emailEnabled
               }))
             })
           }
         );
-        setMandatoryPreferences(response.preferences.mandatory);
-        setOptionalPreferences(response.preferences.optional);
+        setPreferences(response.preferences);
         setStatusMessage('Notification preferences saved.');
       } catch (saveError) {
         setError(saveError instanceof Error ? saveError.message : 'Unable to save notification preferences');
@@ -107,30 +98,8 @@ export function NotificationPreferencesManager({
       main={
         <div className="space-y-6">
           <SectionCard
-            title="Mandatory workflow notifications"
-            description="These stay active so employees, managers, and admins do not miss operational decisions."
-          >
-            <div className="space-y-3">
-              {mandatoryPreferences.map((preference) => (
-                <div
-                  key={preference.category}
-                  className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-[color:var(--border)] bg-white px-4 py-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-slate-900">{preference.label}</p>
-                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                      {preference.description}
-                    </p>
-                  </div>
-                  <span className="status-pill-success">Always on</span>
-                </div>
-              ))}
-            </div>
-          </SectionCard>
-
-          <SectionCard
-            title="Optional notifications"
-            description="These preferences are tenant-level switches for non-critical notification categories."
+            title="Notification channels"
+            description="Configure tenant-level delivery channels per notification category."
             actions={
               <button
                 type="button"
@@ -142,38 +111,64 @@ export function NotificationPreferencesManager({
               </button>
             }
           >
-            <div className="space-y-3">
-              {optionalPreferences.map((preference) => (
-                <label
-                  key={preference.category}
-                  className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-[color:var(--border)] bg-white px-4 py-3"
-                >
-                  <span className="min-w-0">
-                    <span className="block text-sm font-semibold text-slate-900">
-                      {preference.label}
-                    </span>
-                    <span className="mt-1 block text-sm text-[color:var(--text-muted)]">
-                      {preference.description}
-                    </span>
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={preference.enabled}
-                    onChange={(event) =>
-                      setOptionalPreferences((current) =>
-                        current.map((item) =>
-                          item.category === preference.category
-                            ? { ...item, enabled: event.target.checked }
-                            : item
-                        )
-                      )
-                    }
-                    className="h-5 w-5 rounded border-[color:var(--border-strong)]"
-                  />
-                </label>
-              ))}
+            <div className="overflow-x-auto">
+              <table className="min-w-full border-collapse">
+                <thead>
+                  <tr className="border-b border-[color:var(--border)] text-left text-sm text-[color:var(--text-muted)]">
+                    <th className="px-3 py-3 font-medium">Category</th>
+                    <th className="px-3 py-3 text-center font-medium">In App</th>
+                    <th className="px-3 py-3 text-center font-medium">Email</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {preferences.map((preference) => (
+                    <tr
+                      key={preference.category}
+                      className="border-b border-[color:var(--border)] last:border-b-0"
+                    >
+                      <td className="px-3 py-4">
+                        <p className="text-sm font-semibold text-slate-900">{preference.label}</p>
+                        <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                          {preference.description}
+                        </p>
+                      </td>
+                      <td className="px-3 py-4 text-center">
+                        <input
+                          type="checkbox"
+                          checked={preference.inAppEnabled}
+                          onChange={(event) =>
+                            setPreferences((current) =>
+                              current.map((item) =>
+                                item.category === preference.category
+                                  ? { ...item, inAppEnabled: event.target.checked }
+                                  : item
+                              )
+                            )
+                          }
+                          className="h-5 w-5 rounded border-[color:var(--border-strong)]"
+                        />
+                      </td>
+                      <td className="px-3 py-4 text-center">
+                        <input
+                          type="checkbox"
+                          checked={preference.emailEnabled}
+                          onChange={(event) =>
+                            setPreferences((current) =>
+                              current.map((item) =>
+                                item.category === preference.category
+                                  ? { ...item, emailEnabled: event.target.checked }
+                                  : item
+                              )
+                            )
+                          }
+                          className="h-5 w-5 rounded border-[color:var(--border-strong)]"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-
             {statusMessage ? <p className="feedback-success mt-4">{statusMessage}</p> : null}
             {error ? <p className="feedback-error mt-4">{error}</p> : null}
           </SectionCard>
@@ -182,7 +177,8 @@ export function NotificationPreferencesManager({
       aside={
         <InfoCard label="Preference rules">
           <ul className="space-y-3 pl-4">
-            <li>Leave workflow notifications remain in-app and cannot be disabled.</li>
+            <li>In App controls bell, dropdown, and notifications page delivery.</li>
+            <li>Email controls email-capable delivery for supported events.</li>
             <li>These settings do not alter historical notification records.</li>
             <li>The bell inbox and delivery records remain owned by the notifications module.</li>
           </ul>

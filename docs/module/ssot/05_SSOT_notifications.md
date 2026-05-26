@@ -22,9 +22,9 @@ It does not own:
 
 ## 2. Locked v1 Rules
 - v1 supports hybrid notification capability
-- supported outcomes per event type are:
+- supported outcomes per category are:
   - in-app only
-  - email only if later required
+  - email only where business-safe and explicitly allowed
   - in-app plus email
 - each notification must be visible only to the intended recipient(s)
 - each recipient must have independent read/unread state
@@ -36,6 +36,11 @@ It does not own:
 - users must be able to mark all visible or all current-recipient notifications as read
 - notification history retention is 60 days for v1; records older than 60 days may be deleted by a scheduled cleanup
 - exact event-to-channel routing is defined by explicit event contracts and may be refined later
+- channel resolution must use tenant notification preferences matrix for:
+  - `announcements`
+  - `onboarding`
+  - `leave_management`
+  - `helpdesk`
 
 ## 3. Data Ownership
 
@@ -86,6 +91,11 @@ Required behaviors:
 - `resolveChannelsForEvent(eventType)`
 - `resolveRecipientsForEvent(eventType, payload, ctx)`
 
+Minimum `resolveChannelsForEvent` behavior:
+- map event type to preference category
+- resolve channel flags from `notification-preferences` module
+- enforce mandatory in-app workflow rules where required by SSOT contracts
+
 Minimum `listNotificationsForRecipient` input:
 - `status`: `all`, `read`, or `unread`
 - `page`
@@ -127,13 +137,14 @@ Realtime delivery:
 - HR maps to `tenant_admin` for v1, but recipient resolution must leave room for a future HR-specific role
 - tenant admin can publish announcements within their tenant
 - channel resolution logic must remain explicit and configurable in code/SSOT, not hidden in ad hoc conditionals
+- category-to-event mapping must remain explicit and versioned in code/SSOT
 - notification delivery failure should not corrupt primary business records
 - when email delivery is enabled for an event, failure handling must be observable without leaking secrets
 - notification read/unread changes affect only the current recipient's notification state
 - notification list and bell dropdown must be ordered by newest first
 - clicking a notification with `action_url` must navigate to the related business page where the user is authorized
 - required workflow notifications must remain visible in-app even if future notification preferences disable optional channels
-- optional preferences may later affect non-critical announcements or email-capable delivery, but not required in-app workflow notifications
+- category channel preferences may control optional notification delivery, but not required in-app workflow notifications
 - records older than 60 days are outside v1 notification history and should be eligible for deletion
 
 Leave notification recipient examples:
@@ -177,6 +188,7 @@ Audit events required for:
 - leave apply event notifies tenant admins and the reporting manager
 - leave review event notifies the employee
 - hybrid channel configuration can invoke both in-app and email-capable flows
+- channel matrix preference updates affect subsequent notification delivery decisions without mutating historical notification records
 - delivery failure handling does not destroy core business operation contract where notifications are side effects
 
 ## 9. SSOT Rule

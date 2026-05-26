@@ -9,7 +9,7 @@
 This module manages settings-facing notification preference controls for tenant and user-facing operational communication.
 
 It owns:
-- preference toggles exposed from the settings workspace
+- category-by-channel preference controls exposed from the settings workspace
 - persistence of preference state for supported categories
 
 It does not own:
@@ -19,11 +19,15 @@ It does not own:
 
 ## 2. Planned Scope
 Notification preferences in the first pass will support:
-- category-level on/off controls
+- category-level channel controls with `in_app` and `email` flags
 - tenant-admin-facing settings UI
 - future-safe separation from notification inbox routes
 
-Preference granularity will remain minimal until more notification categories are implemented.
+Initial categories:
+- `announcements`
+- `onboarding`
+- `leave_management`
+- `helpdesk`
 
 ## 3. Data Ownership
 
@@ -33,9 +37,9 @@ Primary tables:
 Minimum fields:
 - `id`
 - `tenant_id`
-- `user_id` or tenant-scoped preference owner reference
 - `category`
-- `enabled`
+- `in_app_enabled`
+- `email_enabled`
 - `created_at`
 - `updated_at`
 
@@ -45,6 +49,11 @@ Required behaviors:
 - `listNotificationPreferences(scope, ctx)`
 - `upsertNotificationPreferences(input, ctx)`
 
+Minimum preference payload contract:
+- `category`
+- `inAppEnabled`
+- `emailEnabled`
+
 Planned tenant admin UI surfaces:
 - `/app/settings/notifications`
 
@@ -53,7 +62,10 @@ Planned tenant admin UI surfaces:
 - notification inbox and delivery remain owned by the notifications module
 - unsupported categories should not be exposed in UI until delivery logic exists
 - required workflow notifications, such as leave submission and approval updates, must remain visible in-app even if optional preferences are later disabled
-- preferences may later control non-critical announcements or email-capable delivery channels, but they must not suppress mandatory in-app workflow notifications
+- channel preferences are tenant-scoped and apply across all relevant module workflows for that tenant
+- `in_app` controls in-product notifications (bell, dropdown, notification list surfaces)
+- `email` controls email-capable delivery for supported notification events
+- preferences may later control additional channels, but they must not suppress mandatory in-app workflow notifications
 
 ## 6. Failure Cases
 - cross-tenant preference lookup -> not found

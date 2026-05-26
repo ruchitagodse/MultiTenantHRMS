@@ -170,6 +170,12 @@ In-app and email-capable events:
 - ticket priority changed
 - ticket closed
 
+Channel policy:
+- helpdesk delivery channels are resolved via `notification-preferences` category `helpdesk`
+- `in_app` controls bell/inbox notification creation for helpdesk events
+- `email` controls email-capable helpdesk template delivery
+- mandatory in-app rules from notifications and notification-preferences SSOTs take precedence where declared
+
 Recipient rules:
 - tenant admins
 - ticket creator employee

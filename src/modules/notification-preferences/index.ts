@@ -1,5 +1,6 @@
 export {
-  isTenantEmailDeliveryEnabled,
+  isNotificationChannelEnabled,
   listNotificationPreferences,
+  resolveNotificationChannels,
   upsertNotificationPreferences
 } from './notification-preferences.service';

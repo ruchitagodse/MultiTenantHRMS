@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import { InfoCard, PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
+import { formatDisplayDate } from '@/shared/config/date-display';
 
 export type EmployeeDocument = {
   id: string;
@@ -119,7 +120,7 @@ function EmployeeDocumentsSection({ documents }: { documents: EmployeeDocument[]
                 <div>
                   <p className="text-sm font-semibold text-slate-900">{document.title}</p>
                   <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                    {document.fileName ?? 'Document file'} | Added {document.createdAt.slice(0, 10)}
+                    {document.fileName ?? 'Document file'} | Added {formatDisplayDate(document.createdAt)}
                   </p>
                   {document.notes ? (
                     <p className="mt-1 text-sm text-[color:var(--text-muted)]">{document.notes}</p>

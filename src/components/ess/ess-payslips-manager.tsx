@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { InfoCard, PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
+import { formatDisplayDate } from '@/shared/config/date-display';
 
 type EmployeePayslip = {
   id: string;
@@ -61,7 +62,7 @@ export function EssPayslipsManager() {
                   <p className="text-sm font-semibold text-slate-900">{payslip.title}</p>
                   <p className="mt-1 text-sm text-[color:var(--text-muted)]">
                     Period: {String(payslip.payMonth).padStart(2, '0')}/{payslip.payYear} | Added{' '}
-                    {payslip.createdAt.slice(0, 10)}
+                    {formatDisplayDate(payslip.createdAt)}
                   </p>
                   <p className="mt-1 text-sm text-[color:var(--text-muted)]">
                     {payslip.fileName ?? 'Payslip file'}
