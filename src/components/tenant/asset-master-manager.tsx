@@ -1155,9 +1155,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       </tr>
                     ))
                   )}
-                </tbody>
-              </table>
-            </div>
+              </tbody>
+            </table>
           </div>
 
           {pageInfo ? (
