@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition } from 'react';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { formatDisplayDate } from '@/shared/config/date-display';
 import {
   DEFAULT_TIMEZONE,
   getInitialTimezoneOptions,
@@ -578,7 +579,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                         {schedule.scheduleType === 'duration_based'
                           ? 'Duration-based schedule'
                           : 'Clock-based schedule'}{' '}
-                        Effective {new Date(schedule.effectiveFrom).toLocaleDateString()}
+                        Effective {formatDisplayDate(schedule.effectiveFrom)}
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -648,7 +649,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                         Updated
                       </p>
                       <p className="mt-2 text-sm text-slate-900">
-                        {new Date(schedule.updatedAt).toLocaleDateString()}
+                        {formatDisplayDate(schedule.updatedAt)}
                       </p>
                     </div>
                   </div>

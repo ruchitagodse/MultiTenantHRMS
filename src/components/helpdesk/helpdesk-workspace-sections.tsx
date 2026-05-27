@@ -179,6 +179,7 @@ export function HelpdeskCreateTicketSection({
   categories,
   createForm,
   activeAction,
+  isBusy,
   onCreateFormChange,
   onCreateFilesChange,
   onCreateTicket
@@ -192,6 +193,7 @@ export function HelpdeskCreateTicketSection({
     notifyLineManager: boolean;
   };
   activeAction: string | null;
+  isBusy: boolean;
   onCreateFormChange: (updater: (current: {
     categoryId: string;
     priority: HelpdeskTicketSummary['priority'];
@@ -225,6 +227,7 @@ export function HelpdeskCreateTicketSection({
               }))
             }
             className="control-input"
+            disabled={isBusy}
           >
             <option value="">Select category</option>
             {categories
@@ -247,6 +250,7 @@ export function HelpdeskCreateTicketSection({
               }))
             }
             className="control-input"
+            disabled={isBusy}
           >
             <option value="low">Low</option>
             <option value="medium">Medium</option>
@@ -266,6 +270,7 @@ export function HelpdeskCreateTicketSection({
             }
             className="control-input"
             placeholder="Unable to see April payroll entry"
+            disabled={isBusy}
           />
         </label>
         <label className="grid gap-2 text-sm text-[color:var(--text-muted)] lg:col-span-2">
@@ -280,6 +285,7 @@ export function HelpdeskCreateTicketSection({
             }
             className="control-textarea"
             placeholder="Share details about the issue..."
+            disabled={isBusy}
           />
         </label>
         <label className="grid gap-2 text-sm text-[color:var(--text-muted)] lg:col-span-2">
@@ -289,6 +295,7 @@ export function HelpdeskCreateTicketSection({
             multiple
             onChange={(event) => onCreateFilesChange(event.target.files)}
             className="control-input"
+            disabled={isBusy}
           />
         </label>
       </div>
@@ -304,6 +311,7 @@ export function HelpdeskCreateTicketSection({
               }))
             }
             className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+            disabled={isBusy}
           />
           Notify line manager
         </label>
@@ -311,9 +319,9 @@ export function HelpdeskCreateTicketSection({
           type="button"
           onClick={onCreateTicket}
           className="btn-primary"
-          disabled={activeAction === 'create'}
+          disabled={isBusy}
         >
-          {activeAction === 'create' ? 'Creating...' : 'Create ticket'}
+          {activeAction === 'create' ? 'Creating...' : isBusy ? 'Please wait...' : 'Create ticket'}
         </button>
       </div>
     </SectionCard>
@@ -328,6 +336,8 @@ export function HelpdeskTicketsSection({
   tickets,
   selectedTicketId,
   activeAction,
+  isBusy,
+  ticketsLoading,
   detailPending,
   loadingTicketId,
   onRefresh,
@@ -348,6 +358,8 @@ export function HelpdeskTicketsSection({
   tickets: HelpdeskTicketSummary[];
   selectedTicketId: string | null;
   activeAction: string | null;
+  isBusy: boolean;
+  ticketsLoading: boolean;
   detailPending: boolean;
   loadingTicketId: string | null;
   onRefresh: () => void;
@@ -375,7 +387,7 @@ export function HelpdeskTicketsSection({
           type="button"
           onClick={onRefresh}
           className="btn-secondary"
-          disabled={activeAction === 'refresh'}
+          disabled={isBusy}
         >
           {activeAction === 'refresh' ? 'Refreshing...' : 'Refresh'}
         </button>
@@ -393,6 +405,7 @@ export function HelpdeskTicketsSection({
             }
             className="control-input"
             placeholder="Search ticket number, subject, employee"
+            disabled={isBusy}
           />
           <select
             value={filters.status}
@@ -403,6 +416,7 @@ export function HelpdeskTicketsSection({
               }))
             }
             className="control-input"
+            disabled={isBusy}
           >
             <option value="">All statuses</option>
             <option value="new">New</option>
@@ -420,6 +434,7 @@ export function HelpdeskTicketsSection({
               }))
             }
             className="control-input"
+            disabled={isBusy}
           >
             <option value="">All priorities</option>
             <option value="low">Low</option>
@@ -436,6 +451,7 @@ export function HelpdeskTicketsSection({
               }))
             }
             className="control-input"
+            disabled={isBusy}
           >
             <option value="">All categories</option>
             {categories.map((category) => (
@@ -447,10 +463,10 @@ export function HelpdeskTicketsSection({
         </div>
 
         <div className="flex flex-wrap gap-3">
-          <button type="button" onClick={onApplyFilters} className="btn-primary">
-            Apply filters
+          <button type="button" onClick={onApplyFilters} className="btn-primary" disabled={isBusy}>
+            {ticketsLoading ? 'Applying...' : 'Apply filters'}
           </button>
-          <button type="button" onClick={onResetFilters} className="btn-secondary">
+          <button type="button" onClick={onResetFilters} className="btn-secondary" disabled={isBusy}>
             Reset
           </button>
         </div>
@@ -465,7 +481,28 @@ export function HelpdeskTicketsSection({
             <span>Priority</span>
             <span>Action</span>
           </div>
-          {tickets.length === 0 ? (
+          {ticketsLoading ? (
+            Array.from({ length: 6 }).map((_, index) => (
+              <div
+                key={`helpdesk-ticket-skeleton-${index}`}
+                className="table-grid-row lg:grid-cols-[0.9fr_1.3fr_0.8fr_0.8fr_0.8fr_0.7fr_0.7fr]"
+              >
+                <div className="space-y-2">
+                  <div className="h-4 w-24 animate-pulse rounded bg-slate-200" />
+                  <div className="h-3 w-28 animate-pulse rounded bg-slate-100" />
+                </div>
+                <div className="space-y-2">
+                  <div className="h-4 w-3/4 animate-pulse rounded bg-slate-200" />
+                  <div className="h-3 w-full animate-pulse rounded bg-slate-100" />
+                </div>
+                <div className="h-4 w-24 animate-pulse rounded bg-slate-100" />
+                <div className="h-4 w-24 animate-pulse rounded bg-slate-100" />
+                <div className="h-6 w-16 animate-pulse rounded-full bg-slate-100" />
+                <div className="h-6 w-16 animate-pulse rounded-full bg-slate-100" />
+                <div className="h-9 w-20 animate-pulse rounded-full bg-slate-100" />
+              </div>
+            ))
+          ) : tickets.length === 0 ? (
             <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
               No tickets found.
             </div>
@@ -507,7 +544,7 @@ export function HelpdeskTicketsSection({
                     type="button"
                     onClick={() => onOpenTicketDetail(ticket.id)}
                     className="btn-secondary !rounded-full !px-4 !py-2"
-                    disabled={detailPending && loadingTicketId === ticket.id}
+                    disabled={isBusy}
                   >
                     {detailPending && loadingTicketId === ticket.id ? 'Loading...' : 'View'}
                   </button>
@@ -532,6 +569,7 @@ export function HelpdeskTicketDetailDrawer({
   replyMessage,
   replyFilePreviews,
   activeAction,
+  isBusy,
   onClose,
   onStatusDraftChange,
   onPriorityDraftChange,
@@ -552,6 +590,7 @@ export function HelpdeskTicketDetailDrawer({
   replyMessage: string;
   replyFilePreviews: ReplyFilePreview[];
   activeAction: string | null;
+  isBusy: boolean;
   onClose: () => void;
   onStatusDraftChange: (value: HelpdeskTicketSummary['status']) => void;
   onPriorityDraftChange: (value: HelpdeskTicketSummary['priority']) => void;
@@ -585,7 +624,7 @@ export function HelpdeskTicketDetailDrawer({
               View conversation thread, activity history, and manage actions.
             </p>
           </div>
-          <button type="button" onClick={onClose} className="btn-secondary !px-4 !py-2">
+          <button type="button" onClick={onClose} className="btn-secondary !px-4 !py-2" disabled={isBusy}>
             Close
           </button>
         </div>
@@ -634,6 +673,7 @@ export function HelpdeskTicketDetailDrawer({
                         )
                       }
                       className="control-input"
+                      disabled={isBusy}
                     >
                       <option value="new">New</option>
                       <option value="open">Open</option>
@@ -646,7 +686,7 @@ export function HelpdeskTicketDetailDrawer({
                       onClick={onUpdateStatus}
                       className="btn-secondary"
                       disabled={
-                        activeAction === 'status' || statusDraft === selectedTicket.status
+                        isBusy || statusDraft === selectedTicket.status
                       }
                     >
                       {activeAction === 'status' ? 'Updating...' : 'Update status'}
@@ -662,6 +702,7 @@ export function HelpdeskTicketDetailDrawer({
                         )
                       }
                       className="control-input"
+                      disabled={isBusy}
                     >
                       <option value="low">Low</option>
                       <option value="medium">Medium</option>
@@ -673,7 +714,7 @@ export function HelpdeskTicketDetailDrawer({
                       onClick={onUpdatePriority}
                       className="btn-secondary"
                       disabled={
-                        activeAction === 'priority' || priorityDraft === selectedTicket.priority
+                        isBusy || priorityDraft === selectedTicket.priority
                       }
                     >
                       {activeAction === 'priority' ? 'Updating...' : 'Update priority'}
@@ -688,7 +729,7 @@ export function HelpdeskTicketDetailDrawer({
                   type="button"
                   onClick={onCloseTicket}
                   className="btn-secondary"
-                  disabled={activeAction === 'close'}
+                  disabled={isBusy}
                 >
                   {activeAction === 'close' ? 'Closing...' : 'Close ticket'}
                 </button>
@@ -769,12 +810,14 @@ export function HelpdeskTicketDetailDrawer({
                   onChange={(event) => onReplyMessageChange(event.target.value)}
                   className="control-textarea"
                   placeholder="Write your reply..."
+                  disabled={isBusy}
                 />
                 <input
                   type="file"
                   multiple
                   onChange={(event) => onReplyFilesChange(event.target.files)}
                   className="control-input"
+                  disabled={isBusy}
                 />
                 {replyFilePreviews.length ? (
                   <div className="space-y-3 rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-3">
@@ -812,7 +855,7 @@ export function HelpdeskTicketDetailDrawer({
                   type="button"
                   onClick={onAddReply}
                   className="btn-primary"
-                  disabled={!replyMessage.trim() || activeAction === 'reply'}
+                  disabled={!replyMessage.trim() || isBusy}
                 >
                   {activeAction === 'reply' ? 'Posting...' : 'Add reply'}
                 </button>

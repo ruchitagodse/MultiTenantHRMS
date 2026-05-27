@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState, useTransition } from 'react';
 import { SectionCard } from '@/components/ui/workspace-primitives';
+import { formatDisplayDateTime } from '@/shared/config/date-display';
 
 type NotificationItem = {
   id: string;
@@ -44,11 +45,7 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
-const formatDateTime = (value: string) =>
-  new Intl.DateTimeFormat('en-IN', {
-    dateStyle: 'medium',
-    timeStyle: 'short'
-  }).format(new Date(value));
+const formatDateTime = (value: string) => formatDisplayDateTime(value);
 
 type NotificationsWorkspaceProps = {
   initialData?: NotificationsResponse | null;

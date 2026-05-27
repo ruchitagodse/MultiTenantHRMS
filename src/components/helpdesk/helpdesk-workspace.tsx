@@ -64,6 +64,7 @@ export function HelpdeskWorkspace({
   const [isDetailDrawerOpen, setIsDetailDrawerOpen] = useState(false);
   const [activeAction, setActiveAction] = useState<HelpdeskAction | null>(null);
   const [loadingTicketId, setLoadingTicketId] = useState<string | null>(null);
+  const [ticketsLoading, setTicketsLoading] = useState(false);
 
   const [filters, setFilters] = useState({
     search: '',
@@ -113,6 +114,7 @@ export function HelpdeskWorkspace({
 
   const loadTickets = useCallback(
     (action?: HelpdeskAction) => {
+      setTicketsLoading(true);
       if (action) {
         setActiveAction(action);
       }
@@ -136,6 +138,7 @@ export function HelpdeskWorkspace({
         } catch (loadError) {
           setError(loadError instanceof Error ? loadError.message : 'Unable to load tickets');
         } finally {
+          setTicketsLoading(false);
           if (action) {
             setActiveAction(null);
           }
@@ -464,6 +467,7 @@ export function HelpdeskWorkspace({
     }),
     [tickets]
   );
+  const isBusy = Boolean(activeAction) || detailPending || ticketsLoading;
 
   return (
     <div className="space-y-6">
@@ -481,6 +485,7 @@ export function HelpdeskWorkspace({
           categories={categories}
           createForm={createForm}
           activeAction={activeAction}
+          isBusy={isBusy}
           onCreateFormChange={setCreateForm}
           onCreateFilesChange={setCreateFiles}
           onCreateTicket={createTicket}
@@ -495,6 +500,8 @@ export function HelpdeskWorkspace({
         tickets={tickets}
         selectedTicketId={selectedTicketId}
         activeAction={activeAction}
+        isBusy={isBusy}
+        ticketsLoading={ticketsLoading}
         detailPending={detailPending}
         loadingTicketId={loadingTicketId}
         onRefresh={() => loadTickets('refresh')}
@@ -524,6 +531,7 @@ export function HelpdeskWorkspace({
         replyMessage={replyMessage}
         replyFilePreviews={replyFilePreviews}
         activeAction={activeAction}
+        isBusy={isBusy}
         onClose={() => setIsDetailDrawerOpen(false)}
         onStatusDraftChange={setStatusDraft}
         onPriorityDraftChange={setPriorityDraft}

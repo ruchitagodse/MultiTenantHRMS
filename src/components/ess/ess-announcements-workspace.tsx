@@ -4,6 +4,7 @@ import { AnnouncementType } from '@prisma/client';
 import Link from 'next/link';
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { SectionCard } from '@/components/ui/workspace-primitives';
+import { formatDisplayDateTime } from '@/shared/config/date-display';
 
 type Attachment = {
   id: string;
@@ -64,13 +65,7 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
-const formatDateTime = (value: string | null) =>
-  value
-    ? new Intl.DateTimeFormat('en-IN', {
-        dateStyle: 'medium',
-        timeStyle: 'short'
-      }).format(new Date(value))
-    : '-';
+const formatDateTime = (value: string | null) => formatDisplayDateTime(value);
 
 const typeLabels: Record<AnnouncementType, string> = {
   general: 'General',
@@ -103,6 +98,7 @@ export function EssAnnouncementsWorkspace({
     () => data.announcements.find((item) => item.id === selectedId) ?? null,
     [data.announcements, selectedId]
   );
+  const activeDetail = selectedId ? detail : null;
 
   const loadList = (targetId?: string | null) => {
     startTransition(async () => {
@@ -170,11 +166,9 @@ export function EssAnnouncementsWorkspace({
 
   useEffect(() => {
     if (!selectedId) {
-      setDetail(null);
       return;
     }
     loadDetail(selectedId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 
   useEffect(() => {
@@ -283,7 +277,7 @@ export function EssAnnouncementsWorkspace({
           ) : null
         }
       >
-        {!detail ? (
+        {!activeDetail ? (
           <p className="text-sm text-[color:var(--text-muted)]">
             Select an announcement to view details.
           </p>
@@ -292,13 +286,13 @@ export function EssAnnouncementsWorkspace({
             <div className="rounded-2xl border border-[color:var(--border)] p-4">
               <div className="flex items-center gap-2">
                 <span className="status-pill-brand">
-                  {typeLabels[detail.announcement.announcementType]}
+                  {typeLabels[activeDetail.announcement.announcementType]}
                 </span>
-                {!detail.announcement.readAt ? (
+                {!activeDetail.announcement.readAt ? (
                   <button
                     type="button"
                     className="btn-secondary"
-                    onClick={() => markRead(detail.announcement.id)}
+                    onClick={() => markRead(activeDetail.announcement.id)}
                     disabled={pending}
                   >
                     Mark as read
@@ -308,23 +302,23 @@ export function EssAnnouncementsWorkspace({
                 )}
               </div>
               <h2 className="mt-3 text-xl font-semibold text-slate-900">
-                {detail.announcement.title}
+                {activeDetail.announcement.title}
               </h2>
               <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                {detail.announcement.subject}
+                {activeDetail.announcement.subject}
               </p>
               <p className="mt-2 text-xs text-[color:var(--text-soft)]">
-                Published: {formatDateTime(detail.announcement.publishedAt)} | Expires:{' '}
-                {formatDateTime(detail.announcement.expiresAt)}
+                Published: {formatDateTime(activeDetail.announcement.publishedAt)} | Expires:{' '}
+                {formatDateTime(activeDetail.announcement.expiresAt)}
               </p>
               <div
                 className="prose prose-sm mt-4 max-w-none text-[color:var(--text-muted)]"
-                dangerouslySetInnerHTML={{ __html: detail.announcement.contentHtml }}
+                dangerouslySetInnerHTML={{ __html: activeDetail.announcement.contentHtml }}
               />
-              {detail.announcement.attachments.length > 0 ? (
+              {activeDetail.announcement.attachments.length > 0 ? (
                 <div className="mt-4 space-y-2">
                   <p className="text-sm font-semibold text-slate-900">Attachments</p>
-                  {detail.announcement.attachments.map((attachment) => (
+                  {activeDetail.announcement.attachments.map((attachment) => (
                     <a
                       key={attachment.id}
                       href={attachment.fileUrl}

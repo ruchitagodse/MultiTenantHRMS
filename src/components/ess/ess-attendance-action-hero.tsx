@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import type { getTodayAttendance } from '@/modules/attendance';
+import { formatDisplayDateTimeInTimeZone } from '@/shared/config/date-display';
 
 type AttendanceEntry = Awaited<ReturnType<typeof getTodayAttendance>>;
 
@@ -30,13 +31,7 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 };
 
 const formatDateTime = (value: string | null, timeZone: string) =>
-  value
-    ? new Intl.DateTimeFormat('en-GB', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-        timeZone
-      }).format(new Date(value))
-    : 'Active';
+  value ? formatDisplayDateTimeInTimeZone(value, timeZone) : 'Active';
 
 const formatDuration = (totalSeconds: number) => {
   const safeSeconds = Math.max(0, totalSeconds);

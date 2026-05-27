@@ -113,7 +113,7 @@ export function NotificationPreferencesManager({
           >
             <div className="overflow-x-auto">
               <table className="min-w-full border-collapse">
-                <thead>
+                <thead className="sticky top-0 z-10 bg-white">
                   <tr className="border-b border-[color:var(--border)] text-left text-sm text-[color:var(--text-muted)]">
                     <th className="px-3 py-3 font-medium">Category</th>
                     <th className="px-3 py-3 text-center font-medium">In App</th>

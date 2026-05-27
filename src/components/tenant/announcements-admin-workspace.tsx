@@ -3,6 +3,7 @@
 import { AnnouncementStatus, AnnouncementType } from '@prisma/client';
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { SectionCard } from '@/components/ui/workspace-primitives';
+import { formatDisplayDateTime } from '@/shared/config/date-display';
 
 type Audience = {
   id?: string;
@@ -147,13 +148,7 @@ const toIsoFromLocalInput = (value: string) => {
   return new Date(value).toISOString();
 };
 
-const formatDateTime = (value: string | null) =>
-  value
-    ? new Intl.DateTimeFormat('en-IN', {
-        dateStyle: 'medium',
-        timeStyle: 'short'
-      }).format(new Date(value))
-    : '-';
+const formatDateTime = (value: string | null) => formatDisplayDateTime(value);
 
 const typeLabels: Record<AnnouncementType, string> = {
   general: 'General',

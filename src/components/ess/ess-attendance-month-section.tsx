@@ -5,6 +5,7 @@ import type {
   getEssAttendanceCalendarMonthData,
   getEssAttendancePageShellData
 } from '@/modules/attendance';
+import { formatDisplayDateTimeInTimeZone } from '@/shared/config/date-display';
 
 type AttendanceMonthSectionProps = {
   data: Awaited<ReturnType<typeof getEssAttendancePageShellData>>;
@@ -93,13 +94,7 @@ const formatClock = (value: string | null, timeZone: string) =>
     : '--';
 
 const formatDateTime = (value: string | null, timeZone: string) =>
-  value
-    ? new Intl.DateTimeFormat('en-GB', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-        timeZone
-      }).format(new Date(value))
-    : 'Active';
+  value ? formatDisplayDateTimeInTimeZone(value, timeZone) : 'Active';
 
 const formatSaturdayPatternLabel = (pattern: string) => {
   switch (pattern) {
