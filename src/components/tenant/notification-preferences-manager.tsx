@@ -9,6 +9,7 @@ type Preference = {
   description: string;
   inAppEnabled: boolean;
   emailEnabled: boolean;
+  emailSupported?: boolean;
 };
 
 type NotificationPreferencesResponse = {
@@ -80,7 +81,8 @@ export function NotificationPreferencesManager({
               preferences: preferences.map((preference) => ({
                 category: preference.category,
                 inAppEnabled: preference.inAppEnabled,
-                emailEnabled: preference.emailEnabled
+                emailEnabled:
+                  preference.emailSupported === false ? false : preference.emailEnabled
               }))
             })
           }
@@ -131,6 +133,11 @@ export function NotificationPreferencesManager({
                         <p className="mt-1 text-sm text-[color:var(--text-muted)]">
                           {preference.description}
                         </p>
+                        {preference.emailSupported === false ? (
+                          <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                            Email is not available for this category.
+                          </p>
+                        ) : null}
                       </td>
                       <td className="px-3 py-4 text-center">
                         <input
@@ -151,12 +158,23 @@ export function NotificationPreferencesManager({
                       <td className="px-3 py-4 text-center">
                         <input
                           type="checkbox"
-                          checked={preference.emailEnabled}
+                          checked={
+                            preference.emailSupported === false
+                              ? false
+                              : preference.emailEnabled
+                          }
+                          disabled={pending || preference.emailSupported === false}
                           onChange={(event) =>
                             setPreferences((current) =>
                               current.map((item) =>
                                 item.category === preference.category
-                                  ? { ...item, emailEnabled: event.target.checked }
+                                  ? {
+                                      ...item,
+                                      emailEnabled:
+                                        preference.emailSupported === false
+                                          ? false
+                                          : event.target.checked
+                                    }
                                   : item
                               )
                             )
@@ -179,6 +197,7 @@ export function NotificationPreferencesManager({
           <ul className="space-y-3 pl-4">
             <li>In App controls bell, dropdown, and notifications page delivery.</li>
             <li>Email controls email-capable delivery for supported events.</li>
+            <li>Announcements are delivered in-app only in v1.</li>
             <li>Onboarding channel settings apply to onboarding lifecycle notification events.</li>
             <li>These settings do not alter historical notification records.</li>
             <li>The bell inbox and delivery records remain owned by the notifications module.</li>

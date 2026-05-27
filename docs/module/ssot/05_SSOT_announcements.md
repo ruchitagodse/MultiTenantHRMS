@@ -226,7 +226,11 @@ Recipient contract:
 Channel contract:
 - category mapping remains `announcements` in `notification-preferences`
 - in-app channel is mandatory for announcement events in v1
+<<<<<<< Updated upstream
 - optional email channel follows existing notification preference policy and can be enabled later without breaking in-app delivery
+=======
+- email channel is disabled for announcement events in v1 and must be ignored even if a payload attempts email delivery
+>>>>>>> Stashed changes
 
 ## 7. Audit Requirements
 Activity/audit events required for:
