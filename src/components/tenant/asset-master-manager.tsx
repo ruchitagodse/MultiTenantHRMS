@@ -305,11 +305,17 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [disposalEvents, setDisposalEvents] = useState<AssetDisposalEvent[]>([]);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [assetsTableLoading, setAssetsTableLoading] = useState(false);
+  const [toolbarActionLoading, setToolbarActionLoading] = useState<
+    'refresh' | 'export' | 'import' | null
+  >(null);
+  const [filterActionLoading, setFilterActionLoading] = useState<'apply' | 'reset' | null>(null);
   const [pending, startTransition] = useTransition();
 
   const handleImportFile = (file: File) => {
     setStatusMessage(null);
     setError(null);
+    setToolbarActionLoading('import');
     startTransition(async () => {
       try {
         const previewData = new FormData();
@@ -349,6 +355,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         loadSummary();
       } catch (importError) {
         setError(importError instanceof Error ? importError.message : 'Unable to import assets');
+      } finally {
+        setToolbarActionLoading((current) => (current === 'import' ? null : current));
       }
     });
   };
@@ -368,6 +376,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
     startTransition(async () => {
       setError(null);
+      setAssetsTableLoading(true);
       try {
         const query = new URLSearchParams({
           status: nextStatus,
@@ -385,6 +394,10 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         setPageInfo(response.pageInfo);
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load assets');
+      } finally {
+        setAssetsTableLoading(false);
+        setToolbarActionLoading((current) => (current === 'refresh' ? null : current));
+        setFilterActionLoading(null);
       }
     });
   }, [deferredSearch, filters.sortBy, filters.sortDirection, filters.status, page, pageSize, startTransition]);
@@ -804,6 +817,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
   const applyFilters = () => {
     setStatusMessage(null);
+    setFilterActionLoading('apply');
     setPage(1);
     setFilters({
       status: draftFilters.status,
@@ -815,35 +829,43 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
   const resetFilters = () => {
     setStatusMessage(null);
+    setFilterActionLoading('reset');
     setDraftFilters(DEFAULT_ASSET_FILTERS);
     setPage(1);
     setFilters(DEFAULT_ASSET_FILTERS);
   };
 
   const downloadCsv = () => {
-    const rows = [
-      ['Asset', 'Category', 'Code', 'Serial', 'Status', 'Allocated To', 'Allocation Date', 'Images'].join(','),
-      ...assets.map((asset) =>
-        [
-          `"${asset.assetName.replaceAll('"', '""')}"`,
-          `"${asset.assetCategory.replaceAll('"', '""')}"`,
-          `"${asset.assetCode.replaceAll('"', '""')}"`,
-          `"${(asset.serialNumber ?? '').replaceAll('"', '""')}"`,
-          `"${asset.status}"`,
-          `"${(asset.currentAllocation?.employee.displayName ?? '').replaceAll('"', '""')}"`,
-          `"${asset.currentAllocation?.allocationDate.slice(0, 10) ?? ''}"`,
-          `"${String(asset.images.length)}"`
-        ].join(',')
-      )
-    ];
+    setToolbarActionLoading('export');
+    window.setTimeout(() => {
+      try {
+        const rows = [
+          ['Asset', 'Category', 'Code', 'Serial', 'Status', 'Allocated To', 'Allocation Date', 'Images'].join(','),
+          ...assets.map((asset) =>
+            [
+              `"${asset.assetName.replaceAll('"', '""')}"`,
+              `"${asset.assetCategory.replaceAll('"', '""')}"`,
+              `"${asset.assetCode.replaceAll('"', '""')}"`,
+              `"${(asset.serialNumber ?? '').replaceAll('"', '""')}"`,
+              `"${asset.status}"`,
+              `"${(asset.currentAllocation?.employee.displayName ?? '').replaceAll('"', '""')}"`,
+              `"${asset.currentAllocation?.allocationDate.slice(0, 10) ?? ''}"`,
+              `"${String(asset.images.length)}"`
+            ].join(',')
+          )
+        ];
 
-    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'assets.csv';
-    link.click();
-    URL.revokeObjectURL(url);
+        const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'assets.csv';
+        link.click();
+        URL.revokeObjectURL(url);
+      } finally {
+        setToolbarActionLoading((current) => (current === 'export' ? null : current));
+      }
+    }, 0);
   };
 
   return (
@@ -883,18 +905,32 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         description="Manage reusable company assets and keep inventory ready for employee allocation."
         actions={
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" onClick={() => loadAssets({ page })} className="btn-secondary">
-              Refresh
+            <button
+              type="button"
+              onClick={() => {
+                setToolbarActionLoading('refresh');
+                loadAssets({ page });
+              }}
+              className="btn-secondary"
+              disabled={toolbarActionLoading !== null || assetsTableLoading}
+            >
+              {toolbarActionLoading === 'refresh' ? 'Refreshing...' : 'Refresh'}
             </button>
-            <button type="button" onClick={downloadCsv} className="btn-secondary">
-              Export
+            <button
+              type="button"
+              onClick={downloadCsv}
+              className="btn-secondary"
+              disabled={toolbarActionLoading !== null || assetsTableLoading}
+            >
+              {toolbarActionLoading === 'export' ? 'Exporting...' : 'Export'}
             </button>
             <button
               type="button"
               onClick={() => importInputRef.current?.click()}
               className="btn-secondary"
+              disabled={toolbarActionLoading !== null || assetsTableLoading}
             >
-              Import CSV
+              {toolbarActionLoading === 'import' ? 'Importing...' : 'Import CSV'}
             </button>
             <button type="button" onClick={openCreateDrawer} className="btn-primary">
               Add asset
@@ -992,16 +1028,39 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           </div>
 
           <div className="flex flex-wrap gap-3">
-            <button type="button" onClick={applyFilters} className="btn-primary">
-              Apply filters
+            <button
+              type="button"
+              onClick={applyFilters}
+              className="btn-primary"
+              disabled={assetsTableLoading || filterActionLoading !== null}
+            >
+              {filterActionLoading === 'apply' ? 'Applying...' : 'Apply filters'}
             </button>
             <button type="button" onClick={resetFilters} className="btn-secondary">
               Reset
             </button>
           </div>
 
-          <div className="table-shell overflow-x-auto">
-            <table className="min-w-full text-sm">
+          <div className="relative">
+            {assetsTableLoading ? (
+              <div className="absolute inset-0 z-10 flex items-center justify-center rounded-[1.25rem] bg-white/60 backdrop-blur-[1px]">
+                <div className="flex items-center gap-2 rounded-full border border-[color:var(--border)] bg-white px-4 py-2 text-sm font-medium text-[color:var(--text-muted)] shadow-sm">
+                  <span
+                    className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[color:var(--brand)] border-r-transparent"
+                    aria-hidden="true"
+                  />
+                  Loading assets...
+                </div>
+              </div>
+            ) : null}
+            <div
+              className={
+                assetsTableLoading
+                  ? 'table-shell overflow-x-auto pointer-events-none opacity-45 transition-opacity duration-150'
+                  : 'table-shell overflow-x-auto transition-opacity duration-150'
+              }
+            >
+              <table className="min-w-full text-sm">
               <thead className="bg-slate-50 text-left text-slate-600">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Asset</th>
@@ -1013,16 +1072,16 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   <th className="px-4 py-3 font-semibold">Action</th>
                 </tr>
               </thead>
-              <tbody>
-                {assets.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-6 text-[color:var(--text-muted)]">
-                      No assets found.
-                    </td>
-                  </tr>
-                ) : (
-                  assets.map((asset) => (
-                    <tr key={asset.id} className="border-t border-[color:var(--border)]">
+                <tbody>
+                  {assets.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-6 text-[color:var(--text-muted)]">
+                        No assets found.
+                      </td>
+                    </tr>
+                  ) : (
+                    assets.map((asset) => (
+                      <tr key={asset.id} className="border-t border-[color:var(--border)]">
                       <td className="px-4 py-4">
                         <p className="font-medium text-slate-900">{asset.assetName}</p>
                         <p className="text-xs text-[color:var(--text-muted)]">
@@ -1110,11 +1169,12 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                           )}
                         </div>
                       </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
 
           {pageInfo ? (

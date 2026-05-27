@@ -214,6 +214,7 @@ type ScrumProjectsWorkspaceProps = {
   initialTaskId?: string;
   mode?: 'list' | 'new' | 'detail' | 'settings' | 'members' | 'backlog' | 'sprints' | 'board' | 'reports' | 'task';
 };
+type WorkspaceMode = NonNullable<ScrumProjectsWorkspaceProps['mode']>;
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const response = await fetch(input, {
@@ -271,13 +272,13 @@ const projectSettingsHelpCopy = {
   }
 } as const;
 const projectTabs = [
-  ['detail', 'Overview', ''],
-  ['settings', 'Settings', '/settings'],
-  ['members', 'Members', '/members'],
-  ['backlog', 'Backlog', '/backlog'],
-  ['sprints', 'Sprints', '/sprints'],
-  ['board', 'Board', '/board'],
-  ['reports', 'Reports', '/reports']
+  ['detail', 'Overview'],
+  ['settings', 'Settings'],
+  ['members', 'Members'],
+  ['backlog', 'Backlog'],
+  ['sprints', 'Sprints'],
+  ['board', 'Board'],
+  ['reports', 'Reports']
 ] as const;
 
 const pageCopy: Record<ScrumProjectsWorkspaceProps['mode'] & string, { title: string; subtitle: string }> = {
@@ -535,6 +536,8 @@ export function ScrumProjectsWorkspaceView({
   initialTaskId,
   mode = 'list'
 }: ScrumProjectsWorkspaceProps) {
+  const [activeViewMode, setActiveViewMode] = useState<WorkspaceMode>(mode);
+  const [activeViewTaskId, setActiveViewTaskId] = useState(initialTaskId ?? '');
   const [projects, setProjects] = useState<ScrumProjectSummary[]>([]);
   const [workspace, setWorkspace] = useState<ProjectWorkspace | null>(null);
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
@@ -655,8 +658,26 @@ export function ScrumProjectsWorkspaceView({
   });
   const memberEmployeePickerRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    setActiveViewMode(mode);
+    setActiveViewTaskId(initialTaskId ?? '');
+  }, [initialProjectId, initialTaskId, mode]);
+
+  const openProjectTab = useCallback((nextMode: Exclude<WorkspaceMode, 'list' | 'new' | 'task'>) => {
+    setActiveViewMode(nextMode);
+    setActiveViewTaskId('');
+  }, []);
+
+  const openTaskDetailView = useCallback((taskId: string) => {
+    setActiveViewTaskId(taskId);
+    setActiveViewMode('task');
+  }, []);
+
+  const effectiveMode: WorkspaceMode = mode === 'list' || mode === 'new' ? mode : activeViewMode;
+  const taskDetailId = effectiveMode === 'task' ? activeViewTaskId : '';
+
   const activeProjectId =
-    mode === 'list' || mode === 'new'
+    effectiveMode === 'list' || effectiveMode === 'new'
       ? initialProjectId ?? ''
       : selectedProjectId || initialProjectId || workspace?.project.id || '';
   const activeSprintStories = useMemo(
@@ -804,16 +825,20 @@ export function ScrumProjectsWorkspaceView({
   const nextPlannedSprint =
     workspace?.sprints.find((sprint) => sprint.status === 'planned' && sprint.id !== workspace.activeSprint?.id) ??
     null;
-  const normalizedMode = mode === 'list' ? 'detail' : mode;
+  const normalizedMode = effectiveMode === 'list' ? 'detail' : effectiveMode;
   const activeTabMode = normalizedMode === 'task' ? 'board' : normalizedMode;
-  const currentPageCopy = pageCopy[mode];
+  const currentPageCopy = pageCopy[effectiveMode];
   const settingsDescriptionCount = stripHtml(settingsForm.description).length;
   const storyDescriptionCount = richTextToPlainText(storyForm.acceptanceCriteria).length;
-  const shouldShowCreateForm = mode === 'new' || (!projects.length && canCreateProject);
-  const shouldShowProjectLanding = mode === 'list';
-  const shouldShowProjectWorkspace = mode !== 'list' && mode !== 'new';
+  const shouldShowCreateForm = effectiveMode === 'new' || (!projects.length && canCreateProject);
+  const shouldShowProjectLanding = effectiveMode === 'list';
+  const shouldShowProjectWorkspace = effectiveMode !== 'list' && effectiveMode !== 'new';
 
   const loadProjects = useCallback(() => {
+    if (effectiveMode !== 'list' && effectiveMode !== 'new') {
+      return;
+    }
+
     runAsync(async () => {
       setError(null);
       try {
@@ -833,7 +858,7 @@ export function ScrumProjectsWorkspaceView({
         setError(loadError instanceof Error ? loadError.message : 'Unable to load Scrum projects');
       }
     });
-  }, [initialProjectId, runAsync, selectedProjectId]);
+  }, [effectiveMode, initialProjectId, runAsync, selectedProjectId]);
 
   const loadWorkspace = useCallback((projectId: string) => {
     if (!projectId) {
@@ -926,13 +951,13 @@ export function ScrumProjectsWorkspaceView({
   }, [activeProjectId, loadWorkspace]);
 
   useEffect(() => {
-    if (mode === 'task' && initialTaskId) {
+    if (effectiveMode === 'task' && taskDetailId) {
       const timeoutId = window.setTimeout(() => {
-        loadTaskDetail(initialTaskId);
+        loadTaskDetail(taskDetailId);
       }, 0);
       return () => window.clearTimeout(timeoutId);
     }
-  }, [initialTaskId, loadTaskDetail, mode]);
+  }, [effectiveMode, loadTaskDetail, taskDetailId]);
 
   useEffect(() => {
     if (!workspace) {
@@ -958,13 +983,13 @@ export function ScrumProjectsWorkspaceView({
   }, [workspace]);
 
   useEffect(() => {
-    if ((mode === 'reports' || mode === 'sprints') && activeProjectId && workspace) {
+    if ((effectiveMode === 'reports' || effectiveMode === 'sprints') && activeProjectId && workspace) {
       const timeoutId = window.setTimeout(() => {
         loadReports(activeProjectId, workspace.activeSprint?.id ?? planningSprint?.id ?? null);
       }, 0);
       return () => window.clearTimeout(timeoutId);
     }
-  }, [activeProjectId, loadReports, mode, planningSprint?.id, workspace]);
+  }, [activeProjectId, effectiveMode, loadReports, planningSprint?.id, workspace]);
 
   useEffect(() => {
     if (!isMemberEmployeePickerOpen) {
@@ -1533,7 +1558,7 @@ export function ScrumProjectsWorkspaceView({
         });
         setStatusMessage('Task status updated.');
         loadWorkspace(activeProjectId);
-        if (mode === 'task' && initialTaskId === taskId) {
+        if (effectiveMode === 'task' && taskDetailId === taskId) {
           loadTaskDetail(taskId);
         }
       } catch (submitError) {
@@ -1564,8 +1589,8 @@ export function ScrumProjectsWorkspaceView({
         setStatusMessage('Time logged.');
         setTimeLogForm({ taskId: '', hours: '1', description: '' });
         loadWorkspace(activeProjectId);
-        if (mode === 'task' && initialTaskId) {
-          loadTaskDetail(initialTaskId);
+        if (effectiveMode === 'task' && taskDetailId) {
+          loadTaskDetail(taskDetailId);
         }
       } catch (submitError) {
         setError(submitError instanceof Error ? submitError.message : 'Unable to log time');
@@ -1674,7 +1699,7 @@ export function ScrumProjectsWorkspaceView({
   };
 
   const saveTaskDetail = () => {
-    if (!taskDetail || !initialTaskId || !activeProjectId) {
+    if (!taskDetail || !taskDetailId || !activeProjectId) {
       return;
     }
 
@@ -1682,7 +1707,7 @@ export function ScrumProjectsWorkspaceView({
       setError(null);
       setStatusMessage(null);
       try {
-        await requestJson(`/api/v1/scrum/tasks/${initialTaskId}`, {
+        await requestJson(`/api/v1/scrum/tasks/${taskDetailId}`, {
           method: 'PATCH',
           body: JSON.stringify({
             title: taskEditForm.title,
@@ -1697,7 +1722,7 @@ export function ScrumProjectsWorkspaceView({
         });
         setStatusMessage('Task updated.');
         loadWorkspace(activeProjectId);
-        loadTaskDetail(initialTaskId);
+        loadTaskDetail(taskDetailId);
       } catch (submitError) {
         setError(submitError instanceof Error ? submitError.message : 'Unable to update task');
       }
@@ -1714,7 +1739,7 @@ export function ScrumProjectsWorkspaceView({
         });
         setStatusMessage('Task assignment updated.');
         loadWorkspace(activeProjectId);
-        if (mode === 'task' && initialTaskId === taskId) {
+        if (effectiveMode === 'task' && taskDetailId === taskId) {
           loadTaskDetail(taskId);
         }
       } catch (submitError) {
@@ -1738,7 +1763,7 @@ export function ScrumProjectsWorkspaceView({
         });
         setStatusMessage('Task marked blocked.');
         loadWorkspace(activeProjectId);
-        if (mode === 'task' && initialTaskId === taskId) {
+        if (effectiveMode === 'task' && taskDetailId === taskId) {
           loadTaskDetail(taskId);
         }
       } catch (submitError) {
@@ -1756,7 +1781,7 @@ export function ScrumProjectsWorkspaceView({
         });
         setStatusMessage('Task unblocked.');
         loadWorkspace(activeProjectId);
-        if (mode === 'task' && initialTaskId === taskId) {
+        if (effectiveMode === 'task' && taskDetailId === taskId) {
           loadTaskDetail(taskId);
         }
       } catch (submitError) {
@@ -1981,19 +2006,22 @@ export function ScrumProjectsWorkspaceView({
               <aside className="space-y-4 xl:sticky xl:top-6 xl:self-start">
                 <div className="surface-card p-6">
                   <div className="space-y-2">
-                    {projectTabs.map(([tabMode, label, suffix]) => (
-                      <Link
+                    {projectTabs.map(([tabMode, label]) => (
+                      <button
                         key={tabMode}
-                        className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-semibold transition ${
+                        className={`flex w-full items-center justify-between rounded-2xl border px-4 py-3 text-left text-sm font-semibold transition ${
                           activeTabMode === tabMode
                             ? 'border-[color:var(--brand)] bg-[color:var(--brand-soft)] text-[color:var(--brand-deep)]'
                             : 'border-[color:var(--border)] bg-white text-[color:var(--text-muted)] hover:bg-slate-50'
                         }`}
-                        href={`/ess/projects/${workspace.project.id}${suffix}`}
+                        type="button"
+                        onClick={() =>
+                          openProjectTab(tabMode as Exclude<WorkspaceMode, 'list' | 'new' | 'task'>)
+                        }
                       >
-                        <span>{label}</span>
-                        <span aria-hidden="true">&gt;</span>
-                      </Link>
+                        <span className="pr-3">{label}</span>
+                        <span aria-hidden="true" className="ml-3 shrink-0">&gt;</span>
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -2031,18 +2059,18 @@ export function ScrumProjectsWorkspaceView({
                       <div className="space-y-3">
                         <p className="text-3xl font-semibold text-slate-900">{workspace.dashboard.blockedTasks}</p>
                         <p className="text-sm text-[color:var(--text-muted)]">Blocked tasks need review.</p>
-                        <Link className="btn-secondary w-full" href={`/ess/projects/${workspace.project.id}/board`}>
+                        <button className="btn-secondary w-full" type="button" onClick={() => openProjectTab('board')}>
                           Open board
-                        </Link>
+                        </button>
                       </div>
                     </SectionCard>
                     <SectionCard title="Team setup" description="Project roles and access summary.">
                       <div className="space-y-3">
                         <p className="text-3xl font-semibold text-slate-900">{workspace.members.length}</p>
                         <p className="text-sm text-[color:var(--text-muted)]">Members assigned to this project.</p>
-                        <Link className="btn-secondary w-full" href={`/ess/projects/${workspace.project.id}/members`}>
+                        <button className="btn-secondary w-full" type="button" onClick={() => openProjectTab('members')}>
                           Open members
-                        </Link>
+                        </button>
                       </div>
                     </SectionCard>
                   </div>
@@ -3202,7 +3230,7 @@ export function ScrumProjectsWorkspaceView({
                   helperText="Keep task instructions clear so assignees can move quickly."
                   minHeightClassName="min-h-[8rem]"
                 />
-                <div className="grid gap-4 md:grid-cols-4">
+                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                   <select
                     className="input-field"
                     value={taskForm.assigneeProjectMemberId}
@@ -3264,9 +3292,9 @@ export function ScrumProjectsWorkspaceView({
 
             {normalizedMode === 'board' ? (
             <SectionCard title="Sprint board" description="Move work through the default Scrum board columns.">
-              <div className="mb-5 grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_12rem_12rem_12rem_12rem_12rem]">
+              <div className="mb-5 grid gap-4 md:grid-cols-2 2xl:grid-cols-[minmax(0,1.3fr)_repeat(5,minmax(0,11rem))]">
                 <input
-                  className="input-field"
+                  className="input-field min-w-0"
                   value={boardFilters.search}
                   onChange={(event) =>
                     setBoardFilters((current) => ({ ...current, search: event.target.value }))
@@ -3274,7 +3302,7 @@ export function ScrumProjectsWorkspaceView({
                   placeholder="Search task, story, assignee, or priority"
                 />
                 <select
-                  className="input-field"
+                  className="input-field min-w-0"
                   value={boardFilters.ownership}
                   onChange={(event) =>
                     setBoardFilters((current) => ({ ...current, ownership: event.target.value }))
@@ -3285,7 +3313,7 @@ export function ScrumProjectsWorkspaceView({
                   <option value="unassigned">Unassigned</option>
                 </select>
                 <select
-                  className="input-field"
+                  className="input-field min-w-0"
                   value={boardFilters.assigneeProjectMemberId}
                   onChange={(event) =>
                     setBoardFilters((current) => ({
@@ -3302,7 +3330,7 @@ export function ScrumProjectsWorkspaceView({
                   ))}
                 </select>
                 <select
-                  className="input-field"
+                  className="input-field min-w-0"
                   value={boardFilters.priority}
                   onChange={(event) =>
                     setBoardFilters((current) => ({ ...current, priority: event.target.value }))
@@ -3316,7 +3344,7 @@ export function ScrumProjectsWorkspaceView({
                   ))}
                 </select>
                 <select
-                  className="input-field"
+                  className="input-field min-w-0"
                   value={boardFilters.blocked}
                   onChange={(event) =>
                     setBoardFilters((current) => ({ ...current, blocked: event.target.value }))
@@ -3327,7 +3355,7 @@ export function ScrumProjectsWorkspaceView({
                   <option value="unblocked">Unblocked only</option>
                 </select>
                 <select
-                  className="input-field"
+                  className="input-field min-w-0"
                   value={boardFilters.due}
                   onChange={(event) =>
                     setBoardFilters((current) => ({ ...current, due: event.target.value }))
@@ -3340,16 +3368,20 @@ export function ScrumProjectsWorkspaceView({
               </div>
               <div className="grid gap-4 xl:grid-cols-5">
                 {taskStatusOptions.map((status) => (
-                  <div key={status} className="surface-panel min-h-40 p-4">
+                  <div key={status} className="surface-panel min-h-40 min-w-0 p-4">
                     <p className="section-label">{labelize(status)}</p>
                     <div className="mt-4 space-y-3">
                       {filteredBoardTasks
                         .filter((task) => task.status === status)
                         .map((task) => (
                           <div key={task.id} className="rounded-2xl border border-[color:var(--border)] bg-white p-3">
-                            <Link className="text-sm font-semibold text-slate-900 hover:text-[color:var(--brand-deep)]" href={`/ess/projects/${workspace.project.id}/tasks/${task.id}`}>
+                            <button
+                              className="break-words text-left text-sm font-semibold text-slate-900 hover:text-[color:var(--brand-deep)]"
+                              type="button"
+                              onClick={() => openTaskDetailView(task.id)}
+                            >
                               {task.taskKey} / {task.title}
-                            </Link>
+                            </button>
                             <p className="mt-1 text-xs text-[color:var(--text-muted)]">
                               {task.story?.storyKey ?? 'No story'} / {task.assignee?.displayName ?? 'Unassigned'}
                             </p>

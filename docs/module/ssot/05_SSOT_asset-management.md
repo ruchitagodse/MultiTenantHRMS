@@ -1,5 +1,5 @@
 # SSOT - asset-management Module
-## Status: Planned (SSOT First)
+## Status: In Progress (Master Migration + Controlled Allocation Onboarding)
 
 **Module:** `asset-management`  
 **Project:** SaaSHRMS  
@@ -43,6 +43,8 @@ Tenant/admin side behavior:
 - HR can view current holder snapshot in asset master when an asset is allocated
 - HR can open per-asset allocation history from asset-master list context
 - HR can filter by status and sort/paginate asset inventory from tenant side
+- HR can import legacy asset-master CSV records through preview/apply flow
+- HR can run controlled owner-mapping and allocation onboarding scripts after master import
 
 ESS side behavior:
 - employee can view currently assigned assets
@@ -116,10 +118,17 @@ Minimum `asset_images` fields:
 - `updated_at`
 
 Minimum status values for `assets`:
+- `in_use`
+- `returned`
+- `in_storage`
+- `not_in_use`
+- `inventory`
+- `faulty`
 - `available`
 - `allocated`
 - `under_maintenance`
 - `retired`
+- `disposed`
 - `archived`
 
 Minimum status values for `employee_asset_allocations`:
@@ -203,6 +212,7 @@ Required UI surfaces:
 - max image count per asset in v1: `10`
 - allowed image mime types in v1: `image/jpeg`, `image/png`, `image/webp`
 - `available` assets can be newly allocated
+- `inventory`, `in_storage`, `not_in_use`, and `returned` are treated as allocation-ready statuses for migration and onboarding flows
 - `allocated` assets cannot be allocated again until returned/deallocated/replaced
 - archived assets may be restored by tenant admin
 - archived assets must not be editable until restored
@@ -215,6 +225,7 @@ Required UI surfaces:
 - asset history must remain immutable after event creation
 - archived assets cannot receive new allocations
 - ESS user can only view own assets and own history
+- unresolved legacy owner names must not auto-create allocations; keep those assets unallocated until explicit override mapping is approved
 
 ## 6. Failure Cases
 - duplicate `asset_code` or serial conflict per tenant -> conflict
@@ -257,6 +268,7 @@ Audit events required for:
 - ESS assets tab filter/search behavior is applied correctly on assigned-assets and history tables
 - ESS employee can open and preview uploaded asset images from assigned-assets and history rows
 - cross-tenant access to assets and histories is rejected
+- legacy allocation onboarding applies only matched/override-resolved current-owner rows and skips unresolved rows safely
 
 ## 9. SSOT Rule
 Asset-management code must follow this contract and remain compatible with employee, ESS, and tenant-settings ownership boundaries.
@@ -274,3 +286,13 @@ Asset-management code must follow this contract and remain compatible with emplo
 - include optimistic concurrency guard (`updated_at` or version column) for high-contention asset updates
 - keep category initially free-text with optional future migration to `asset_categories` lookup table if tenants demand governed catalogs
 - design API contracts so future employee-initiated request/return workflows can be added without breaking v1 admin-driven lifecycle
+- legacy migration execution order:
+  - Phase 1: import asset master only (no allocation rows written)
+  - Phase 2: map current-owner names against tenant employees
+  - Phase 3: apply allocations for matched/override-resolved rows only
+  - unresolved rows remain unallocated with legacy owner text preserved
+- operational scripts:
+  - `npm run assets:master:import`
+  - `npm run assets:owners:map`
+  - `npm run assets:owners:prepare`
+  - `npm run assets:owners:apply`

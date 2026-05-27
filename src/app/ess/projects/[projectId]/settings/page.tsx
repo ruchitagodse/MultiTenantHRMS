@@ -1,4 +1,4 @@
-import { ScrumProjectsWorkspaceView } from '@/components/scrum/scrum-projects-workspace';
+import { redirect } from 'next/navigation';
 
 type ProjectPageProps = {
   params: Promise<{
@@ -8,6 +8,5 @@ type ProjectPageProps = {
 
 export default async function EssProjectSettingsPage({ params }: ProjectPageProps) {
   const { projectId } = await params;
-
-  return <ScrumProjectsWorkspaceView initialProjectId={projectId} mode="settings" />;
+  redirect(`/ess/projects/${projectId}`);
 }
