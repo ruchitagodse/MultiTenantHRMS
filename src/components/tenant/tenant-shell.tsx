@@ -32,6 +32,7 @@ const navigationGroups = [
           { label: 'HR Documents', href: '/app/documents', icon: 'folder' as const },
           { label: 'Attendance', href: '/app/attendance', icon: 'clock' as const },
           { label: 'Leave', href: '/app/leave', icon: 'calendar' as const },
+          { label: 'Announcement', href: '/app/announcements', icon: 'layers' as const },
           { label: 'Helpdesk', href: '/app/helpdesk', icon: 'bell' as const },
           { label: 'Scrum Governance', href: '/app/scrum', icon: 'layers' as const }
         ]

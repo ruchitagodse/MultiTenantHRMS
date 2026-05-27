@@ -655,6 +655,22 @@ export function ScrumProjectsWorkspaceView({
   });
   const memberEmployeePickerRef = useRef<HTMLDivElement>(null);
 
+<<<<<<< Updated upstream
+=======
+  const openProjectTab = useCallback((nextMode: Exclude<WorkspaceMode, 'list' | 'new' | 'task'>) => {
+    setActiveViewMode(nextMode);
+    setActiveViewTaskId('');
+  }, []);
+
+  const openTaskDetailView = useCallback((taskId: string) => {
+    setActiveViewTaskId(taskId);
+    setActiveViewMode('task');
+  }, []);
+
+  const effectiveMode: WorkspaceMode = mode === 'list' || mode === 'new' ? mode : activeViewMode;
+  const taskDetailId = effectiveMode === 'task' ? activeViewTaskId : '';
+
+>>>>>>> Stashed changes
   const activeProjectId =
     mode === 'list' || mode === 'new'
       ? initialProjectId ?? ''

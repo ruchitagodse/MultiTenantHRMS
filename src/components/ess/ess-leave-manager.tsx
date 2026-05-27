@@ -644,7 +644,6 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
 
   useEffect(() => {
     if (!workspace || !formState.leaveType || !formState.startDate || !formState.endDate) {
-      setPreview(null);
       return;
     }
 
@@ -691,6 +690,11 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
       window.clearTimeout(timeoutId);
     };
   }, [formState.endDate, formState.leaveType, formState.reason, formState.startDate, workspace]);
+
+  const canShowPreview = Boolean(
+    workspace && formState.leaveType && formState.startDate && formState.endDate
+  );
+  const effectivePreview = canShowPreview ? preview : null;
 
   const submitLeaveRequest = () => {
     setStatusMessage(null);
@@ -758,7 +762,7 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
           <LeaveRequestForm
             workspace={workspace}
             formState={formState}
-            preview={preview}
+            preview={effectivePreview}
             pending={pending}
             previewPending={previewPending}
             onChange={updateForm}
@@ -766,7 +770,7 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
             onOpenPolicySignals={() => setShowPolicySignals(true)}
           />
         }
-        aside={<LeaveSidebar workspace={workspace} preview={preview} />}
+        aside={<LeaveSidebar workspace={workspace} preview={effectivePreview} />}
       />
 
       <LeaveHistory
@@ -778,7 +782,7 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
       <LeavePolicyModal
         open={showPolicySignals}
         workspace={workspace}
-        preview={preview}
+        preview={effectivePreview}
         onClose={() => setShowPolicySignals(false)}
       />
     </div>

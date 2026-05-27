@@ -1,0 +1,1754 @@
+'use client';
+
+import { AnnouncementStatus, AnnouncementType } from '@prisma/client';
+import { useEffect, useMemo, useState, useTransition } from 'react';
+import { SectionCard } from '@/components/ui/workspace-primitives';
+
+type Audience = {
+  id?: string;
+  audienceType:
+    | 'all_employees'
+    | 'department'
+    | 'designation'
+    | 'team'
+    | 'location'
+    | 'selected_employee';
+  departmentId?: string | null;
+  jobTitleId?: string | null;
+  managerEmployeeId?: string | null;
+  officeId?: string | null;
+  employeeId?: string | null;
+};
+
+type Attachment = {
+  id: string;
+  fileName: string;
+  fileUrl: string;
+  storagePath: string;
+  mimeType: string | null;
+  fileSizeBytes: number;
+  createdAt: string;
+};
+
+type AnnouncementSummary = {
+  id: string;
+  title: string;
+  subject: string;
+  announcementType: AnnouncementType;
+  status: AnnouncementStatus;
+  isActive: boolean;
+  publishAt: string | null;
+  publishedAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  attachmentsCount: number;
+  audiences: Audience[];
+};
+
+type AnnouncementDetail = AnnouncementSummary & {
+  contentHtml: string;
+  contentText: string;
+  customTypeLabel: string | null;
+  bannerImageUrl: string | null;
+  attachments: Attachment[];
+};
+
+type ActivityItem = {
+  id: string;
+  eventType: string;
+  eventLabel: string;
+  actor: {
+    displayName: string;
+    email: string;
+  };
+  createdAt: string;
+};
+
+type ListResponse = {
+  announcements: AnnouncementSummary[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
+};
+
+type DetailResponse = {
+  announcement: AnnouncementDetail;
+  activities: ActivityItem[];
+};
+
+type AdminWorkspaceProps = {
+  initialData: ListResponse;
+};
+
+type DepartmentOption = {
+  id: string;
+  name: string;
+  code: string | null;
+  status: 'active' | 'archived';
+};
+
+type JobTitleOption = {
+  id: string;
+  title: string;
+  description: string | null;
+  status: 'active' | 'archived';
+};
+
+type OfficeOption = {
+  id: string;
+  name: string;
+  country: string;
+  timezone: string;
+  status: 'active' | 'archived';
+};
+
+type EmployeeOption = {
+  id: string;
+  displayName: string;
+  email: string;
+  departmentId?: string | null;
+  designation?: string | null;
+  office?: string | null;
+};
+
+const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const response = await fetch(input, {
+    ...init,
+    credentials: 'include',
+    headers: {
+      ...(init?.headers ?? {})
+    }
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(data?.error?.message ?? 'Request failed');
+  }
+  return data as T;
+};
+
+const toLocalDateTimeInput = (value: string | null) => {
+  if (!value) {
+    return '';
+  }
+  const date = new Date(value);
+  const tzOffsetMinutes = date.getTimezoneOffset();
+  const localDate = new Date(date.getTime() - tzOffsetMinutes * 60_000);
+  return localDate.toISOString().slice(0, 16);
+};
+
+const toIsoFromLocalInput = (value: string) => {
+  if (!value.trim()) {
+    return null;
+  }
+  return new Date(value).toISOString();
+};
+
+const formatDateTime = (value: string | null) =>
+  value
+    ? new Intl.DateTimeFormat('en-IN', {
+        dateStyle: 'medium',
+        timeStyle: 'short'
+      }).format(new Date(value))
+    : '-';
+
+const typeLabels: Record<AnnouncementType, string> = {
+  general: 'General',
+  hr_update: 'HR Update',
+  event: 'Event',
+  holiday: 'Holiday',
+  policy_update: 'Policy Update',
+  emergency: 'Emergency',
+  custom: 'Custom'
+};
+
+const statusLabels: Record<AnnouncementStatus, string> = {
+  draft: 'Draft',
+  scheduled: 'Scheduled',
+  published: 'Published',
+  expired: 'Expired',
+  archived: 'Archived'
+};
+
+const defaultForm = {
+  title: '',
+  subject: '',
+  contentHtml: '',
+  announcementType: 'general' as AnnouncementType,
+  customTypeLabel: '',
+  status: 'draft' as AnnouncementStatus,
+  publishAt: '',
+  expiresAt: '',
+  isActive: true,
+  audienceAllEmployees: true,
+  selectedDepartmentIds: [] as string[],
+  selectedJobTitleIds: [] as string[],
+  selectedManagerEmployeeIds: [] as string[],
+  selectedOfficeIds: [] as string[],
+  selectedEmployeeIds: [] as string[]
+};
+
+const csvToItems = (value: string) =>
+  value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+const buildAudiences = (form: typeof defaultForm): Audience[] => {
+  const audiences: Audience[] = [];
+  if (form.audienceAllEmployees) {
+    audiences.push({ audienceType: 'all_employees' });
+  }
+  form.selectedDepartmentIds.forEach((departmentId) => {
+    audiences.push({ audienceType: 'department', departmentId });
+  });
+  form.selectedJobTitleIds.forEach((jobTitleId) => {
+    audiences.push({ audienceType: 'designation', jobTitleId });
+  });
+  form.selectedManagerEmployeeIds.forEach((managerEmployeeId) => {
+    audiences.push({ audienceType: 'team', managerEmployeeId });
+  });
+  form.selectedOfficeIds.forEach((officeId) => {
+    audiences.push({ audienceType: 'location', officeId });
+  });
+  form.selectedEmployeeIds.forEach((employeeId) => {
+    audiences.push({ audienceType: 'selected_employee', employeeId });
+  });
+  return audiences;
+};
+
+const stripHtml = (value: string) => value.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+
+type FormValidationErrors = Partial<
+  Record<
+    | 'title'
+    | 'subject'
+    | 'contentHtml'
+    | 'announcementType'
+    | 'status'
+    | 'customTypeLabel'
+    | 'publishAt'
+    | 'expiresAt'
+    | 'audience'
+    | 'general',
+    string
+  >
+>;
+
+const validateAnnouncementForm = (form: typeof defaultForm): FormValidationErrors => {
+  const errors: FormValidationErrors = {};
+  if (!form.title.trim()) {
+    errors.title = 'Title is required.';
+  }
+  if (!form.subject.trim()) {
+    errors.subject = 'Subject is required.';
+  }
+  if (!stripHtml(form.contentHtml)) {
+    errors.contentHtml = 'Description/content is required.';
+  }
+  if (!form.announcementType) {
+    errors.announcementType = 'Announcement type is required.';
+  }
+  if (!form.status) {
+    errors.status = 'Status is required.';
+  }
+  if (form.announcementType === 'custom' && !form.customTypeLabel.trim()) {
+    errors.customTypeLabel = 'Custom type label is required when type is custom.';
+  }
+  if (!form.publishAt.trim()) {
+    errors.publishAt = 'Publish date/time is required.';
+  }
+  if (!form.expiresAt.trim()) {
+    errors.expiresAt = 'Expiry date/time is required.';
+  }
+
+  const publishAtIso = toIsoFromLocalInput(form.publishAt);
+  const expiresAtIso = toIsoFromLocalInput(form.expiresAt);
+  if (publishAtIso && expiresAtIso && new Date(expiresAtIso) <= new Date(publishAtIso)) {
+    errors.expiresAt = 'Expiry date/time must be later than publish date/time.';
+  }
+
+  return errors;
+};
+
+const eyeIcon = (
+  <svg viewBox="0 0 20 20" className="h-4 w-4" aria-hidden="true">
+    <path
+      d="M1.7 10c1.8-3 4.8-4.8 8.3-4.8S16.5 7 18.3 10c-1.8 3-4.8 4.8-8.3 4.8S3.5 13 1.7 10Z"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+    />
+    <circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" strokeWidth="1.5" />
+  </svg>
+);
+
+const spinnerIcon = (
+  <svg viewBox="0 0 20 20" className="h-4 w-4 animate-spin" aria-hidden="true">
+    <circle
+      cx="10"
+      cy="10"
+      r="7"
+      fill="none"
+      stroke="currentColor"
+      strokeOpacity="0.25"
+      strokeWidth="2"
+    />
+    <path
+      d="M10 3a7 7 0 0 1 7 7"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+type EditAction = 'publish' | 'schedule' | 'archive' | 'activate' | 'deactivate' | 'delete';
+
+const getFocusedEditAction = (
+  status: AnnouncementStatus,
+  isActive: boolean
+): Exclude<EditAction, 'delete'> => {
+  if (!isActive) {
+    return 'activate';
+  }
+
+  if (status === AnnouncementStatus.draft) {
+    return 'publish';
+  }
+
+  if (status === AnnouncementStatus.scheduled) {
+    return 'schedule';
+  }
+
+  if (status === AnnouncementStatus.published) {
+    return 'deactivate';
+  }
+
+  if (status === AnnouncementStatus.expired) {
+    return 'archive';
+  }
+
+  return 'activate';
+};
+
+export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps) {
+  const [filters, setFilters] = useState({
+    search: '',
+    status: '',
+    announcementType: ''
+  });
+  const [data, setData] = useState<ListResponse>(initialData);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialData.announcements[0]?.id ?? null
+  );
+  const [detail, setDetail] = useState<DetailResponse | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [formDrawerOpen, setFormDrawerOpen] = useState(false);
+  const [formMode, setFormMode] = useState<'create' | 'update'>('create');
+  const [detailPending, setDetailPending] = useState(false);
+  const [viewPendingAnnouncementId, setViewPendingAnnouncementId] = useState<string | null>(null);
+  const [form, setForm] = useState(defaultForm);
+  const [attachments, setAttachments] = useState<FileList | null>(null);
+  const [bannerImage, setBannerImage] = useState<File | null>(null);
+  const [replaceAttachments, setReplaceAttachments] = useState(false);
+  const [departmentOptions, setDepartmentOptions] = useState<DepartmentOption[]>([]);
+  const [jobTitleOptions, setJobTitleOptions] = useState<JobTitleOption[]>([]);
+  const [officeOptions, setOfficeOptions] = useState<OfficeOption[]>([]);
+  const [managerOptions, setManagerOptions] = useState<EmployeeOption[]>([]);
+  const [employeeOptions, setEmployeeOptions] = useState<EmployeeOption[]>([]);
+  const [departmentPickerValue, setDepartmentPickerValue] = useState('');
+  const [jobTitlePickerValue, setJobTitlePickerValue] = useState('');
+  const [officePickerValue, setOfficePickerValue] = useState('');
+  const [managerPickerValue, setManagerPickerValue] = useState('');
+  const [employeePickerValue, setEmployeePickerValue] = useState('');
+  const [formErrors, setFormErrors] = useState<FormValidationErrors>({});
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [listLoading, setListLoading] = useState(false);
+  const [pending, startTransition] = useTransition();
+
+  useEffect(() => {
+    startTransition(async () => {
+      try {
+        const response = await requestJson<{
+          employees: EmployeeOption[];
+          options: {
+            departments: DepartmentOption[];
+            offices: OfficeOption[];
+            jobTitles: JobTitleOption[];
+            managers: EmployeeOption[];
+          };
+        }>('/api/tenant/employees');
+        setDepartmentOptions(
+          response.options.departments.filter((department) => department.status === 'active')
+        );
+        setOfficeOptions(response.options.offices.filter((office) => office.status === 'active'));
+        setJobTitleOptions(
+          response.options.jobTitles.filter((jobTitle) => jobTitle.status === 'active')
+        );
+        setManagerOptions(response.options.managers);
+        setEmployeeOptions(response.employees);
+      } catch {
+        setDepartmentOptions([]);
+        setOfficeOptions([]);
+        setJobTitleOptions([]);
+        setManagerOptions([]);
+        setEmployeeOptions([]);
+      }
+    });
+  }, []);
+  const focusedEditAction = detail?.announcement
+    ? getFocusedEditAction(detail.announcement.status, detail.announcement.isActive)
+    : null;
+
+  const reloadList = (
+    targetId?: string | null,
+    filterOverrides?: { search: string; status: string; announcementType: string }
+  ) => {
+    setListLoading(true);
+    startTransition(async () => {
+      try {
+        setError(null);
+        const activeFilters = filterOverrides ?? filters;
+        const query = new URLSearchParams();
+        if (activeFilters.search.trim()) {
+          query.set('search', activeFilters.search.trim());
+        }
+        if (activeFilters.status) {
+          query.set('status', activeFilters.status);
+        }
+        if (activeFilters.announcementType) {
+          query.set('announcementType', activeFilters.announcementType);
+        }
+        query.set('page', '1');
+        query.set('pageSize', '25');
+
+        const response = await requestJson<ListResponse>(
+          `/api/tenant/announcements?${query.toString()}`
+        );
+        setData(response);
+        const nextId = targetId ?? selectedId;
+        if (!nextId) {
+          setSelectedId(response.announcements[0]?.id ?? null);
+          return;
+        }
+        const exists = response.announcements.some((item) => item.id === nextId);
+        setSelectedId(exists ? nextId : response.announcements[0]?.id ?? null);
+      } catch (loadError) {
+        setError(loadError instanceof Error ? loadError.message : 'Unable to load announcements');
+      } finally {
+        setListLoading(false);
+      }
+    });
+  };
+
+  const loadDetail = (announcementId: string) => {
+    setDetailPending(true);
+    startTransition(async () => {
+      try {
+        setError(null);
+        const response = await requestJson<DetailResponse>(
+          `/api/tenant/announcements/${announcementId}`
+        );
+        setDetail(response);
+      } catch (detailError) {
+        setDetail(null);
+        setError(
+          detailError instanceof Error ? detailError.message : 'Unable to load announcement detail'
+        );
+      } finally {
+        setDetailPending(false);
+        setViewPendingAnnouncementId(null);
+      }
+    });
+  };
+
+  const openDetail = (announcementId: string) => {
+    setSelectedId(announcementId);
+    setFormDrawerOpen(false);
+    setDetailOpen(true);
+    setViewPendingAnnouncementId(announcementId);
+    loadDetail(announcementId);
+  };
+
+  const closeDetail = () => {
+    setDetailOpen(false);
+  };
+
+  const openCreateDrawer = () => {
+    resetForm();
+    setFormMode('create');
+    setFormDrawerOpen(true);
+    setDetailOpen(false);
+    setFormErrors({});
+    setError(null);
+    setStatusMessage(null);
+  };
+
+  const closeFormDrawer = () => {
+    setFormDrawerOpen(false);
+    setError(null);
+  };
+
+  const resetForm = () => {
+    setForm(defaultForm);
+    setFormErrors({});
+    setAttachments(null);
+    setBannerImage(null);
+    setReplaceAttachments(false);
+    setDepartmentPickerValue('');
+    setJobTitlePickerValue('');
+    setOfficePickerValue('');
+    setManagerPickerValue('');
+    setEmployeePickerValue('');
+  };
+
+  const createOrUpdate = (mode: 'create' | 'update') => {
+    startTransition(async () => {
+      setError(null);
+      setStatusMessage(null);
+      setFormErrors({});
+      try {
+        const validationErrors = validateAnnouncementForm(form);
+        const audiences = buildAudiences(form);
+        if (audiences.length === 0) {
+          validationErrors.audience = 'At least one audience target is required.';
+        }
+        if (Object.keys(validationErrors).length > 0) {
+          setFormErrors(validationErrors);
+          setError('Please fix the highlighted fields.');
+          return;
+        }
+
+        const formData = new FormData();
+        formData.set('title', form.title);
+        formData.set('subject', form.subject);
+        formData.set('contentHtml', form.contentHtml);
+        formData.set('announcementType', form.announcementType);
+        formData.set('status', form.status);
+        formData.set('isActive', String(form.isActive));
+        formData.set('audiences', JSON.stringify(audiences));
+        if (form.customTypeLabel.trim()) {
+          formData.set('customTypeLabel', form.customTypeLabel.trim());
+        }
+        const publishAtIso = toIsoFromLocalInput(form.publishAt);
+        const expiresAtIso = toIsoFromLocalInput(form.expiresAt);
+        if (publishAtIso) {
+          formData.set('publishAt', publishAtIso);
+        }
+        if (expiresAtIso) {
+          formData.set('expiresAt', expiresAtIso);
+        }
+        if (attachments) {
+          Array.from(attachments).forEach((file) => {
+            formData.append('attachments[]', file);
+          });
+        }
+        if (bannerImage) {
+          formData.set('bannerImage', bannerImage);
+        }
+        if (mode === 'update') {
+          formData.set('replaceAttachments', String(replaceAttachments));
+        }
+
+        if (mode === 'create') {
+          const response = await requestJson<{ announcement: AnnouncementSummary }>(
+            '/api/tenant/announcements',
+            {
+              method: 'POST',
+              body: formData
+            }
+          );
+          setStatusMessage('Announcement created.');
+          setFormErrors({});
+          resetForm();
+          setFormMode('create');
+          setFormDrawerOpen(false);
+          reloadList(response.announcement.id);
+          return;
+        }
+
+        if (!selectedId) {
+          throw new Error('Select an announcement before updating.');
+        }
+        const response = await requestJson<{ announcement: AnnouncementSummary }>(
+          `/api/tenant/announcements/${selectedId}`,
+          {
+            method: 'PATCH',
+            body: formData
+          }
+        );
+        setStatusMessage('Announcement updated.');
+        setFormErrors({});
+        setFormDrawerOpen(false);
+        reloadList(response.announcement.id);
+      } catch (submitError) {
+        setError(submitError instanceof Error ? submitError.message : 'Unable to save announcement');
+      }
+    });
+  };
+
+  const runAction = (
+    action: 'publish' | 'schedule' | 'archive' | 'activate' | 'deactivate' | 'delete'
+  ) => {
+    if (!selectedId) {
+      setError('Select an announcement first.');
+      return;
+    }
+    startTransition(async () => {
+      setError(null);
+      setStatusMessage(null);
+      try {
+        if (action === 'publish') {
+          await requestJson(`/api/tenant/announcements/${selectedId}/publish`, {
+            method: 'POST'
+          });
+          setStatusMessage('Announcement published.');
+          reloadList(selectedId);
+          return;
+        }
+        if (action === 'schedule') {
+          const publishAtIso = toIsoFromLocalInput(form.publishAt);
+          if (!publishAtIso) {
+            throw new Error('Set publish date/time before scheduling.');
+          }
+          await requestJson(`/api/tenant/announcements/${selectedId}/schedule`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              publishAt: publishAtIso,
+              expiresAt: toIsoFromLocalInput(form.expiresAt)
+            })
+          });
+          setStatusMessage('Announcement scheduled.');
+          reloadList(selectedId);
+          return;
+        }
+        if (action === 'archive') {
+          await requestJson(`/api/tenant/announcements/${selectedId}/status`, {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ status: 'archived' })
+          });
+          setStatusMessage('Announcement archived.');
+          reloadList(selectedId);
+          return;
+        }
+        if (action === 'activate' || action === 'deactivate') {
+          await requestJson(`/api/tenant/announcements/${selectedId}/status`, {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              status: 'draft',
+              isActive: action === 'activate'
+            })
+          });
+          setStatusMessage(
+            action === 'activate' ? 'Announcement activated.' : 'Announcement deactivated.'
+          );
+          reloadList(selectedId);
+          return;
+        }
+        await requestJson(`/api/tenant/announcements/${selectedId}`, {
+          method: 'DELETE'
+        });
+        setStatusMessage('Announcement deleted.');
+        setDetailOpen(false);
+        setDetail(null);
+        reloadList(null);
+      } catch (actionError) {
+        setError(actionError instanceof Error ? actionError.message : 'Unable to apply action');
+      }
+    });
+  };
+
+  const loadIntoForm = () => {
+    if (!detail?.announcement) {
+      return;
+    }
+    const item = detail.announcement;
+    const audienceByType = {
+      department: [] as string[],
+      designation: [] as string[],
+      team: [] as string[],
+      location: [] as string[],
+      selected_employee: [] as string[]
+    };
+    let audienceAllEmployees = false;
+
+    item.audiences.forEach((audience) => {
+      if (audience.audienceType === 'all_employees') {
+        audienceAllEmployees = true;
+      } else if (audience.audienceType === 'department' && audience.departmentId) {
+        audienceByType.department.push(audience.departmentId);
+      } else if (audience.audienceType === 'designation' && audience.jobTitleId) {
+        audienceByType.designation.push(audience.jobTitleId);
+      } else if (audience.audienceType === 'team' && audience.managerEmployeeId) {
+        audienceByType.team.push(audience.managerEmployeeId);
+      } else if (audience.audienceType === 'location' && audience.officeId) {
+        audienceByType.location.push(audience.officeId);
+      } else if (audience.audienceType === 'selected_employee' && audience.employeeId) {
+        audienceByType.selected_employee.push(audience.employeeId);
+      }
+    });
+
+    setForm({
+      title: item.title,
+      subject: item.subject,
+      contentHtml: item.contentHtml,
+      announcementType: item.announcementType,
+      customTypeLabel: item.customTypeLabel ?? '',
+      status: item.status,
+      publishAt: toLocalDateTimeInput(item.publishAt),
+      expiresAt: toLocalDateTimeInput(item.expiresAt),
+      isActive: item.isActive,
+      audienceAllEmployees,
+      selectedDepartmentIds: audienceByType.department,
+      selectedJobTitleIds: audienceByType.designation,
+      selectedManagerEmployeeIds: audienceByType.team,
+      selectedOfficeIds: audienceByType.location,
+      selectedEmployeeIds: audienceByType.selected_employee
+    });
+    setReplaceAttachments(false);
+    setAttachments(null);
+    setBannerImage(null);
+    setDepartmentPickerValue('');
+    setJobTitlePickerValue('');
+    setOfficePickerValue('');
+    setManagerPickerValue('');
+    setEmployeePickerValue('');
+    setFormErrors({});
+    setFormMode('update');
+    setFormDrawerOpen(true);
+    setDetailOpen(false);
+    setStatusMessage('Loaded announcement data into form.');
+  };
+
+  const selectedDepartmentOptions = departmentOptions.filter((department) =>
+    form.selectedDepartmentIds.includes(department.id)
+  );
+  const hasDepartmentScope = form.selectedDepartmentIds.length > 0;
+  const departmentFilteredEmployees = useMemo(() => {
+    if (!hasDepartmentScope) {
+      return employeeOptions;
+    }
+    const selectedDepartmentIdSet = new Set(form.selectedDepartmentIds);
+    return employeeOptions.filter(
+      (employee) => employee.departmentId && selectedDepartmentIdSet.has(employee.departmentId)
+    );
+  }, [employeeOptions, form.selectedDepartmentIds, hasDepartmentScope]);
+  const availableManagerOptions = useMemo(() => {
+    if (!hasDepartmentScope) {
+      return managerOptions;
+    }
+    const employeeIdSet = new Set(departmentFilteredEmployees.map((employee) => employee.id));
+    return managerOptions.filter((manager) => employeeIdSet.has(manager.id));
+  }, [managerOptions, departmentFilteredEmployees, hasDepartmentScope]);
+  const availableEmployeeOptions = departmentFilteredEmployees;
+  const availableJobTitleOptions = useMemo(() => {
+    if (!hasDepartmentScope) {
+      return jobTitleOptions;
+    }
+    const designationSet = new Set(
+      departmentFilteredEmployees
+        .map((employee) => employee.designation?.trim())
+        .filter((designation): designation is string => Boolean(designation))
+    );
+    return jobTitleOptions.filter((jobTitle) => designationSet.has(jobTitle.title));
+  }, [jobTitleOptions, departmentFilteredEmployees, hasDepartmentScope]);
+  const availableOfficeOptions = useMemo(() => {
+    if (!hasDepartmentScope) {
+      return officeOptions;
+    }
+    const officeSet = new Set(
+      departmentFilteredEmployees
+        .map((employee) => employee.office?.trim())
+        .filter((office): office is string => Boolean(office))
+    );
+    return officeOptions.filter((office) => officeSet.has(office.name));
+  }, [officeOptions, departmentFilteredEmployees, hasDepartmentScope]);
+
+  useEffect(() => {
+    setForm((current) => {
+      const allowedJobTitleIds = new Set(availableJobTitleOptions.map((jobTitle) => jobTitle.id));
+      const allowedManagerIds = new Set(availableManagerOptions.map((manager) => manager.id));
+      const allowedOfficeIds = new Set(availableOfficeOptions.map((office) => office.id));
+      const allowedEmployeeIds = new Set(availableEmployeeOptions.map((employee) => employee.id));
+
+      const selectedJobTitleIds = current.selectedJobTitleIds.filter((id) =>
+        allowedJobTitleIds.has(id)
+      );
+      const selectedManagerEmployeeIds = current.selectedManagerEmployeeIds.filter((id) =>
+        allowedManagerIds.has(id)
+      );
+      const selectedOfficeIds = current.selectedOfficeIds.filter((id) => allowedOfficeIds.has(id));
+      const selectedEmployeeIds = current.selectedEmployeeIds.filter((id) =>
+        allowedEmployeeIds.has(id)
+      );
+
+      const unchanged =
+        selectedJobTitleIds.length === current.selectedJobTitleIds.length &&
+        selectedManagerEmployeeIds.length === current.selectedManagerEmployeeIds.length &&
+        selectedOfficeIds.length === current.selectedOfficeIds.length &&
+        selectedEmployeeIds.length === current.selectedEmployeeIds.length;
+
+      if (unchanged) {
+        return current;
+      }
+
+      return {
+        ...current,
+        selectedJobTitleIds,
+        selectedManagerEmployeeIds,
+        selectedOfficeIds,
+        selectedEmployeeIds
+      };
+    });
+
+    setJobTitlePickerValue((current) =>
+      current && !availableJobTitleOptions.some((jobTitle) => jobTitle.id === current) ? '' : current
+    );
+    setManagerPickerValue((current) =>
+      current && !availableManagerOptions.some((manager) => manager.id === current) ? '' : current
+    );
+    setOfficePickerValue((current) =>
+      current && !availableOfficeOptions.some((office) => office.id === current) ? '' : current
+    );
+    setEmployeePickerValue((current) =>
+      current && !availableEmployeeOptions.some((employee) => employee.id === current) ? '' : current
+    );
+  }, [
+    availableEmployeeOptions,
+    availableJobTitleOptions,
+    availableManagerOptions,
+    availableOfficeOptions
+  ]);
+
+  const selectedJobTitleOptions = availableJobTitleOptions.filter((jobTitle) =>
+    form.selectedJobTitleIds.includes(jobTitle.id)
+  );
+  const selectedOfficeOptions = availableOfficeOptions.filter((office) =>
+    form.selectedOfficeIds.includes(office.id)
+  );
+  const selectedManagerOptions = availableManagerOptions.filter((manager) =>
+    form.selectedManagerEmployeeIds.includes(manager.id)
+  );
+  const selectedEmployeeOptionRows = availableEmployeeOptions.filter((employee) =>
+    form.selectedEmployeeIds.includes(employee.id)
+  );
+  const fieldClass = (baseClassName: string, hasError: boolean) =>
+    hasError ? `${baseClassName} !border-red-500 !ring-1 !ring-red-200` : baseClassName;
+  const pressableButtonClass = 'active:scale-[0.98] active:brightness-95 transition-transform';
+
+  return (
+    <div className="space-y-6">
+      <SectionCard
+        title="Announcement List"
+        description="Search and filter announcements. Click View to open details in a side drawer."
+        actions={
+          <button
+            type="button"
+            className={`btn-primary ${pressableButtonClass}`}
+            onClick={openCreateDrawer}
+            disabled={pending}
+          >
+            Add Announcement
+          </button>
+        }
+      >
+        <div className="grid gap-3 md:grid-cols-3">
+          <input
+            value={filters.search}
+            onChange={(event) =>
+              setFilters((current) => ({ ...current, search: event.target.value }))
+            }
+            placeholder="Search title, subject, content"
+            className="control-input"
+          />
+          <select
+            value={filters.status}
+            onChange={(event) =>
+              setFilters((current) => ({ ...current, status: event.target.value }))
+            }
+            className="control-input"
+          >
+            <option value="">All statuses</option>
+            {Object.values(AnnouncementStatus).map((status) => (
+              <option key={status} value={status}>
+                {statusLabels[status]}
+              </option>
+            ))}
+          </select>
+          <select
+            value={filters.announcementType}
+            onChange={(event) =>
+              setFilters((current) => ({ ...current, announcementType: event.target.value }))
+            }
+            className="control-input"
+          >
+            <option value="">All types</option>
+            {Object.values(AnnouncementType).map((type) => (
+              <option key={type} value={type}>
+                {typeLabels[type]}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="mt-3 flex gap-3">
+          <button
+            type="button"
+            onClick={() => reloadList()}
+            className={`btn-secondary ${pressableButtonClass}`}
+            disabled={pending}
+          >
+            Search
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const clearedFilters = {
+                search: '',
+                status: '',
+                announcementType: ''
+              };
+              setFilters(clearedFilters);
+              reloadList(undefined, clearedFilters);
+            }}
+            className={`btn-secondary ${pressableButtonClass}`}
+            disabled={pending}
+          >
+            Reset Filters
+          </button>
+        </div>
+
+        <div className="table-shell mt-6">
+          <div className="table-grid-header sticky top-0 z-20 bg-white lg:grid-cols-[1.4fr_0.8fr_0.7fr_0.9fr_0.9fr_0.7fr_0.55fr]">
+            <span>Announcement</span>
+            <span>Type</span>
+            <span>Status</span>
+            <span>Publish date</span>
+            <span>Expiry date</span>
+            <span>Active</span>
+            <span>View</span>
+          </div>
+          <div className="max-h-[68vh] overflow-y-auto">
+            {listLoading ? (
+              Array.from({ length: 6 }).map((_, rowIndex) => (
+                <div
+                  key={`announcement-skeleton-${rowIndex}`}
+                  className="table-grid-row items-start lg:grid-cols-[1.4fr_0.8fr_0.7fr_0.9fr_0.9fr_0.7fr_0.55fr]"
+                >
+                  <div className="space-y-2">
+                    <div className="h-4 w-3/4 animate-pulse rounded bg-slate-200" />
+                    <div className="h-3 w-2/3 animate-pulse rounded bg-slate-100" />
+                  </div>
+                  <div className="h-6 w-20 animate-pulse rounded-full bg-slate-100" />
+                  <div className="h-6 w-16 animate-pulse rounded-full bg-slate-100" />
+                  <div className="h-4 w-24 animate-pulse rounded bg-slate-100" />
+                  <div className="h-4 w-24 animate-pulse rounded bg-slate-100" />
+                  <div className="h-6 w-10 animate-pulse rounded-full bg-slate-100" />
+                  <div className="h-9 w-9 animate-pulse rounded-full bg-slate-100" />
+                </div>
+              ))
+            ) : data.announcements.length === 0 ? (
+              <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
+                No announcements found.
+              </div>
+            ) : (
+              data.announcements.map((item) => (
+                <div
+                  key={item.id}
+                  className={[
+                    'table-grid-row items-start lg:grid-cols-[1.4fr_0.8fr_0.7fr_0.9fr_0.9fr_0.7fr_0.55fr]',
+                    selectedId === item.id ? 'bg-[color:var(--brand-soft)]' : ''
+                  ].join(' ')}
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900">{item.title}</p>
+                    <p className="mt-1 line-clamp-1 text-sm text-[color:var(--text-muted)]">{item.subject}</p>
+                  </div>
+                  <span className="status-pill-brand">{typeLabels[item.announcementType]}</span>
+                  <span className="status-pill-neutral">{statusLabels[item.status]}</span>
+                  <p className="text-sm text-slate-700">{formatDateTime(item.publishAt)}</p>
+                  <p className="text-sm text-slate-700">{formatDateTime(item.expiresAt)}</p>
+                  <span className={item.isActive ? 'status-pill-success' : 'status-pill-warning'}>
+                    {item.isActive ? 'Yes' : 'No'}
+                  </span>
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => openDetail(item.id)}
+                      disabled={viewPendingAnnouncementId === item.id}
+                      className={[
+                        'btn-secondary !rounded-full !px-3 !py-2',
+                        pressableButtonClass,
+                        selectedId === item.id && detailOpen ? '!border-[color:var(--brand)] !text-[color:var(--brand)]' : ''
+                      ].join(' ')}
+                      aria-pressed={selectedId === item.id && detailOpen}
+                      aria-label={`Open announcement detail for ${item.title}`}
+                    >
+                      {viewPendingAnnouncementId === item.id ? spinnerIcon : eyeIcon}
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </SectionCard>
+
+      {formDrawerOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close announcement form drawer"
+            className="app-drawer-backdrop"
+            onClick={closeFormDrawer}
+          />
+          <aside className="app-drawer-panel">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Announcement form</p>
+                <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
+                  {formMode === 'create' ? 'Add announcement' : 'Edit announcement'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                className={`btn-secondary ${pressableButtonClass}`}
+                onClick={closeFormDrawer}
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={`btn-primary ${pressableButtonClass}`}
+                onClick={() => createOrUpdate('create')}
+                disabled={pending}
+              >
+                Create
+              </button>
+              <button
+                type="button"
+                className={`btn-secondary ${pressableButtonClass}`}
+                onClick={() => createOrUpdate('update')}
+                disabled={!selectedId || pending}
+              >
+                Update Selected
+              </button>
+              <button
+                type="button"
+                className={`btn-secondary ${pressableButtonClass}`}
+                onClick={resetForm}
+                disabled={pending}
+              >
+                Reset Form
+              </button>
+            </div>
+
+            {statusMessage ? <p className="feedback-success mt-4">{statusMessage}</p> : null}
+            {error ? <p className="feedback-error mt-4">{error}</p> : null}
+
+            <div className="mt-6 grid gap-3">
+          <input
+            className={fieldClass('control-input', Boolean(formErrors.title))}
+            placeholder="Title"
+            value={form.title}
+            required
+            onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))}
+          />
+          {formErrors.title ? <p className="text-xs text-red-600">{formErrors.title}</p> : null}
+          <input
+            className={fieldClass('control-input', Boolean(formErrors.subject))}
+            placeholder="Subject"
+            value={form.subject}
+            required
+            onChange={(event) => setForm((current) => ({ ...current, subject: event.target.value }))}
+          />
+          {formErrors.subject ? <p className="text-xs text-red-600">{formErrors.subject}</p> : null}
+          <textarea
+            className={fieldClass('control-textarea', Boolean(formErrors.contentHtml))}
+            placeholder="Rich text HTML content (stored as HTML)"
+            value={form.contentHtml}
+            required
+            onChange={(event) => setForm((current) => ({ ...current, contentHtml: event.target.value }))}
+          />
+          {formErrors.contentHtml ? (
+            <p className="text-xs text-red-600">{formErrors.contentHtml}</p>
+          ) : null}
+          <div className="grid gap-3 md:grid-cols-3">
+            <select
+              className={fieldClass('control-input', Boolean(formErrors.announcementType))}
+              value={form.announcementType}
+              onChange={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  announcementType: event.target.value as AnnouncementType
+                }))
+              }
+            >
+              {Object.values(AnnouncementType).map((type) => (
+                <option key={type} value={type}>
+                  {typeLabels[type]}
+                </option>
+              ))}
+            </select>
+            <select
+              className={fieldClass('control-input', Boolean(formErrors.status))}
+              value={form.status}
+              onChange={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  status: event.target.value as AnnouncementStatus
+                }))
+              }
+            >
+              {Object.values(AnnouncementStatus).map((status) => (
+                <option key={status} value={status}>
+                  {statusLabels[status]}
+                </option>
+              ))}
+            </select>
+            <label className="inline-flex items-center gap-2 rounded-xl border border-[color:var(--border)] px-3">
+              <input
+                type="checkbox"
+                checked={form.isActive}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, isActive: event.target.checked }))
+                }
+              />
+              <span className="text-sm text-slate-700">Active</span>
+            </label>
+          </div>
+          {formErrors.announcementType ? (
+            <p className="text-xs text-red-600">{formErrors.announcementType}</p>
+          ) : null}
+          {formErrors.status ? <p className="text-xs text-red-600">{formErrors.status}</p> : null}
+
+          {form.announcementType === 'custom' ? (
+            <div className="space-y-1">
+              <input
+                className={fieldClass('control-input', Boolean(formErrors.customTypeLabel))}
+                placeholder="Custom type label"
+                value={form.customTypeLabel}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, customTypeLabel: event.target.value }))
+                }
+              />
+              {formErrors.customTypeLabel ? (
+                <p className="text-xs text-red-600">{formErrors.customTypeLabel}</p>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="grid gap-3 md:grid-cols-2">
+            <label className="text-sm text-[color:var(--text-muted)]">
+              Publish date
+              <input
+                type="datetime-local"
+                className={fieldClass('control-input mt-1', Boolean(formErrors.publishAt))}
+                value={form.publishAt}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, publishAt: event.target.value }))
+                }
+              />
+              {formErrors.publishAt ? <p className="text-xs text-red-600 mt-1">{formErrors.publishAt}</p> : null}
+            </label>
+            <label className="text-sm text-[color:var(--text-muted)]">
+              Expiry date
+              <input
+                type="datetime-local"
+                className={fieldClass('control-input mt-1', Boolean(formErrors.expiresAt))}
+                value={form.expiresAt}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, expiresAt: event.target.value }))
+                }
+              />
+              {formErrors.expiresAt ? <p className="text-xs text-red-600 mt-1">{formErrors.expiresAt}</p> : null}
+            </label>
+          </div>
+
+            <div className={fieldClass('rounded-2xl border border-[color:var(--border)] p-3', Boolean(formErrors.audience))}>
+              <p className="text-sm font-semibold text-slate-900">Audience Targets</p>
+              <label className="mt-2 inline-flex items-center gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                checked={form.audienceAllEmployees}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    audienceAllEmployees: event.target.checked
+                  }))
+                }
+              />
+              All employees/users
+              </label>
+              {formErrors.audience ? <p className="mt-2 text-xs text-red-600">{formErrors.audience}</p> : null}
+              <div className="mt-3 grid gap-3">
+                <div className="space-y-2">
+                  <label className="text-sm text-[color:var(--text-muted)]">
+                    Departments
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      className="control-input"
+                      value={departmentPickerValue}
+                      onChange={(event) => {
+                        const nextId = event.target.value;
+                        setDepartmentPickerValue(nextId);
+                        if (!nextId) {
+                          return;
+                        }
+                        setForm((current) => {
+                          if (current.selectedDepartmentIds.includes(nextId)) {
+                            return current;
+                          }
+                          return {
+                            ...current,
+                            selectedDepartmentIds: [...current.selectedDepartmentIds, nextId]
+                          };
+                        });
+                        setDepartmentPickerValue('');
+                      }}
+                    >
+                      <option value="">Select department</option>
+                      {departmentOptions.map((department) => (
+                        <option key={department.id} value={department.id}>
+                          {department.name}
+                          {department.code ? ` (${department.code})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn-secondary !px-3 !py-2"
+                      onClick={() =>
+                        setForm((current) => ({
+                          ...current,
+                          selectedDepartmentIds: []
+                        }))
+                      }
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  {selectedDepartmentOptions.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {selectedDepartmentOptions.map((department) => (
+                        <button
+                          key={department.id}
+                          type="button"
+                          className="status-pill-brand"
+                          onClick={() =>
+                            setForm((current) => ({
+                              ...current,
+                              selectedDepartmentIds: current.selectedDepartmentIds.filter(
+                                (id) => id !== department.id
+                              )
+                            }))
+                          }
+                          aria-label={`Remove ${department.name}`}
+                        >
+                          {department.name} x
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[color:var(--text-soft)]">
+                      No departments selected.
+                    </p>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm text-[color:var(--text-muted)]">Designation (Job Titles)</label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      className="control-input"
+                      value={jobTitlePickerValue}
+                      onChange={(event) => {
+                        const nextId = event.target.value;
+                        setJobTitlePickerValue(nextId);
+                        if (!nextId) {
+                          return;
+                        }
+                        setForm((current) => {
+                          if (current.selectedJobTitleIds.includes(nextId)) {
+                            return current;
+                          }
+                          return {
+                            ...current,
+                            selectedJobTitleIds: [...current.selectedJobTitleIds, nextId]
+                          };
+                        });
+                        setJobTitlePickerValue('');
+                      }}
+                    >
+                      <option value="">Select job title</option>
+                      {availableJobTitleOptions.map((jobTitle) => (
+                        <option key={jobTitle.id} value={jobTitle.id}>
+                          {jobTitle.title}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn-secondary !px-3 !py-2"
+                      onClick={() =>
+                        setForm((current) => ({
+                          ...current,
+                          selectedJobTitleIds: []
+                        }))
+                      }
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  {selectedJobTitleOptions.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {selectedJobTitleOptions.map((jobTitle) => (
+                        <button
+                          key={jobTitle.id}
+                          type="button"
+                          className="status-pill-brand"
+                          onClick={() =>
+                            setForm((current) => ({
+                              ...current,
+                              selectedJobTitleIds: current.selectedJobTitleIds.filter(
+                                (id) => id !== jobTitle.id
+                              )
+                            }))
+                          }
+                          aria-label={`Remove ${jobTitle.title}`}
+                        >
+                          {jobTitle.title} x
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[color:var(--text-soft)]">No job titles selected.</p>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-sm text-[color:var(--text-muted)]">Team Managers</label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      className="control-input"
+                      value={managerPickerValue}
+                      onChange={(event) => {
+                        const nextId = event.target.value;
+                        setManagerPickerValue(nextId);
+                        if (!nextId) {
+                          return;
+                        }
+                        setForm((current) => {
+                          if (current.selectedManagerEmployeeIds.includes(nextId)) {
+                            return current;
+                          }
+                          return {
+                            ...current,
+                            selectedManagerEmployeeIds: [
+                              ...current.selectedManagerEmployeeIds,
+                              nextId
+                            ]
+                          };
+                        });
+                        setManagerPickerValue('');
+                      }}
+                    >
+                      <option value="">Select manager</option>
+                      {availableManagerOptions.map((manager) => (
+                        <option key={manager.id} value={manager.id}>
+                          {manager.displayName} ({manager.email})
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn-secondary !px-3 !py-2"
+                      onClick={() =>
+                        setForm((current) => ({
+                          ...current,
+                          selectedManagerEmployeeIds: []
+                        }))
+                      }
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  {selectedManagerOptions.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {selectedManagerOptions.map((manager) => (
+                        <button
+                          key={manager.id}
+                          type="button"
+                          className="status-pill-brand"
+                          onClick={() =>
+                            setForm((current) => ({
+                              ...current,
+                              selectedManagerEmployeeIds: current.selectedManagerEmployeeIds.filter(
+                                (id) => id !== manager.id
+                              )
+                            }))
+                          }
+                          aria-label={`Remove ${manager.displayName}`}
+                        >
+                          {manager.displayName} x
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[color:var(--text-soft)]">No managers selected.</p>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-sm text-[color:var(--text-muted)]">Locations (Offices)</label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      className="control-input"
+                      value={officePickerValue}
+                      onChange={(event) => {
+                        const nextId = event.target.value;
+                        setOfficePickerValue(nextId);
+                        if (!nextId) {
+                          return;
+                        }
+                        setForm((current) => {
+                          if (current.selectedOfficeIds.includes(nextId)) {
+                            return current;
+                          }
+                          return {
+                            ...current,
+                            selectedOfficeIds: [...current.selectedOfficeIds, nextId]
+                          };
+                        });
+                        setOfficePickerValue('');
+                      }}
+                    >
+                      <option value="">Select office</option>
+                      {availableOfficeOptions.map((office) => (
+                        <option key={office.id} value={office.id}>
+                          {office.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn-secondary !px-3 !py-2"
+                      onClick={() =>
+                        setForm((current) => ({
+                          ...current,
+                          selectedOfficeIds: []
+                        }))
+                      }
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  {selectedOfficeOptions.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {selectedOfficeOptions.map((office) => (
+                        <button
+                          key={office.id}
+                          type="button"
+                          className="status-pill-brand"
+                          onClick={() =>
+                            setForm((current) => ({
+                              ...current,
+                              selectedOfficeIds: current.selectedOfficeIds.filter(
+                                (id) => id !== office.id
+                              )
+                            }))
+                          }
+                          aria-label={`Remove ${office.name}`}
+                        >
+                          {office.name} x
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[color:var(--text-soft)]">No offices selected.</p>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-sm text-[color:var(--text-muted)]">Selected Employees</label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      className="control-input"
+                      value={employeePickerValue}
+                      onChange={(event) => {
+                        const nextId = event.target.value;
+                        setEmployeePickerValue(nextId);
+                        if (!nextId) {
+                          return;
+                        }
+                        setForm((current) => {
+                          if (current.selectedEmployeeIds.includes(nextId)) {
+                            return current;
+                          }
+                          return {
+                            ...current,
+                            selectedEmployeeIds: [...current.selectedEmployeeIds, nextId]
+                          };
+                        });
+                        setEmployeePickerValue('');
+                      }}
+                    >
+                      <option value="">Select employee</option>
+                      {availableEmployeeOptions.map((employee) => (
+                        <option key={employee.id} value={employee.id}>
+                          {employee.displayName} ({employee.email})
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn-secondary !px-3 !py-2"
+                      onClick={() =>
+                        setForm((current) => ({
+                          ...current,
+                          selectedEmployeeIds: []
+                        }))
+                      }
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  {selectedEmployeeOptionRows.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {selectedEmployeeOptionRows.map((employee) => (
+                        <button
+                          key={employee.id}
+                          type="button"
+                          className="status-pill-brand"
+                          onClick={() =>
+                            setForm((current) => ({
+                              ...current,
+                              selectedEmployeeIds: current.selectedEmployeeIds.filter(
+                                (id) => id !== employee.id
+                              )
+                            }))
+                          }
+                          aria-label={`Remove ${employee.displayName}`}
+                        >
+                          {employee.displayName} x
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[color:var(--text-soft)]">No employees selected.</p>
+                  )}
+                </div>
+            </div>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            <label className="text-sm text-[color:var(--text-muted)]">
+              Attachments
+              <input
+                type="file"
+                className="control-input mt-1"
+                multiple
+                onChange={(event) => setAttachments(event.target.files)}
+              />
+            </label>
+            <label className="text-sm text-[color:var(--text-muted)]">
+              Banner image (optional)
+              <input
+                type="file"
+                className="control-input mt-1"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={(event) => setBannerImage(event.target.files?.[0] ?? null)}
+              />
+            </label>
+          </div>
+
+          <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              checked={replaceAttachments}
+              onChange={(event) => setReplaceAttachments(event.target.checked)}
+            />
+            Replace existing attachments on update
+          </label>
+            </div>
+          </aside>
+        </>
+      ) : null}
+
+      {!formDrawerOpen && statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
+      {!formDrawerOpen && error ? <p className="feedback-error">{error}</p> : null}
+
+      {detailOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close announcement detail drawer"
+            className="app-drawer-backdrop"
+            onClick={closeDetail}
+          />
+          <aside className="app-drawer-panel">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Announcement detail</p>
+                <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
+                  {detail?.announcement.title ?? 'Loading announcement'}
+                </h2>
+                {detail ? (
+                  <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                    {statusLabels[detail.announcement.status]} | {typeLabels[detail.announcement.announcementType]}
+                  </p>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                onClick={closeDetail}
+                className={`btn-secondary ${pressableButtonClass}`}
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={`btn-secondary ${pressableButtonClass}`}
+                onClick={loadIntoForm}
+                disabled={!detail || pending}
+              >
+                Edit in Form
+              </button>
+              <button
+                type="button"
+                className={`${focusedEditAction === 'publish' ? 'btn-primary' : 'btn-secondary'} ${pressableButtonClass}`}
+                onClick={() => runAction('publish')}
+                disabled={!selectedId || pending}
+              >
+                Publish
+              </button>
+              <button
+                type="button"
+                className={`${focusedEditAction === 'schedule' ? 'btn-primary' : 'btn-secondary'} ${pressableButtonClass}`}
+                onClick={() => runAction('schedule')}
+                disabled={!selectedId || pending}
+              >
+                Schedule
+              </button>
+              <button
+                type="button"
+                className={`${focusedEditAction === 'archive' ? 'btn-primary' : 'btn-secondary'} ${pressableButtonClass}`}
+                onClick={() => runAction('archive')}
+                disabled={!selectedId || pending}
+              >
+                Archive
+              </button>
+              <button
+                type="button"
+                className={`${focusedEditAction === 'activate' ? 'btn-primary' : 'btn-secondary'} ${pressableButtonClass}`}
+                onClick={() => runAction('activate')}
+                disabled={!selectedId || pending}
+              >
+                Activate
+              </button>
+              <button
+                type="button"
+                className={`${focusedEditAction === 'deactivate' ? 'btn-primary' : 'btn-secondary'} ${pressableButtonClass}`}
+                onClick={() => runAction('deactivate')}
+                disabled={!selectedId || pending}
+              >
+                Deactivate
+              </button>
+              <button
+                type="button"
+                className={`btn-secondary ${pressableButtonClass}`}
+                onClick={() => runAction('delete')}
+                disabled={!selectedId || pending}
+              >
+                Delete
+              </button>
+            </div>
+
+            {detailPending ? (
+              <div className="mt-6 text-sm text-[color:var(--text-muted)]">Loading announcement details...</div>
+            ) : !detail ? (
+              <div className="mt-6 text-sm text-[color:var(--text-muted)]">No detail found for this announcement.</div>
+            ) : (
+              <div className="mt-6 space-y-6">
+                <div className="surface-card p-5">
+                  <p className="text-sm text-[color:var(--text-muted)]">
+                    Publish: {formatDateTime(detail.announcement.publishAt)} | Expiry: {formatDateTime(detail.announcement.expiresAt)}
+                  </p>
+                  {detail.announcement.bannerImageUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={detail.announcement.bannerImageUrl}
+                      alt="Announcement banner"
+                      className="mt-3 h-36 w-full rounded-xl object-cover"
+                    />
+                  ) : null}
+                  <div
+                    className="prose prose-sm mt-4 max-w-none text-[color:var(--text-muted)]"
+                    dangerouslySetInnerHTML={{ __html: detail.announcement.contentHtml }}
+                  />
+                  {detail.announcement.attachments.length > 0 ? (
+                    <div className="mt-4 space-y-2">
+                      <p className="text-sm font-semibold text-slate-900">Attachments</p>
+                      {detail.announcement.attachments.map((attachment) => (
+                        <a
+                          key={attachment.id}
+                          href={attachment.fileUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="block text-sm text-[color:var(--brand)]"
+                        >
+                          {attachment.fileName}
+                        </a>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="surface-card p-5">
+                  <p className="text-sm font-semibold text-slate-900">Activity History</p>
+                  <div className="mt-3 space-y-2">
+                    {detail.activities.length === 0 ? (
+                      <p className="text-sm text-[color:var(--text-muted)]">No activity yet.</p>
+                    ) : (
+                      detail.activities.map((activity) => (
+                        <div key={activity.id} className="rounded-xl bg-slate-50 px-3 py-2">
+                          <p className="text-sm font-medium text-slate-900">{activity.eventLabel}</p>
+                          <p className="text-xs text-[color:var(--text-soft)]">
+                            {activity.actor.displayName} ({activity.actor.email}) | {formatDateTime(activity.createdAt)}
+                          </p>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </aside>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+

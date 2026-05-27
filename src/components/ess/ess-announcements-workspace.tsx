@@ -1,0 +1,348 @@
+'use client';
+
+import { AnnouncementType } from '@prisma/client';
+import Link from 'next/link';
+import { useEffect, useMemo, useState, useTransition } from 'react';
+import { SectionCard } from '@/components/ui/workspace-primitives';
+
+type Attachment = {
+  id: string;
+  fileName: string;
+  fileUrl: string;
+  mimeType: string | null;
+  fileSizeBytes: number;
+};
+
+type AnnouncementItem = {
+  id: string;
+  title: string;
+  subject: string;
+  contentHtml: string;
+  contentText: string;
+  announcementType: AnnouncementType;
+  status: string;
+  publishAt: string | null;
+  publishedAt: string | null;
+  expiresAt: string | null;
+  readAt?: string | null;
+  attachments: Attachment[];
+};
+
+type ListResponse = {
+  announcements: AnnouncementItem[];
+  unreadCount: number;
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
+};
+
+type DetailResponse = {
+  announcement: AnnouncementItem;
+};
+
+type EssAnnouncementsWorkspaceProps = {
+  initialData: ListResponse;
+  initialAnnouncementId?: string | null;
+};
+
+const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const response = await fetch(input, {
+    ...init,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {})
+    }
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(data?.error?.message ?? 'Request failed');
+  }
+  return data as T;
+};
+
+const formatDateTime = (value: string | null) =>
+  value
+    ? new Intl.DateTimeFormat('en-IN', {
+        dateStyle: 'medium',
+        timeStyle: 'short'
+      }).format(new Date(value))
+    : '-';
+
+const typeLabels: Record<AnnouncementType, string> = {
+  general: 'General',
+  hr_update: 'HR Update',
+  event: 'Event',
+  holiday: 'Holiday',
+  policy_update: 'Policy Update',
+  emergency: 'Emergency',
+  custom: 'Custom'
+};
+
+export function EssAnnouncementsWorkspace({
+  initialData,
+  initialAnnouncementId
+}: EssAnnouncementsWorkspaceProps) {
+  const [filters, setFilters] = useState({
+    search: '',
+    announcementType: '',
+    unreadOnly: false
+  });
+  const [data, setData] = useState<ListResponse>(initialData);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialAnnouncementId ?? initialData.announcements[0]?.id ?? null
+  );
+  const [detail, setDetail] = useState<DetailResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const selectedAnnouncementFromList = useMemo(
+    () => data.announcements.find((item) => item.id === selectedId) ?? null,
+    [data.announcements, selectedId]
+  );
+
+  const loadList = (targetId?: string | null) => {
+    startTransition(async () => {
+      try {
+        setError(null);
+        const query = new URLSearchParams();
+        if (filters.search.trim()) {
+          query.set('search', filters.search.trim());
+        }
+        if (filters.announcementType) {
+          query.set('announcementType', filters.announcementType);
+        }
+        if (filters.unreadOnly) {
+          query.set('unreadOnly', 'true');
+        }
+        query.set('page', '1');
+        query.set('pageSize', '25');
+
+        const response = await requestJson<ListResponse>(
+          `/api/ess/announcements?${query.toString()}`
+        );
+        setData(response);
+        const nextId = targetId ?? selectedId;
+        if (!nextId) {
+          setSelectedId(response.announcements[0]?.id ?? null);
+          return;
+        }
+        const exists = response.announcements.some((item) => item.id === nextId);
+        setSelectedId(exists ? nextId : response.announcements[0]?.id ?? null);
+      } catch (loadError) {
+        setError(loadError instanceof Error ? loadError.message : 'Unable to load announcements');
+      }
+    });
+  };
+
+  const loadDetail = (announcementId: string) => {
+    startTransition(async () => {
+      try {
+        setError(null);
+        const response = await requestJson<DetailResponse>(
+          `/api/ess/announcements/${announcementId}`
+        );
+        setDetail(response);
+      } catch (detailError) {
+        setDetail(null);
+        setError(
+          detailError instanceof Error ? detailError.message : 'Unable to load announcement detail'
+        );
+      }
+    });
+  };
+
+  const markRead = (announcementId: string) => {
+    startTransition(async () => {
+      try {
+        await requestJson(`/api/ess/announcements/${announcementId}/read`, {
+          method: 'PATCH'
+        });
+        loadList(announcementId);
+      } catch (readError) {
+        setError(readError instanceof Error ? readError.message : 'Unable to mark as read');
+      }
+    });
+  };
+
+  useEffect(() => {
+    if (!selectedId) {
+      setDetail(null);
+      return;
+    }
+    loadDetail(selectedId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId]);
+
+  useEffect(() => {
+    if (initialAnnouncementId && selectedAnnouncementFromList && !selectedAnnouncementFromList.readAt) {
+      markRead(selectedAnnouncementFromList.id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialAnnouncementId, selectedAnnouncementFromList?.id]);
+
+  return (
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+      <SectionCard
+        title="Announcements"
+        description="Latest announcements are shown first. Track unread items and open full details."
+      >
+        <div className="grid gap-3 md:grid-cols-3">
+          <input
+            className="control-input"
+            placeholder="Search announcements"
+            value={filters.search}
+            onChange={(event) =>
+              setFilters((current) => ({ ...current, search: event.target.value }))
+            }
+          />
+          <select
+            className="control-input"
+            value={filters.announcementType}
+            onChange={(event) =>
+              setFilters((current) => ({ ...current, announcementType: event.target.value }))
+            }
+          >
+            <option value="">All types</option>
+            {Object.values(AnnouncementType).map((type) => (
+              <option key={type} value={type}>
+                {typeLabels[type]}
+              </option>
+            ))}
+          </select>
+          <label className="inline-flex items-center gap-2 rounded-xl border border-[color:var(--border)] px-3">
+            <input
+              type="checkbox"
+              checked={filters.unreadOnly}
+              onChange={(event) =>
+                setFilters((current) => ({
+                  ...current,
+                  unreadOnly: event.target.checked
+                }))
+              }
+            />
+            <span className="text-sm text-slate-700">Unread only</span>
+          </label>
+        </div>
+        <div className="mt-3 flex gap-3">
+          <button type="button" className="btn-secondary" onClick={() => loadList()} disabled={pending}>
+            Search
+          </button>
+          <p className="text-sm text-[color:var(--text-muted)]">
+            Unread: {data.unreadCount}
+          </p>
+        </div>
+
+        <div className="mt-6 space-y-3">
+          {data.announcements.length === 0 ? (
+            <p className="text-sm text-[color:var(--text-muted)]">No announcements found.</p>
+          ) : (
+            data.announcements.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setSelectedId(item.id);
+                  if (!item.readAt) {
+                    markRead(item.id);
+                  }
+                }}
+                className={[
+                  'w-full rounded-2xl border px-4 py-3 text-left transition',
+                  selectedId === item.id
+                    ? 'border-[color:var(--brand)] bg-[color:var(--brand-soft)]'
+                    : 'border-[color:var(--border)] bg-white hover:bg-slate-50'
+                ].join(' ')}
+              >
+                <div className="flex items-center gap-2">
+                  <p className="text-sm font-semibold text-slate-900">{item.title}</p>
+                  <span className="status-pill-brand">{typeLabels[item.announcementType]}</span>
+                  {!item.readAt ? <span className="status-pill-warning">Unread</span> : null}
+                </div>
+                <p className="mt-1 text-sm text-[color:var(--text-muted)]">{item.subject}</p>
+                <p className="mt-2 text-xs text-[color:var(--text-soft)]">
+                  Published: {formatDateTime(item.publishedAt)}
+                </p>
+              </button>
+            ))
+          )}
+        </div>
+      </SectionCard>
+
+      <SectionCard
+        title="Announcement Detail"
+        description="Read the full announcement content and open attachments."
+        actions={
+          selectedId ? (
+            <Link href={`/ess/announcements/${selectedId}`} className="btn-secondary">
+              Open Direct Link
+            </Link>
+          ) : null
+        }
+      >
+        {!detail ? (
+          <p className="text-sm text-[color:var(--text-muted)]">
+            Select an announcement to view details.
+          </p>
+        ) : (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-[color:var(--border)] p-4">
+              <div className="flex items-center gap-2">
+                <span className="status-pill-brand">
+                  {typeLabels[detail.announcement.announcementType]}
+                </span>
+                {!detail.announcement.readAt ? (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => markRead(detail.announcement.id)}
+                    disabled={pending}
+                  >
+                    Mark as read
+                  </button>
+                ) : (
+                  <span className="status-pill-neutral">Read</span>
+                )}
+              </div>
+              <h2 className="mt-3 text-xl font-semibold text-slate-900">
+                {detail.announcement.title}
+              </h2>
+              <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                {detail.announcement.subject}
+              </p>
+              <p className="mt-2 text-xs text-[color:var(--text-soft)]">
+                Published: {formatDateTime(detail.announcement.publishedAt)} | Expires:{' '}
+                {formatDateTime(detail.announcement.expiresAt)}
+              </p>
+              <div
+                className="prose prose-sm mt-4 max-w-none text-[color:var(--text-muted)]"
+                dangerouslySetInnerHTML={{ __html: detail.announcement.contentHtml }}
+              />
+              {detail.announcement.attachments.length > 0 ? (
+                <div className="mt-4 space-y-2">
+                  <p className="text-sm font-semibold text-slate-900">Attachments</p>
+                  {detail.announcement.attachments.map((attachment) => (
+                    <a
+                      key={attachment.id}
+                      href={attachment.fileUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block text-sm text-[color:var(--brand)]"
+                    >
+                      {attachment.fileName}
+                    </a>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        )}
+
+        {error ? <p className="feedback-error mt-4">{error}</p> : null}
+      </SectionCard>
+    </div>
+  );
+}

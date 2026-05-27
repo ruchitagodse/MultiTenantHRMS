@@ -134,13 +134,9 @@ export function EssAttendanceActionHero({
     <section className="surface-card overflow-hidden p-0">
       <div className="grid gap-0 xl:grid-cols-[1.05fr_1.95fr]">
         <div className="p-6 md:p-8">
-          <p className="section-label">ESS home</p>
           <h1 className="mt-2 text-[2rem] font-semibold tracking-tight text-slate-900 md:text-[2.35rem]">
             Welcome back, {employeeDisplayName}
           </h1>
-          <p className="mt-3 max-w-4xl text-sm leading-7 text-[color:var(--text-muted)]">
-            This dashboard gives you live attendance actions with your current day context.
-          </p>
         </div>
 
         <div className="bg-[linear-gradient(135deg,#123c36_0%,#10362f_52%,#0c2925_100%)] p-6 text-white md:p-8">
