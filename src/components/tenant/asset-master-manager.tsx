@@ -3,6 +3,7 @@
 import Image from 'next/image';
 import { useCallback, useDeferredValue, useEffect, useRef, useState, useTransition } from 'react';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { formatDisplayDate } from '@/shared/config/date-display';
 
 type AssetImage = {
   id: string;
@@ -305,11 +306,17 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [disposalEvents, setDisposalEvents] = useState<AssetDisposalEvent[]>([]);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [assetsTableLoading, setAssetsTableLoading] = useState(false);
+  const [toolbarActionLoading, setToolbarActionLoading] = useState<
+    'refresh' | 'export' | 'import' | null
+  >(null);
+  const [filterActionLoading, setFilterActionLoading] = useState<'apply' | 'reset' | null>(null);
   const [pending, startTransition] = useTransition();
 
   const handleImportFile = (file: File) => {
     setStatusMessage(null);
     setError(null);
+    setToolbarActionLoading('import');
     startTransition(async () => {
       try {
         const previewData = new FormData();
@@ -349,6 +356,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         loadSummary();
       } catch (importError) {
         setError(importError instanceof Error ? importError.message : 'Unable to import assets');
+      } finally {
+        setToolbarActionLoading((current) => (current === 'import' ? null : current));
       }
     });
   };
@@ -368,6 +377,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
     startTransition(async () => {
       setError(null);
+      setAssetsTableLoading(true);
       try {
         const query = new URLSearchParams({
           status: nextStatus,
@@ -385,6 +395,10 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         setPageInfo(response.pageInfo);
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load assets');
+      } finally {
+        setAssetsTableLoading(false);
+        setToolbarActionLoading((current) => (current === 'refresh' ? null : current));
+        setFilterActionLoading(null);
       }
     });
   }, [deferredSearch, filters.sortBy, filters.sortDirection, filters.status, page, pageSize, startTransition]);
@@ -804,6 +818,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
   const applyFilters = () => {
     setStatusMessage(null);
+    setFilterActionLoading('apply');
     setPage(1);
     setFilters({
       status: draftFilters.status,
@@ -815,35 +830,43 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
   const resetFilters = () => {
     setStatusMessage(null);
+    setFilterActionLoading('reset');
     setDraftFilters(DEFAULT_ASSET_FILTERS);
     setPage(1);
     setFilters(DEFAULT_ASSET_FILTERS);
   };
 
   const downloadCsv = () => {
-    const rows = [
-      ['Asset', 'Category', 'Code', 'Serial', 'Status', 'Allocated To', 'Allocation Date', 'Images'].join(','),
-      ...assets.map((asset) =>
-        [
-          `"${asset.assetName.replaceAll('"', '""')}"`,
-          `"${asset.assetCategory.replaceAll('"', '""')}"`,
-          `"${asset.assetCode.replaceAll('"', '""')}"`,
-          `"${(asset.serialNumber ?? '').replaceAll('"', '""')}"`,
-          `"${asset.status}"`,
-          `"${(asset.currentAllocation?.employee.displayName ?? '').replaceAll('"', '""')}"`,
-          `"${asset.currentAllocation?.allocationDate.slice(0, 10) ?? ''}"`,
-          `"${String(asset.images.length)}"`
-        ].join(',')
-      )
-    ];
+    setToolbarActionLoading('export');
+    window.setTimeout(() => {
+      try {
+        const rows = [
+          ['Asset', 'Category', 'Code', 'Serial', 'Status', 'Allocated To', 'Allocation Date', 'Images'].join(','),
+          ...assets.map((asset) =>
+            [
+              `"${asset.assetName.replaceAll('"', '""')}"`,
+              `"${asset.assetCategory.replaceAll('"', '""')}"`,
+              `"${asset.assetCode.replaceAll('"', '""')}"`,
+              `"${(asset.serialNumber ?? '').replaceAll('"', '""')}"`,
+              `"${asset.status}"`,
+              `"${(asset.currentAllocation?.employee.displayName ?? '').replaceAll('"', '""')}"`,
+              `"${asset.currentAllocation?.allocationDate.slice(0, 10) ?? ''}"`,
+              `"${String(asset.images.length)}"`
+            ].join(',')
+          )
+        ];
 
-    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'assets.csv';
-    link.click();
-    URL.revokeObjectURL(url);
+        const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'assets.csv';
+        link.click();
+        URL.revokeObjectURL(url);
+      } finally {
+        setToolbarActionLoading((current) => (current === 'export' ? null : current));
+      }
+    }, 0);
   };
 
   return (
@@ -883,18 +906,32 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         description="Manage reusable company assets and keep inventory ready for employee allocation."
         actions={
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" onClick={() => loadAssets({ page })} className="btn-secondary">
-              Refresh
+            <button
+              type="button"
+              onClick={() => {
+                setToolbarActionLoading('refresh');
+                loadAssets({ page });
+              }}
+              className="btn-secondary"
+              disabled={toolbarActionLoading !== null || assetsTableLoading}
+            >
+              {toolbarActionLoading === 'refresh' ? 'Refreshing...' : 'Refresh'}
             </button>
-            <button type="button" onClick={downloadCsv} className="btn-secondary">
-              Export
+            <button
+              type="button"
+              onClick={downloadCsv}
+              className="btn-secondary"
+              disabled={toolbarActionLoading !== null || assetsTableLoading}
+            >
+              {toolbarActionLoading === 'export' ? 'Exporting...' : 'Export'}
             </button>
             <button
               type="button"
               onClick={() => importInputRef.current?.click()}
               className="btn-secondary"
+              disabled={toolbarActionLoading !== null || assetsTableLoading}
             >
-              Import CSV
+              {toolbarActionLoading === 'import' ? 'Importing...' : 'Import CSV'}
             </button>
             <button type="button" onClick={openCreateDrawer} className="btn-primary">
               Add asset
@@ -992,8 +1029,13 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           </div>
 
           <div className="flex flex-wrap gap-3">
-            <button type="button" onClick={applyFilters} className="btn-primary">
-              Apply filters
+            <button
+              type="button"
+              onClick={applyFilters}
+              className="btn-primary"
+              disabled={assetsTableLoading || filterActionLoading !== null}
+            >
+              {filterActionLoading === 'apply' ? 'Applying...' : 'Apply filters'}
             </button>
             <button type="button" onClick={resetFilters} className="btn-secondary">
               Reset
@@ -1002,7 +1044,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
           <div className="table-shell overflow-x-auto">
             <table className="min-w-full text-sm">
-              <thead className="bg-slate-50 text-left text-slate-600">
+              <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Asset</th>
                   <th className="px-4 py-3 font-semibold">Category</th>
@@ -1013,20 +1055,20 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   <th className="px-4 py-3 font-semibold">Action</th>
                 </tr>
               </thead>
-              <tbody>
-                {assets.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-6 text-[color:var(--text-muted)]">
-                      No assets found.
-                    </td>
-                  </tr>
-                ) : (
-                  assets.map((asset) => (
-                    <tr key={asset.id} className="border-t border-[color:var(--border)]">
+                <tbody>
+                  {assets.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-6 text-[color:var(--text-muted)]">
+                        No assets found.
+                      </td>
+                    </tr>
+                  ) : (
+                    assets.map((asset) => (
+                      <tr key={asset.id} className="border-t border-[color:var(--border)]">
                       <td className="px-4 py-4">
                         <p className="font-medium text-slate-900">{asset.assetName}</p>
                         <p className="text-xs text-[color:var(--text-muted)]">
-                          Updated {new Date(asset.updatedAt).toLocaleDateString()}
+                          Updated {formatDisplayDate(asset.updatedAt)}
                         </p>
                       </td>
                       <td className="px-4 py-4">{asset.assetCategory}</td>
@@ -1058,7 +1100,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                               {asset.currentAllocation.employee.displayName}
                             </p>
                             <p className="text-xs text-[color:var(--text-muted)]">
-                              Since {asset.currentAllocation.allocationDate.slice(0, 10)}
+                              Since {formatDisplayDate(asset.currentAllocation.allocationDate)}
                             </p>
                           </>
                         ) : (
@@ -1110,9 +1152,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                           )}
                         </div>
                       </td>
-                    </tr>
-                  ))
-                )}
+                      </tr>
+                    ))
+                  )}
               </tbody>
             </table>
           </div>
@@ -1190,7 +1232,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 }
               >
                 <table className="min-w-full text-sm">
-                  <thead className="bg-slate-50 text-left text-slate-600">
+                  <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
                     <tr>
                       <th className="px-4 py-3 font-semibold">Employee</th>
                       <th className="px-4 py-3 font-semibold">Allocated</th>
@@ -1217,9 +1259,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                               {item.employee?.employeeCode ?? item.employee?.email ?? '-'}
                             </p>
                           </td>
-                          <td className="px-4 py-4">{item.allocationDate.slice(0, 10)}</td>
+                          <td className="px-4 py-4">{formatDisplayDate(item.allocationDate)}</td>
                           <td className="px-4 py-4">
-                            {item.actualReturnDate ? item.actualReturnDate.slice(0, 10) : '-'}
+                            {item.actualReturnDate ? formatDisplayDate(item.actualReturnDate) : '-'}
                           </td>
                           <td className="px-4 py-4">
                             <span className="status-pill-neutral">{item.status}</span>
@@ -1309,7 +1351,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     </p>
                     <p>
                       <span className="font-medium text-slate-900">Disposed at:</span>{' '}
-                      {lifecycleAsset.disposedAt ? lifecycleAsset.disposedAt.slice(0, 10) : '-'}
+                      {lifecycleAsset.disposedAt ? formatDisplayDate(lifecycleAsset.disposedAt) : '-'}
                     </p>
                     <p>
                       <span className="font-medium text-slate-900">Disposal reason:</span>{' '}
@@ -1462,7 +1504,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="table-shell overflow-x-auto">
                   <table className="min-w-full text-sm">
-                    <thead className="bg-slate-50 text-left text-slate-600">
+                    <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
                       <tr>
                         <th className="px-4 py-3 font-semibold">Maintenance date</th>
                         <th className="px-4 py-3 font-semibold">Type</th>
@@ -1480,7 +1522,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       ) : (
                         maintenanceEvents.map((event) => (
                           <tr key={event.id} className="border-t border-[color:var(--border)]">
-                            <td className="px-4 py-4">{event.eventDate.slice(0, 10)}</td>
+                            <td className="px-4 py-4">{formatDisplayDate(event.eventDate)}</td>
                             <td className="px-4 py-4">{event.eventType.replaceAll('_', ' ')}</td>
                             <td className="px-4 py-4">{event.costAmount ?? '-'}</td>
                             <td className="px-4 py-4">{event.notes ?? '-'}</td>
@@ -1493,7 +1535,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
                 <div className="table-shell overflow-x-auto">
                   <table className="min-w-full text-sm">
-                    <thead className="bg-slate-50 text-left text-slate-600">
+                    <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
                       <tr>
                         <th className="px-4 py-3 font-semibold">Disposal date</th>
                         <th className="px-4 py-3 font-semibold">Method</th>
@@ -1511,7 +1553,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       ) : (
                         disposalEvents.map((event) => (
                           <tr key={event.id} className="border-t border-[color:var(--border)]">
-                            <td className="px-4 py-4">{event.disposalDate.slice(0, 10)}</td>
+                            <td className="px-4 py-4">{formatDisplayDate(event.disposalDate)}</td>
                             <td className="px-4 py-4">{event.disposalMethod}</td>
                             <td className="px-4 py-4">{event.disposalReason}</td>
                             <td className="px-4 py-4">{event.remarks ?? '-'}</td>
@@ -1840,4 +1882,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       ) : null}
     </div>
   );
-}
+} 
+
+
+

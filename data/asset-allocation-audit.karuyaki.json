@@ -1,0 +1,21 @@
+{
+  "generatedAt": "2026-05-27T04:41:45.970Z",
+  "tenantId": "cmp27ofpx0005uugg6acdg6ux",
+  "summary": {
+    "totalAssets": 34,
+    "allocatedAssets": 10,
+    "activeAllocationCount": 10,
+    "checks": {
+      "activeAllocationAssetStatusConsistent": true,
+      "noDuplicateActiveAllocationPerAsset": true,
+      "allocatedAssetsHaveActiveAllocation": true,
+      "unresolvedAssetsRemainUnallocated": true
+    }
+  },
+  "findings": {
+    "activeWithNonAllocatedAsset": [],
+    "duplicateActiveByAsset": [],
+    "allocatedWithoutActive": [],
+    "unresolvedWithActiveAllocation": []
+  }
+}

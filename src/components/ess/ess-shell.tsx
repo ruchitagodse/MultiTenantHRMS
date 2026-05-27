@@ -28,6 +28,7 @@ export function EssShell({ user, children }: EssShellProps) {
                   { label: 'Dashboard', href: '/ess', icon: 'home' as const },
                   { label: 'Leave', href: '/ess/leave', icon: 'calendar' as const },
                   { label: 'Attendance', href: '/ess/attendance', icon: 'clock' as const },
+                  { label: 'Announcements', href: '/ess/announcements', icon: 'layers' as const },
                   ...(user.canAccessProjects
                     ? [{ label: 'Projects', href: '/ess/projects', icon: 'layers' as const }]
                     : []),

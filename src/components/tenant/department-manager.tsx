@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition } from 'react';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { formatDisplayDate } from '@/shared/config/date-display';
 import {
   DEFAULT_TIMEZONE,
   getInitialTimezoneOptions,
@@ -419,7 +420,7 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-slate-900">{department.name}</p>
                     <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                      Updated {new Date(department.updatedAt).toLocaleDateString()}
+                      Updated {formatDisplayDate(department.updatedAt)}
                     </p>
                   </div>
                   <p className="text-sm text-slate-700">{department.code ?? 'Not set'}</p>
@@ -431,7 +432,7 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
                           {assignment.workSchedule.name}
                         </p>
                         <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                          Direct from {new Date(assignment.effectiveFrom).toLocaleDateString()}
+                          Direct from {formatDisplayDate(assignment.effectiveFrom)}
                         </p>
                       </>
                     ) : (

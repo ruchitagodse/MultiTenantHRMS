@@ -46,7 +46,7 @@ function OrganizationDocumentsSection({
     >
       <div className="table-shell overflow-x-auto">
         <table className="min-w-full text-sm">
-          <thead className="bg-slate-50 text-left text-slate-600">
+          <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
             <tr>
               <th className="px-4 py-3 font-semibold">Sr No</th>
               <th className="px-4 py-3 font-semibold">HR Document</th>

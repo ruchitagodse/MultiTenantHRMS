@@ -22,6 +22,7 @@ Notification preferences in the first pass will support:
 - category-level channel controls with `in_app` and `email` flags
 - tenant-admin-facing settings UI
 - future-safe separation from notification inbox routes
+- category-level channel constraints where unsupported channels are forced off by backend rules
 
 Initial categories:
 - `announcements`
@@ -65,6 +66,7 @@ Planned tenant admin UI surfaces:
 - channel preferences are tenant-scoped and apply across all relevant module workflows for that tenant
 - `in_app` controls in-product notifications (bell, dropdown, notification list surfaces)
 - `email` controls email-capable delivery for supported notification events
+- `announcements` is in-app only in v1; email is unsupported and must remain disabled in UI and API persistence
 - preferences may later control additional channels, but they must not suppress mandatory in-app workflow notifications
 
 ## 6. Failure Cases

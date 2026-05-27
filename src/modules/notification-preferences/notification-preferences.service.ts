@@ -8,22 +8,26 @@ const preferenceCategories = [
   {
     category: 'announcements',
     label: 'Announcements',
-    description: 'Tenant-wide messages and broadcasts from admins.'
+    description: 'Tenant-wide messages and broadcasts from admins.',
+    emailSupported: false
   },
   {
     category: 'onboarding',
     label: 'Onboarding',
-    description: 'Onboarding journey updates and lifecycle notices.'
+    description: 'Onboarding journey updates and lifecycle notices.',
+    emailSupported: true
   },
   {
     category: 'leave_management',
     label: 'Leave management',
-    description: 'Leave submissions, approvals, declines, and next-reviewer updates.'
+    description: 'Leave submissions, approvals, declines, and next-reviewer updates.',
+    emailSupported: true
   },
   {
     category: 'helpdesk',
     label: 'Helpdesk',
-    description: 'Ticket creation, replies, status, priority, and closure updates.'
+    description: 'Ticket creation, replies, status, priority, and closure updates.',
+    emailSupported: true
   }
 ] as const;
 
@@ -57,6 +61,12 @@ const ensureTenantAdmin = (tenantId: string, ctx: TenantScopedSession) => {
   }
 };
 
+const isEmailSupportedForCategory = (
+  category: z.infer<typeof preferenceCategorySchema>
+) =>
+  preferenceCategories.find((preference) => preference.category === category)
+    ?.emailSupported ?? true;
+
 export const listNotificationPreferences = async (
   tenantId: string,
   ctx: TenantScopedSession
@@ -75,7 +85,9 @@ export const listNotificationPreferences = async (
   return preferenceCategories.map((preference) => ({
     ...preference,
     inAppEnabled: storedByCategory.get(preference.category)?.inAppEnabled ?? true,
-    emailEnabled: storedByCategory.get(preference.category)?.emailEnabled ?? true
+    emailEnabled: preference.emailSupported
+      ? (storedByCategory.get(preference.category)?.emailEnabled ?? true)
+      : false
   }));
 };
 
@@ -92,9 +104,15 @@ export const upsertNotificationPreferences = async (
 ) => {
   const parsedInput = upsertNotificationPreferencesSchema.parse(input);
   ensureTenantAdmin(parsedInput.tenantId, ctx);
+  const normalizedPreferences = parsedInput.preferences.map((preference) => ({
+    ...preference,
+    emailEnabled: isEmailSupportedForCategory(preference.category)
+      ? preference.emailEnabled
+      : false
+  }));
 
   await prisma.$transaction(
-    parsedInput.preferences.map((preference) =>
+    normalizedPreferences.map((preference) =>
       prisma.notificationPreference.upsert({
         where: {
           tenantId_category: {
@@ -132,6 +150,10 @@ export const isNotificationChannelEnabled = async (
   category: z.infer<typeof preferenceCategorySchema>,
   channel: z.infer<typeof channelSchema>
 ) => {
+  if (channel === 'email' && !isEmailSupportedForCategory(category)) {
+    return false;
+  }
+
   const preference = await prisma.notificationPreference.findUnique({
     where: {
       tenantId_category: {
@@ -146,7 +168,7 @@ export const isNotificationChannelEnabled = async (
   });
 
   if (!preference) {
-    return true;
+    return channel === 'in_app' ? true : isEmailSupportedForCategory(category);
   }
 
   return channel === 'in_app' ? preference.inAppEnabled : preference.emailEnabled;

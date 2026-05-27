@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition } from 'react';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { formatDisplayDate } from '@/shared/config/date-display';
 import {
   DEFAULT_TIMEZONE,
   getInitialTimezoneOptions,
@@ -464,7 +465,7 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
                           {assignment.workSchedule.name}
                         </p>
                         <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                          Direct from {new Date(assignment.effectiveFrom).toLocaleDateString()}
+                          Direct from {formatDisplayDate(assignment.effectiveFrom)}
                         </p>
                       </>
                     ) : (

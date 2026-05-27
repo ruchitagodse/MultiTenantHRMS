@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { formatDisplayDate } from '@/shared/config/date-display';
 
 type AssetImage = {
   id: string;
@@ -446,7 +447,7 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
 
           <div className="table-shell overflow-x-auto">
             <table className="min-w-full text-sm">
-              <thead className="bg-slate-50 text-left text-slate-600">
+              <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Asset</th>
                   <th className="px-4 py-3 font-semibold">Category</th>
@@ -473,9 +474,9 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                       </td>
                       <td className="px-4 py-4">{allocation.asset?.assetCategory ?? 'N/A'}</td>
                       <td className="px-4 py-4">
-                        <p>{allocation.allocationDate.slice(0, 10)}</p>
+                        <p>{formatDisplayDate(allocation.allocationDate)}</p>
                         <p className="text-xs text-[color:var(--text-muted)]">
-                          Return: {allocation.expectedReturnDate?.slice(0, 10) ?? 'Not set'}
+                          Return: {allocation.expectedReturnDate ? formatDisplayDate(allocation.expectedReturnDate) : 'Not set'}
                         </p>
                       </td>
                       <td className="px-4 py-4">
@@ -577,7 +578,7 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
           {sectionOverlay}
           <div className={`table-shell overflow-x-auto ${sectionContentClass}`}>
             <table className="min-w-full text-sm">
-            <thead className="bg-slate-50 text-left text-slate-600">
+            <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
               <tr>
                 <th className="px-4 py-3 font-semibold">Asset</th>
                 <th className="px-4 py-3 font-semibold">Allocated</th>
@@ -602,9 +603,9 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                         {allocation.asset?.assetCode}
                       </p>
                     </td>
-                    <td className="px-4 py-4">{allocation.allocationDate.slice(0, 10)}</td>
+                    <td className="px-4 py-4">{formatDisplayDate(allocation.allocationDate)}</td>
                     <td className="px-4 py-4">
-                      {allocation.actualReturnDate ? allocation.actualReturnDate.slice(0, 10) : '-'}
+                      {allocation.actualReturnDate ? formatDisplayDate(allocation.actualReturnDate) : '-'}
                     </td>
                     <td className="px-4 py-4">
                       <span className="status-pill-neutral">{allocation.status}</span>

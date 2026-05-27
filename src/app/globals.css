@@ -290,7 +290,7 @@ textarea {
   }
 
   .table-grid-header {
-    @apply hidden items-center gap-4 border-b px-5 py-3 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500 lg:grid;
+    @apply sticky top-0 z-20 hidden items-center gap-4 border-b bg-white px-5 py-3 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500 lg:grid;
     border-color: var(--border);
   }
 

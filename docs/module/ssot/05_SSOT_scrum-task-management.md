@@ -519,14 +519,16 @@ Required tenant admin governance UI surfaces:
 Required ESS project-member UI surfaces:
 - `/ess/projects`
 - `/ess/projects/new` when tenant policy allows the current user to create projects
-- `/ess/projects/[projectId]`
-- `/ess/projects/[projectId]/settings` where project role permits
-- `/ess/projects/[projectId]/members` where project role permits
-- `/ess/projects/[projectId]/backlog`
-- `/ess/projects/[projectId]/sprints`
-- `/ess/projects/[projectId]/board`
-- `/ess/projects/[projectId]/tasks/[taskId]`
-- `/ess/projects/[projectId]/reports`
+- `/ess/projects/[projectId]` as the canonical project workspace route
+- project workspace tabs (`overview`, `settings`, `members`, `backlog`, `sprints`, `board`, `reports`, and task detail) are rendered as component-state views inside `/ess/projects/[projectId]`
+- legacy tab/task child routes may exist for compatibility and must redirect to `/ess/projects/[projectId]`:
+  - `/ess/projects/[projectId]/settings`
+  - `/ess/projects/[projectId]/members`
+  - `/ess/projects/[projectId]/backlog`
+  - `/ess/projects/[projectId]/sprints`
+  - `/ess/projects/[projectId]/board`
+  - `/ess/projects/[projectId]/tasks/[taskId]`
+  - `/ess/projects/[projectId]/reports`
 
 Required API surfaces:
 - `GET /api/v1/scrum/projects`
