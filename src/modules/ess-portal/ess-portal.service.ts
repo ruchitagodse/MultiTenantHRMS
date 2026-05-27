@@ -1,6 +1,7 @@
 import { prisma } from '@/shared/db/prisma';
 import { ForbiddenError, NotFoundError } from '@/shared/errors';
 import type { TenantScopedSession } from '@/modules/auth-session/types';
+import { listEssAnnouncements } from '@/modules/announcements';
 import {
   getManagerTeamAttendanceSummary,
   getTodayAttendance
@@ -28,6 +29,17 @@ export type EssDashboardData = {
   employee: EssPortalContext;
   schedule: Awaited<ReturnType<typeof resolveWorkScheduleForEmployee>> | null;
   attendance: Awaited<ReturnType<typeof getTodayAttendance>>;
+  announcements: {
+    unreadCount: number;
+    items: Array<{
+      id: string;
+      title: string;
+      subject: string;
+      announcementType: string;
+      publishedAt: string | null;
+      readAt: string | null;
+    }>;
+  };
   leave: {
     pendingRequests: number;
     label: string;
@@ -180,17 +192,39 @@ export const getEssDashboardData = async (
   session: TenantScopedSession
 ): Promise<EssDashboardData> => {
   const employee = await getEssPortalContext(session);
-  const [schedule, attendance, pendingRequests, team] = await Promise.all([
+  const [schedule, attendance, pendingRequests, team, announcements] = await Promise.all([
     resolveWorkScheduleForEmployee(employee.employeeId, new Date(), session).catch(() => null),
     getTodayAttendance(session),
     getEmployeePendingLeaveCount(session.tenantId, session.membershipId),
-    employee.isManager ? getManagerTeamAttendanceSummary(session) : Promise.resolve(null)
+    employee.isManager ? getManagerTeamAttendanceSummary(session) : Promise.resolve(null),
+    listEssAnnouncements(
+      {
+        tenantId: session.tenantId,
+        page: 1,
+        pageSize: 4
+      },
+      session
+    ).catch(() => ({
+      announcements: [],
+      unreadCount: 0
+    }))
   ]);
 
   return {
     employee,
     schedule,
     attendance,
+    announcements: {
+      unreadCount: announcements.unreadCount,
+      items: announcements.announcements.map((item) => ({
+        id: item.id,
+        title: item.title,
+        subject: item.subject,
+        announcementType: item.announcementType,
+        publishedAt: item.publishedAt,
+        readAt: item.readAt ?? null
+      }))
+    },
     leave: {
       pendingRequests,
       label:

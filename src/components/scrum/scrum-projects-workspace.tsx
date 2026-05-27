@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FormLabel, PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { formatDisplayDate } from '@/shared/config/date-display';
 
 type ScrumProjectSummary = {
   id: string;
@@ -657,11 +658,6 @@ export function ScrumProjectsWorkspaceView({
     due: 'all'
   });
   const memberEmployeePickerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    setActiveViewMode(mode);
-    setActiveViewTaskId(initialTaskId ?? '');
-  }, [initialProjectId, initialTaskId, mode]);
 
   const openProjectTab = useCallback((nextMode: Exclude<WorkspaceMode, 'list' | 'new' | 'task'>) => {
     setActiveViewMode(nextMode);
@@ -2043,7 +2039,7 @@ export function ScrumProjectsWorkspaceView({
                           <p className="text-base font-semibold text-slate-900">{workspace.activeSprint.name}</p>
                           <p>{workspace.activeSprint.goal || 'No sprint goal recorded yet.'}</p>
                           <p>
-                            {workspace.activeSprint.startDate.slice(0, 10)} to {workspace.activeSprint.endDate.slice(0, 10)}
+                            {formatDisplayDate(workspace.activeSprint.startDate)} to {formatDisplayDate(workspace.activeSprint.endDate)}
                           </p>
                           <p>
                             {workspace.activeSprint.completedPoints}/{workspace.activeSprint.committedPoints} points completed
@@ -2733,7 +2729,7 @@ export function ScrumProjectsWorkspaceView({
                           {stripHtml(planningSprint.goal) || 'No goal recorded.'}
                         </p>
                         <p className="mt-2 text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
-                          {planningSprint.startDate.slice(0, 10)} to {planningSprint.endDate.slice(0, 10)} / {labelize(planningSprint.status)}
+                          {formatDisplayDate(planningSprint.startDate)} to {formatDisplayDate(planningSprint.endDate)} / {labelize(planningSprint.status)}
                         </p>
                       </div>
                       <div className="flex flex-wrap gap-3">
@@ -2860,7 +2856,7 @@ export function ScrumProjectsWorkspaceView({
                               {sprint.name} ({stories.length} work items)
                             </p>
                             <p className="text-sm text-[color:var(--text-muted)]">
-                              Start: {sprint.startDate.slice(0, 10)} / End: {sprint.endDate.slice(0, 10)} / {labelize(sprint.status)}
+                              Start: {formatDisplayDate(sprint.startDate)} / End: {formatDisplayDate(sprint.endDate)} / {labelize(sprint.status)}
                             </p>
                             <p className="text-sm text-[color:var(--text-muted)]">
                               {stripHtml(sprint.goal) || 'No goal'}
@@ -3031,7 +3027,7 @@ export function ScrumProjectsWorkspaceView({
                         {sprint.name} / {labelize(sprint.status)}
                       </p>
                       <p className="text-sm text-[color:var(--text-muted)]">
-                        {sprint.startDate.slice(0, 10)} to {sprint.endDate.slice(0, 10)}
+                        {formatDisplayDate(sprint.startDate)} to {formatDisplayDate(sprint.endDate)}
                       </p>
                     </div>
                   ))}
@@ -3078,7 +3074,7 @@ export function ScrumProjectsWorkspaceView({
                       <div>
                         <p className="font-semibold text-slate-900">{epic.name}</p>
                         <p className="text-sm text-[color:var(--text-muted)]">
-                          {(epic.startDate ? epic.startDate.slice(0, 10) : 'No start date')} / {(epic.targetDate ? epic.targetDate.slice(0, 10) : 'No target date')}
+                          {(epic.startDate ? formatDisplayDate(epic.startDate) : 'No start date')} / {(epic.targetDate ? formatDisplayDate(epic.targetDate) : 'No target date')}
                         </p>
                         <p className="text-xs text-[color:var(--text-muted)]">{epic.description || 'No description'}</p>
                       </div>
@@ -3722,7 +3718,7 @@ export function ScrumProjectsWorkspaceView({
                           <div key={entry.id} className="rounded-2xl bg-slate-50 p-3 text-sm">
                             <div className="flex items-center justify-between gap-3">
                               <p className="font-semibold text-slate-900">{entry.employee.displayName}</p>
-                              <p className="text-[color:var(--text-muted)]">{entry.hours}h / {entry.logDate.slice(0, 10)}</p>
+                              <p className="text-[color:var(--text-muted)]">{entry.hours}h / {formatDisplayDate(entry.logDate)}</p>
                             </div>
                             <p className="mt-2 text-[color:var(--text-muted)]">{entry.description || 'No note added.'}</p>
                           </div>

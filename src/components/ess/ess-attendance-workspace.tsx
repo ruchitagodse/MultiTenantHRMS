@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { PageHeader } from '@/components/ui/workspace-primitives';
 import type { getEssAttendancePageShellData } from '@/modules/attendance';
+import { formatDisplayDate, formatDisplayDateTimeInTimeZone } from '@/shared/config/date-display';
 
 type EssAttendanceWorkspaceProps = {
   data: Awaited<ReturnType<typeof getEssAttendancePageShellData>>;
@@ -30,13 +31,7 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 };
 
 const formatDateTime = (value: string | null, timeZone: string) =>
-  value
-    ? new Intl.DateTimeFormat('en-GB', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-        timeZone
-      }).format(new Date(value))
-    : 'Active';
+  value ? formatDisplayDateTimeInTimeZone(value, timeZone) : 'Active';
 
 const formatCurrentDate = (value: Date, timeZone: string) =>
   new Intl.DateTimeFormat('en-GB', {
@@ -354,7 +349,7 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
               <div className="flex items-start justify-between gap-4 border-b border-[color:var(--border)] py-2">
                 <span>Effective from</span>
                 <strong className="text-right text-slate-900">
-                  {today.schedule.effectiveFrom.slice(0, 10)}
+                  {formatDisplayDate(today.schedule.effectiveFrom)}
                 </strong>
               </div>
               <div className="flex items-start justify-between gap-4 border-b border-[color:var(--border)] py-2">

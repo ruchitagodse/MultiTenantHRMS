@@ -6,11 +6,10 @@
 **Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-resolution.md`, `module/ssot/05_SSOT_memberships-users.md`, `04_PRD.md`
 
 ## 1. Purpose
-This module manages tenant-scoped in-app notifications, announcements, and email-capable notification orchestration.
+This module manages tenant-scoped in-app notifications and email-capable notification orchestration.
 
 It owns:
 - in-app notification records
-- tenant announcement publishing
 - notification dispatch decisions once event-to-channel mapping is defined
 - recipient visibility and read/unread state for each notification recipient
 - notification inbox and bell-dropdown data contracts
@@ -46,7 +45,6 @@ It does not own:
 
 Primary tables:
 - `notifications`
-- `announcements`
 - optionally `notification_recipients` if read state is not stored directly on `notifications`
 
 Minimum `notifications` fields:
@@ -71,14 +69,6 @@ Minimum recipient-scoped fields:
 - `read_at`
 - `created_at`
 
-Minimum `announcements` fields:
-- `id`
-- `tenant_id`
-- `title`
-- `message`
-- `created_by_membership_id`
-- `created_at`
-
 ## 4. Interface Contracts
 
 Required behaviors:
@@ -86,7 +76,6 @@ Required behaviors:
 - `markNotificationRead(notificationId, ctx)`
 - `markAllNotificationsRead(ctx)`
 - `getUnreadNotificationCount(ctx)`
-- `publishAnnouncement(input, ctx)`
 - `notifyEvent(input)`
 - `resolveChannelsForEvent(eventType)`
 - `resolveRecipientsForEvent(eventType, payload, ctx)`
@@ -135,7 +124,6 @@ Realtime delivery:
 - a user must never see notifications intended for a different membership, employee, tenant, or role context
 - notification recipient resolution must be role-aware and relationship-aware
 - HR maps to `tenant_admin` for v1, but recipient resolution must leave room for a future HR-specific role
-- tenant admin can publish announcements within their tenant
 - channel resolution logic must remain explicit and configurable in code/SSOT, not hidden in ad hoc conditionals
 - category-to-event mapping must remain explicit and versioned in code/SSOT
 - notification delivery failure should not corrupt primary business records
@@ -156,7 +144,6 @@ Leave notification recipient examples:
 
 ## 6. Failure Cases
 - cross-tenant notification access -> not found
-- unauthorized announcement publishing -> forbidden
 - unauthorized notification read/update -> not found
 - invalid recipient target -> validation error
 - invalid pagination input -> validation error
@@ -165,8 +152,6 @@ Leave notification recipient examples:
 
 ## 7. Audit Requirements
 Audit events required for:
-- announcement published
-- announcement updated/deleted if later supported
 - notification read-state bulk update if mark-all-read is supported
 - notification retention cleanup summary
 
@@ -183,7 +168,6 @@ Audit events required for:
 - mark all read affects only the current recipient's notifications
 - realtime event delivery is scoped to the current tenant and recipient
 - notification retention cleanup removes records older than 60 days without deleting newer records
-- tenant admin can publish announcement
 - event notification can produce in-app notification
 - leave apply event notifies tenant admins and the reporting manager
 - leave review event notifies the employee

@@ -3,6 +3,7 @@
 import Image from 'next/image';
 import { useCallback, useDeferredValue, useEffect, useRef, useState, useTransition } from 'react';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { formatDisplayDate } from '@/shared/config/date-display';
 
 type AssetImage = {
   id: string;
@@ -1041,27 +1042,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             </button>
           </div>
 
-          <div className="relative">
-            {assetsTableLoading ? (
-              <div className="absolute inset-0 z-10 flex items-center justify-center rounded-[1.25rem] bg-white/60 backdrop-blur-[1px]">
-                <div className="flex items-center gap-2 rounded-full border border-[color:var(--border)] bg-white px-4 py-2 text-sm font-medium text-[color:var(--text-muted)] shadow-sm">
-                  <span
-                    className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[color:var(--brand)] border-r-transparent"
-                    aria-hidden="true"
-                  />
-                  Loading assets...
-                </div>
-              </div>
-            ) : null}
-            <div
-              className={
-                assetsTableLoading
-                  ? 'table-shell overflow-x-auto pointer-events-none opacity-45 transition-opacity duration-150'
-                  : 'table-shell overflow-x-auto transition-opacity duration-150'
-              }
-            >
-              <table className="min-w-full text-sm">
-              <thead className="bg-slate-50 text-left text-slate-600">
+          <div className="table-shell overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Asset</th>
                   <th className="px-4 py-3 font-semibold">Category</th>
@@ -1085,7 +1068,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       <td className="px-4 py-4">
                         <p className="font-medium text-slate-900">{asset.assetName}</p>
                         <p className="text-xs text-[color:var(--text-muted)]">
-                          Updated {new Date(asset.updatedAt).toLocaleDateString()}
+                          Updated {formatDisplayDate(asset.updatedAt)}
                         </p>
                       </td>
                       <td className="px-4 py-4">{asset.assetCategory}</td>
@@ -1117,7 +1100,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                               {asset.currentAllocation.employee.displayName}
                             </p>
                             <p className="text-xs text-[color:var(--text-muted)]">
-                              Since {asset.currentAllocation.allocationDate.slice(0, 10)}
+                              Since {formatDisplayDate(asset.currentAllocation.allocationDate)}
                             </p>
                           </>
                         ) : (
@@ -1250,7 +1233,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 }
               >
                 <table className="min-w-full text-sm">
-                  <thead className="bg-slate-50 text-left text-slate-600">
+                  <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
                     <tr>
                       <th className="px-4 py-3 font-semibold">Employee</th>
                       <th className="px-4 py-3 font-semibold">Allocated</th>
@@ -1277,9 +1260,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                               {item.employee?.employeeCode ?? item.employee?.email ?? '-'}
                             </p>
                           </td>
-                          <td className="px-4 py-4">{item.allocationDate.slice(0, 10)}</td>
+                          <td className="px-4 py-4">{formatDisplayDate(item.allocationDate)}</td>
                           <td className="px-4 py-4">
-                            {item.actualReturnDate ? item.actualReturnDate.slice(0, 10) : '-'}
+                            {item.actualReturnDate ? formatDisplayDate(item.actualReturnDate) : '-'}
                           </td>
                           <td className="px-4 py-4">
                             <span className="status-pill-neutral">{item.status}</span>
@@ -1369,7 +1352,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     </p>
                     <p>
                       <span className="font-medium text-slate-900">Disposed at:</span>{' '}
-                      {lifecycleAsset.disposedAt ? lifecycleAsset.disposedAt.slice(0, 10) : '-'}
+                      {lifecycleAsset.disposedAt ? formatDisplayDate(lifecycleAsset.disposedAt) : '-'}
                     </p>
                     <p>
                       <span className="font-medium text-slate-900">Disposal reason:</span>{' '}
@@ -1522,7 +1505,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="table-shell overflow-x-auto">
                   <table className="min-w-full text-sm">
-                    <thead className="bg-slate-50 text-left text-slate-600">
+                    <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
                       <tr>
                         <th className="px-4 py-3 font-semibold">Maintenance date</th>
                         <th className="px-4 py-3 font-semibold">Type</th>
@@ -1540,7 +1523,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       ) : (
                         maintenanceEvents.map((event) => (
                           <tr key={event.id} className="border-t border-[color:var(--border)]">
-                            <td className="px-4 py-4">{event.eventDate.slice(0, 10)}</td>
+                            <td className="px-4 py-4">{formatDisplayDate(event.eventDate)}</td>
                             <td className="px-4 py-4">{event.eventType.replaceAll('_', ' ')}</td>
                             <td className="px-4 py-4">{event.costAmount ?? '-'}</td>
                             <td className="px-4 py-4">{event.notes ?? '-'}</td>
@@ -1553,7 +1536,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
                 <div className="table-shell overflow-x-auto">
                   <table className="min-w-full text-sm">
-                    <thead className="bg-slate-50 text-left text-slate-600">
+                    <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
                       <tr>
                         <th className="px-4 py-3 font-semibold">Disposal date</th>
                         <th className="px-4 py-3 font-semibold">Method</th>
@@ -1571,7 +1554,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       ) : (
                         disposalEvents.map((event) => (
                           <tr key={event.id} className="border-t border-[color:var(--border)]">
-                            <td className="px-4 py-4">{event.disposalDate.slice(0, 10)}</td>
+                            <td className="px-4 py-4">{formatDisplayDate(event.disposalDate)}</td>
                             <td className="px-4 py-4">{event.disposalMethod}</td>
                             <td className="px-4 py-4">{event.disposalReason}</td>
                             <td className="px-4 py-4">{event.remarks ?? '-'}</td>
