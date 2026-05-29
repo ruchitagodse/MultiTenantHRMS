@@ -25,7 +25,7 @@ const sanitizeFileName = (value: string) =>
 
 const parseStatus = (value: FormDataEntryValue | null) => {
   if (typeof value !== 'string' || value.trim().length === 0) {
-    return 'inventory';
+    return 'available';
   }
 
   const parsed = assetManagementUtils.assetStatusSchema.safeParse(value);

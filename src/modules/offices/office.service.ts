@@ -348,6 +348,19 @@ export const archiveOffice = async (
     throw new NotFoundError('Office', officeId);
   }
 
+  const linkedEmployeeCount = await prisma.employee.count({
+    where: {
+      tenantId,
+      office: office.name
+    }
+  });
+
+  if (linkedEmployeeCount > 0) {
+    throw new ConflictError(
+      `Cannot archive "${office.name}" while ${linkedEmployeeCount} employee${linkedEmployeeCount === 1 ? '' : 's'} ${linkedEmployeeCount === 1 ? 'is' : 'are'} assigned to this office. Reassign them to another office first.`
+    );
+  }
+
   const archivedOffice = await prisma.office.update({
     where: {
       id: office.id
@@ -365,6 +378,43 @@ export const archiveOffice = async (
   });
 
   return formatOffice(archivedOffice);
+};
+
+export const restoreOffice = async (
+  officeId: string,
+  tenantId: string,
+  ctx: OfficeContext
+) => {
+  ensureOfficeAdmin(ctx);
+  ensureTenantScope(tenantId, ctx);
+
+  const office = await prisma.office.findFirst({
+    where: {
+      id: officeId,
+      tenantId
+    }
+  });
+
+  if (!office) {
+    throw new NotFoundError('Office', officeId);
+  }
+
+  const restoredOffice = await prisma.office.update({
+    where: {
+      id: office.id
+    },
+    data: {
+      status: 'active'
+    }
+  });
+
+  logAuditEvent('Office restored', {
+    actorUserId: ctx.userId,
+    tenantId,
+    officeId: office.id
+  });
+
+  return formatOffice(restoredOffice);
 };
 
 export const officeUtils = {

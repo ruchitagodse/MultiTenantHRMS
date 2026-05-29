@@ -1,5 +1,5 @@
 # SSOT - asset-management Module
-## Status: In Progress (Master Migration + Controlled Allocation Onboarding)
+## Status: In Progress (Canonical Status Model Active)
 
 **Module:** `asset-management`  
 **Project:** SaaSHRMS  
@@ -117,19 +117,18 @@ Minimum `asset_images` fields:
 - `created_at`
 - `updated_at`
 
-Minimum status values for `assets`:
-- `in_use`
-- `returned`
-- `in_storage`
-- `not_in_use`
-- `inventory`
-- `faulty`
+Canonical status values for `assets`:
 - `available`
 - `allocated`
 - `under_maintenance`
 - `retired`
 - `disposed`
 - `archived`
+
+Legacy aliases accepted during migration/import normalization:
+- `inventory`, `in_storage`, `not_in_use`, `returned` -> `available`
+- `in_use` -> `allocated` (or `available` when no active allocation exists during normalization pass)
+- `faulty` -> `under_maintenance` (and condition may be set to `not_working`)
 
 Minimum status values for `employee_asset_allocations`:
 - `active`
@@ -212,7 +211,7 @@ Required UI surfaces:
 - max image count per asset in v1: `10`
 - allowed image mime types in v1: `image/jpeg`, `image/png`, `image/webp`
 - `available` assets can be newly allocated
-- `inventory`, `in_storage`, `not_in_use`, and `returned` are treated as allocation-ready statuses for migration and onboarding flows
+- legacy status aliases are normalized to canonical statuses during import and migration workflows
 - `allocated` assets cannot be allocated again until returned/deallocated/replaced
 - archived assets may be restored by tenant admin
 - archived assets must not be editable until restored
@@ -291,6 +290,9 @@ Asset-management code must follow this contract and remain compatible with emplo
   - Phase 2: map current-owner names against tenant employees
   - Phase 3: apply allocations for matched/override-resolved rows only
   - unresolved rows remain unallocated with legacy owner text preserved
+- canonical status migration completion:
+  - tenant `karuyaki` (`cmp27ofpx0005uugg6acdg6ux`) normalized on May 29, 2026
+  - legacy status rows after normalization: `0`
 - operational scripts:
   - `npm run assets:master:import`
   - `npm run assets:owners:map`

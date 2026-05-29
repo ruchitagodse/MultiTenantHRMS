@@ -261,11 +261,14 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
   const [headerLoading, setHeaderLoading] = useState<'import' | 'export' | 'add' | null>(null);
   const [filterLoading, setFilterLoading] = useState<'apply' | 'reset' | null>(null);
   const [drawerButtonLoading, setDrawerButtonLoading] = useState<'close' | 'cancel' | 'create' | null>(null);
+  const [tableLoading, setTableLoading] = useState(false);
+  const [includeArchivedOffices, setIncludeArchivedOffices] = useState(false);
 
   const loadEmployees = (nextFilters = filters, source?: 'apply' | 'reset') => {
     if (source) {
       setFilterLoading(source);
     }
+    setTableLoading(true);
     startTransition(async () => {
       setError(null);
       try {
@@ -286,6 +289,7 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
             : 'Unable to load employees'
         );
       } finally {
+        setTableLoading(false);
         if (source) {
           setFilterLoading(null);
         }
@@ -298,6 +302,7 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
       return;
     }
 
+    setTableLoading(true);
     startTransition(async () => {
       setError(null);
       try {
@@ -317,6 +322,8 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
             ? formatEmployeeAccessError(loadError.message)
             : 'Unable to load employees'
         );
+      } finally {
+        setTableLoading(false);
       }
     });
   }, [initialData]);
@@ -335,6 +342,66 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
       accessEnabledCount
     };
   }, [employees]);
+
+  const officeFilterOptions = useMemo(() => {
+    const activeOfficeNames = new Set(
+      offices
+        .filter((office) => office.status === 'active')
+        .map((office) => office.name.toLowerCase())
+    );
+
+    return filterOptions.offices
+      .filter((officeName) => {
+        const isActive = activeOfficeNames.has(officeName.toLowerCase());
+        if (isActive) {
+          return true;
+        }
+        if (includeArchivedOffices) {
+          return true;
+        }
+        return filters.office.toLowerCase() === officeName.toLowerCase();
+      })
+      .map((officeName) => {
+        const isActive = activeOfficeNames.has(officeName.toLowerCase());
+        return {
+          value: officeName,
+          label: isActive ? officeName : `${officeName} (Archived)`
+        };
+      });
+  }, [filterOptions.offices, filters.office, includeArchivedOffices, offices]);
+
+  const activeOfficeNameSet = useMemo(
+    () =>
+      new Set(
+        offices
+          .filter((office) => office.status === 'active')
+          .map((office) => office.name.toLowerCase())
+      ),
+    [offices]
+  );
+
+  const visibleEmployees = useMemo(() => {
+    const hasSearch = filters.search.trim().length > 0;
+
+    return employees.filter((employee) => {
+      const officeName = (employee.office ?? '').trim();
+      if (!officeName) {
+        return true;
+      }
+
+      const isActiveOffice = activeOfficeNameSet.has(officeName.toLowerCase());
+      if (isActiveOffice) {
+        return true;
+      }
+
+      if (includeArchivedOffices) {
+        return true;
+      }
+
+      // With toggle off, hide archived-office employees except explicit search results.
+      return hasSearch;
+    });
+  }, [activeOfficeNameSet, employees, filters.search, includeArchivedOffices]);
 
   const updateForm = <K extends keyof EmployeeFormState>(
     key: K,
@@ -564,12 +631,20 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
               className="control-input"
             >
               <option value="">All offices</option>
-              {filterOptions.offices.map((office) => (
-                <option key={office} value={office}>
-                  {office}
+              {officeFilterOptions.map((office) => (
+                <option key={office.value} value={office.value}>
+                  {office.label}
                 </option>
               ))}
             </select>
+            <label className="inline-flex items-center gap-2 rounded-xl border border-[color:var(--border)] px-3">
+              <input
+                type="checkbox"
+                checked={includeArchivedOffices}
+                onChange={(event) => setIncludeArchivedOffices(event.target.checked)}
+              />
+              <span className="text-sm text-slate-700">Include archived offices</span>
+            </label>
             <select
               value={filters.jobTitle}
               onChange={(event) =>
@@ -641,12 +716,32 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
               <span>View</span>
             </div>
 
-            {employees.length === 0 ? (
+            {tableLoading ? (
+              Array.from({ length: 6 }).map((_, rowIndex) => (
+                <div
+                  key={`employee-skeleton-${rowIndex}`}
+                  className="table-grid-row lg:grid-cols-[0.35fr_1.4fr_1fr_1fr_1fr_1fr_0.9fr_0.9fr_0.6fr]"
+                >
+                  <div className="h-4 w-8 animate-pulse rounded bg-slate-200" />
+                  <div className="space-y-2">
+                    <div className="h-4 w-3/4 animate-pulse rounded bg-slate-200" />
+                    <div className="h-3 w-2/3 animate-pulse rounded bg-slate-100" />
+                  </div>
+                  <div className="h-4 w-20 animate-pulse rounded bg-slate-100" />
+                  <div className="h-4 w-20 animate-pulse rounded bg-slate-100" />
+                  <div className="h-4 w-20 animate-pulse rounded bg-slate-100" />
+                  <div className="h-4 w-20 animate-pulse rounded bg-slate-100" />
+                  <div className="h-6 w-20 animate-pulse rounded-full bg-slate-100" />
+                  <div className="h-6 w-20 animate-pulse rounded-full bg-slate-100" />
+                  <div className="h-9 w-10 animate-pulse rounded-full bg-slate-100" />
+                </div>
+              ))
+            ) : visibleEmployees.length === 0 ? (
               <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
                 No employees match your current filters.
               </div>
             ) : (
-              employees.map((employee) => (
+              visibleEmployees.map((employee) => (
                 <div
                   key={employee.id}
                   className="table-grid-row lg:grid-cols-[0.35fr_1.4fr_1fr_1fr_1fr_1fr_0.9fr_0.9fr_0.6fr]"
@@ -661,7 +756,15 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                   <p className="text-sm text-slate-700">{employee.designation ?? 'Not set'}</p>
                   <p className="text-sm text-slate-700">{employee.lineManagerName ?? 'Not set'}</p>
                   <p className="text-sm text-slate-700">{employee.department?.name ?? 'Not linked'}</p>
-                  <p className="text-sm text-slate-700">{employee.office ?? 'Not set'}</p>
+                  <div>
+                    <p className="text-sm text-slate-700">{employee.office ?? 'Not set'}</p>
+                    {employee.office &&
+                    !activeOfficeNameSet.has(employee.office.toLowerCase()) ? (
+                      <p className="text-xs text-amber-700">
+                        Belongs to archived office
+                      </p>
+                    ) : null}
+                  </div>
                   <div>
                     <span className={getPrimaryStatusPillClass(employee)}>
                       {getPrimaryStatusLabel(employee)}

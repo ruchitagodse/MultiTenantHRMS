@@ -181,6 +181,21 @@ export const updateEmployeeDocumentCategory = async (
     throw new NotFoundError('Employee document category');
   }
 
+  if (parsed.status === 'archived' && existingCategory.status !== 'archived') {
+    const linkedDocumentCount = await prisma.employeeDocument.count({
+      where: {
+        tenantId: parsed.tenantId,
+        categoryId: existingCategory.id
+      }
+    });
+
+    if (linkedDocumentCount > 0) {
+      throw new ConflictError(
+        `Cannot archive "${existingCategory.name}" because it has ${linkedDocumentCount} active document storage record${linkedDocumentCount === 1 ? '' : 's'}. Reassign or remove those documents first.`
+      );
+    }
+  }
+
   return prisma.employeeDocumentCategory.update({
     where: {
       id: existingCategory.id

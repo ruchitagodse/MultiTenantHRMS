@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
 import {
@@ -88,6 +89,7 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
   );
   const [search, setSearch] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [archiveTarget, setArchiveTarget] = useState<Department | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -309,6 +311,28 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
     });
   };
 
+  const openArchiveModal = (department: Department) => {
+    setArchiveTarget(department);
+    setError(null);
+    setStatusMessage(null);
+  };
+
+  const closeArchiveModal = () => {
+    if (pending) {
+      return;
+    }
+    setArchiveTarget(null);
+  };
+
+  const confirmArchiveDepartment = () => {
+    if (!archiveTarget) {
+      return;
+    }
+    const target = archiveTarget;
+    setArchiveTarget(null);
+    archiveItem(target);
+  };
+
   const removeAssignment = (departmentId: string) => {
     const assignment = findAssignment(departmentId);
     if (!assignment) {
@@ -468,7 +492,7 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
                     {department.status === 'active' ? (
                       <button
                         type="button"
-                        onClick={() => archiveItem(department)}
+                        onClick={() => openArchiveModal(department)}
                         className="btn-accent !rounded-full !px-4 !py-2"
                       >
                         Archive
@@ -482,6 +506,28 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
           </div>
         </div>
       </SectionCard>
+
+      <ConfirmModal
+        open={Boolean(archiveTarget)}
+        title="Archive department"
+        message={
+          archiveTarget
+            ? (
+                <>
+                  This will archive{' '}
+                  <strong className="text-slate-900">{archiveTarget.name}</strong>. Archived
+                  departments should not be used for new employee setup or new work-schedule
+                  assignments.
+                </>
+              )
+            : ''
+        }
+        confirmLabel={pending ? 'Archiving...' : 'Archive department'}
+        confirmButtonClassName="btn-primary"
+        pending={pending}
+        onConfirm={confirmArchiveDepartment}
+        onCancel={closeArchiveModal}
+      />
 
       {drawerOpen ? (
         <>

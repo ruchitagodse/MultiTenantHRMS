@@ -52,7 +52,7 @@ const createAssetSchema = z.object({
   remarks: z.string().trim().max(600).optional().nullable(),
   assignableToEmployee: z.boolean().optional().default(true),
   description: z.string().trim().max(400).optional().nullable(),
-  status: assetStatusSchema.default('inventory'),
+  status: assetStatusSchema.default('available'),
   procuredOn: z.string().datetime().optional().nullable(),
   images: z
     .array(
@@ -132,7 +132,7 @@ const replaceAssetSchema = z.object({
   notes: z.string().trim().max(400).optional().nullable(),
   previousAssetNextStatus: z
     .enum(['available', 'inventory', 'in_storage', 'not_in_use', 'under_maintenance', 'faulty'])
-    .default('inventory')
+    .default('available')
 });
 
 const deallocateAssetSchema = z.object({
@@ -143,7 +143,7 @@ const deallocateAssetSchema = z.object({
   notes: z.string().trim().max(400).optional().nullable(),
   nextAssetStatus: z
     .enum(['available', 'inventory', 'in_storage', 'not_in_use', 'under_maintenance', 'faulty'])
-    .default('inventory')
+    .default('available')
 });
 
 const changeAssetStatusSchema = z.object({
@@ -228,7 +228,7 @@ const normalizeLegacyCell = (value: string | null | undefined) => {
 const normalizeLegacyStatus = (value: string | null | undefined): z.infer<typeof assetStatusSchema> => {
   const normalized = normalizeLegacyCell(value)?.toLowerCase();
   if (!normalized) {
-    return 'inventory';
+    return 'available';
   }
   if (normalized === 'in use') {
     return 'in_use';
@@ -266,7 +266,7 @@ const normalizeLegacyStatus = (value: string | null | undefined): z.infer<typeof
   if (normalized === 'archived') {
     return 'archived';
   }
-  return 'inventory';
+  return 'available';
 };
 
 const normalizeLegacyConditionStatus = (
@@ -319,8 +319,16 @@ const normalizeAssetStatus = (value: z.infer<typeof assetStatusSchema>) => {
   if (value === 'in_use') {
     return 'allocated' as const;
   }
-  if (value === 'in_storage' || value === 'not_in_use' || value === 'returned') {
+  if (
+    value === 'in_storage' ||
+    value === 'not_in_use' ||
+    value === 'returned' ||
+    value === 'inventory'
+  ) {
     return 'available' as const;
+  }
+  if (value === 'faulty') {
+    return 'under_maintenance' as const;
   }
   return value;
 };
@@ -330,7 +338,7 @@ const isAllocatedLikeStatus = (value: z.infer<typeof assetStatusSchema>) =>
 
 const canAllocateAssetStatus = (value: z.infer<typeof assetStatusSchema>) => {
   const normalized = normalizeAssetStatus(value);
-  return normalized === 'available' || normalized === 'inventory';
+  return normalized === 'available';
 };
 
 const ensureTenantAdmin = (tenantId: string, session: TenantScopedSession) => {
@@ -749,7 +757,7 @@ export const listAssetsPage = async (
 ) => {
   ensureTenantAdmin(tenantId, session);
 
-  const pageSize = Math.min(Math.max(filter.pageSize ?? 10, 1), 100);
+  const pageSize = Math.min(Math.max(filter.pageSize ?? 10, 1), 1000);
   const page = Math.max(filter.page ?? 1, 1);
   const skip = (page - 1) * pageSize;
 
@@ -894,7 +902,7 @@ export const createAsset = async (
   const serialNumber = normalizeValue(parsed.serialNumber);
   const status =
     parsed.status === 'archived'
-      ? 'inventory'
+      ? 'available'
       : normalizeAssetStatus(parsed.status);
 
   const duplicate = await prisma.asset.findFirst({
@@ -1403,7 +1411,7 @@ export const restoreAsset = async (
     const next = await tx.asset.update({
       where: { id: asset.id },
       data: {
-        status: 'inventory',
+        status: 'available',
         archivedAt: null
       },
       include: {
@@ -1421,7 +1429,7 @@ export const restoreAsset = async (
         actorMembershipId: session.membershipId,
         payloadJson: {
           previousStatus: 'archived',
-          nextStatus: 'inventory',
+          nextStatus: 'available',
           action: 'restored'
         }
       }

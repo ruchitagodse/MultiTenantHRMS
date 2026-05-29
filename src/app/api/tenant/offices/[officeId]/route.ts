@@ -3,7 +3,7 @@ import {
   assertTenantSession,
   getCurrentSessionFromRequest
 } from '@/modules/auth-session';
-import { archiveOffice, getOfficeById, updateOffice } from '@/modules/offices';
+import { archiveOffice, getOfficeById, restoreOffice, updateOffice } from '@/modules/offices';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
 import { ValidationError } from '@/shared/errors';
 import { toErrorResponse } from '@/shared/http/error-response';
@@ -61,7 +61,15 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     }
 
     const { officeId } = await context.params;
-    const body = (await request.json()) as UpdateOfficeBody;
+    const body = (await request.json()) as UpdateOfficeBody & { action?: 'restore' };
+    if (body.action === 'restore') {
+      const office = await restoreOffice(officeId, tenant.tenantId, session);
+
+      return NextResponse.json({
+        office
+      });
+    }
+
     const office = await updateOffice(
       {
         officeId,

@@ -30,7 +30,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const { assetId } = await params;
     const body = (await request.json()) as StatusBody;
     const parsedStatus = assetManagementUtils.assetStatusSchema.safeParse(
-      body.status ?? 'inventory'
+      body.status ?? 'available'
     );
     if (!parsedStatus.success) {
       throw new ValidationError('Invalid asset status');
