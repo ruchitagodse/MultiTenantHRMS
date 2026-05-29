@@ -103,12 +103,19 @@ const iconMap: Record<IconName, ReactNode> = {
       <path d="M8 9.5h1.5M8 12h1.5M11 9.5h1.5M11 12h1.5M9.5 17.5v-3.3h1v3.3" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.6" />
     </>
   ),
-  settings: (
-    <>
-      <circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" strokeWidth="1.6" />
-      <path d="M10 2.8v2M10 15.2v2M17.2 10h-2M4.8 10h-2M15.1 4.9l-1.4 1.4M6.3 13.7l-1.4 1.4M15.1 15.1l-1.4-1.4M6.3 6.3 4.9 4.9" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.6" />
-    </>
-  ),
+settings: (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <circle cx="12" cy="12" r="3" />
+    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+  </svg>
+),
   shield: (
     <path d="M10 3c2.3 1.5 4.7 2.3 6.8 2.6V10c0 4.3-2.6 6.9-6.8 8-4.2-1.1-6.8-3.7-6.8-8V5.6C5.3 5.3 7.7 4.5 10 3Z" fill="none" stroke="currentColor" strokeWidth="1.6" />
   ),

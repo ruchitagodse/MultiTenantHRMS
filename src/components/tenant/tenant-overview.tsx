@@ -19,9 +19,14 @@ type TenantOverviewProps = {
     onboardingState?: string;
     onboardingCompleted?: boolean;
   } | null;
+  hostLabel?: string;
 };
 
-export function TenantOverview({ tenant, session }: TenantOverviewProps) {
+export function TenantOverview({ tenant, session, hostLabel }: TenantOverviewProps) {
+  const resolvedHostLabel =
+    hostLabel && hostLabel.trim().length > 0
+      ? hostLabel.trim()
+      : `${tenant?.subdomain ?? 'n/a'}.localhost:3000`;
   return (
     <div className="space-y-6">
       <PageHeader
@@ -39,7 +44,7 @@ export function TenantOverview({ tenant, session }: TenantOverviewProps) {
         <StatCard
           label="Workspace"
           value={tenant?.name ?? 'Unknown'}
-          hint={`${tenant?.subdomain ?? 'n/a'}.localhost:3000`}
+          hint={resolvedHostLabel}
         />
         <StatCard
           label="Lifecycle"
@@ -97,7 +102,7 @@ export function TenantOverview({ tenant, session }: TenantOverviewProps) {
                       <strong className="text-slate-900">Slug:</strong> {tenant?.slug ?? 'Unknown'}
                     </p>
                     <p>
-                      <strong className="text-slate-900">Host:</strong> {tenant?.subdomain ?? 'Unknown'}.localhost:3000
+                      <strong className="text-slate-900">Host:</strong> {resolvedHostLabel}
                     </p>
                     <p>
                       <strong className="text-slate-900">Readiness:</strong>{' '}

@@ -52,40 +52,48 @@ type NotificationsWorkspaceProps = {
 };
 
 export function NotificationsWorkspace({ initialData }: NotificationsWorkspaceProps) {
+  const isEssMode = !initialData;
+  const PAGE_SIZE_OPTIONS = [10, 30, 50] as const;
   const [status, setStatus] = useState<FilterStatus>('all');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(initialData?.pagination.pageSize ?? 10);
+  const [pageSizeMode, setPageSizeMode] = useState<'preset' | 'custom'>('preset');
+  const [customPageSize, setCustomPageSize] = useState(
+    String(initialData?.pagination.pageSize ?? 10)
+  );
   const [response, setResponse] = useState<NotificationsResponse | null>(initialData ?? null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const loadNotifications = useCallback((nextStatus = status, nextPage = page) => {
+  const loadNotifications = useCallback((nextStatus = status, nextPage = page, nextPageSize = pageSize) => {
     startTransition(async () => {
       setError(null);
       try {
+        const effectivePageSize = isEssMode ? 10 : nextPageSize;
         const nextResponse = await requestJson<NotificationsResponse>(
-          `/api/tenant/notifications?status=${nextStatus}&page=${nextPage}&pageSize=10`
+          `/api/tenant/notifications?status=${nextStatus}&page=${nextPage}&pageSize=${effectivePageSize}`
         );
         setResponse(nextResponse);
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load notifications');
       }
     });
-  }, [page, startTransition, status]);
+  }, [isEssMode, page, pageSize, startTransition, status]);
 
   useEffect(() => {
     if (initialData && status === 'all' && page === 1) {
       return;
     }
 
-    loadNotifications(status, page);
-  }, [initialData, loadNotifications, page, status]);
+    loadNotifications(status, page, pageSize);
+  }, [initialData, loadNotifications, page, pageSize, status]);
 
   const markRead = (notificationId: string) => {
     startTransition(async () => {
       await requestJson(`/api/tenant/notifications/${notificationId}/read`, {
         method: 'PATCH'
       }).catch(() => undefined);
-      loadNotifications(status, page);
+      loadNotifications(status, page, pageSize);
     });
   };
 
@@ -96,7 +104,7 @@ export function NotificationsWorkspace({ initialData }: NotificationsWorkspacePr
         await requestJson('/api/tenant/notifications/mark-all-read', {
           method: 'PATCH'
         });
-        loadNotifications(status, page);
+        loadNotifications(status, page, pageSize);
       } catch (markError) {
         setError(markError instanceof Error ? markError.message : 'Unable to mark notifications read');
       }
@@ -105,6 +113,12 @@ export function NotificationsWorkspace({ initialData }: NotificationsWorkspacePr
 
   const notifications = response?.notifications ?? [];
   const pagination = response?.pagination;
+  const applyPageSize = (nextSize: number) => {
+    const sanitized = Math.min(1000, Math.max(1, Number.isFinite(nextSize) ? nextSize : 10));
+    setPageSize(sanitized);
+    setCustomPageSize(String(sanitized));
+    setPage(1);
+  };
 
   return (
     <div className="space-y-6">
@@ -136,6 +150,50 @@ export function NotificationsWorkspace({ initialData }: NotificationsWorkspacePr
               {option === 'all' ? 'All' : option === 'unread' ? 'Unread' : 'Read'}
             </button>
           ))}
+          {!isEssMode ? (
+            <>
+              <select
+                value={pageSizeMode === 'custom' ? 'custom' : String(pageSize)}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (value === 'custom') {
+                    setPageSizeMode('custom');
+                    return;
+                  }
+                  setPageSizeMode('preset');
+                  applyPageSize(Number(value));
+                }}
+                className="control-input min-w-[10rem]"
+                title="Rows per page"
+              >
+                {PAGE_SIZE_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    Show {option}
+                  </option>
+                ))}
+                <option value="custom">Custom</option>
+              </select>
+              {pageSizeMode === 'custom' ? (
+                <input
+                  type="number"
+                  min={1}
+                  max={1000}
+                  value={customPageSize}
+                  onChange={(event) => setCustomPageSize(event.target.value)}
+                  onBlur={() => applyPageSize(Number(customPageSize))}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      applyPageSize(Number(customPageSize));
+                    }
+                  }}
+                  className="control-input w-28"
+                  placeholder="1-1000"
+                  title="Custom rows per page"
+                />
+              ) : null}
+            </>
+          ) : null}
         </div>
 
         <div className="mt-6 overflow-hidden rounded-[1.5rem] border border-[color:var(--border)] bg-white">

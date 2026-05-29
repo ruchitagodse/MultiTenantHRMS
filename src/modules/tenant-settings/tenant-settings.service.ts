@@ -19,6 +19,20 @@ const colorSchema = z
   .optional()
   .nullable();
 
+const panNumberSchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, {
+    message: 'PAN must be in format AAAAA9999A'
+  });
+
+const gstNumberSchema = z
+  .string()
+  .trim()
+  .regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, {
+    message: 'GST must be a valid 15-character GSTIN'
+  });
+
 const upsertTenantSettingsSchema = z.object({
   tenantId: z.string().min(1),
   legalCompanyName: z.string().trim().min(2, 'Legal company name must be at least 2 characters').max(160, 'Legal company name must be 160 characters or fewer').optional(),
@@ -30,8 +44,8 @@ const upsertTenantSettingsSchema = z.object({
   logoUrl: z.string().url('Logo URL must be a valid URL').optional().nullable(),
   primaryColor: colorSchema,
   secondaryColor: colorSchema,
-  panNumber: z.string().trim().min(4, 'PAN must be at least 4 characters').max(32, 'PAN must be 32 characters or fewer').optional().nullable(),
-  gstNumber: z.string().trim().min(4, 'GST must be at least 4 characters').max(32, 'GST must be 32 characters or fewer').optional().nullable(),
+  panNumber: panNumberSchema.optional().nullable(),
+  gstNumber: gstNumberSchema.optional().nullable(),
   defaultTimezone: z.string().trim().min(3, 'Business timezone is required').max(64, 'Business timezone must be 64 characters or fewer')
 });
 

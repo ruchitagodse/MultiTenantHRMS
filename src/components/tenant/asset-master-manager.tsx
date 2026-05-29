@@ -33,6 +33,7 @@ type AssetStatus =
   | 'archived';
 
 type AssetConditionStatus = 'working' | 'repaired' | 'not_working' | 'unknown';
+type CanonicalAssetStatus = 'available' | 'allocated' | 'under_maintenance' | 'retired' | 'disposed';
 
 type Asset = {
   id: string;
@@ -168,21 +169,28 @@ const DEFAULT_ASSET_FILTERS: AssetFilterState = {
 };
 
 const STATUS_CHANGE_OPTIONS: Array<{
-  value: AssetStatus;
+  value: CanonicalAssetStatus;
   label: string;
 }> = [
-  { value: 'inventory', label: 'Inventory' },
   { value: 'available', label: 'Available' },
   { value: 'allocated', label: 'Allocated' },
-  { value: 'in_storage', label: 'In storage' },
-  { value: 'not_in_use', label: 'Not in use' },
-  { value: 'in_use', label: 'In use' },
-  { value: 'returned', label: 'Returned' },
   { value: 'under_maintenance', label: 'Under maintenance' },
-  { value: 'faulty', label: 'Faulty' },
   { value: 'retired', label: 'Retired' },
   { value: 'disposed', label: 'Disposed' }
 ];
+
+const normalizeDisplayStatus = (value: AssetStatus): AssetStatus => {
+  if (value === 'in_use') {
+    return 'allocated';
+  }
+  if (value === 'inventory' || value === 'in_storage' || value === 'not_in_use' || value === 'returned') {
+    return 'available';
+  }
+  if (value === 'faulty') {
+    return 'under_maintenance';
+  }
+  return value;
+};
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const response = await fetch(input, {
@@ -241,6 +249,7 @@ const formatFileSize = (size: number) => {
 };
 
 export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps) {
+  const PAGE_SIZE_OPTIONS = [10, 30, 50] as const;
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const [assets, setAssets] = useState<Asset[]>(initialResponse?.assets ?? []);
   const [pageInfo, setPageInfo] = useState<AssetsPageInfo | null>(initialResponse?.pageInfo ?? null);
@@ -253,7 +262,11 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [filters, setFilters] = useState(DEFAULT_ASSET_FILTERS);
   const [draftFilters, setDraftFilters] = useState(DEFAULT_ASSET_FILTERS);
   const [page, setPage] = useState(initialResponse?.pageInfo.page ?? 1);
-  const [pageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(initialResponse?.pageInfo.pageSize ?? 10);
+  const [pageSizeMode, setPageSizeMode] = useState<'preset' | 'custom'>('preset');
+  const [customPageSize, setCustomPageSize] = useState(
+    String(initialResponse?.pageInfo.pageSize ?? 10)
+  );
   const [skipInitialLoad, setSkipInitialLoad] = useState(Boolean(initialResponse));
   const [showHelp, setShowHelp] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -269,7 +282,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [model, setModel] = useState('');
   const [conditionStatus, setConditionStatus] = useState<AssetConditionStatus>('unknown');
   const [description, setDescription] = useState('');
-  const [status, setStatus] = useState<AssetStatus>('inventory');
+  const [status, setStatus] = useState<AssetStatus>('available');
   const [procuredOn, setProcuredOn] = useState('');
   const [newImages, setNewImages] = useState<File[]>([]);
   const [newImagePreviews, setNewImagePreviews] = useState<
@@ -289,7 +302,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [historyLoading, setHistoryLoading] = useState(false);
   const [lifecycleAsset, setLifecycleAsset] = useState<Asset | null>(null);
   const [lifecycleLoading, setLifecycleLoading] = useState(false);
-  const [lifecycleStatus, setLifecycleStatus] = useState<AssetStatus>('inventory');
+  const [lifecycleStatus, setLifecycleStatus] = useState<AssetStatus>('available');
   const [lifecycleStatusNotes, setLifecycleStatusNotes] = useState('');
   const [maintenanceDate, setMaintenanceDate] = useState(new Date().toISOString().slice(0, 10));
   const [maintenanceEventType, setMaintenanceEventType] = useState<
@@ -374,10 +387,10 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     const nextSearch = overrides?.search ?? deferredSearch;
     const nextSortBy = overrides?.sortBy ?? filters.sortBy;
     const nextSortDirection = overrides?.sortDirection ?? filters.sortDirection;
+    setError(null);
+    setAssetsTableLoading(true);
 
-    startTransition(async () => {
-      setError(null);
-      setAssetsTableLoading(true);
+    void (async () => {
       try {
         const query = new URLSearchParams({
           status: nextStatus,
@@ -400,8 +413,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         setToolbarActionLoading((current) => (current === 'refresh' ? null : current));
         setFilterActionLoading(null);
       }
-    });
-  }, [deferredSearch, filters.sortBy, filters.sortDirection, filters.status, page, pageSize, startTransition]);
+    })();
+  }, [deferredSearch, filters.sortBy, filters.sortDirection, filters.status, page, pageSize]);
 
   const loadSummary = useCallback(() => {
     startTransition(async () => {
@@ -503,7 +516,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setModel('');
     setConditionStatus('unknown');
     setDescription('');
-    setStatus('inventory');
+    setStatus('available');
     setProcuredOn('');
     setNewImages([]);
     setExistingImages([]);
@@ -549,9 +562,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setModel(asset.model ?? '');
     setConditionStatus(asset.conditionStatus ?? 'unknown');
     setDescription(asset.description ?? '');
-    setStatus(
-      asset.status === 'archived' ? 'inventory' : asset.status
-    );
+    setStatus(asset.status === 'archived' ? 'available' : normalizeDisplayStatus(asset.status));
     setProcuredOn(asset.procuredOn ? asset.procuredOn.slice(0, 10) : '');
     setNewImages([]);
     setExistingImages(asset.images.map((image) => ({ ...image, markedForRemoval: false })));
@@ -677,7 +688,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setDrawerOpen(false);
     closeHistoryDrawer();
     setLifecycleAsset(asset);
-    setLifecycleStatus(asset.status);
+    setLifecycleStatus(normalizeDisplayStatus(asset.status));
     setLifecycleStatusNotes('');
     setMaintenanceDate(new Date().toISOString().slice(0, 10));
     setMaintenanceEventType('inspection');
@@ -694,7 +705,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const refreshLifecycleAsset = async (assetId: string) => {
     const response = await requestJson<{ asset: Asset }>(`/api/tenant/assets/${assetId}`);
     setLifecycleAsset(response.asset);
-    setLifecycleStatus(response.asset.status);
+    setLifecycleStatus(normalizeDisplayStatus(response.asset.status));
   };
 
   const changeLifecycleStatus = () => {
@@ -716,7 +727,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           }
         );
         setLifecycleAsset(response.asset);
-        setLifecycleStatus(response.asset.status);
+        setLifecycleStatus(normalizeDisplayStatus(response.asset.status));
         setLifecycleStatusNotes('');
         setStatusMessage('Asset status updated.');
         loadAssets();
@@ -789,7 +800,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           }
         );
         setLifecycleAsset(response.asset);
-        setLifecycleStatus(response.asset.status);
+        setLifecycleStatus(normalizeDisplayStatus(response.asset.status));
         setDisposalMethod('');
         setDisposalReason('');
         setDisposalRemarks('');
@@ -836,37 +847,74 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setFilters(DEFAULT_ASSET_FILTERS);
   };
 
+  const applyPageSize = (nextSize: number) => {
+    const sanitized = Math.min(1000, Math.max(1, Number.isFinite(nextSize) ? nextSize : 10));
+    setPageSize(sanitized);
+    setCustomPageSize(String(sanitized));
+    setPage(1);
+  };
+
+  const buildCsvRows = (rowsSource: Asset[]) => {
+    return [
+      ['Asset', 'Category', 'Code', 'Serial', 'Status', 'Allocated To', 'Allocation Date', 'Images'].join(','),
+      ...rowsSource.map((asset) =>
+        [
+          `"${asset.assetName.replaceAll('"', '""')}"`,
+          `"${asset.assetCategory.replaceAll('"', '""')}"`,
+          `"${asset.assetCode.replaceAll('"', '""')}"`,
+          `"${(asset.serialNumber ?? '').replaceAll('"', '""')}"`,
+          `"${asset.status}"`,
+          `"${(asset.currentAllocation?.employee.displayName ?? '').replaceAll('"', '""')}"`,
+          `"${asset.currentAllocation?.allocationDate.slice(0, 10) ?? ''}"`,
+          `"${String(asset.images.length)}"`
+        ].join(',')
+      )
+    ];
+  };
+
+  const triggerCsvDownload = (rowsSource: Asset[], fileName: string) => {
+    const rows = buildCsvRows(rowsSource);
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   const downloadCsv = () => {
     setToolbarActionLoading('export');
-    window.setTimeout(() => {
+    startTransition(async () => {
       try {
-        const rows = [
-          ['Asset', 'Category', 'Code', 'Serial', 'Status', 'Allocated To', 'Allocation Date', 'Images'].join(','),
-          ...assets.map((asset) =>
-            [
-              `"${asset.assetName.replaceAll('"', '""')}"`,
-              `"${asset.assetCategory.replaceAll('"', '""')}"`,
-              `"${asset.assetCode.replaceAll('"', '""')}"`,
-              `"${(asset.serialNumber ?? '').replaceAll('"', '""')}"`,
-              `"${asset.status}"`,
-              `"${(asset.currentAllocation?.employee.displayName ?? '').replaceAll('"', '""')}"`,
-              `"${asset.currentAllocation?.allocationDate.slice(0, 10) ?? ''}"`,
-              `"${String(asset.images.length)}"`
-            ].join(',')
-          )
-        ];
+        const filteredAssets: Asset[] = [];
+        let nextPage = 1;
+        let totalPages = 1;
 
-        const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = 'assets.csv';
-        link.click();
-        URL.revokeObjectURL(url);
+        while (nextPage <= totalPages) {
+          const query = new URLSearchParams({
+            status: filters.status,
+            page: String(nextPage),
+            pageSize: '1000',
+            sortBy: filters.sortBy,
+            sortDirection: filters.sortDirection
+          });
+          if (filters.search.trim()) {
+            query.set('search', filters.search.trim());
+          }
+          const response = await requestJson<AssetsResponse>(`/api/tenant/assets?${query.toString()}`);
+          filteredAssets.push(...response.assets);
+          totalPages = response.pageInfo.totalPages;
+          nextPage += 1;
+        }
+
+        triggerCsvDownload(filteredAssets, 'assets.csv');
+      } catch (exportError) {
+        setError(exportError instanceof Error ? exportError.message : 'Unable to export assets');
       } finally {
-        setToolbarActionLoading((current) => (current === 'export' ? null : current));
+        setToolbarActionLoading(null);
       }
-    }, 0);
+    });
   };
 
   return (
@@ -986,12 +1034,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
               className="control-input"
             >
               <option value="all">All statuses</option>
-              <option value="inventory">Inventory</option>
-              <option value="in_use">In use</option>
-              <option value="in_storage">In storage</option>
-              <option value="not_in_use">Not in use</option>
-              <option value="returned">Returned</option>
-              <option value="faulty">Faulty</option>
               <option value="available">Available</option>
               <option value="allocated">Allocated</option>
               <option value="under_maintenance">Under maintenance</option>
@@ -1026,6 +1068,46 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
               <option value="desc">Newest first</option>
               <option value="asc">Oldest first</option>
             </select>
+            <select
+              value={pageSizeMode === 'custom' ? 'custom' : String(pageSize)}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value === 'custom') {
+                  setPageSizeMode('custom');
+                  return;
+                }
+                setPageSizeMode('preset');
+                applyPageSize(Number(value));
+              }}
+              className="control-input min-w-[10rem]"
+              title="Rows per page"
+            >
+              {PAGE_SIZE_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  Show {option}
+                </option>
+              ))}
+              <option value="custom">Custom</option>
+            </select>
+            {pageSizeMode === 'custom' ? (
+              <input
+                type="number"
+                min={1}
+                max={1000}
+                value={customPageSize}
+                onChange={(event) => setCustomPageSize(event.target.value)}
+                onBlur={() => applyPageSize(Number(customPageSize))}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    applyPageSize(Number(customPageSize));
+                  }
+                }}
+                className="control-input w-28"
+                placeholder="1-1000"
+                title="Custom rows per page"
+              />
+            ) : null}
           </div>
 
           <div className="flex flex-wrap gap-3">
@@ -1046,6 +1128,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             <table className="min-w-full text-sm">
               <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
                 <tr>
+                  <th className="px-4 py-3 font-semibold">Sr</th>
                   <th className="px-4 py-3 font-semibold">Asset</th>
                   <th className="px-4 py-3 font-semibold">Category</th>
                   <th className="px-4 py-3 font-semibold">Code / Serial</th>
@@ -1056,15 +1139,55 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 </tr>
               </thead>
                 <tbody>
-                  {assets.length === 0 ? (
+                  {assetsTableLoading ? (
+                    Array.from({ length: 8 }).map((_, index) => (
+                      <tr key={`skeleton-row-${index}`} className="border-t border-[color:var(--border)]">
+                        <td className="px-4 py-4">
+                          <div className="h-4 w-8 animate-pulse rounded bg-slate-200" />
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="h-4 w-40 animate-pulse rounded bg-slate-200" />
+                          <div className="mt-2 h-3 w-24 animate-pulse rounded bg-slate-100" />
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="h-4 w-24 animate-pulse rounded bg-slate-200" />
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
+                          <div className="mt-2 h-3 w-20 animate-pulse rounded bg-slate-100" />
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="h-7 w-24 animate-pulse rounded-full bg-slate-200" />
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
+                          <div className="mt-2 h-3 w-16 animate-pulse rounded bg-slate-100" />
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="h-4 w-6 animate-pulse rounded bg-slate-200" />
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="flex gap-2">
+                            <div className="h-8 w-16 animate-pulse rounded-full bg-slate-200" />
+                            <div className="h-8 w-16 animate-pulse rounded-full bg-slate-200" />
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  ) : assets.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-6 text-[color:var(--text-muted)]">
+                      <td colSpan={8} className="px-4 py-6 text-[color:var(--text-muted)]">
                         No assets found.
                       </td>
                     </tr>
                   ) : (
-                    assets.map((asset) => (
+                    assets.map((asset, index) => {
+                      const rowStatus = normalizeDisplayStatus(asset.status);
+                      return (
                       <tr key={asset.id} className="border-t border-[color:var(--border)]">
+                      <td className="px-4 py-4 text-slate-700">
+                        {(page - 1) * pageSize + index + 1}
+                      </td>
                       <td className="px-4 py-4">
                         <p className="font-medium text-slate-900">{asset.assetName}</p>
                         <p className="text-xs text-[color:var(--text-muted)]">
@@ -1081,16 +1204,16 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       <td className="px-4 py-4">
                         <span
                           className={
-                            asset.status === 'available'
+                            rowStatus === 'available'
                               ? 'status-pill-success'
-                              : asset.status === 'allocated' || asset.status === 'in_use'
+                              : rowStatus === 'allocated'
                                 ? 'status-pill-brand'
-                                : asset.status === 'under_maintenance' || asset.status === 'faulty'
+                                : rowStatus === 'under_maintenance'
                                   ? 'status-pill-warning'
                                   : 'status-pill-neutral'
                           }
                         >
-                          {asset.status.replaceAll('_', ' ')}
+                          {rowStatus.replaceAll('_', ' ')}
                         </span>
                       </td>
                       <td className="px-4 py-4">
@@ -1153,7 +1276,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                         </div>
                       </td>
                       </tr>
-                    ))
+                    );
+                    })
                   )}
               </tbody>
             </table>
@@ -1164,7 +1288,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
               <p className="text-sm text-[color:var(--text-muted)]">
                 Page {pageInfo.page} of {pageInfo.totalPages} - {pageInfo.total} assets
               </p>
-              <div className="flex gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={() => setPage((current) => Math.max(1, current - 1))}
@@ -1347,7 +1471,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   <div className="mt-3 grid gap-2 text-sm text-[color:var(--text-muted)]">
                     <p>
                       <span className="font-medium text-slate-900">Status:</span>{' '}
-                      {lifecycleAsset.status.replaceAll('_', ' ')}
+                      {normalizeDisplayStatus(lifecycleAsset.status).replaceAll('_', ' ')}
                     </p>
                     <p>
                       <span className="font-medium text-slate-900">Disposed at:</span>{' '}
@@ -1713,12 +1837,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     onChange={(event) => setStatus(event.target.value as AssetStatus)}
                     className="control-input"
                   >
-                    <option value="inventory">Inventory</option>
-                    <option value="in_use">In use</option>
-                    <option value="in_storage">In storage</option>
-                    <option value="not_in_use">Not in use</option>
-                    <option value="returned">Returned</option>
-                    <option value="faulty">Faulty</option>
                     <option value="available">Available</option>
                     <option value="allocated">Allocated</option>
                     <option value="under_maintenance">Under maintenance</option>

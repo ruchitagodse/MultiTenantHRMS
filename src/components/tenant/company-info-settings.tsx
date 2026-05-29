@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { FormLabel, SectionCard } from '@/components/ui/workspace-primitives';
 import {
   DEFAULT_TIMEZONE,
@@ -20,6 +21,9 @@ const COMPANY_SIZE_OPTIONS = [
   '501-1000',
   '1000+'
 ] as const;
+
+const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+const GST_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 
 type TenantSettingsState = {
   tenantId: string;
@@ -69,6 +73,8 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showGuide, setShowGuide] = useState(false);
+  const [showLogoPreviewModal, setShowLogoPreviewModal] = useState(false);
+  const [showRemoveLogoModal, setShowRemoveLogoModal] = useState(false);
   const [pending, startTransition] = useTransition();
   const [logoPending, startLogoTransition] = useTransition();
 
@@ -121,12 +127,51 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
     };
   }, [logoFile]);
 
+  useEffect(() => {
+    if (!showLogoPreviewModal) {
+      return;
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setShowLogoPreviewModal(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showLogoPreviewModal]);
+
+  const currentLogoSrc = logoPreviewUrl ?? settings?.logoUrl ?? null;
+
+  const openLogoPreview = () => {
+    if (!currentLogoSrc) {
+      return;
+    }
+    setShowLogoPreviewModal(true);
+  };
+
   const updateField = <K extends keyof TenantSettingsState>(key: K, value: TenantSettingsState[K]) => {
     setSettings((current) => (current ? { ...current, [key]: value } : current));
   };
 
   const saveSettings = () => {
     if (!settings) {
+      return;
+    }
+
+    const normalizedPan = settings.panNumber?.trim().toUpperCase() ?? '';
+    const normalizedGst = settings.gstNumber?.trim().toUpperCase() ?? '';
+
+    if (normalizedPan && !PAN_REGEX.test(normalizedPan)) {
+      setStatusMessage(null);
+      setError('PAN must be in format AAAAA9999A.');
+      return;
+    }
+
+    if (normalizedGst && !GST_REGEX.test(normalizedGst)) {
+      setStatusMessage(null);
+      setError('GST must be a valid 15-character GSTIN.');
       return;
     }
 
@@ -146,8 +191,8 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
             logoUrl: settings.logoUrl,
             primaryColor: settings.primaryColor,
             secondaryColor: settings.secondaryColor,
-            panNumber: settings.panNumber,
-            gstNumber: settings.gstNumber,
+            panNumber: normalizedPan || null,
+            gstNumber: normalizedGst || null,
             defaultTimezone: settings.defaultTimezone
           })
         });
@@ -227,6 +272,45 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
         router.refresh();
       } catch (removeError) {
         setError(removeError instanceof Error ? removeError.message : 'Unable to remove logo');
+      }
+    });
+  };
+
+  const downloadLogo = () => {
+    const logoUrl = logoPreviewUrl ?? settings?.logoUrl ?? null;
+    if (!logoUrl) {
+      setError('No logo available to download.');
+      return;
+    }
+
+    setStatusMessage(null);
+    setError(null);
+    startLogoTransition(async () => {
+      try {
+        const response = await fetch(logoUrl, { credentials: 'include' });
+        if (!response.ok) {
+          throw new Error('Unable to download logo');
+        }
+        const blob = await response.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = objectUrl;
+        const ext = blob.type.includes('png')
+          ? 'png'
+          : blob.type.includes('jpeg')
+            ? 'jpg'
+            : blob.type.includes('webp')
+              ? 'webp'
+              : blob.type.includes('svg')
+                ? 'svg'
+                : 'bin';
+        link.download = `company-logo.${ext}`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(objectUrl);
+      } catch (downloadError) {
+        setError(downloadError instanceof Error ? downloadError.message : 'Unable to download logo');
       }
     });
   };
@@ -404,6 +488,22 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
                   <div className="mt-4 flex flex-wrap gap-3">
                     <button
                       type="button"
+                      onClick={openLogoPreview}
+                      disabled={logoPending || !currentLogoSrc}
+                      className="btn-secondary"
+                    >
+                      Preview logo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={downloadLogo}
+                      disabled={logoPending || !currentLogoSrc}
+                      className="btn-secondary"
+                    >
+                      {logoPending ? 'Processing...' : 'Download logo'}
+                    </button>
+                    <button
+                      type="button"
                       onClick={uploadLogo}
                       disabled={logoPending || !logoFile}
                       className="btn-secondary"
@@ -412,7 +512,7 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
                     </button>
                     <button
                       type="button"
-                      onClick={removeLogo}
+                      onClick={() => setShowRemoveLogoModal(true)}
                       disabled={logoPending || !settings?.logoUrl}
                       className="btn-accent"
                     >
@@ -456,16 +556,30 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
                   PAN
                   <input
                     value={settings?.panNumber ?? ''}
-                    onChange={(event) => updateField('panNumber', event.target.value || null)}
+                    onChange={(event) =>
+                      updateField(
+                        'panNumber',
+                        event.target.value.toUpperCase().replace(/\s+/g, '') || null
+                      )
+                    }
                     className="control-input"
+                    placeholder="AAAAA9999A"
+                    maxLength={10}
                   />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   GST
                   <input
                     value={settings?.gstNumber ?? ''}
-                    onChange={(event) => updateField('gstNumber', event.target.value || null)}
+                    onChange={(event) =>
+                      updateField(
+                        'gstNumber',
+                        event.target.value.toUpperCase().replace(/\s+/g, '') || null
+                      )
+                    }
                     className="control-input"
+                    placeholder="22AAAAA0000A1Z5"
+                    maxLength={15}
                   />
                 </label>
               </div>
@@ -501,6 +615,74 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
           {error ? <p className="feedback-error">{error}</p> : null}
         </div>
       </SectionCard>
+
+      <ConfirmModal
+        open={showRemoveLogoModal}
+        title="Remove company logo"
+        message="This will remove the current company logo from branding settings. You can upload a new logo anytime."
+        confirmLabel={logoPending ? 'Removing...' : 'Remove logo'}
+        confirmButtonClassName="btn-primary"
+        pending={logoPending}
+        onConfirm={() => {
+          setShowRemoveLogoModal(false);
+          removeLogo();
+        }}
+        onCancel={() => {
+          if (logoPending) {
+            return;
+          }
+          setShowRemoveLogoModal(false);
+        }}
+      />
+
+      {showLogoPreviewModal && currentLogoSrc ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close logo preview"
+            className="app-drawer-backdrop"
+            onClick={() => setShowLogoPreviewModal(false)}
+          />
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Logo preview"
+          >
+            <section className="w-full max-w-2xl rounded-3xl border border-[color:var(--border)] bg-white p-6 shadow-xl">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="section-label">Preview</p>
+                  <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
+                    Company logo
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowLogoPreviewModal(false)}
+                  className="btn-secondary !px-4 !py-2"
+                >
+                  Close
+                </button>
+              </div>
+              <div className="mt-6 flex items-center justify-center rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-6">
+                {logoPreviewUrl || settings?.logoUrl ? (
+                  <Image
+                    src={currentLogoSrc}
+                    alt="Company logo preview"
+                    width={640}
+                    height={360}
+                    unoptimized
+                    className="max-h-[60vh] w-auto max-w-full rounded-xl object-contain"
+                  />
+                ) : (
+                  <p className="text-sm text-[color:var(--text-muted)]">No logo to preview.</p>
+                )}
+              </div>
+            </section>
+          </div>
+        </>
+      ) : null}
 
       {showGuide ? (
         <>

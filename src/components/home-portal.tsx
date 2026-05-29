@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import type { CSSProperties } from 'react';
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   linkTenantProviderForCurrentUser,
@@ -119,6 +119,10 @@ export function HomePortal({
   const [tenantPending, startTenantTransition] = useTransition();
   const [sessionPending, startSessionTransition] = useTransition();
   const [sessionResolved, setSessionResolved] = useState(false);
+  const [platformManualEntry, setPlatformManualEntry] = useState(false);
+  const [tenantManualEntry, setTenantManualEntry] = useState(false);
+  const platformAutoSubmittedRef = useRef(false);
+  const tenantAutoSubmittedRef = useRef(false);
 
   const getProviderLabel = (provider: TenantProvider) =>
     provider === 'google' ? 'Google' : 'Microsoft';
@@ -216,6 +220,44 @@ export function HomePortal({
 
   const isPlatformHost = isPlatformHostName(hostname);
   const isTenantHost = !isPlatformHost;
+
+  useEffect(() => {
+    if (isTenantHost || platformManualEntry || platformPending || platformAutoSubmittedRef.current) {
+      return;
+    }
+
+    if (!platformEmail.trim() || !platformPassword.trim()) {
+      return;
+    }
+
+    platformAutoSubmittedRef.current = true;
+    handlePlatformLogin();
+  }, [
+    isTenantHost,
+    platformEmail,
+    platformManualEntry,
+    platformPassword,
+    platformPending
+  ]);
+
+  useEffect(() => {
+    if (isPlatformHost || tenantManualEntry || tenantPending || tenantAutoSubmittedRef.current) {
+      return;
+    }
+
+    if (!tenantEmail.trim() || !tenantPassword.trim()) {
+      return;
+    }
+
+    tenantAutoSubmittedRef.current = true;
+    handleTenantPasswordLogin();
+  }, [
+    isPlatformHost,
+    tenantEmail,
+    tenantManualEntry,
+    tenantPassword,
+    tenantPending
+  ]);
 
   const panelTitle = isPlatformHost ? 'Platform control, simplified.' : 'Step into your tenant workspace.';
   const panelSubtitle = isPlatformHost
@@ -413,12 +455,19 @@ export function HomePortal({
               </div>
 
               {isPlatformHost ? (
-                <div className="space-y-4">
+                <form
+                  className="space-y-4"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    handlePlatformLogin();
+                  }}
+                >
                   <label className="grid gap-2 text-sm font-medium text-slate-900">
                     Email address
                     <input
                       value={platformEmail}
                       onChange={(event) => setPlatformEmail(event.target.value)}
+                      onKeyDown={() => setPlatformManualEntry(true)}
                       className="control-input"
                       placeholder="Platform admin email"
                     />
@@ -429,27 +478,34 @@ export function HomePortal({
                       type="password"
                       value={platformPassword}
                       onChange={(event) => setPlatformPassword(event.target.value)}
+                      onKeyDown={() => setPlatformManualEntry(true)}
                       className="control-input"
                       placeholder="Password"
                     />
                   </label>
                   <button
-                    type="button"
-                    onClick={handlePlatformLogin}
+                    type="submit"
                     disabled={platformPending}
                     className="btn-primary w-full !rounded-xl !py-3.5"
                   >
                     {platformPending ? 'Signing in...' : 'Login'}
                   </button>
                   {platformError ? <p className="feedback-error">{platformError}</p> : null}
-                </div>
+                </form>
               ) : (
-                <div className="space-y-4">
+                <form
+                  className="space-y-4"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    handleTenantPasswordLogin();
+                  }}
+                >
                   <label className="grid gap-2 text-sm font-medium text-slate-900">
                     Work email
                     <input
                       value={tenantEmail}
                       onChange={(event) => setTenantEmail(event.target.value)}
+                      onKeyDown={() => setTenantManualEntry(true)}
                       className="control-input"
                       placeholder="Work email"
                     />
@@ -460,13 +516,13 @@ export function HomePortal({
                       type="password"
                       value={tenantPassword}
                       onChange={(event) => setTenantPassword(event.target.value)}
+                      onKeyDown={() => setTenantManualEntry(true)}
                       className="control-input"
                       placeholder="Password"
                     />
                   </label>
                   <button
-                    type="button"
-                    onClick={handleTenantPasswordLogin}
+                    type="submit"
                     disabled={tenantPending}
                     className="btn-primary w-full !rounded-xl !py-3.5"
                   >
@@ -504,7 +560,7 @@ export function HomePortal({
                   {tenantError ?? tenantErrorFromQuery ? (
                     <p className="feedback-error">{tenantError ?? tenantErrorFromQuery}</p>
                   ) : null}
-                </div>
+                </form>
               )}
 
               {sessionState?.session ? (

@@ -1170,9 +1170,13 @@ const getFilterOptions = async (tenantId: string) => {
     })
   ]);
 
-  const officeValues = offices.length
-    ? offices.map((office) => office.name)
-    : [...new Set(employees.map((employee) => employee.office).filter(Boolean))];
+  const activeOfficeNames = offices.map((office) => office.name);
+  const employeeOfficeNames = employees
+    .map((employee) => employee.office)
+    .filter((office): office is string => Boolean(office));
+  const officeValues = Array.from(
+    new Set([...activeOfficeNames, ...employeeOfficeNames])
+  ).sort((a, b) => a.localeCompare(b));
   const jobTitleValues = jobTitles.length
     ? jobTitles.map((jobTitle) => jobTitle.title)
     : [...new Set(employees.map((employee) => employee.designation).filter(Boolean))];
