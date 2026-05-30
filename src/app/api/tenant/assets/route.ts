@@ -97,6 +97,7 @@ export async function GET(request: NextRequest) {
     const pageSizeParam = Number(request.nextUrl.searchParams.get('pageSize') ?? '10');
     const sortByParam = request.nextUrl.searchParams.get('sortBy');
     const sortDirectionParam = request.nextUrl.searchParams.get('sortDirection');
+    const holderParam = request.nextUrl.searchParams.get('holder');
     const parsedStatus = assetManagementUtils.assetStatusSchema.safeParse(statusParam);
     const statusFilter =
       statusParam === 'all'
@@ -111,9 +112,17 @@ export async function GET(request: NextRequest) {
     const sortDirection = sortDirectionParam === 'asc' || sortDirectionParam === 'desc'
       ? sortDirectionParam
       : 'desc';
+    const holder =
+      holderParam === 'employee' ||
+      holderParam === 'space' ||
+      holderParam === 'unallocated' ||
+      holderParam === 'all'
+        ? holderParam
+        : 'all';
 
     const { assets, pageInfo } = await listAssetsPage(tenant.tenantId, session, {
       status: statusFilter,
+      holder,
       search: searchParam ?? undefined,
       page: Number.isFinite(pageParam) ? pageParam : 1,
       pageSize: Number.isFinite(pageSizeParam) ? pageSizeParam : 10,

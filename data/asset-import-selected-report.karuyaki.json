@@ -1,0 +1,12 @@
+{
+  "tenantId": "cmp27ofpx0005uugg6acdg6ux",
+  "inputRows": 82,
+  "created": 82,
+  "updated": 0,
+  "skipped": 0,
+  "warnings": [
+    "row 16: missing Asset Tag, generated AUTO-SEL-0001",
+    "row 71: serial conflict for CN-0X9DCG-71616-5A7-1RTE, stored as null"
+  ],
+  "errors": []
+}

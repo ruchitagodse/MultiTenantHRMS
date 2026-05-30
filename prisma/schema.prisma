@@ -200,12 +200,20 @@ enum EmployeeAssetEventType {
   updated
   archived
   allocated
+  space_allocated
   replaced
   returned
+  space_released
   status_changed
   image_added
   image_removed
   image_reordered
+}
+
+enum AssetSpaceAllocationStatus {
+  active
+  released
+  cancelled
 }
 
 enum AssetConditionStatus {
@@ -412,6 +420,8 @@ model Tenant {
   assetImages                AssetImage[]
   employeeAssetAllocations   EmployeeAssetAllocation[]
   employeeAssetEvents        EmployeeAssetEvent[]
+  assetSpaces                AssetSpace[]
+  assetSpaceAllocations      AssetSpaceAllocation[]
   assetMaintenanceEvents     AssetMaintenanceEvent[]
   assetDisposals             AssetDisposal[]
   notifications              Notification[]
@@ -535,6 +545,7 @@ model Membership {
   helpdeskTicketActivities     HelpdeskTicketActivity[]   @relation("HelpdeskTicketActivityActorMembership")
   createdTenantDocuments       TenantDocument[]           @relation("TenantDocumentCreatedByMembership")
   assetAllocations             EmployeeAssetAllocation[]  @relation("EmployeeAssetAllocationAllocatedByMembership")
+  assetSpaceAllocations        AssetSpaceAllocation[]     @relation("AssetSpaceAllocationAllocatedByMembership")
   assetEvents                  EmployeeAssetEvent[]       @relation("EmployeeAssetEventActorMembership")
   assetMaintenanceEvents       AssetMaintenanceEvent[]    @relation("AssetMaintenanceEventActorMembership")
   approvedAssetDisposals       AssetDisposal[]            @relation("AssetDisposalApprovedByMembership")
@@ -1417,6 +1428,7 @@ model Asset {
   tenant      Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   images      AssetImage[]
   allocations EmployeeAssetAllocation[]
+  spaceAllocations AssetSpaceAllocation[]
   events      EmployeeAssetEvent[]
   maintenanceEvents AssetMaintenanceEvent[]
   disposals   AssetDisposal[]
@@ -1546,6 +1558,50 @@ model AssetDisposal {
   @@index([tenantId, assetId, disposalDate])
   @@index([approvedByMembershipId])
   @@map("asset_disposals")
+}
+
+model AssetSpace {
+  id          String    @id @default(cuid())
+  tenantId    String    @map("tenant_id")
+  name        String
+  code        String    @map("code")
+  description String?   @map("description")
+  isActive    Boolean   @default(true) @map("is_active")
+  archivedAt  DateTime? @map("archived_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  tenant      Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  allocations AssetSpaceAllocation[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, isActive, createdAt])
+  @@index([tenantId, archivedAt, createdAt])
+  @@map("asset_spaces")
+}
+
+model AssetSpaceAllocation {
+  id                      String                     @id @default(cuid())
+  tenantId                String                     @map("tenant_id")
+  assetId                 String                     @map("asset_id")
+  assetSpaceId            String                     @map("asset_space_id")
+  allocatedByMembershipId String                     @map("allocated_by_membership_id")
+  allocationDate          DateTime                   @map("allocation_date")
+  releasedAt              DateTime?                  @map("released_at")
+  status                  AssetSpaceAllocationStatus @default(active)
+  notes                   String?                    @map("notes")
+  createdAt               DateTime                   @default(now()) @map("created_at")
+  updatedAt               DateTime                   @updatedAt @map("updated_at")
+
+  tenant               Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset                Asset       @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  assetSpace           AssetSpace  @relation(fields: [assetSpaceId], references: [id], onDelete: Restrict)
+  allocatedByMembership Membership @relation("AssetSpaceAllocationAllocatedByMembership", fields: [allocatedByMembershipId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, assetId, status, allocationDate])
+  @@index([tenantId, assetSpaceId, status, allocationDate])
+  @@index([allocatedByMembershipId])
+  @@map("asset_space_allocations")
 }
 
 model LeaveRequest {

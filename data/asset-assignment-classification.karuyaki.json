@@ -1,0 +1,217 @@
+{
+  "tenantId": "cmp27ofpx0005uugg6acdg6ux",
+  "processedRows": 82,
+  "updatedCommon": 46,
+  "updatedMatched": 17,
+  "updatedUnmatched": 18,
+  "notFound": 1,
+  "summary": {
+    "common": 46,
+    "individualMatched": 17,
+    "individualUnmatched": 19
+  },
+  "unmatchedNames": [
+    {
+      "name": "Nandu Aiyer",
+      "count": 3
+    },
+    {
+      "name": "Gaurav Padma",
+      "count": 3
+    },
+    {
+      "name": "Rajeev Ubhe",
+      "count": 2
+    },
+    {
+      "name": "Aishwarya More",
+      "count": 1
+    },
+    {
+      "name": "Pratiksha Singh",
+      "count": 1
+    },
+    {
+      "name": "Shreeya Pawar",
+      "count": 1
+    },
+    {
+      "name": "Priya Sharma",
+      "count": 1
+    },
+    {
+      "name": "Shubhang Ram",
+      "count": 1
+    },
+    {
+      "name": "Kinjal",
+      "count": 1
+    },
+    {
+      "name": "Kavita Ubhe",
+      "count": 1
+    },
+    {
+      "name": "Grace Naidu",
+      "count": 1
+    },
+    {
+      "name": "Charuta Agate",
+      "count": 1
+    },
+    {
+      "name": "Chirag Patil",
+      "count": 1
+    },
+    {
+      "name": "Maithili Parab",
+      "count": 1
+    }
+  ],
+  "missingTags": [
+    {
+      "reason": "missing_tag",
+      "currentUser": "Kinjal",
+      "row": {
+        "assetDescription": "Sony Music Laptop Charger",
+        "itemType": "Electronic Item",
+        "assetType": "Charger"
+      }
+    }
+  ],
+  "reviewRows": [
+    {
+      "tag": "UJB/CHA/04",
+      "currentUser": "Nandu Aiyer",
+      "assetDescription": "Work Room Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger"
+    },
+    {
+      "tag": "UJB/CHA/02",
+      "currentUser": "Gaurav Padma",
+      "assetDescription": "Work Room Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger"
+    },
+    {
+      "tag": "UJB/CSR/CHA/01",
+      "currentUser": "Aishwarya More",
+      "assetDescription": "UJB CSR Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger"
+    },
+    {
+      "tag": "UJB/CSR/CHA/02",
+      "currentUser": "Pratiksha Singh",
+      "assetDescription": "UJB CSR Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger"
+    },
+    {
+      "tag": "UJB/CSR/CHA/04",
+      "currentUser": "Shreeya Pawar",
+      "assetDescription": "UJB CSR Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger"
+    },
+    {
+      "tag": "UJB/CSR/CHA/05",
+      "currentUser": "Priya Sharma",
+      "assetDescription": "UJB CSR Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger"
+    },
+    {
+      "tag": "UJB/CSR/CHA/06",
+      "currentUser": "Shubhang Ram",
+      "assetDescription": "UJB CSR Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger"
+    },
+    {
+      "tag": null,
+      "currentUser": "Kinjal",
+      "assetDescription": "Sony Music Laptop Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger"
+    },
+    {
+      "tag": "UJB/CSR/MO/02",
+      "currentUser": "Nandu Aiyer",
+      "assetDescription": "UJB CD Mouse",
+      "itemType": "Electronic Item",
+      "assetType": "Mouse"
+    },
+    {
+      "tag": "UJB/MCHA/01",
+      "currentUser": "Rajeev Ubhe",
+      "assetDescription": "Main Chair 1",
+      "itemType": "Furniture",
+      "assetType": "Chair"
+    },
+    {
+      "tag": "UJB/CCHA/02",
+      "currentUser": "Kavita Ubhe",
+      "assetDescription": "Cabin Chair 2",
+      "itemType": "Furniture",
+      "assetType": "Chair"
+    },
+    {
+      "tag": "UJB/WRCHAR/03",
+      "currentUser": "Gaurav Padma",
+      "assetDescription": "Work Room Chair 3",
+      "itemType": "Furniture",
+      "assetType": "Chair"
+    },
+    {
+      "tag": "UJB/WRCHAR/05",
+      "currentUser": "Grace Naidu",
+      "assetDescription": "Work Room Chair 5",
+      "itemType": "Furniture",
+      "assetType": "Chair"
+    },
+    {
+      "tag": "UJB/WRTBL/02",
+      "currentUser": "Gaurav Padma",
+      "assetDescription": "Work Room Table",
+      "itemType": "Furniture",
+      "assetType": "Table"
+    },
+    {
+      "tag": "UJB/WRTBL/09",
+      "currentUser": "Charuta Agate",
+      "assetDescription": "Work Room Table",
+      "itemType": "Furniture",
+      "assetType": "Table"
+    },
+    {
+      "tag": "UJB/WRTBL/10",
+      "currentUser": "Nandu Aiyer",
+      "assetDescription": "Work Room Table",
+      "itemType": "Furniture",
+      "assetType": "Table"
+    },
+    {
+      "tag": "UJB/CD/MO/03",
+      "currentUser": "Chirag Patil",
+      "assetDescription": "UJB CD Mouse",
+      "itemType": "Electronic Item",
+      "assetType": "Mouse"
+    },
+    {
+      "tag": "UJB/CSR/HS/10",
+      "currentUser": "Maithili Parab",
+      "assetDescription": "UJB Headset",
+      "itemType": "Electronic Item",
+      "assetType": "Headset"
+    },
+    {
+      "tag": "UJB/MOU/06",
+      "currentUser": "Rajeev Ubhe",
+      "assetDescription": "UJB Mouse",
+      "itemType": "Electronic Item",
+      "assetType": "Mouse"
+    }
+  ]
+}
