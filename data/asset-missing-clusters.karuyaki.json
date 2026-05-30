@@ -1,0 +1,900 @@
+{
+  "tenantId": "cmp27ofpx0005uugg6acdg6ux",
+  "sourceRowsConsidered": 308,
+  "dbActiveAssets": 34,
+  "missingRows": 276,
+  "clusters": {
+    "byItemType": [
+      {
+        "name": "Furniture",
+        "count": 135
+      },
+      {
+        "name": "Electronic Item",
+        "count": 59
+      },
+      {
+        "name": "Office Equipment",
+        "count": 57
+      },
+      {
+        "name": "(blank item type)",
+        "count": 15
+      },
+      {
+        "name": "Electric Equipment",
+        "count": 6
+      },
+      {
+        "name": "Telecom Device",
+        "count": 3
+      },
+      {
+        "name": "IT  & Accessories",
+        "count": 1
+      }
+    ],
+    "byAssetType": [
+      {
+        "name": "Drawer",
+        "count": 42
+      },
+      {
+        "name": "Frame",
+        "count": 23
+      },
+      {
+        "name": "Top Cupboard",
+        "count": 23
+      },
+      {
+        "name": "Cupboard",
+        "count": 20
+      },
+      {
+        "name": "Chair",
+        "count": 18
+      },
+      {
+        "name": "Mouse",
+        "count": 16
+      },
+      {
+        "name": "Headset",
+        "count": 16
+      },
+      {
+        "name": "Charger",
+        "count": 15
+      },
+      {
+        "name": "Table",
+        "count": 13
+      },
+      {
+        "name": "Statue",
+        "count": 10
+      },
+      {
+        "name": "Locker",
+        "count": 8
+      },
+      {
+        "name": "Tree",
+        "count": 6
+      },
+      {
+        "name": "Keys",
+        "count": 6
+      },
+      {
+        "name": "Admin Mobile",
+        "count": 3
+      },
+      {
+        "name": "Clock",
+        "count": 3
+      },
+      {
+        "name": "Board",
+        "count": 3
+      },
+      {
+        "name": "Lower Cupboard",
+        "count": 3
+      },
+      {
+        "name": "AC",
+        "count": 2
+      },
+      {
+        "name": "AC Remote",
+        "count": 2
+      },
+      {
+        "name": "CCTV",
+        "count": 2
+      },
+      {
+        "name": "Side Table",
+        "count": 2
+      },
+      {
+        "name": "Stool",
+        "count": 2
+      },
+      {
+        "name": "Speaker",
+        "count": 2
+      },
+      {
+        "name": "Wireless Microphone",
+        "count": 2
+      },
+      {
+        "name": "Corded Microphone",
+        "count": 2
+      },
+      {
+        "name": "Lamp",
+        "count": 2
+      },
+      {
+        "name": "Web Camera",
+        "count": 2
+      },
+      {
+        "name": "Keyboard",
+        "count": 2
+      },
+      {
+        "name": "Laptop",
+        "count": 2
+      },
+      {
+        "name": "Fridge",
+        "count": 1
+      },
+      {
+        "name": "Hotplate",
+        "count": 1
+      },
+      {
+        "name": "Table fan",
+        "count": 1
+      },
+      {
+        "name": "Extension Board",
+        "count": 1
+      },
+      {
+        "name": "Shoe Rack",
+        "count": 1
+      },
+      {
+        "name": "HP-Printer",
+        "count": 1
+      },
+      {
+        "name": "LIGHT",
+        "count": 1
+      },
+      {
+        "name": "Router",
+        "count": 1
+      },
+      {
+        "name": "TV",
+        "count": 1
+      },
+      {
+        "name": "TV Remote",
+        "count": 1
+      },
+      {
+        "name": "Trophy",
+        "count": 1
+      },
+      {
+        "name": "Fire guard",
+        "count": 1
+      },
+      {
+        "name": "Big Tree",
+        "count": 1
+      },
+      {
+        "name": "Spike Guard",
+        "count": 1
+      },
+      {
+        "name": "Foot Table",
+        "count": 1
+      },
+      {
+        "name": "Temple",
+        "count": 1
+      },
+      {
+        "name": "Flag",
+        "count": 1
+      },
+      {
+        "name": "IKEA Office board",
+        "count": 1
+      },
+      {
+        "name": "Blue Soft board",
+        "count": 1
+      },
+      {
+        "name": "Paper Napkin holder",
+        "count": 1
+      },
+      {
+        "name": "Stationery Holder",
+        "count": 1
+      },
+      {
+        "name": "Pen holder",
+        "count": 1
+      },
+      {
+        "name": "Dustbin",
+        "count": 1
+      },
+      {
+        "name": "Fan",
+        "count": 1
+      }
+    ],
+    "byItemAndAssetType": [
+      {
+        "name": "Furniture || Drawer",
+        "count": 42
+      },
+      {
+        "name": "Furniture || Top Cupboard",
+        "count": 23
+      },
+      {
+        "name": "Office Equipment || Frame",
+        "count": 21
+      },
+      {
+        "name": "Furniture || Cupboard",
+        "count": 20
+      },
+      {
+        "name": "Furniture || Chair",
+        "count": 18
+      },
+      {
+        "name": "Electronic Item || Mouse",
+        "count": 16
+      },
+      {
+        "name": "Electronic Item || Headset",
+        "count": 16
+      },
+      {
+        "name": "Electronic Item || Charger",
+        "count": 14
+      },
+      {
+        "name": "Furniture || Table",
+        "count": 13
+      },
+      {
+        "name": "Furniture || Locker",
+        "count": 8
+      },
+      {
+        "name": "Office Equipment || Tree",
+        "count": 6
+      },
+      {
+        "name": "Office Equipment || Keys",
+        "count": 6
+      },
+      {
+        "name": "(blank item type) || Statue",
+        "count": 6
+      },
+      {
+        "name": "Office Equipment || Statue",
+        "count": 4
+      },
+      {
+        "name": "Telecom Device || Admin Mobile",
+        "count": 3
+      },
+      {
+        "name": "Office Equipment || Clock",
+        "count": 3
+      },
+      {
+        "name": "Office Equipment || Board",
+        "count": 3
+      },
+      {
+        "name": "Furniture || Lower Cupboard",
+        "count": 3
+      },
+      {
+        "name": "Electric Equipment || AC",
+        "count": 2
+      },
+      {
+        "name": "Electronic Item || AC Remote",
+        "count": 2
+      },
+      {
+        "name": "Electronic Item || CCTV",
+        "count": 2
+      },
+      {
+        "name": "Furniture || Side Table",
+        "count": 2
+      },
+      {
+        "name": "Furniture || Stool",
+        "count": 2
+      },
+      {
+        "name": "Furniture || Frame",
+        "count": 2
+      },
+      {
+        "name": "Office Equipment || Speaker",
+        "count": 2
+      },
+      {
+        "name": "Office Equipment || Wireless Microphone",
+        "count": 2
+      },
+      {
+        "name": "Office Equipment || Corded Microphone",
+        "count": 2
+      },
+      {
+        "name": "(blank item type) || Lamp",
+        "count": 2
+      },
+      {
+        "name": "Electronic Item || Web Camera",
+        "count": 2
+      },
+      {
+        "name": "Electronic Item || Keyboard",
+        "count": 2
+      },
+      {
+        "name": "Electronic Item || Laptop",
+        "count": 2
+      },
+      {
+        "name": "Electric Equipment || Fridge",
+        "count": 1
+      },
+      {
+        "name": "Electric Equipment || Hotplate",
+        "count": 1
+      },
+      {
+        "name": "Electric Equipment || Table fan",
+        "count": 1
+      },
+      {
+        "name": "Electric Equipment || Extension Board",
+        "count": 1
+      },
+      {
+        "name": "Furniture || Shoe Rack",
+        "count": 1
+      },
+      {
+        "name": "IT  & Accessories || HP-Printer",
+        "count": 1
+      },
+      {
+        "name": "Office Equipment || LIGHT",
+        "count": 1
+      },
+      {
+        "name": "Office Equipment || Router",
+        "count": 1
+      },
+      {
+        "name": "Electronic Item || TV",
+        "count": 1
+      },
+      {
+        "name": "Electronic Item || TV Remote",
+        "count": 1
+      },
+      {
+        "name": "Office Equipment || Charger",
+        "count": 1
+      },
+      {
+        "name": "Office Equipment || Trophy",
+        "count": 1
+      },
+      {
+        "name": "Office Equipment || Fire guard",
+        "count": 1
+      },
+      {
+        "name": "Office Equipment || Big Tree",
+        "count": 1
+      },
+      {
+        "name": "Office Equipment || Spike Guard",
+        "count": 1
+      },
+      {
+        "name": "Furniture || Foot Table",
+        "count": 1
+      },
+      {
+        "name": "Office Equipment || Temple",
+        "count": 1
+      },
+      {
+        "name": "(blank item type) || Flag",
+        "count": 1
+      },
+      {
+        "name": "(blank item type) || IKEA Office board",
+        "count": 1
+      },
+      {
+        "name": "(blank item type) || Blue Soft board",
+        "count": 1
+      },
+      {
+        "name": "(blank item type) || Paper Napkin holder",
+        "count": 1
+      },
+      {
+        "name": "(blank item type) || Stationery Holder",
+        "count": 1
+      },
+      {
+        "name": "(blank item type) || Pen holder",
+        "count": 1
+      },
+      {
+        "name": "(blank item type) || Dustbin",
+        "count": 1
+      },
+      {
+        "name": "Electronic Item || Fan",
+        "count": 1
+      }
+    ]
+  },
+  "missingExamples": [
+    {
+      "assetTag": "UJB/MRFRG/01",
+      "assetDescription": "Meeting Room Fridge",
+      "itemType": "Electric Equipment",
+      "assetType": "Fridge",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/KR/HPLATE/01",
+      "assetDescription": "Kitchen Hotplate",
+      "itemType": "Electric Equipment",
+      "assetType": "Hotplate",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/KR/TBLFAN/01",
+      "assetDescription": "Kitchen Table fan",
+      "itemType": "Electric Equipment",
+      "assetType": "Table fan",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/EXBRD/01",
+      "assetDescription": "Extension Board for Work",
+      "itemType": "Electric Equipment",
+      "assetType": "Extension Board",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/CHA/03",
+      "assetDescription": "Work Room Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/WR/SHOESRACK/01",
+      "assetDescription": "Shoe Rack outside Door",
+      "itemType": "Furniture",
+      "assetType": "Shoe Rack",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/WRAC/02",
+      "assetDescription": "Work Room AC",
+      "itemType": "Electric Equipment",
+      "assetType": "AC",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/WRACRMT/02",
+      "assetDescription": "Work Room AC Remote",
+      "itemType": "Electronic Item",
+      "assetType": "AC Remote",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/CHA/04",
+      "assetDescription": "Work Room Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/CHA/02",
+      "assetDescription": "Work Room Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/CHA/06",
+      "assetDescription": "Work Room Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/CHA/05",
+      "assetDescription": "Work Room Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger",
+      "status": "In use"
+    },
+    {
+      "assetTag": "WR/CCTV/01",
+      "assetDescription": "Meeting Room CCTV",
+      "itemType": "Electronic Item",
+      "assetType": "CCTV",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/ADMIN/02",
+      "assetDescription": "Admin Mobile Phone",
+      "itemType": "Telecom Device",
+      "assetType": "Admin Mobile",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/WR/PRT 01",
+      "assetDescription": "Work Room Printer",
+      "itemType": "IT  & Accessories",
+      "assetType": "HP-Printer",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/CHA/01",
+      "assetDescription": "Cabin Room Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/CSR/CHA/01",
+      "assetDescription": "UJB CSR Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/CSR/CHA/02",
+      "assetDescription": "UJB CSR Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/CSR/CHA/04",
+      "assetDescription": "UJB CSR Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/CSR/CHA/05",
+      "assetDescription": "UJB CSR Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/CSR/CHA/06",
+      "assetDescription": "UJB CSR Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/CSR/CHA/07",
+      "assetDescription": "UJB CSR Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger",
+      "status": "Returned"
+    },
+    {
+      "assetTag": "WR/LGT/01",
+      "assetDescription": "Work Room Light",
+      "itemType": "Office Equipment",
+      "assetType": "LIGHT",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/clock/01",
+      "assetDescription": "Work Room Clock",
+      "itemType": "Office Equipment",
+      "assetType": "Clock",
+      "status": "In use"
+    },
+    {
+      "assetTag": "NA",
+      "assetDescription": "Kitchen Passage Router",
+      "itemType": "Office Equipment",
+      "assetType": "Router",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/TV/01",
+      "assetDescription": "Cabin Room TV",
+      "itemType": "Electronic Item",
+      "assetType": "TV",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/TVRMT/01",
+      "assetDescription": "Cabin Room TV remote",
+      "itemType": "Electronic Item",
+      "assetType": "TV Remote",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/CRACRMT/02",
+      "assetDescription": "Cabin Room AC Remote",
+      "itemType": "Electronic Item",
+      "assetType": "AC Remote",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/AC/02",
+      "assetDescription": "Cabin Room AC",
+      "itemType": "Electric Equipment",
+      "assetType": "AC",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/A-CHA/01",
+      "assetDescription": "Work Room Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/SPCHAR/1",
+      "assetDescription": "Charger for Speaker",
+      "itemType": "Office Equipment",
+      "assetType": "Charger",
+      "status": "In use"
+    },
+    {
+      "assetTag": null,
+      "assetDescription": "Sony Music Laptop Charger",
+      "itemType": "Electronic Item",
+      "assetType": "Charger",
+      "status": "Returned"
+    },
+    {
+      "assetTag": "UJB/CSR/MO/01",
+      "assetDescription": "UJB CSR Mouse",
+      "itemType": "Electronic Item",
+      "assetType": "Mouse",
+      "status": "In storage"
+    },
+    {
+      "assetTag": "UJB/CSR/HS/01",
+      "assetDescription": "UJB CSR Headset",
+      "itemType": "Electronic Item",
+      "assetType": "Headset",
+      "status": "In storage"
+    },
+    {
+      "assetTag": "UJB/CSR/MO/02",
+      "assetDescription": "UJB CD Mouse",
+      "itemType": "Electronic Item",
+      "assetType": "Mouse",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/CSR/HS/02",
+      "assetDescription": "UJB CSR Headset",
+      "itemType": "Electronic Item",
+      "assetType": "Headset",
+      "status": "In storage"
+    },
+    {
+      "assetTag": "UJB/CSR/HS/04",
+      "assetDescription": "UJB CSR Headset",
+      "itemType": "Electronic Item",
+      "assetType": "Headset",
+      "status": "In storage"
+    },
+    {
+      "assetTag": "UJB/CSR/HS/05",
+      "assetDescription": "UJB CSR Headset",
+      "itemType": "Electronic Item",
+      "assetType": "Headset",
+      "status": "In storage"
+    },
+    {
+      "assetTag": "UJB/ADMIN/01",
+      "assetDescription": "Admin Mobile Phone",
+      "itemType": "Telecom Device",
+      "assetType": "Admin Mobile",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/ADMIN/02",
+      "assetDescription": "Admin Mobile Phone",
+      "itemType": "Telecom Device",
+      "assetType": "Admin Mobile",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/MCHA/01",
+      "assetDescription": "Main Chair 1",
+      "itemType": "Furniture",
+      "assetType": "Chair",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/CCHA/02",
+      "assetDescription": "Cabin Chair 2",
+      "itemType": "Furniture",
+      "assetType": "Chair",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/CCHA/03",
+      "assetDescription": "Cabin Chair 3",
+      "itemType": "Furniture",
+      "assetType": "Chair",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/WRCHAR/01",
+      "assetDescription": "Work Room Chair 1",
+      "itemType": "Furniture",
+      "assetType": "Chair",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/WRCHAR/02",
+      "assetDescription": "Work Room Chair 2",
+      "itemType": "Furniture",
+      "assetType": "Chair",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/WRCHAR/03",
+      "assetDescription": "Work Room Chair 3",
+      "itemType": "Furniture",
+      "assetType": "Chair",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/WRCHAR/04",
+      "assetDescription": "Work Room Chair 4",
+      "itemType": "Furniture",
+      "assetType": "Chair",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/WRCHAR/05",
+      "assetDescription": "Work Room Chair 5",
+      "itemType": "Furniture",
+      "assetType": "Chair",
+      "status": "In use"
+    },
+    {
+      "assetTag": "WR/TBL/01",
+      "assetDescription": "Work Room Table",
+      "itemType": "Furniture",
+      "assetType": "Side Table",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/WRTBL/01",
+      "assetDescription": "Work Room Table",
+      "itemType": "Furniture",
+      "assetType": "Table",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/WRTBL/02",
+      "assetDescription": "Work Room Table",
+      "itemType": "Furniture",
+      "assetType": "Table",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/WRTBL/03",
+      "assetDescription": "Work Room Table",
+      "itemType": "Furniture",
+      "assetType": "Table",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/WRTBL/04",
+      "assetDescription": "Work Room Table",
+      "itemType": "Furniture",
+      "assetType": "Table",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/WRTBL/05",
+      "assetDescription": "Work Room Table",
+      "itemType": "Furniture",
+      "assetType": "Table",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/WRTBL/06",
+      "assetDescription": "Work Room Table",
+      "itemType": "Furniture",
+      "assetType": "Table",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/WRTBL/07",
+      "assetDescription": "Work Room Table",
+      "itemType": "Furniture",
+      "assetType": "Table",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/WRTBL/08",
+      "assetDescription": "Work Room Table",
+      "itemType": "Furniture",
+      "assetType": "Table",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/WRTBL/09",
+      "assetDescription": "Work Room Table",
+      "itemType": "Furniture",
+      "assetType": "Table",
+      "status": "In use"
+    },
+    {
+      "assetTag": "UJB/WRTBL/10",
+      "assetDescription": "Work Room Table",
+      "itemType": "Furniture",
+      "assetType": "Table",
+      "status": "In use"
+    },
+    {
+      "assetTag": "WR/GBOARD/01",
+      "assetDescription": "Work Room Green Board",
+      "itemType": "Office Equipment",
+      "assetType": "Board",
+      "status": "In use"
+    }
+  ]
+}

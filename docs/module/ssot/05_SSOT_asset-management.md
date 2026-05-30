@@ -12,6 +12,7 @@ It owns:
 - asset master create/update/list/archive behavior in Settings
 - asset image upload and gallery metadata for each asset
 - asset allocation, replacement, deallocation, and history behavior for employee records
+- common-space assignment lifecycle for non-employee/shared assets
 - ESS read-only visibility for employee asset details and allocation history
 - asset status transitions linked to allocation lifecycle
 
@@ -28,7 +29,7 @@ Asset Management supports:
 - allocation history timeline with allocation and return dates
 - asset replacement workflow in employee detail
 - multiple image upload for asset records (gallery style)
-- tenant asset-master overview filters, sorting, and pagination for scale
+- tenant asset-master overview filters, live search, and pagination for scale
 
 Tenant/admin side behavior:
 - HR can add new assets
@@ -42,7 +43,10 @@ Tenant/admin side behavior:
 - HR can view allocation history per employee and per asset
 - HR can view current holder snapshot in asset master when an asset is allocated
 - HR can open per-asset allocation history from asset-master list context
-- HR can filter by status and sort/paginate asset inventory from tenant side
+- HR can filter by status and paginate asset inventory from tenant side
+- HR can use live search in asset master (type-to-filter without mandatory apply click for search text)
+- HR can manage common spaces from a dedicated drawer (list existing, create new, archive with warning)
+- HR asset create/edit drawer enforces required assignment flow (`Individual` or `Common space`)
 - HR can import legacy asset-master CSV records through preview/apply flow
 - HR can run controlled owner-mapping and allocation onboarding scripts after master import
 
@@ -61,6 +65,8 @@ Primary tables:
 - `asset_images`
 - `employee_asset_allocations`
 - `employee_asset_events`
+- `asset_spaces`
+- `asset_space_allocations`
 
 Minimum `assets` fields:
 - `id`
@@ -158,6 +164,12 @@ Required behaviors:
 - `allocateAssetToEmployee(input, ctx)`
 - `replaceEmployeeAsset(input, ctx)`
 - `deallocateEmployeeAsset(input, ctx)`
+- `listAssetSpaces(tenantId, ctx, options?)`
+- `createAssetSpace(input, ctx)`
+- `archiveAssetSpace(assetSpaceId, tenantId, ctx)`
+- `allocateAssetToSpace(input, ctx)`
+- `releaseAssetFromSpace(input, ctx)`
+- `listAssetStatusEvents(assetId, tenantId, ctx)`
 - `listEmployeeAssets(employeeId, tenantId, ctx)`
 - `listEmployeeAssetHistory(employeeId, tenantId, ctx)`
 - `listAssetAllocationHistory(assetId, tenantId, ctx)`
@@ -170,8 +182,15 @@ Required tenant API surfaces:
 - `GET /api/tenant/assets/[assetId]`
 - `PATCH /api/tenant/assets/[assetId]` (supports metadata update and optional image add/remove/reorder payload)
 - `DELETE /api/tenant/assets/[assetId]`
+- `GET /api/tenant/assets/[assetId]/status`
+- `POST /api/tenant/assets/[assetId]/status`
 - `GET /api/tenant/assets/[assetId]/history`
 - `POST /api/tenant/assets/[assetId]/restore`
+- `GET /api/tenant/asset-spaces` (supports `includeArchived` query flag)
+- `POST /api/tenant/asset-spaces`
+- `DELETE /api/tenant/asset-spaces/[spaceId]`
+- `POST /api/tenant/assets/[assetId]/space-allocate`
+- `POST /api/tenant/assets/[assetId]/space-release`
 - `GET /api/tenant/employees/[employeeId]/assets`
 - `POST /api/tenant/employees/[employeeId]/assets/allocate`
 - `POST /api/tenant/employees/[employeeId]/assets/replace`
@@ -189,14 +208,22 @@ Required UI surfaces:
 - asset-master table columns include at least:
   - asset identity (`asset_name`, `asset_code`, category)
   - current status
-  - current allocation snapshot (employee + allocation date) when allocated
+  - current allocation snapshot (employee/common-space + allocation date) when allocated
   - image count
   - row actions
 - asset-master must provide:
   - status filter
-  - search
-  - sorting controls (minimum one sortable dimension from `updated_at` / `asset_name` / `status`)
+  - live search (type-to-filter; no required apply click for search text)
   - paginated navigation for larger datasets
+- common-space management drawer must provide:
+  - list of existing common spaces with status (`active`/`archived`)
+  - warning visibility when archived common spaces exist
+  - create common-space form
+  - archive action with warning/confirmation
+  - selection support only for active/non-archived spaces
+- asset create/edit drawer must provide:
+  - required `Assignment flow` field (`Individual allocation` or `Common space allocation`)
+  - common-space dropdown when `Common space allocation` is selected
 - ESS assets tab must provide:
   - assigned-assets table
   - asset-history table
@@ -211,10 +238,16 @@ Required UI surfaces:
 - max image count per asset in v1: `10`
 - allowed image mime types in v1: `image/jpeg`, `image/png`, `image/webp`
 - `available` assets can be newly allocated
+- an asset can have at most one active holder at a time:
+  - active employee allocation or active space allocation
+  - never both simultaneously
+- asset status transitions from lifecycle actions must emit `status_changed` events and be visible in lifecycle status history logs
 - legacy status aliases are normalized to canonical statuses during import and migration workflows
 - `allocated` assets cannot be allocated again until returned/deallocated/replaced
 - archived assets may be restored by tenant admin
 - archived assets must not be editable until restored
+- archived common spaces are read-only and cannot be selected for new asset assignments
+- common space archive is allowed only when that space has zero active space allocations
 - replacement must atomically:
   - mark old allocation as `replaced`
   - set old asset status to `available` or `under_maintenance` based on input
@@ -234,6 +267,7 @@ Required UI surfaces:
 - allocating already allocated/archived/retired asset -> conflict
 - replacing with unavailable asset -> conflict
 - deallocating non-active allocation -> conflict
+- archiving a common space with active allocations -> conflict
 - unauthorized management attempt -> forbidden
 - ESS user requesting another employee asset history -> not found/forbidden by resource pattern
 
@@ -247,6 +281,10 @@ Audit events required for:
 - asset deallocated/returned
 - asset status changed (including maintenance/retired transitions)
 - asset restored
+- common space created
+- common space archived
+- asset allocated to common space
+- asset released from common space
 
 ## 8. Tests Required
 - tenant admin can create asset with valid unique code
@@ -257,11 +295,16 @@ Audit events required for:
 - tenant admin can restore archived asset
 - archived asset cannot be edited until restored
 - tenant admin can allocate available asset to employee
+- tenant admin can allocate available asset to common space
+- tenant admin can release asset from common space to next status
+- tenant admin can archive common space only when no active space allocations exist
+- archived common space is visible with warning badge and cannot be selected for new assignment
+- lifecycle status history table shows `available -> under_maintenance -> available` transitions after status updates
 - allocated asset cannot be allocated to second employee
 - replace flow updates old and new allocations atomically
 - deallocation stamps return date and updates statuses correctly
 - tenant asset-master list returns allocation snapshot for allocated rows
-- tenant asset-master filter/sort/pagination contracts return stable scoped results
+- tenant asset-master filter/search/pagination contracts return stable scoped results
 - employee detail `Assets` tab returns current and historical records
 - ESS employee can only view own assigned assets and history
 - ESS assets tab filter/search behavior is applied correctly on assigned-assets and history tables

@@ -146,6 +146,34 @@ const deallocateAssetSchema = z.object({
     .default('available')
 });
 
+const assetSpaceAllocationStatusSchema = z.enum(['active', 'released', 'cancelled']);
+
+const createAssetSpaceSchema = z.object({
+  tenantId: z.string().min(1),
+  name: z.string().trim().min(2).max(120),
+  code: z.string().trim().min(2).max(80).optional().nullable(),
+  description: z.string().trim().max(400).optional().nullable(),
+  isActive: z.boolean().optional().default(true)
+});
+
+const allocateAssetToSpaceSchema = z.object({
+  tenantId: z.string().min(1),
+  assetId: z.string().min(1),
+  assetSpaceId: z.string().min(1),
+  allocationDate: z.string().datetime().optional().nullable(),
+  notes: z.string().trim().max(400).optional().nullable()
+});
+
+const releaseAssetFromSpaceSchema = z.object({
+  tenantId: z.string().min(1),
+  assetId: z.string().min(1),
+  releaseDate: z.string().datetime().optional().nullable(),
+  notes: z.string().trim().max(400).optional().nullable(),
+  nextAssetStatus: z
+    .enum(['available', 'inventory', 'in_storage', 'not_in_use', 'under_maintenance', 'faulty'])
+    .default('available')
+});
+
 const changeAssetStatusSchema = z.object({
   tenantId: z.string().min(1),
   assetId: z.string().min(1),
@@ -213,6 +241,12 @@ const normalizeValue = (value: string | null | undefined) => {
 };
 
 const normalizeCode = (value: string) => value.trim().toUpperCase();
+const normalizeSpaceCode = (value: string) =>
+  value
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
 const normalizeLegacyCell = (value: string | null | undefined) => {
   const normalized = normalizeValue(value);
   if (!normalized) {
@@ -441,6 +475,15 @@ const formatAsset = (asset: {
       employeeCode: string | null;
     };
   }>;
+  spaceAllocations?: Array<{
+    id: string;
+    allocationDate: Date;
+    assetSpace: {
+      id: string;
+      name: string;
+      code: string;
+    };
+  }>;
   images?: Array<{
     id: string;
     fileName: string;
@@ -495,6 +538,18 @@ const formatAsset = (asset: {
             displayName: asset.allocations[0].employee.displayName,
             email: asset.allocations[0].employee.email,
             employeeCode: asset.allocations[0].employee.employeeCode
+          }
+        }
+      : null,
+  currentSpaceAllocation:
+    asset.spaceAllocations && asset.spaceAllocations.length > 0
+      ? {
+          id: asset.spaceAllocations[0].id,
+          allocationDate: asset.spaceAllocations[0].allocationDate.toISOString(),
+          assetSpace: {
+            id: asset.spaceAllocations[0].assetSpace.id,
+            name: asset.spaceAllocations[0].assetSpace.name,
+            code: asset.spaceAllocations[0].assetSpace.code
           }
         }
       : null,
@@ -597,6 +652,31 @@ const ensureEmployeeInTenant = async (employeeId: string, tenantId: string) => {
   return employee;
 };
 
+const ensureAssetSpaceInTenant = async (assetSpaceId: string, tenantId: string) => {
+  const assetSpace = await prisma.assetSpace.findFirst({
+    where: {
+      id: assetSpaceId,
+      tenantId,
+      archivedAt: null
+    },
+    select: {
+      id: true,
+      name: true,
+      isActive: true
+    }
+  });
+
+  if (!assetSpace) {
+    throw new NotFoundError('Asset space', assetSpaceId);
+  }
+
+  if (!assetSpace.isActive) {
+    throw new ConflictError('Asset space is inactive');
+  }
+
+  return assetSpace;
+};
+
 const getEssEmployee = async (session: TenantScopedSession) => {
   ensureEmployeeRole(session);
   const employee = await prisma.employee.findFirst({
@@ -616,6 +696,166 @@ const getEssEmployee = async (session: TenantScopedSession) => {
   return employee;
 };
 
+const formatAssetSpace = (assetSpace: {
+  id: string;
+  tenantId: string;
+  name: string;
+  code: string;
+  description: string | null;
+  isActive: boolean;
+  archivedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+  activeAllocationCount?: number;
+}) => ({
+  id: assetSpace.id,
+  tenantId: assetSpace.tenantId,
+  name: assetSpace.name,
+  code: assetSpace.code,
+  description: assetSpace.description,
+  isActive: assetSpace.isActive,
+  activeAllocationCount: assetSpace.activeAllocationCount ?? 0,
+  archivedAt: assetSpace.archivedAt?.toISOString() ?? null,
+  createdAt: assetSpace.createdAt.toISOString(),
+  updatedAt: assetSpace.updatedAt.toISOString()
+});
+
+export const listAssetSpaces = async (
+  tenantId: string,
+  session: TenantScopedSession,
+  options?: {
+    includeArchived?: boolean;
+  }
+) => {
+  ensureTenantAdmin(tenantId, session);
+  const includeArchived = options?.includeArchived ?? false;
+
+  const spaces = await prisma.assetSpace.findMany({
+    where: {
+      tenantId,
+      ...(includeArchived ? {} : { archivedAt: null })
+    },
+    orderBy: [{ name: 'asc' }]
+  });
+
+  const activeCounts =
+    spaces.length === 0
+      ? []
+      : await prisma.assetSpaceAllocation.groupBy({
+          by: ['assetSpaceId'],
+          where: {
+            tenantId,
+            status: 'active',
+            assetSpaceId: {
+              in: spaces.map((space) => space.id)
+            }
+          },
+          _count: {
+            _all: true
+          }
+        });
+
+  const activeCountBySpaceId = new Map(
+    activeCounts.map((entry) => [entry.assetSpaceId, entry._count._all])
+  );
+
+  return spaces.map((space) =>
+    formatAssetSpace({
+      ...space,
+      activeAllocationCount: activeCountBySpaceId.get(space.id) ?? 0
+    })
+  );
+};
+
+export const createAssetSpace = async (
+  input: z.input<typeof createAssetSpaceSchema>,
+  session: TenantScopedSession
+) => {
+  const parsed = createAssetSpaceSchema.parse(input);
+  ensureTenantAdmin(parsed.tenantId, session);
+
+  const code = normalizeSpaceCode(parsed.code ?? parsed.name);
+  if (!code) {
+    throw new ValidationError('Asset space code cannot be empty');
+  }
+
+  const duplicate = await prisma.assetSpace.findFirst({
+    where: {
+      tenantId: parsed.tenantId,
+      code: {
+        equals: code,
+        mode: 'insensitive'
+      },
+      archivedAt: null
+    },
+    select: { id: true }
+  });
+
+  if (duplicate) {
+    throw new ConflictError('Asset space code already exists for this tenant');
+  }
+
+  const created = await prisma.assetSpace.create({
+    data: {
+      tenantId: parsed.tenantId,
+      name: parsed.name.trim(),
+      code,
+      description: normalizeValue(parsed.description),
+      isActive: parsed.isActive
+    }
+  });
+
+  return formatAssetSpace(created);
+};
+
+export const archiveAssetSpace = async (
+  assetSpaceId: string,
+  tenantId: string,
+  session: TenantScopedSession
+) => {
+  ensureTenantAdmin(tenantId, session);
+
+  const assetSpace = await prisma.assetSpace.findFirst({
+    where: {
+      id: assetSpaceId,
+      tenantId,
+      archivedAt: null
+    },
+    select: {
+      id: true,
+      name: true
+    }
+  });
+
+  if (!assetSpace) {
+    throw new NotFoundError('Asset space', assetSpaceId);
+  }
+
+  const activeAllocations = await prisma.assetSpaceAllocation.count({
+    where: {
+      tenantId,
+      assetSpaceId,
+      status: 'active'
+    }
+  });
+
+  if (activeAllocations > 0) {
+    throw new ConflictError(
+      `Cannot archive "${assetSpace.name}" because ${activeAllocations} asset(s) are still assigned.`
+    );
+  }
+
+  const archived = await prisma.assetSpace.update({
+    where: { id: assetSpaceId },
+    data: {
+      isActive: false,
+      archivedAt: new Date()
+    }
+  });
+
+  return formatAssetSpace(archived);
+};
+
 export const listAssets = async (tenantId: string, session: TenantScopedSession) => {
   ensureTenantAdmin(tenantId, session);
 
@@ -625,6 +865,39 @@ export const listAssets = async (tenantId: string, session: TenantScopedSession)
       archivedAt: null
     },
     include: {
+      allocations: {
+        where: {
+          status: 'active'
+        },
+        orderBy: [{ allocationDate: 'desc' }],
+        take: 1,
+        include: {
+          employee: {
+            select: {
+              id: true,
+              displayName: true,
+              email: true,
+              employeeCode: true
+            }
+          }
+        }
+      },
+      spaceAllocations: {
+        where: {
+          status: 'active'
+        },
+        orderBy: [{ allocationDate: 'desc' }],
+        take: 1,
+        include: {
+          assetSpace: {
+            select: {
+              id: true,
+              name: true,
+              code: true
+            }
+          }
+        }
+      },
       images: {
         orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
       }
@@ -637,9 +910,55 @@ export const listAssets = async (tenantId: string, session: TenantScopedSession)
 
 type ListAssetsFilter = {
   status?: 'all' | z.infer<typeof assetStatusSchema>;
+  holder?: 'all' | 'employee' | 'space' | 'unallocated';
   search?: string;
   sortBy?: 'updatedAt' | 'assetName' | 'status';
   sortDirection?: 'asc' | 'desc';
+};
+
+const resolveHolderWhere = (holder: NonNullable<ListAssetsFilter['holder']>) => {
+  if (holder === 'employee') {
+    return {
+      allocations: {
+        some: {
+          status: 'active' as const
+        }
+      }
+    };
+  }
+
+  if (holder === 'space') {
+    return {
+      spaceAllocations: {
+        some: {
+          status: 'active' as const
+        }
+      }
+    };
+  }
+
+  if (holder === 'unallocated') {
+    return {
+      AND: [
+        {
+          allocations: {
+            none: {
+              status: 'active' as const
+            }
+          }
+        },
+        {
+          spaceAllocations: {
+            none: {
+              status: 'active' as const
+            }
+          }
+        }
+      ]
+    };
+  }
+
+  return {};
 };
 
 export const listAssetsWithFilter = async (
@@ -650,6 +969,7 @@ export const listAssetsWithFilter = async (
   ensureTenantAdmin(tenantId, session);
 
   const status = filter.status ?? 'all';
+  const holder = filter.holder ?? 'all';
   const searchTerm = normalizeValue(filter.search);
   const sortBy = filter.sortBy ?? 'updatedAt';
   const sortDirection = filter.sortDirection ?? 'desc';
@@ -663,6 +983,7 @@ export const listAssetsWithFilter = async (
     status === 'all'
       ? {
           tenantId,
+          ...resolveHolderWhere(holder),
           ...(searchTerm
             ? {
                 OR: [
@@ -683,6 +1004,7 @@ export const listAssetsWithFilter = async (
         ? {
             tenantId,
             archivedAt: { not: null as Date | null },
+            ...resolveHolderWhere(holder),
             ...(searchTerm
               ? {
                   OR: [
@@ -703,6 +1025,7 @@ export const listAssetsWithFilter = async (
             tenantId,
             archivedAt: null as Date | null,
             status,
+            ...resolveHolderWhere(holder),
             ...(searchTerm
               ? {
                   OR: [
@@ -740,6 +1063,22 @@ export const listAssetsWithFilter = async (
           }
         }
       },
+      spaceAllocations: {
+        where: {
+          status: 'active'
+        },
+        orderBy: [{ allocationDate: 'desc' }],
+        take: 1,
+        include: {
+          assetSpace: {
+            select: {
+              id: true,
+              name: true,
+              code: true
+            }
+          }
+        }
+      },
       images: {
         orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
       }
@@ -762,6 +1101,7 @@ export const listAssetsPage = async (
   const skip = (page - 1) * pageSize;
 
   const status = filter.status ?? 'all';
+  const holder = filter.holder ?? 'all';
   const searchTerm = normalizeValue(filter.search);
   const sortBy = filter.sortBy ?? 'updatedAt';
   const sortDirection = filter.sortDirection ?? 'desc';
@@ -775,6 +1115,7 @@ export const listAssetsPage = async (
     status === 'all'
       ? {
           tenantId,
+          ...resolveHolderWhere(holder),
           ...(searchTerm
             ? {
                 OR: [
@@ -790,6 +1131,7 @@ export const listAssetsPage = async (
         ? {
             tenantId,
             archivedAt: { not: null as Date | null },
+            ...resolveHolderWhere(holder),
             ...(searchTerm
               ? {
                   OR: [
@@ -805,6 +1147,7 @@ export const listAssetsPage = async (
             tenantId,
             archivedAt: null as Date | null,
             status,
+            ...resolveHolderWhere(holder),
             ...(searchTerm
               ? {
                   OR: [
@@ -835,6 +1178,22 @@ export const listAssetsPage = async (
                 displayName: true,
                 email: true,
                 employeeCode: true
+              }
+            }
+          }
+        },
+        spaceAllocations: {
+          where: {
+            status: 'active'
+          },
+          orderBy: [{ allocationDate: 'desc' }],
+          take: 1,
+          include: {
+            assetSpace: {
+              select: {
+                id: true,
+                name: true,
+                code: true
               }
             }
           }
@@ -876,6 +1235,35 @@ export const getAssetById = async (
       archivedAt: null
     },
     include: {
+      allocations: {
+        where: { status: 'active' },
+        orderBy: [{ allocationDate: 'desc' }],
+        take: 1,
+        include: {
+          employee: {
+            select: {
+              id: true,
+              displayName: true,
+              email: true,
+              employeeCode: true
+            }
+          }
+        }
+      },
+      spaceAllocations: {
+        where: { status: 'active' },
+        orderBy: [{ allocationDate: 'desc' }],
+        take: 1,
+        include: {
+          assetSpace: {
+            select: {
+              id: true,
+              name: true,
+              code: true
+            }
+          }
+        }
+      },
       images: {
         orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
       }
@@ -1085,16 +1473,25 @@ export const updateAsset = async (
     },
     select: { id: true }
   });
+  const activeSpaceAllocation = await prisma.assetSpaceAllocation.findFirst({
+    where: {
+      tenantId: parsed.tenantId,
+      assetId: asset.id,
+      status: 'active'
+    },
+    select: { id: true }
+  });
+  const hasActiveHolderAllocation = Boolean(activeAllocation || activeSpaceAllocation);
 
-  if (activeAllocation && !isAllocatedLikeStatus(nextStatus)) {
+  if (hasActiveHolderAllocation && !isAllocatedLikeStatus(nextStatus)) {
     throw new ConflictError(
       'Asset with active allocation must remain in allocated status'
     );
   }
 
-  if (!activeAllocation && isAllocatedLikeStatus(nextStatus)) {
+  if (!hasActiveHolderAllocation && isAllocatedLikeStatus(nextStatus)) {
     throw new ValidationError(
-      'Use employee allocation flow to move an asset into allocated status'
+      'Use allocation flow to move an asset into allocated status'
     );
   }
 
@@ -1544,6 +1941,58 @@ export const changeAssetStatus = async (
   });
 
   return formatAsset(updated);
+};
+
+export const listAssetStatusEvents = async (
+  assetId: string,
+  tenantId: string,
+  session: TenantScopedSession
+) => {
+  ensureTenantAdmin(tenantId, session);
+
+  const asset = await prisma.asset.findFirst({
+    where: {
+      id: assetId,
+      tenantId
+    },
+    select: { id: true }
+  });
+
+  if (!asset) {
+    throw new NotFoundError('Asset', assetId);
+  }
+
+  const events = await prisma.employeeAssetEvent.findMany({
+    where: {
+      tenantId,
+      assetId,
+      eventType: 'status_changed'
+    },
+    orderBy: [{ createdAt: 'desc' }]
+  });
+
+  return events.map((event) => {
+    const payload =
+      event.payloadJson && typeof event.payloadJson === 'object' && !Array.isArray(event.payloadJson)
+        ? (event.payloadJson as Record<string, unknown>)
+        : {};
+
+    const previousStatus =
+      typeof payload.previousStatus === 'string' ? payload.previousStatus : null;
+    const nextStatus = typeof payload.nextStatus === 'string' ? payload.nextStatus : null;
+    const notes = typeof payload.notes === 'string' ? payload.notes : null;
+
+    return {
+      id: event.id,
+      tenantId: event.tenantId,
+      assetId: event.assetId,
+      previousStatus,
+      nextStatus,
+      notes,
+      actorMembershipId: event.actorMembershipId,
+      createdAt: event.createdAt.toISOString()
+    };
+  });
 };
 
 export const listAssetMaintenanceEvents = async (
@@ -2187,6 +2636,19 @@ export const allocateAssetToEmployee = async (
       throw new ConflictError('Asset is already allocated');
     }
 
+    const activeSpaceAllocation = await tx.assetSpaceAllocation.findFirst({
+      where: {
+        tenantId: parsed.tenantId,
+        assetId: asset.id,
+        status: 'active'
+      },
+      select: { id: true }
+    });
+
+    if (activeSpaceAllocation) {
+      throw new ConflictError('Asset is currently allocated to a common space');
+    }
+
     const created = await tx.employeeAssetAllocation.create({
       data: {
         tenantId: parsed.tenantId,
@@ -2299,6 +2761,19 @@ export const replaceEmployeeAsset = async (
 
     if (!canAllocateAssetStatus(replacementAsset.status)) {
       throw new ConflictError('Replacement asset is not available');
+    }
+
+    const replacementSpaceAllocation = await tx.assetSpaceAllocation.findFirst({
+      where: {
+        tenantId: parsed.tenantId,
+        assetId: replacementAsset.id,
+        status: 'active'
+      },
+      select: { id: true }
+    });
+
+    if (replacementSpaceAllocation) {
+      throw new ConflictError('Replacement asset is currently allocated to a common space');
     }
 
     await tx.employeeAssetAllocation.update({
@@ -2481,6 +2956,216 @@ export const deallocateEmployeeAsset = async (
   });
 
   return formatAllocation(allocation);
+};
+
+export const allocateAssetToSpace = async (
+  input: z.input<typeof allocateAssetToSpaceSchema>,
+  session: TenantScopedSession
+) => {
+  const parsed = allocateAssetToSpaceSchema.parse(input);
+  ensureTenantAdmin(parsed.tenantId, session);
+  const space = await ensureAssetSpaceInTenant(parsed.assetSpaceId, parsed.tenantId);
+
+  const allocation = await prisma.$transaction(async (tx) => {
+    const asset = await tx.asset.findFirst({
+      where: {
+        id: parsed.assetId,
+        tenantId: parsed.tenantId,
+        archivedAt: null
+      }
+    });
+
+    if (!asset) {
+      throw new NotFoundError('Asset', parsed.assetId);
+    }
+
+    if (!canAllocateAssetStatus(asset.status)) {
+      throw new ConflictError('Only inventory-ready assets can be allocated');
+    }
+
+    const [activeEmployeeAllocation, activeSpaceAllocation] = await Promise.all([
+      tx.employeeAssetAllocation.findFirst({
+        where: {
+          tenantId: parsed.tenantId,
+          assetId: asset.id,
+          status: 'active'
+        },
+        select: { id: true }
+      }),
+      tx.assetSpaceAllocation.findFirst({
+        where: {
+          tenantId: parsed.tenantId,
+          assetId: asset.id,
+          status: 'active'
+        },
+        select: { id: true }
+      })
+    ]);
+
+    if (activeEmployeeAllocation || activeSpaceAllocation) {
+      throw new ConflictError('Asset is already allocated');
+    }
+
+    const created = await tx.assetSpaceAllocation.create({
+      data: {
+        tenantId: parsed.tenantId,
+        assetId: asset.id,
+        assetSpaceId: space.id,
+        allocatedByMembershipId: session.membershipId,
+        allocationDate: parseDateOrNull(parsed.allocationDate) ?? new Date(),
+        notes: normalizeValue(parsed.notes),
+        status: 'active'
+      },
+      include: {
+        assetSpace: {
+          select: {
+            id: true,
+            name: true,
+            code: true
+          }
+        }
+      }
+    });
+
+    await tx.asset.update({
+      where: { id: asset.id },
+      data: {
+        status: 'allocated',
+        currentUserDisplayName: null
+      }
+    });
+
+    await tx.employeeAssetEvent.create({
+      data: {
+        tenantId: parsed.tenantId,
+        assetId: asset.id,
+        eventType: 'space_allocated',
+        actorMembershipId: session.membershipId,
+        payloadJson: {
+          assetSpaceId: space.id,
+          assetSpaceName: space.name,
+          allocationId: created.id
+        }
+      }
+    });
+
+    return created;
+  });
+
+  logger.info({
+    service: 'asset-management',
+    auditEvent: true,
+    message: 'Asset allocated to common space',
+    tenantId: parsed.tenantId,
+    actorUserId: session.userId,
+    assetId: parsed.assetId,
+    assetSpaceId: parsed.assetSpaceId
+  });
+
+  return {
+    id: allocation.id,
+    tenantId: parsed.tenantId,
+    assetId: parsed.assetId,
+    assetSpaceId: allocation.assetSpaceId,
+    allocationDate: allocation.allocationDate.toISOString(),
+    status: allocation.status,
+    notes: allocation.notes,
+    assetSpace: allocation.assetSpace
+  };
+};
+
+export const releaseAssetFromSpace = async (
+  input: z.input<typeof releaseAssetFromSpaceSchema>,
+  session: TenantScopedSession
+) => {
+  const parsed = releaseAssetFromSpaceSchema.parse(input);
+  ensureTenantAdmin(parsed.tenantId, session);
+
+  const allocation = await prisma.$transaction(async (tx) => {
+    const activeAllocation = await tx.assetSpaceAllocation.findFirst({
+      where: {
+        tenantId: parsed.tenantId,
+        assetId: parsed.assetId,
+        status: 'active'
+      },
+      include: {
+        assetSpace: {
+          select: {
+            id: true,
+            name: true,
+            code: true
+          }
+        }
+      }
+    });
+
+    if (!activeAllocation) {
+      throw new NotFoundError('Asset space allocation');
+    }
+
+    const released = await tx.assetSpaceAllocation.update({
+      where: { id: activeAllocation.id },
+      data: {
+        status: 'released',
+        releasedAt: parseDateOrNull(parsed.releaseDate) ?? new Date(),
+        notes: normalizeValue(parsed.notes) ?? activeAllocation.notes
+      },
+      include: {
+        assetSpace: {
+          select: {
+            id: true,
+            name: true,
+            code: true
+          }
+        }
+      }
+    });
+
+    await tx.asset.update({
+      where: { id: parsed.assetId },
+      data: {
+        status: parsed.nextAssetStatus
+      }
+    });
+
+    await tx.employeeAssetEvent.create({
+      data: {
+        tenantId: parsed.tenantId,
+        assetId: parsed.assetId,
+        eventType: 'space_released',
+        actorMembershipId: session.membershipId,
+        payloadJson: {
+          assetSpaceId: activeAllocation.assetSpaceId,
+          assetSpaceName: activeAllocation.assetSpace.name,
+          allocationId: activeAllocation.id,
+          nextAssetStatus: parsed.nextAssetStatus
+        }
+      }
+    });
+
+    return released;
+  });
+
+  logger.info({
+    service: 'asset-management',
+    auditEvent: true,
+    message: 'Asset released from common space',
+    tenantId: parsed.tenantId,
+    actorUserId: session.userId,
+    assetId: parsed.assetId
+  });
+
+  return {
+    id: allocation.id,
+    tenantId: parsed.tenantId,
+    assetId: parsed.assetId,
+    assetSpaceId: allocation.assetSpaceId,
+    allocationDate: allocation.allocationDate.toISOString(),
+    releasedAt: allocation.releasedAt?.toISOString() ?? null,
+    status: allocation.status,
+    notes: allocation.notes,
+    assetSpace: allocation.assetSpace
+  };
 };
 
 export const listEmployeeAssets = async (
@@ -2706,7 +3391,11 @@ export const assetManagementUtils = {
   assetStatusSchema,
   assetConditionStatusSchema,
   assetMaintenanceEventTypeSchema,
+  assetSpaceAllocationStatusSchema,
   allocateAssetSchema,
+  allocateAssetToSpaceSchema,
+  releaseAssetFromSpaceSchema,
+  createAssetSpaceSchema,
   changeAssetStatusSchema,
   createMaintenanceEventSchema,
   createAssetDisposalSchema,
