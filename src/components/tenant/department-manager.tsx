@@ -22,6 +22,15 @@ type Department = {
   createdAt: string | Date;
   updatedAt: string | Date;
 };
+type DepartmentStatusAction = 'archive' | 'restore';
+type DepartmentStatusTarget = {
+  department: Department;
+  action: DepartmentStatusAction;
+};
+type DepartmentLoadingState =
+  | { action: 'refresh' | 'save'; departmentId?: undefined }
+  | { action: 'archive' | 'restore' | 'remove_assignment'; departmentId: string }
+  | null;
 
 type WorkSchedule = {
   id: string;
@@ -64,6 +73,13 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
+const InlineSpinner = () => (
+  <span
+    aria-hidden="true"
+    className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent"
+  />
+);
+
 export function DepartmentManager({ initialData }: { initialData?: DepartmentManagerInitialData | null }) {
   const [departments, setDepartments] = useState<Department[]>(
     (initialData?.departments ?? []).map((department) => ({
@@ -89,15 +105,19 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
   );
   const [search, setSearch] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [archiveTarget, setArchiveTarget] = useState<Department | null>(null);
+  const [statusTarget, setStatusTarget] = useState<DepartmentStatusTarget | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadingState, setLoadingState] = useState<DepartmentLoadingState>(null);
   const [pending, startTransition] = useTransition();
 
   const todayIso = new Date().toISOString().slice(0, 10);
 
-  const loadData = () => {
+  const loadData = (showSpinner = true) => {
+    if (showSpinner) {
+      setLoadingState({ action: 'refresh' });
+    }
     startTransition(async () => {
       setError(null);
       try {
@@ -124,6 +144,10 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
         setError(
           loadError instanceof Error ? loadError.message : 'Unable to load departments'
         );
+      } finally {
+        if (showSpinner) {
+          setLoadingState(null);
+        }
       }
     });
   };
@@ -133,7 +157,7 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
       return;
     }
 
-    loadData();
+    loadData(false);
   }, [initialData]);
 
   useEffect(() => {
@@ -191,6 +215,7 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
   const submitDepartment = () => {
     setError(null);
     setStatusMessage(null);
+    setLoadingState({ action: 'save' });
 
     startTransition(async () => {
       try {
@@ -264,11 +289,13 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
         }
 
         resetForm();
-        loadData();
+        loadData(false);
       } catch (submitError) {
         setError(
           submitError instanceof Error ? submitError.message : 'Unable to save department'
         );
+      } finally {
+        setLoadingState(null);
       }
     });
   };
@@ -286,51 +313,77 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
     setDrawerOpen(true);
   };
 
-  const archiveItem = (department: Department) => {
+  const changeDepartmentStatus = (
+    department: Department,
+    action: DepartmentStatusAction
+  ) => {
     setError(null);
     setStatusMessage(null);
+    setLoadingState({ action, departmentId: department.id });
 
     startTransition(async () => {
       try {
-        await requestJson<{ department: Department }>(
-          `/api/tenant/departments/${department.id}`,
-          {
-            method: 'DELETE'
-          }
-        );
-        setStatusMessage(`Department "${department.name}" archived.`);
+        if (action === 'archive') {
+          await requestJson<{ department: Department }>(
+            `/api/tenant/departments/${department.id}`,
+            {
+              method: 'DELETE'
+            }
+          );
+          setStatusMessage(`Department "${department.name}" archived.`);
+        } else {
+          await requestJson<{ department: Department }>(
+            `/api/tenant/departments/${department.id}`,
+            {
+              method: 'PATCH',
+              body: JSON.stringify({ action: 'restore' })
+            }
+          );
+          setStatusMessage(`Department "${department.name}" restored.`);
+        }
+
         if (editingId === department.id) {
           resetForm();
         }
-        loadData();
-      } catch (archiveError) {
+        loadData(false);
+      } catch (statusError) {
         setError(
-          archiveError instanceof Error ? archiveError.message : 'Unable to archive department'
+          statusError instanceof Error
+            ? statusError.message
+            : action === 'archive'
+              ? 'Unable to archive department'
+              : 'Unable to restore department'
         );
+      } finally {
+        setLoadingState(null);
       }
     });
   };
 
-  const openArchiveModal = (department: Department) => {
-    setArchiveTarget(department);
+  const openStatusModal = (department: Department, action: DepartmentStatusAction) => {
+    setStatusTarget({ department, action });
     setError(null);
     setStatusMessage(null);
   };
 
-  const closeArchiveModal = () => {
-    if (pending) {
+  const closeStatusModal = () => {
+    if (
+      pending ||
+      loadingState?.action === 'archive' ||
+      loadingState?.action === 'restore'
+    ) {
       return;
     }
-    setArchiveTarget(null);
+    setStatusTarget(null);
   };
 
-  const confirmArchiveDepartment = () => {
-    if (!archiveTarget) {
+  const confirmStatusChange = () => {
+    if (!statusTarget) {
       return;
     }
-    const target = archiveTarget;
-    setArchiveTarget(null);
-    archiveItem(target);
+    const target = statusTarget;
+    setStatusTarget(null);
+    changeDepartmentStatus(target.department, target.action);
   };
 
   const removeAssignment = (departmentId: string) => {
@@ -341,6 +394,7 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
 
     setError(null);
     setStatusMessage(null);
+    setLoadingState({ action: 'remove_assignment', departmentId });
 
     startTransition(async () => {
       try {
@@ -359,13 +413,15 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
           setWorkScheduleEffectiveFrom(todayIso);
         }
         setStatusMessage('Department schedule assignment removed.');
-        loadData();
+        loadData(false);
       } catch (assignmentError) {
         setError(
           assignmentError instanceof Error
             ? assignmentError.message
             : 'Unable to remove department schedule assignment'
         );
+      } finally {
+        setLoadingState(null);
       }
     });
   };
@@ -394,10 +450,21 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
       </div>
 
       <div className="flex flex-wrap justify-end gap-3">
-        <button type="button" onClick={loadData} className="btn-secondary">
-          Refresh
+        <button
+          type="button"
+          onClick={() => loadData(true)}
+          disabled={Boolean(loadingState)}
+          className="btn-secondary inline-flex items-center gap-2"
+        >
+          {loadingState?.action === 'refresh' ? <InlineSpinner /> : null}
+          {loadingState?.action === 'refresh' ? 'Refreshing...' : 'Refresh'}
         </button>
-        <button type="button" onClick={openCreateDrawer} className="btn-primary">
+        <button
+          type="button"
+          onClick={openCreateDrawer}
+          disabled={Boolean(loadingState)}
+          className="btn-primary"
+        >
           Add department
         </button>
       </div>
@@ -485,6 +552,7 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
                     <button
                       type="button"
                       onClick={() => startEdit(department)}
+                      disabled={Boolean(loadingState)}
                       className="btn-secondary !rounded-full !px-4 !py-2"
                     >
                       Edit
@@ -492,12 +560,22 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
                     {department.status === 'active' ? (
                       <button
                         type="button"
-                        onClick={() => openArchiveModal(department)}
+                        onClick={() => openStatusModal(department, 'archive')}
+                        disabled={Boolean(loadingState)}
                         className="btn-accent !rounded-full !px-4 !py-2"
                       >
                         Archive
                       </button>
-                    ) : null}
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openStatusModal(department, 'restore')}
+                        disabled={Boolean(loadingState)}
+                        className="btn-secondary !rounded-full !px-4 !py-2"
+                      >
+                        Restore
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -508,25 +586,44 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
       </SectionCard>
 
       <ConfirmModal
-        open={Boolean(archiveTarget)}
-        title="Archive department"
+        open={Boolean(statusTarget)}
+        title={statusTarget?.action === 'restore' ? 'Restore department' : 'Archive department'}
         message={
-          archiveTarget
+          statusTarget
             ? (
                 <>
-                  This will archive{' '}
-                  <strong className="text-slate-900">{archiveTarget.name}</strong>. Archived
-                  departments should not be used for new employee setup or new work-schedule
-                  assignments.
+                  {statusTarget.action === 'restore' ? (
+                    <>
+                      This will restore{' '}
+                      <strong className="text-slate-900">{statusTarget.department.name}</strong>{' '}
+                      and make it available again for employee setup and new work-schedule
+                      assignments.
+                    </>
+                  ) : (
+                    <>
+                      This will archive{' '}
+                      <strong className="text-slate-900">{statusTarget.department.name}</strong>. Archived
+                      departments should not be used for new employee setup or new work-schedule
+                      assignments.
+                    </>
+                  )}
                 </>
               )
             : ''
         }
-        confirmLabel={pending ? 'Archiving...' : 'Archive department'}
+        confirmLabel={
+          loadingState?.action === 'archive' || loadingState?.action === 'restore'
+            ? loadingState.action === 'restore'
+              ? 'Restoring...'
+              : 'Archiving...'
+            : statusTarget?.action === 'restore'
+              ? 'Restore department'
+              : 'Archive department'
+        }
         confirmButtonClassName="btn-primary"
-        pending={pending}
-        onConfirm={confirmArchiveDepartment}
-        onCancel={closeArchiveModal}
+        pending={loadingState?.action === 'archive' || loadingState?.action === 'restore'}
+        onConfirm={confirmStatusChange}
+        onCancel={closeStatusModal}
       />
 
       {drawerOpen ? (
@@ -622,9 +719,15 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
                   <button
                     type="button"
                     onClick={() => removeAssignment(editingId)}
-                    className="btn-secondary"
+                    disabled={Boolean(loadingState)}
+                    className="btn-secondary inline-flex items-center gap-2"
                   >
-                    Remove direct assignment
+                    {loadingState?.action === 'remove_assignment' && loadingState.departmentId === editingId ? (
+                      <InlineSpinner />
+                    ) : null}
+                    {loadingState?.action === 'remove_assignment' && loadingState.departmentId === editingId
+                      ? 'Removing...'
+                      : 'Remove direct assignment'}
                   </button>
                 ) : null}
               </div>
@@ -633,16 +736,22 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
                 <button
                   type="button"
                   onClick={submitDepartment}
-                  disabled={pending}
-                  className="btn-primary"
+                  disabled={Boolean(loadingState)}
+                  className="btn-primary inline-flex items-center gap-2"
                 >
-                  {pending
+                  {loadingState?.action === 'save' ? <InlineSpinner /> : null}
+                  {loadingState?.action === 'save'
                     ? 'Saving...'
                     : editingId
                       ? 'Update department'
                       : 'Create department'}
                 </button>
-                <button type="button" onClick={resetForm} className="btn-secondary">
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  disabled={Boolean(loadingState)}
+                  className="btn-secondary"
+                >
                   Cancel
                 </button>
               </div>

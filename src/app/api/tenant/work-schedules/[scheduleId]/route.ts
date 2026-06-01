@@ -6,6 +6,7 @@ import {
 import {
   archiveWorkSchedule,
   getWorkScheduleById,
+  restoreWorkSchedule,
   setDefaultWorkSchedule,
   updateWorkSchedule
 } from '@/modules/work-schedules';
@@ -50,7 +51,7 @@ type UpdateWorkScheduleBody = {
   isDefault?: boolean;
   days?: WorkScheduleDayBody[];
   occurrenceRules?: WorkScheduleOccurrenceRuleBody[];
-  action?: 'set_default';
+  action?: 'set_default' | 'restore';
 };
 
 type RouteContext = {
@@ -123,6 +124,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     const workSchedule =
       body.action === 'set_default'
         ? await setDefaultWorkSchedule(scheduleId, tenant.tenantId, session)
+        : body.action === 'restore'
+          ? await restoreWorkSchedule(scheduleId, tenant.tenantId, session)
         : await updateWorkSchedule(
             {
               scheduleId,

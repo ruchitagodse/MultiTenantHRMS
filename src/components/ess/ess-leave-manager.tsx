@@ -119,6 +119,63 @@ type EssLeaveManagerProps = {
 
 const todayKey = new Date().toISOString().slice(0, 10);
 const PREVIEW_DEBOUNCE_MS = 350;
+const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+const toDateKey = (date: Date) => {
+  const year = date.getFullYear();
+  const month = `${date.getMonth() + 1}`.padStart(2, '0');
+  const day = `${date.getDate()}`.padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+const parseDateKey = (key: string) => {
+  const [yearPart, monthPart, dayPart] = key.split('-');
+  const year = Number(yearPart);
+  const month = Number(monthPart);
+  const day = Number(dayPart);
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) {
+    return null;
+  }
+  return new Date(year, month - 1, day);
+};
+
+const addDays = (date: Date, days: number) => {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+};
+
+const enumerateDateKeys = (startKey: string, endKey: string) => {
+  const start = parseDateKey(startKey);
+  const end = parseDateKey(endKey);
+  if (!start || !end || startKey > endKey) {
+    return [];
+  }
+
+  const keys: string[] = [];
+  let cursor = start;
+  while (toDateKey(cursor) <= endKey) {
+    keys.push(toDateKey(cursor));
+    cursor = addDays(cursor, 1);
+  }
+  return keys;
+};
+
+const getMonthGrid = (visibleMonth: Date) => {
+  const firstDay = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), 1);
+  const month = firstDay.getMonth();
+  const mondayOffset = (firstDay.getDay() + 6) % 7;
+  const gridStart = addDays(firstDay, -mondayOffset);
+
+  return Array.from({ length: 42 }, (_, index) => {
+    const date = addDays(gridStart, index);
+    return {
+      key: toDateKey(date),
+      dayOfMonth: date.getDate(),
+      isCurrentMonth: date.getMonth() === month
+    };
+  });
+};
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const response = await fetch(input, {
@@ -205,6 +262,7 @@ function LeaveStats({ leaveRequests }: { leaveRequests: LeaveRequest[] }) {
 
 function LeaveRequestForm({
   workspace,
+  leaveRequests,
   formState,
   preview,
   pending,
@@ -214,6 +272,7 @@ function LeaveRequestForm({
   onOpenPolicySignals
 }: {
   workspace: LeaveWorkspace;
+  leaveRequests: LeaveRequest[];
   formState: LeaveFormState;
   preview: LeavePreview | null;
   pending: boolean;
@@ -227,6 +286,94 @@ function LeaveRequestForm({
       workspace.leaveTypes.find((leaveType) => leaveType.code === formState.leaveType) ?? null,
     [formState.leaveType, workspace.leaveTypes]
   );
+  const [isRangePickerOpen, setIsRangePickerOpen] = useState(false);
+  const [rangeAnchorKey, setRangeAnchorKey] = useState<string | null>(null);
+  const [hoverRangeKey, setHoverRangeKey] = useState<string | null>(null);
+  const [pointerHintPosition, setPointerHintPosition] = useState<{ x: number; y: number } | null>(
+    null
+  );
+  const [rangePickerError, setRangePickerError] = useState<string | null>(null);
+  const [visibleMonth, setVisibleMonth] = useState(() => parseDateKey(formState.startDate) ?? new Date());
+
+  const blockedDateKeys = useMemo(() => {
+    const blocked = new Set<string>();
+    leaveRequests
+      .filter((request) => request.status === 'pending' || request.status === 'approved')
+      .forEach((request) => {
+        enumerateDateKeys(request.startDateKey, request.endDateKey).forEach((key) => blocked.add(key));
+      });
+    return blocked;
+  }, [leaveRequests]);
+
+  const monthLabel = useMemo(
+    () =>
+      new Intl.DateTimeFormat('en-US', {
+        month: 'long',
+        year: 'numeric'
+      }).format(new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), 1)),
+    [visibleMonth]
+  );
+  const monthGrid = useMemo(() => getMonthGrid(visibleMonth), [visibleMonth]);
+
+  const selectedStartKey = formState.startDate;
+  const selectedEndKey = formState.endDate;
+  const previewRangeStartKey =
+    rangeAnchorKey && hoverRangeKey
+      ? (rangeAnchorKey < hoverRangeKey ? rangeAnchorKey : hoverRangeKey)
+      : null;
+  const previewRangeEndKey =
+    rangeAnchorKey && hoverRangeKey
+      ? (rangeAnchorKey > hoverRangeKey ? rangeAnchorKey : hoverRangeKey)
+      : null;
+  const isSelectingEndDate = Boolean(rangeAnchorKey);
+  const selectedDayCount =
+    selectedStartKey && selectedEndKey
+      ? enumerateDateKeys(selectedStartKey, selectedEndKey).length
+      : 0;
+
+  const applyRange = (startKey: string, endKey: string) => {
+    onChange('startDate', startKey);
+    onChange('endDate', endKey);
+  };
+
+  const hasBlockedDaysInRange = (startKey: string, endKey: string) =>
+    enumerateDateKeys(startKey, endKey).some((key) => blockedDateKeys.has(key));
+
+  const selectDateKey = (dayKey: string) => {
+    if (dayKey < todayKey) {
+      setRangePickerError('Past dates cannot be selected for leave requests.');
+      return;
+    }
+
+    if (blockedDateKeys.has(dayKey)) {
+      setRangePickerError('This date is already covered by an existing pending or approved leave request.');
+      return;
+    }
+
+    if (!rangeAnchorKey) {
+      applyRange(dayKey, dayKey);
+      setRangeAnchorKey(dayKey);
+      setHoverRangeKey(null);
+      setRangePickerError(null);
+      return;
+    }
+
+    const nextStartKey = dayKey < rangeAnchorKey ? dayKey : rangeAnchorKey;
+    const nextEndKey = dayKey < rangeAnchorKey ? rangeAnchorKey : dayKey;
+
+    if (hasBlockedDaysInRange(nextStartKey, nextEndKey)) {
+      setRangePickerError('Selected range includes dates already requested in pending/approved leave.');
+      setRangeAnchorKey(null);
+      return;
+    }
+
+    applyRange(nextStartKey, nextEndKey);
+    setRangeAnchorKey(null);
+    setHoverRangeKey(null);
+    setPointerHintPosition(null);
+    setRangePickerError(null);
+    setIsRangePickerOpen(false);
+  };
 
   return (
     <section className="surface-card p-6">
@@ -284,25 +431,175 @@ function LeaveRequestForm({
         </label>
       </div>
 
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
-        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-          <FormLabel required>Start date</FormLabel>
-          <input
-            type="date"
-            value={formState.startDate}
-            onChange={(event) => onChange('startDate', event.target.value)}
-            className="control-input"
-          />
-        </label>
-        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-          <FormLabel required>End date</FormLabel>
-          <input
-            type="date"
-            value={formState.endDate}
-            onChange={(event) => onChange('endDate', event.target.value)}
-            className="control-input"
-          />
-        </label>
+      <div className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
+        <FormLabel required>Date range</FormLabel>
+        <button
+          type="button"
+          onClick={() => {
+            setIsRangePickerOpen((current) => !current);
+            setRangeAnchorKey(null);
+            setHoverRangeKey(null);
+            setPointerHintPosition(null);
+            setRangePickerError(null);
+            setVisibleMonth(parseDateKey(formState.startDate) ?? new Date());
+          }}
+          className={`control-input text-left transition ${isSelectingEndDate ? 'opacity-70' : ''}`}
+        >
+          {formatDisplayDate(selectedStartKey)} to {formatDisplayDate(selectedEndKey)} ({selectedDayCount} day
+          {selectedDayCount === 1 ? '' : 's'})
+        </button>
+
+        {isRangePickerOpen ? (
+          <div className="rounded-3xl border border-[color:var(--border)] bg-white p-4 shadow-sm">
+            <div className="flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() =>
+                  setVisibleMonth((current) => new Date(current.getFullYear(), current.getMonth() - 1, 1))
+                }
+                className="btn-secondary !rounded-full !px-3 !py-1.5"
+              >
+                Prev
+              </button>
+              <p className="text-sm font-semibold tracking-[0.08em] text-slate-900">{monthLabel}</p>
+              <button
+                type="button"
+                onClick={() =>
+                  setVisibleMonth((current) => new Date(current.getFullYear(), current.getMonth() + 1, 1))
+                }
+                className="btn-secondary !rounded-full !px-3 !py-1.5"
+              >
+                Next
+              </button>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
+                {isSelectingEndDate ? 'Start selected, now pick end date' : 'Pick start date'}
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    applyRange(todayKey, todayKey);
+                    setRangeAnchorKey(null);
+                    setHoverRangeKey(null);
+                    setPointerHintPosition(null);
+                    setRangePickerError(null);
+                  }}
+                  className="btn-secondary !rounded-full !px-3 !py-1.5"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-4 grid grid-cols-7 gap-1 text-center text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
+              {WEEKDAY_LABELS.map((weekday) => (
+                <span key={weekday}>{weekday}</span>
+              ))}
+            </div>
+            <div
+              className="relative mt-2 grid grid-cols-7 gap-1"
+              onMouseLeave={() => {
+                setHoverRangeKey(null);
+                setPointerHintPosition(null);
+              }}
+              onMouseMove={(event) => {
+                if (!isRangePickerOpen) {
+                  return;
+                }
+                const rect = event.currentTarget.getBoundingClientRect();
+                setPointerHintPosition({
+                  x: event.clientX - rect.left + 14,
+                  y: event.clientY - rect.top + 14
+                });
+              }}
+            >
+              {monthGrid.map((day) => {
+                const isPast = day.key < todayKey;
+                const isBlocked = blockedDateKeys.has(day.key);
+                const isInRange = day.key >= selectedStartKey && day.key <= selectedEndKey;
+                const isInPreviewRange =
+                  Boolean(previewRangeStartKey && previewRangeEndKey) &&
+                  day.key >= (previewRangeStartKey ?? '') &&
+                  day.key <= (previewRangeEndKey ?? '');
+                const isStart = day.key === selectedStartKey;
+                const isEnd = day.key === selectedEndKey;
+                const isAnchor = day.key === rangeAnchorKey;
+                const isDisabled = !day.isCurrentMonth || isPast || isBlocked;
+                const fadeClass =
+                  isSelectingEndDate &&
+                  day.isCurrentMonth &&
+                  !isStart &&
+                  !isEnd &&
+                  !isInPreviewRange
+                    ? 'opacity-50'
+                    : '';
+
+                const baseClass =
+                  'h-10 rounded-xl text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand)] focus-visible:ring-offset-2';
+                const toneClass = !day.isCurrentMonth
+                  ? 'text-slate-300'
+                  : isStart || isEnd
+                    ? 'bg-[color:var(--brand)] font-semibold text-white'
+                    : isInPreviewRange
+                      ? 'bg-teal-100 text-teal-900'
+                    : isAnchor
+                      ? 'border border-[color:var(--brand)] bg-[color:var(--surface-muted)] text-[color:var(--brand-deep)]'
+                      : isBlocked
+                        ? 'bg-rose-100 text-rose-700 line-through'
+                        : isInRange
+                          ? 'bg-teal-50 text-teal-900'
+                          : 'text-slate-700 hover:bg-[color:var(--surface-muted)]';
+
+                return (
+                  <button
+                    key={day.key}
+                    type="button"
+                    onClick={() => selectDateKey(day.key)}
+                    onMouseEnter={() => {
+                      if (!isDisabled && isSelectingEndDate) {
+                        setHoverRangeKey(day.key);
+                      }
+                    }}
+                    disabled={isDisabled}
+                    className={`${baseClass} ${toneClass} ${fadeClass}`}
+                  >
+                    {day.dayOfMonth}
+                  </button>
+                );
+              })}
+              {pointerHintPosition ? (
+                <span
+                  className="pointer-events-none absolute hidden -translate-y-full rounded-full border border-[color:var(--border)] bg-white/95 px-3 py-1 text-xs font-semibold text-[color:var(--brand-deep)] shadow-sm md:inline-flex"
+                  style={{
+                    left: pointerHintPosition.x,
+                    top: pointerHintPosition.y
+                  }}
+                >
+                  {isSelectingEndDate ? 'Pick end date' : 'Pick start date'}
+                </span>
+              ) : null}
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center gap-3 text-xs text-[color:var(--text-muted)]">
+              <span className="inline-flex items-center gap-2">
+                <span className="h-3 w-3 rounded-full bg-[color:var(--brand)]" />
+                Start/End
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="h-3 w-3 rounded-full bg-teal-100" />
+                In range
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="h-3 w-3 rounded-full bg-rose-100" />
+                Already applied
+              </span>
+            </div>
+
+            {rangePickerError ? <p className="mt-3 text-sm text-rose-700">{rangePickerError}</p> : null}
+          </div>
+        ) : null}
       </div>
 
       {selectedLeaveType ? (
@@ -613,6 +910,7 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
   const [pending, startTransition] = useTransition();
   const [previewPending, startPreviewTransition] = useTransition();
   const previewRequestIdRef = useRef(0);
+  const errorRef = useRef<HTMLParagraphElement | null>(null);
 
   const updateForm = <K extends keyof LeaveFormState>(key: K, value: LeaveFormState[K]) => {
     setError(null);
@@ -691,6 +989,14 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
     };
   }, [formState.endDate, formState.leaveType, formState.reason, formState.startDate, workspace]);
 
+  useEffect(() => {
+    if (!errorRef.current) {
+      return;
+    }
+
+    errorRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [error]);
+
   const canShowPreview = Boolean(
     workspace && formState.leaveType && formState.startDate && formState.endDate
   );
@@ -755,12 +1061,17 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
       <LeaveStats leaveRequests={leaveRequests} />
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
-      {error ? <p className="feedback-error">{error}</p> : null}
+      {error ? (
+        <p ref={errorRef} className="feedback-error" role="alert">
+          {error}
+        </p>
+      ) : null}
 
       <SplitPanel
         main={
           <LeaveRequestForm
             workspace={workspace}
+            leaveRequests={leaveRequests}
             formState={formState}
             preview={effectivePreview}
             pending={pending}

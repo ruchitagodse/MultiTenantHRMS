@@ -9,7 +9,7 @@
 This module manages reusable tenant-scoped work schedule templates and effective-dated work-schedule assignments used by attendance and leave logic.
 
 It owns:
-- work schedule template create/update/list/archive operations
+- work schedule template create/update/list/archive/restore operations
 - default schedule designation
 - schedule timezone
 - duration-based and clock-based schedule definitions
@@ -89,6 +89,7 @@ Implemented behaviors:
 - `createWorkSchedule(input, ctx)`
 - `updateWorkSchedule(input, ctx)`
 - `archiveWorkSchedule(scheduleId, ctx)`
+- `restoreWorkSchedule(scheduleId, ctx)`
 - `setDefaultWorkSchedule(scheduleId, ctx)`
 - `getWorkScheduleById(scheduleId, tenantId, ctx)`
 - `createWorkScheduleAssignment(input, ctx)`
@@ -117,10 +118,13 @@ Live HTTP surfaces:
 
 `PATCH /api/tenant/work-schedules/[scheduleId]` also supports:
 - `{ action: "set_default" }`
+- `{ action: "restore" }`
 
 ## 5. Business Rules
 - only one default work schedule may exist per tenant at a time
 - inactive schedules cannot be assigned in new downstream flows
+- archived schedules may be restored back to `active` by tenant admins
+- restoring a schedule does not automatically mark it as default
 - schedule day rows must be consistent with the selected schedule type
 - schedule timezone is the attendance-timezone source once schedule assignment is live
 - monthly occurrence rules may override the base weekday rule for the matching occurrence only
@@ -159,6 +163,7 @@ Audit events required for:
 - work schedule created
 - work schedule updated
 - work schedule archived
+- work schedule restored
 - default work schedule changed
 - work schedule assignment created
 - work schedule assignment updated

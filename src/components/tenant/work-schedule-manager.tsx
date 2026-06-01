@@ -50,6 +50,16 @@ type WorkSchedule = {
   days: WorkScheduleDay[];
 };
 
+type WorkScheduleStatusAction = 'archive' | 'restore';
+type WorkScheduleStatusTarget = {
+  schedule: WorkSchedule;
+  action: WorkScheduleStatusAction;
+};
+type WorkScheduleLoadingState =
+  | { action: 'refresh' | 'save'; scheduleId?: undefined }
+  | { action: 'set_default' | 'archive' | 'restore'; scheduleId: string }
+  | null;
+
 type WorkScheduleDayFormState = {
   dayOfWeek: string;
   label: string;
@@ -272,6 +282,13 @@ const formatSaturdayPatternLabel = (
   }
 };
 
+const InlineSpinner = () => (
+  <span
+    aria-hidden="true"
+    className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent"
+  />
+);
+
 export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSchedules?: WorkSchedule[] }) {
   const [workSchedules, setWorkSchedules] = useState<WorkSchedule[]>(
     (initialWorkSchedules ?? []).map((schedule) => ({
@@ -284,14 +301,18 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
   );
   const [search, setSearch] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [archiveTarget, setArchiveTarget] = useState<WorkSchedule | null>(null);
+  const [statusTarget, setStatusTarget] = useState<WorkScheduleStatusTarget | null>(null);
   const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
   const [formState, setFormState] = useState<WorkScheduleFormState>(DEFAULT_FORM_STATE);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadingState, setLoadingState] = useState<WorkScheduleLoadingState>(null);
   const [pending, startTransition] = useTransition();
 
-  const loadWorkSchedules = () => {
+  const loadWorkSchedules = (showSpinner = true) => {
+    if (showSpinner) {
+      setLoadingState({ action: 'refresh' });
+    }
     startTransition(async () => {
       setError(null);
       try {
@@ -308,6 +329,10 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
         setError(
           loadError instanceof Error ? loadError.message : 'Unable to load work schedules'
         );
+      } finally {
+        if (showSpinner) {
+          setLoadingState(null);
+        }
       }
     });
   };
@@ -398,6 +423,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
   const saveSchedule = () => {
     setStatusMessage(null);
     setError(null);
+    setLoadingState({ action: 'save' });
 
     startTransition(async () => {
       try {
@@ -449,63 +475,88 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
         }
 
         resetForm();
-        loadWorkSchedules();
+        loadWorkSchedules(false);
       } catch (saveError) {
         setError(
           saveError instanceof Error ? saveError.message : 'Unable to save work schedule'
         );
+      } finally {
+        setLoadingState(null);
       }
     });
   };
 
-  const archiveSchedule = (schedule: WorkSchedule) => {
+  const changeScheduleStatus = (
+    schedule: WorkSchedule,
+    action: WorkScheduleStatusAction
+  ) => {
     setStatusMessage(null);
     setError(null);
+    setLoadingState({ action, scheduleId: schedule.id });
 
     startTransition(async () => {
       try {
-        await requestJson<{ workSchedule: WorkSchedule }>(
-          `/api/tenant/work-schedules/${schedule.id}`,
-          { method: 'DELETE' }
-        );
-        setStatusMessage(`Work schedule "${schedule.name}" archived.`);
+        if (action === 'archive') {
+          await requestJson<{ workSchedule: WorkSchedule }>(
+            `/api/tenant/work-schedules/${schedule.id}`,
+            { method: 'DELETE' }
+          );
+          setStatusMessage(`Work schedule "${schedule.name}" archived.`);
+        } else {
+          await requestJson<{ workSchedule: WorkSchedule }>(
+            `/api/tenant/work-schedules/${schedule.id}`,
+            {
+              method: 'PATCH',
+              body: JSON.stringify({ action: 'restore' })
+            }
+          );
+          setStatusMessage(`Work schedule "${schedule.name}" restored.`);
+        }
+
         if (editingScheduleId === schedule.id) {
           resetForm();
         }
-        loadWorkSchedules();
-      } catch (archiveError) {
+        loadWorkSchedules(false);
+      } catch (statusError) {
         setError(
-          archiveError instanceof Error ? archiveError.message : 'Unable to archive work schedule'
+          statusError instanceof Error
+            ? statusError.message
+            : action === 'archive'
+              ? 'Unable to archive work schedule'
+              : 'Unable to restore work schedule'
         );
+      } finally {
+        setLoadingState(null);
       }
     });
   };
 
-  const openArchiveModal = (schedule: WorkSchedule) => {
-    setArchiveTarget(schedule);
+  const openStatusModal = (schedule: WorkSchedule, action: WorkScheduleStatusAction) => {
+    setStatusTarget({ schedule, action });
     setStatusMessage(null);
     setError(null);
   };
 
-  const closeArchiveModal = () => {
-    if (pending) {
+  const closeStatusModal = () => {
+    if (pending || (loadingState?.action === 'archive' || loadingState?.action === 'restore')) {
       return;
     }
-    setArchiveTarget(null);
+    setStatusTarget(null);
   };
 
-  const confirmArchiveSchedule = () => {
-    if (!archiveTarget) {
+  const confirmStatusChange = () => {
+    if (!statusTarget) {
       return;
     }
-    const target = archiveTarget;
-    setArchiveTarget(null);
-    archiveSchedule(target);
+    const target = statusTarget;
+    setStatusTarget(null);
+    changeScheduleStatus(target.schedule, target.action);
   };
 
   const makeDefault = (schedule: WorkSchedule) => {
     setStatusMessage(null);
     setError(null);
+    setLoadingState({ action: 'set_default', scheduleId: schedule.id });
 
     startTransition(async () => {
       try {
@@ -517,13 +568,15 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
           }
         );
         setStatusMessage(`"${schedule.name}" is now the default work schedule.`);
-        loadWorkSchedules();
+        loadWorkSchedules(false);
       } catch (defaultError) {
         setError(
           defaultError instanceof Error
             ? defaultError.message
             : 'Unable to change the default work schedule'
         );
+      } finally {
+        setLoadingState(null);
       }
     });
   };
@@ -552,10 +605,16 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
       </div>
 
       <div className="flex flex-wrap justify-end gap-3">
-        <button type="button" onClick={loadWorkSchedules} className="btn-secondary">
-          Refresh
+        <button
+          type="button"
+          onClick={() => loadWorkSchedules(true)}
+          disabled={Boolean(loadingState)}
+          className="btn-secondary inline-flex items-center gap-2"
+        >
+          {loadingState?.action === 'refresh' ? <InlineSpinner /> : null}
+          {loadingState?.action === 'refresh' ? 'Refreshing...' : 'Refresh'}
         </button>
-        <button type="button" onClick={openCreateDrawer} className="btn-primary">
+        <button type="button" onClick={openCreateDrawer} disabled={Boolean(loadingState)} className="btn-primary">
           Add work schedule
         </button>
       </div>
@@ -611,9 +670,15 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                         <button
                           type="button"
                           onClick={() => makeDefault(schedule)}
-                          className="btn-secondary !rounded-full !px-4 !py-2"
+                          disabled={Boolean(loadingState)}
+                          className="btn-secondary !rounded-full !px-4 !py-2 inline-flex items-center gap-2"
                         >
-                          Set Default
+                          {loadingState?.action === 'set_default' && loadingState.scheduleId === schedule.id ? (
+                            <InlineSpinner />
+                          ) : null}
+                          {loadingState?.action === 'set_default' && loadingState.scheduleId === schedule.id
+                            ? 'Setting...'
+                            : 'Set Default'}
                         </button>
                       ) : null}
                       <button
@@ -626,12 +691,22 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                       {schedule.status === 'active' ? (
                         <button
                           type="button"
-                          onClick={() => openArchiveModal(schedule)}
+                          onClick={() => openStatusModal(schedule, 'archive')}
+                          disabled={Boolean(loadingState)}
                           className="btn-accent !rounded-full !px-4 !py-2"
                         >
                           Archive
                         </button>
-                      ) : null}
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openStatusModal(schedule, 'restore')}
+                          disabled={Boolean(loadingState)}
+                          className="btn-secondary !rounded-full !px-4 !py-2"
+                        >
+                          Restore
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -707,24 +782,42 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
       </SectionCard>
 
       <ConfirmModal
-        open={Boolean(archiveTarget)}
-        title="Archive work schedule"
+        open={Boolean(statusTarget)}
+        title={statusTarget?.action === 'restore' ? 'Restore work schedule' : 'Archive work schedule'}
         message={
-          archiveTarget
+          statusTarget
             ? (
                 <>
-                  This will archive{' '}
-                  <strong className="text-slate-900">{archiveTarget.name}</strong>. Archived
-                  schedules cannot be used for new assignments.
+                  {statusTarget.action === 'restore' ? (
+                    <>
+                      This will restore{' '}
+                      <strong className="text-slate-900">{statusTarget.schedule.name}</strong> and
+                      make it available for new assignments again.
+                    </>
+                  ) : (
+                    <>
+                      This will archive{' '}
+                      <strong className="text-slate-900">{statusTarget.schedule.name}</strong>. Archived
+                      schedules cannot be used for new assignments.
+                    </>
+                  )}
                 </>
               )
             : ''
         }
-        confirmLabel={pending ? 'Archiving...' : 'Archive schedule'}
+        confirmLabel={
+          loadingState?.action === 'archive' || loadingState?.action === 'restore'
+            ? loadingState.action === 'restore'
+              ? 'Restoring...'
+              : 'Archiving...'
+            : statusTarget?.action === 'restore'
+              ? 'Restore schedule'
+              : 'Archive schedule'
+        }
         confirmButtonClassName="btn-primary"
-        pending={pending}
-        onConfirm={confirmArchiveSchedule}
-        onCancel={closeArchiveModal}
+        pending={loadingState?.action === 'archive' || loadingState?.action === 'restore'}
+        onConfirm={confirmStatusChange}
+        onCancel={closeStatusModal}
       />
 
       {drawerOpen ? (
@@ -1044,10 +1137,11 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                 <button
                   type="button"
                   onClick={saveSchedule}
-                  disabled={pending}
-                  className="btn-primary"
+                  disabled={Boolean(loadingState)}
+                  className="btn-primary inline-flex items-center gap-2"
                 >
-                  {pending
+                  {loadingState?.action === 'save' ? <InlineSpinner /> : null}
+                  {loadingState?.action === 'save'
                     ? 'Saving...'
                     : editingScheduleId
                       ? 'Update work schedule'
