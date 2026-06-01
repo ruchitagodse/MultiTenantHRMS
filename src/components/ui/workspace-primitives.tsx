@@ -15,15 +15,20 @@ export function PageHeader({
   subtitle,
   actions
 }: PageHeaderProps) {
+  const hasTitle = title.trim().length > 0;
+  const hasSubtitle = subtitle.trim().length > 0;
+
   return (
     <div className="surface-panel p-6 md:p-7">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="max-w-4xl space-y-3">
           {label ? <p className="section-label">{label}</p> : null}
-          <div>
-            <h1 className="page-title">{title}</h1>
-            <p className="page-subtitle mt-3">{subtitle}</p>
-          </div>
+          {hasTitle || hasSubtitle ? (
+            <div>
+              {hasTitle ? <h1 className="page-title">{title}</h1> : null}
+              {hasSubtitle ? <p className="page-subtitle mt-3">{subtitle}</p> : null}
+            </div>
+          ) : null}
         </div>
         {actions ? <div className="flex flex-wrap items-center gap-3">{actions}</div> : null}
       </div>

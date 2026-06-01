@@ -37,6 +37,8 @@ const getProviderFromClaims = (
   firebase: { sign_in_provider?: string } | undefined
 ) => resolveProvider(firebase?.sign_in_provider);
 
+const normalizeEmail = (email: string) => email.trim().toLowerCase();
+
 function assertTenantScopeAllowed(
   role: string
 ): asserts role is 'tenant_admin' | 'employee' {
@@ -46,6 +48,8 @@ function assertTenantScopeAllowed(
 }
 
 const findOrCreateUserFromIdentity = async (identity: VerifiedIdentity) => {
+  const normalizedEmail = normalizeEmail(identity.email);
+
   const userByFirebaseUid = await prisma.user.findUnique({
     where: {
       firebaseUid: identity.firebaseUid
@@ -54,7 +58,7 @@ const findOrCreateUserFromIdentity = async (identity: VerifiedIdentity) => {
 
   if (userByFirebaseUid) {
     if (
-      userByFirebaseUid.email !== identity.email ||
+      userByFirebaseUid.email !== normalizedEmail ||
       userByFirebaseUid.displayName !== identity.displayName
     ) {
       return prisma.user.update({
@@ -62,7 +66,7 @@ const findOrCreateUserFromIdentity = async (identity: VerifiedIdentity) => {
           id: userByFirebaseUid.id
         },
         data: {
-          email: identity.email,
+          email: normalizedEmail,
           displayName: identity.displayName
         }
       });
@@ -74,13 +78,9 @@ const findOrCreateUserFromIdentity = async (identity: VerifiedIdentity) => {
   const userByEmail = await prisma.user.findFirst({
     where: {
       email: {
-        equals: identity.email,
+        equals: normalizedEmail,
         mode: 'insensitive'
       }
-    },
-    select: {
-      id: true,
-      firebaseUid: true
     }
   });
 
@@ -90,10 +90,29 @@ const findOrCreateUserFromIdentity = async (identity: VerifiedIdentity) => {
     );
   }
 
+  if (userByEmail) {
+    if (
+      userByEmail.email !== normalizedEmail ||
+      userByEmail.displayName !== identity.displayName
+    ) {
+      return prisma.user.update({
+        where: {
+          id: userByEmail.id
+        },
+        data: {
+          email: normalizedEmail,
+          displayName: identity.displayName
+        }
+      });
+    }
+
+    return userByEmail;
+  }
+
   return prisma.user.create({
     data: {
       firebaseUid: identity.firebaseUid,
-      email: identity.email,
+      email: normalizedEmail,
       displayName: identity.displayName
     }
   });
@@ -271,9 +290,13 @@ const createTenantSession = async (
   identity: VerifiedIdentity,
   tenantId: string
 ): Promise<AppSession> => {
+  const normalizedIdentityEmail = normalizeEmail(identity.email);
   const user = await findOrCreateUserFromIdentity(identity);
   let claimedAtOverride: Date | null = null;
-  let approvedEmployee = await findEmployeeAccessByEmail(tenantId, identity.email);
+  let approvedEmployee = await findEmployeeAccessByEmail(
+    tenantId,
+    normalizedIdentityEmail
+  );
   let membership = await prisma.membership.findUnique({
     where: {
       tenantId_userId: {
@@ -311,7 +334,7 @@ const createTenantSession = async (
 
       if (
         invite &&
-        invite.initialAdminEmail.toLowerCase() === identity.email.toLowerCase()
+        invite.initialAdminEmail.toLowerCase() === normalizedIdentityEmail
       ) {
         membership = await prisma.membership.upsert({
           where: {

@@ -434,7 +434,10 @@ model Tenant {
   scrumEpics                 ScrumEpic[]
   scrumSprints               ScrumSprint[]
   scrumStories               ScrumStory[]
+  scrumStoryAttachments      ScrumStoryAttachment[]
   scrumTasks                 ScrumTask[]
+  scrumStoryComments         ScrumStoryComment[]
+  scrumTaskComments          ScrumTaskComment[]
   scrumTaskLinks             ScrumTaskLink[]
   scrumTimeLogs              ScrumTimeLog[]
   scrumActivityEvents        ScrumActivityEvent[]
@@ -541,7 +544,10 @@ model Membership {
   createdScrumProjects         ScrumProject[]             @relation("ScrumProjectCreatedByMembership")
   scrumProjectMembers          ScrumProjectMember[]
   createdScrumStories          ScrumStory[]               @relation("ScrumStoryCreatedByMembership")
+  scrumStoryAttachments        ScrumStoryAttachment[]     @relation("ScrumStoryAttachmentUploadedByMembership")
   createdScrumTasks            ScrumTask[]                @relation("ScrumTaskCreatedByMembership")
+  scrumStoryComments           ScrumStoryComment[]
+  scrumTaskComments            ScrumTaskComment[]
   scrumTimeLogs                ScrumTimeLog[]
   scrumActivityEvents          ScrumActivityEvent[]
 
@@ -999,7 +1005,10 @@ model ScrumProject {
   epics               ScrumEpic[]
   sprints             ScrumSprint[]
   stories             ScrumStory[]
+  storyAttachments    ScrumStoryAttachment[]
   tasks               ScrumTask[]
+  storyComments       ScrumStoryComment[]
+  taskComments        ScrumTaskComment[]
   taskLinks           ScrumTaskLink[]
   timeLogs            ScrumTimeLog[]
   activityEvents      ScrumActivityEvent[]
@@ -1115,6 +1124,8 @@ model ScrumStory {
   assignedProjectMember ScrumProjectMember? @relation("ScrumStoryAssignedProjectMember", fields: [assignedProjectMemberId], references: [id], onDelete: SetNull)
   createdByMembership   Membership          @relation("ScrumStoryCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
   tasks                 ScrumTask[]
+  attachments           ScrumStoryAttachment[]
+  comments              ScrumStoryComment[]
 
   @@unique([tenantId, storyKey])
   @@index([tenantId, projectId, sprintId, status])
@@ -1122,6 +1133,30 @@ model ScrumStory {
   @@index([assignedProjectMemberId])
   @@index([createdByMembershipId])
   @@map("scrum_stories")
+}
+
+model ScrumStoryAttachment {
+  id                     String   @id @default(cuid())
+  tenantId               String   @map("tenant_id")
+  projectId              String   @map("project_id")
+  storyId                String   @map("story_id")
+  uploadedByMembershipId String   @map("uploaded_by_membership_id")
+  fileName               String   @map("file_name")
+  fileUrl                String   @map("file_url")
+  storagePath            String   @map("storage_path")
+  mimeType               String?  @map("mime_type")
+  fileSizeBytes          Int      @map("file_size_bytes")
+  createdAt              DateTime @default(now()) @map("created_at")
+
+  tenant               Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project              ScrumProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  story                ScrumStory   @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  uploadedByMembership Membership   @relation("ScrumStoryAttachmentUploadedByMembership", fields: [uploadedByMembershipId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, storyId, createdAt])
+  @@index([tenantId, projectId, createdAt])
+  @@index([uploadedByMembershipId])
+  @@map("scrum_story_attachments")
 }
 
 model ScrumTask {
@@ -1156,6 +1191,7 @@ model ScrumTask {
   createdByMembership   Membership          @relation("ScrumTaskCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
   outgoingLinks         ScrumTaskLink[]     @relation("ScrumTaskSourceLinks")
   incomingLinks         ScrumTaskLink[]     @relation("ScrumTaskTargetLinks")
+  comments              ScrumTaskComment[]
   timeLogs              ScrumTimeLog[]
 
   @@unique([tenantId, taskKey])
@@ -1164,6 +1200,48 @@ model ScrumTask {
   @@index([parentTaskId])
   @@index([createdByMembershipId])
   @@map("scrum_tasks")
+}
+
+model ScrumStoryComment {
+  id                 String   @id @default(cuid())
+  tenantId           String   @map("tenant_id")
+  projectId          String   @map("project_id")
+  storyId            String   @map("story_id")
+  authorMembershipId String   @map("author_membership_id")
+  body               String
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  tenant           Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project          ScrumProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  story            ScrumStory   @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  authorMembership Membership   @relation(fields: [authorMembershipId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, storyId, createdAt])
+  @@index([tenantId, projectId, createdAt])
+  @@index([authorMembershipId])
+  @@map("scrum_story_comments")
+}
+
+model ScrumTaskComment {
+  id                 String   @id @default(cuid())
+  tenantId           String   @map("tenant_id")
+  projectId          String   @map("project_id")
+  taskId             String   @map("task_id")
+  authorMembershipId String   @map("author_membership_id")
+  body               String
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  tenant           Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project          ScrumProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  task             ScrumTask    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  authorMembership Membership   @relation(fields: [authorMembershipId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, taskId, createdAt])
+  @@index([tenantId, projectId, createdAt])
+  @@index([authorMembershipId])
+  @@map("scrum_task_comments")
 }
 
 model ScrumTaskLink {

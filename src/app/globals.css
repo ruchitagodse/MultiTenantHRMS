@@ -285,6 +285,44 @@ textarea {
     border-color: var(--border);
   }
 
+  .story-composer-drawer {
+    @apply fixed inset-y-0 right-0 z-50 h-screen w-full overflow-hidden border-l bg-white shadow-2xl;
+    border-color: var(--border);
+    max-width: min(1180px, 94vw);
+  }
+
+  .story-composer-drawer-layout {
+    @apply flex h-full flex-col;
+  }
+
+  .story-composer-drawer-header {
+    @apply border-b bg-white px-6 py-5 sm:px-8;
+    border-color: var(--border);
+  }
+
+  .story-composer-drawer-body {
+    @apply flex-1 overflow-y-auto px-6 py-6 sm:px-8;
+  }
+
+  .story-composer-drawer-footer {
+    @apply border-t bg-white px-6 py-4 sm:px-8;
+    border-color: var(--border);
+  }
+
+  .story-composer-details-panel {
+    @apply rounded-[1.5rem] border bg-slate-50/70 p-4;
+    border-color: var(--border);
+  }
+
+  .story-composer-section {
+    @apply rounded-[1.5rem] border bg-white p-5;
+    border-color: var(--border);
+  }
+
+  .story-composer-activity-tabs {
+    @apply flex flex-nowrap items-center gap-2 overflow-x-auto;
+  }
+
   .filter-bar {
     @apply grid gap-3 lg:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,0.7fr))];
   }
