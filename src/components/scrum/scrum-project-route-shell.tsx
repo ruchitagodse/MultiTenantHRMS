@@ -2,16 +2,26 @@
 
 import { ScrumProjectsWorkspaceView } from '@/components/scrum/scrum-projects-workspace';
 
+type ScrumProjectRouteMode =
+  | 'detail'
+  | 'settings'
+  | 'members'
+  | 'backlog'
+  | 'sprints'
+  | 'board'
+  | 'reports';
+
 type ScrumProjectRouteShellProps = {
   projectId: string;
+  mode?: ScrumProjectRouteMode;
 };
 
-export function ScrumProjectRouteShell({ projectId }: ScrumProjectRouteShellProps) {
+export function ScrumProjectRouteShell({ projectId, mode = 'detail' }: ScrumProjectRouteShellProps) {
   return (
     <ScrumProjectsWorkspaceView
-      key={projectId}
+      key={`${projectId}:${mode}`}
       initialProjectId={projectId}
-      mode="detail"
+      mode={mode}
     />
   );
 }
