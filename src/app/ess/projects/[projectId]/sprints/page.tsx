@@ -1,4 +1,4 @@
-import { redirect } from 'next/navigation';
+import { ScrumProjectRouteShell } from '@/components/scrum/scrum-project-route-shell';
 
 type ProjectPageProps = {
   params: Promise<{
@@ -8,5 +8,5 @@ type ProjectPageProps = {
 
 export default async function EssProjectSprintsPage({ params }: ProjectPageProps) {
   const { projectId } = await params;
-  redirect(`/ess/projects/${projectId}`);
+  return <ScrumProjectRouteShell projectId={projectId} mode="sprints" />;
 }
