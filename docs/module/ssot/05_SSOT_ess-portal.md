@@ -36,7 +36,9 @@ The first pass supports:
   - `/ess/approvals`
 
 Future module-provided ESS surfaces:
-- `/ess/projects` and child routes are owned by `scrum-task-management` when that module is built
+- `/ess/projects` is owned by `scrum-task-management`
+- `/ess/projects/[projectId]` is the canonical Scrum project workspace surface, with tab/task views rendered in-component by Scrum module logic
+- legacy child routes under `/ess/projects/[projectId]/...` may be retained only as compatibility redirects to the canonical project workspace route
 - ESS shell/navigation may expose the Projects entry only when the current employee has active Scrum project membership
 
 ## 3. Interface Contracts

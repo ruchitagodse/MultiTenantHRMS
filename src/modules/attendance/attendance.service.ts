@@ -2121,35 +2121,55 @@ export const getManagerTeamAttendanceSummary = async (
     return null;
   }
 
-  const reports = await Promise.all(
-    employee.directReports.map(async (report) => {
-      const resolution = await resolveWorkScheduleForEmployee(report.id, new Date(), employeeSession).catch(
-        () => null
-      );
-      const timezone = resolution?.workSchedule.timezone ?? 'Asia/Kolkata';
-      const businessDateKey = getBusinessDateKey(new Date(), timezone);
-      const attendanceDay = await getAttendanceDayRecord(
-        employee.tenantId,
-        report.id,
-        businessDateKey
-      );
-      const state = buildAttendanceState(attendanceDay, new Date());
+  const now = new Date();
+  const maxConcurrency = 6;
+  const reports: {
+    employeeId: string;
+    displayName: string;
+    designation: string | null;
+    office: string | null;
+    businessDateKey: string;
+    timezone: string;
+    scheduleName: string;
+    attendanceState: ReturnType<typeof buildAttendanceState>['state'];
+    attendanceLabel: string;
+    totalWorkedLabel: string;
+    active: boolean;
+  }[] = [];
 
-      return {
-        employeeId: report.id,
-        displayName: report.displayName,
-        designation: report.designation,
-        office: report.office,
-        businessDateKey,
-        timezone,
-        scheduleName: resolution?.workSchedule.name ?? 'No schedule',
-        attendanceState: state.state,
-        attendanceLabel: state.label,
-        totalWorkedLabel: formatMinutesAsHours(state.totalWorkedMinutes),
-        active: state.state === 'active_session' || state.state === 'on_break'
-      };
-    })
-  );
+  for (let index = 0; index < employee.directReports.length; index += maxConcurrency) {
+    const batch = employee.directReports.slice(index, index + maxConcurrency);
+    const batchReports = await Promise.all(
+      batch.map(async (report) => {
+        const resolution = await resolveWorkScheduleForEmployee(report.id, now, employeeSession).catch(
+          () => null
+        );
+        const timezone = resolution?.workSchedule.timezone ?? 'Asia/Kolkata';
+        const businessDateKey = getBusinessDateKey(now, timezone);
+        const attendanceDay = await getAttendanceDayRecord(
+          employee.tenantId,
+          report.id,
+          businessDateKey
+        );
+        const state = buildAttendanceState(attendanceDay, now);
+
+        return {
+          employeeId: report.id,
+          displayName: report.displayName,
+          designation: report.designation,
+          office: report.office,
+          businessDateKey,
+          timezone,
+          scheduleName: resolution?.workSchedule.name ?? 'No schedule',
+          attendanceState: state.state,
+          attendanceLabel: state.label,
+          totalWorkedLabel: formatMinutesAsHours(state.totalWorkedMinutes),
+          active: state.state === 'active_session' || state.state === 'on_break'
+        };
+      })
+    );
+    reports.push(...batchReports);
+  }
 
   return {
     summary: {

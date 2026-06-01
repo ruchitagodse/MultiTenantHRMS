@@ -266,9 +266,6 @@ type ScheduleOverrideForm = {
 type DocumentForm = {
   categoryId: string;
   title: string;
-  fileName: string;
-  fileUrl: string;
-  mimeType: string;
   notes: string;
   visibleToEmployee: boolean;
 };
@@ -496,12 +493,10 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
   const [documentForm, setDocumentForm] = useState<DocumentForm>({
     categoryId: '',
     title: '',
-    fileName: '',
-    fileUrl: '',
-    mimeType: '',
     notes: '',
     visibleToEmployee: true
   });
+  const [documentUploadFile, setDocumentUploadFile] = useState<File | null>(null);
   const [payslips, setPayslips] = useState<EmployeePayslip[]>([]);
   const [payslipForm, setPayslipForm] = useState<PayslipForm>({
     payMonth: new Date().getMonth() + 1,
@@ -819,24 +814,41 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
   const createDocument = useCallback(() => {
     updateTabState('documents', { error: null });
     setStatusMessage(null);
+
+    if (!documentUploadFile) {
+      updateTabState('documents', { error: 'Select a document file before saving.' });
+      return;
+    }
+
     setSavingSection('documents');
 
     startTransition(async () => {
       try {
-        await requestJson(`/api/tenant/employees/${employeeId}/documents`, {
+        const formData = new FormData();
+        formData.set('categoryId', documentForm.categoryId);
+        formData.set('title', documentForm.title);
+        formData.set('notes', documentForm.notes);
+        formData.set('visibleToEmployee', String(documentForm.visibleToEmployee));
+        formData.set('file', documentUploadFile);
+
+        const response = await fetch(`/api/tenant/employees/${employeeId}/documents`, {
           method: 'POST',
-          body: JSON.stringify(documentForm)
+          body: formData,
+          credentials: 'include'
         });
+
+        const data = await response.json().catch(() => null);
+        if (!response.ok) {
+          throw new Error(data?.error?.message ?? 'Request failed');
+        }
 
         setDocumentForm((current) => ({
           ...current,
           title: '',
-          fileName: '',
-          fileUrl: '',
-          mimeType: '',
           notes: '',
           visibleToEmployee: true
         }));
+        setDocumentUploadFile(null);
         setShowAddDocumentForm(false);
         setStatusMessage('Employee document saved.');
         await loadTab('documents', true);
@@ -848,7 +860,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         setSavingSection(null);
       }
     });
-  }, [documentForm, employeeId, loadTab, updateTabState]);
+  }, [documentForm, documentUploadFile, employeeId, loadTab, updateTabState]);
 
   const createPayslip = useCallback(() => {
     updateTabState('payslips', { error: null });
@@ -1056,7 +1068,9 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           form={documentForm}
           saving={savingSection === 'documents'}
           showAddDocumentForm={showAddDocumentForm}
+          uploadFile={documentUploadFile}
           onChange={(patch) => setDocumentForm((current) => ({ ...current, ...patch }))}
+          onFileChange={setDocumentUploadFile}
           onSave={createDocument}
           onToggleForm={() => setShowAddDocumentForm((current) => !current)}
         />
@@ -1614,7 +1628,9 @@ type DocumentsTabProps = {
   form: DocumentForm;
   saving: boolean;
   showAddDocumentForm: boolean;
+  uploadFile: File | null;
   onChange: (patch: Partial<DocumentForm>) => void;
+  onFileChange: (file: File | null) => void;
   onSave: () => void;
   onToggleForm: () => void;
 };
@@ -1626,7 +1642,9 @@ function DocumentsTab({
   form,
   saving,
   showAddDocumentForm,
+  uploadFile,
   onChange,
+  onFileChange,
   onSave,
   onToggleForm
 }: DocumentsTabProps) {
@@ -1671,26 +1689,10 @@ function DocumentsTab({
                   />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  File name
+                  File
                   <input
-                    value={form.fileName}
-                    onChange={(event) => onChange({ fileName: event.target.value })}
-                    className="control-input"
-                  />
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  File URL
-                  <input
-                    value={form.fileUrl}
-                    onChange={(event) => onChange({ fileUrl: event.target.value })}
-                    className="control-input"
-                  />
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  MIME type
-                  <input
-                    value={form.mimeType}
-                    onChange={(event) => onChange({ mimeType: event.target.value })}
+                    type="file"
+                    onChange={(event) => onFileChange(event.target.files?.[0] ?? null)}
                     className="control-input"
                   />
                 </label>
@@ -1719,10 +1721,15 @@ function DocumentsTab({
               </label>
 
               <div className="mt-4">
+                {uploadFile ? (
+                  <p className="mb-2 text-xs text-[color:var(--text-soft)]">
+                    Selected: {uploadFile.name}
+                  </p>
+                ) : null}
                 <button
                   type="button"
                   onClick={onSave}
-                  disabled={saving || !form.categoryId || !form.title || !form.fileUrl}
+                  disabled={saving || !form.categoryId || !form.title || !uploadFile}
                   className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {saving ? 'Saving...' : 'Save Document'}

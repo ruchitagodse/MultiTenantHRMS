@@ -81,11 +81,18 @@ export function EssAnnouncementsWorkspace({
   initialData,
   initialAnnouncementId
 }: EssAnnouncementsWorkspaceProps) {
+  const PAGE_SIZE_OPTIONS = [10, 30, 50] as const;
   const [filters, setFilters] = useState({
     search: '',
     announcementType: '',
     unreadOnly: false
   });
+  const [pageSize, setPageSize] = useState(initialData.pagination.pageSize ?? 25);
+  const [pageSizeMode, setPageSizeMode] = useState<'preset' | 'custom'>('preset');
+  const [customPageSize, setCustomPageSize] = useState(
+    String(initialData.pagination.pageSize ?? 25)
+  );
+  const [page, setPage] = useState(initialData.pagination.page ?? 1);
   const [data, setData] = useState<ListResponse>(initialData);
   const [selectedId, setSelectedId] = useState<string | null>(
     initialAnnouncementId ?? initialData.announcements[0]?.id ?? null
@@ -100,7 +107,7 @@ export function EssAnnouncementsWorkspace({
   );
   const activeDetail = selectedId ? detail : null;
 
-  const loadList = (targetId?: string | null) => {
+  const loadList = (targetId?: string | null, nextPage = page, nextPageSize = pageSize) => {
     startTransition(async () => {
       try {
         setError(null);
@@ -114,8 +121,8 @@ export function EssAnnouncementsWorkspace({
         if (filters.unreadOnly) {
           query.set('unreadOnly', 'true');
         }
-        query.set('page', '1');
-        query.set('pageSize', '25');
+        query.set('page', String(nextPage));
+        query.set('pageSize', String(nextPageSize));
 
         const response = await requestJson<ListResponse>(
           `/api/ess/announcements?${query.toString()}`
@@ -172,6 +179,21 @@ export function EssAnnouncementsWorkspace({
   }, [selectedId]);
 
   useEffect(() => {
+    if (initialData && page === initialData.pagination.page && pageSize === initialData.pagination.pageSize) {
+      return;
+    }
+    loadList(undefined, page, pageSize);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, pageSize]);
+
+  const applyPageSize = (nextSize: number) => {
+    const sanitized = Math.min(1000, Math.max(1, Number.isFinite(nextSize) ? nextSize : 10));
+    setPageSize(sanitized);
+    setCustomPageSize(String(sanitized));
+    setPage(1);
+  };
+
+  useEffect(() => {
     if (initialAnnouncementId && selectedAnnouncementFromList && !selectedAnnouncementFromList.readAt) {
       markRead(selectedAnnouncementFromList.id);
     }
@@ -222,12 +244,52 @@ export function EssAnnouncementsWorkspace({
           </label>
         </div>
         <div className="mt-3 flex gap-3">
-          <button type="button" className="btn-secondary" onClick={() => loadList()} disabled={pending}>
+          <button type="button" className="btn-secondary" onClick={() => loadList(undefined, 1, pageSize)} disabled={pending}>
             Search
           </button>
           <p className="text-sm text-[color:var(--text-muted)]">
             Unread: {data.unreadCount}
           </p>
+          <select
+            value={pageSizeMode === 'custom' ? 'custom' : String(pageSize)}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value === 'custom') {
+                setPageSizeMode('custom');
+                return;
+              }
+              setPageSizeMode('preset');
+              applyPageSize(Number(value));
+            }}
+            className="control-input min-w-[10rem]"
+            title="Rows per page"
+          >
+            {PAGE_SIZE_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                Show {option}
+              </option>
+            ))}
+            <option value="custom">Custom</option>
+          </select>
+          {pageSizeMode === 'custom' ? (
+            <input
+              type="number"
+              min={1}
+              max={1000}
+              value={customPageSize}
+              onChange={(event) => setCustomPageSize(event.target.value)}
+              onBlur={() => applyPageSize(Number(customPageSize))}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  applyPageSize(Number(customPageSize));
+                }
+              }}
+              className="control-input w-28"
+              placeholder="1-1000"
+              title="Custom rows per page"
+            />
+          ) : null}
         </div>
 
         <div className="mt-6 space-y-3">
@@ -263,6 +325,29 @@ export function EssAnnouncementsWorkspace({
               </button>
             ))
           )}
+        </div>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-[color:var(--text-muted)]">
+            Page {data.pagination.page} of {data.pagination.totalPages} · {data.pagination.total} announcements
+          </p>
+          <div className="flex gap-3">
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={pending || data.pagination.page <= 1}
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={pending || data.pagination.page >= data.pagination.totalPages}
+              onClick={() => setPage((current) => Math.min(data.pagination.totalPages, current + 1))}
+            >
+              Next
+            </button>
+          </div>
         </div>
       </SectionCard>
 

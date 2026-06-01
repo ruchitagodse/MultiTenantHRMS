@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import type { CSSProperties } from 'react';
-import { useEffect, useState, useTransition } from 'react';
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   linkTenantProviderForCurrentUser,
@@ -119,11 +119,17 @@ export function HomePortal({
   const [tenantPending, startTenantTransition] = useTransition();
   const [sessionPending, startSessionTransition] = useTransition();
   const [sessionResolved, setSessionResolved] = useState(false);
+  const [platformManualEntry, setPlatformManualEntry] = useState(false);
+  const [tenantManualEntry, setTenantManualEntry] = useState(false);
+  const platformAutoSubmittedRef = useRef(false);
+  const tenantAutoSubmittedRef = useRef(false);
 
-  const getProviderLabel = (provider: TenantProvider) =>
-    provider === 'google' ? 'Google' : 'Microsoft';
+  const getProviderLabel = useCallback(
+    (provider: TenantProvider) => (provider === 'google' ? 'Google' : 'Microsoft'),
+    []
+  );
 
-  const formatSignInMethods = (methods: string[]) => {
+  const formatSignInMethods = useCallback((methods: string[]) => {
     const labels = methods
       .map((method) => {
         if (method === 'password') {
@@ -146,9 +152,9 @@ export function HomePortal({
       );
 
     return labels.length ? labels.join(', ') : 'email/password or another approved sign-in method';
-  };
+  }, []);
 
-  const formatTenantAuthError = (error: unknown) => {
+  const formatTenantAuthError = useCallback((error: unknown) => {
     if (error instanceof ProviderAccountCollisionError) {
       const methodsLabel = formatSignInMethods(error.signInMethods);
       const emailLabel = error.email ?? tenantEmail;
@@ -172,7 +178,7 @@ export function HomePortal({
     }
 
     return error instanceof Error ? error.message : 'Tenant login failed';
-  };
+  }, [formatSignInMethods, getProviderLabel, tenantEmail]);
 
   const resolveWorkspacePath = (session: NonNullable<SessionResponse['session']>) =>
     session.scope === 'platform'
@@ -181,7 +187,7 @@ export function HomePortal({
         ? '/app'
         : '/ess';
 
-  const refreshSession = () => {
+  const refreshSession = useCallback(() => {
     startSessionTransition(async () => {
       try {
         const data = await apiRequest<SessionResponse>('/api/auth/session');
@@ -195,11 +201,11 @@ export function HomePortal({
         setSessionResolved(true);
       }
     });
-  };
+  }, [startSessionTransition]);
 
   useEffect(() => {
     refreshSession();
-  }, []);
+  }, [refreshSession]);
 
   useEffect(() => {
     setHostLabel(window.location.host);
@@ -217,12 +223,7 @@ export function HomePortal({
   const isPlatformHost = isPlatformHostName(hostname);
   const isTenantHost = !isPlatformHost;
 
-  const panelTitle = isPlatformHost ? 'Platform control, simplified.' : 'Step into your tenant workspace.';
-  const panelSubtitle = isPlatformHost
-    ? 'Create, activate, and guide tenant workspaces from one clean control plane.'
-    : 'Use your approved tenant sign-in method to continue into your company workspace.';
-
-  const handlePlatformLogin = () => {
+  const handlePlatformLogin = useCallback(() => {
     setPlatformError(null);
     startPlatformTransition(async () => {
       try {
@@ -236,7 +237,7 @@ export function HomePortal({
         setPlatformError(error instanceof Error ? error.message : 'Platform login failed');
       }
     });
-  };
+  }, [platformEmail, platformPassword, refreshSession, startPlatformTransition]);
 
   const handleTenantProviderLogin = (provider: 'google' | 'microsoft') => {
     setTenantError(null);
@@ -262,7 +263,7 @@ export function HomePortal({
     });
   };
 
-  const handleTenantPasswordLogin = () => {
+  const handleTenantPasswordLogin = useCallback(() => {
     setTenantError(null);
     startTenantTransition(async () => {
       try {
@@ -288,7 +289,60 @@ export function HomePortal({
         setTenantError(formatTenantAuthError(error));
       }
     });
-  };
+  }, [
+    formatTenantAuthError,
+    getProviderLabel,
+    pendingProviderLink,
+    refreshSession,
+    startTenantTransition,
+    tenantEmail,
+    tenantPassword
+  ]);
+
+  useEffect(() => {
+    if (isTenantHost || platformManualEntry || platformPending || platformAutoSubmittedRef.current) {
+      return;
+    }
+
+    if (!platformEmail.trim() || !platformPassword.trim()) {
+      return;
+    }
+
+    platformAutoSubmittedRef.current = true;
+    handlePlatformLogin();
+  }, [
+    handlePlatformLogin,
+    isTenantHost,
+    platformEmail,
+    platformManualEntry,
+    platformPassword,
+    platformPending
+  ]);
+
+  useEffect(() => {
+    if (isPlatformHost || tenantManualEntry || tenantPending || tenantAutoSubmittedRef.current) {
+      return;
+    }
+
+    if (!tenantEmail.trim() || !tenantPassword.trim()) {
+      return;
+    }
+
+    tenantAutoSubmittedRef.current = true;
+    handleTenantPasswordLogin();
+  }, [
+    handleTenantPasswordLogin,
+    isPlatformHost,
+    tenantEmail,
+    tenantManualEntry,
+    tenantPassword,
+    tenantPending
+  ]);
+
+  const panelTitle = isPlatformHost ? 'Platform control, simplified.' : 'Step into your tenant workspace.';
+  const panelSubtitle = isPlatformHost
+    ? 'Create, activate, and guide tenant workspaces from one clean control plane.'
+    : 'Use your approved tenant sign-in method to continue into your company workspace.';
 
   const handleSignOut = () => {
     startSessionTransition(async () => {
@@ -413,12 +467,19 @@ export function HomePortal({
               </div>
 
               {isPlatformHost ? (
-                <div className="space-y-4">
+                <form
+                  className="space-y-4"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    handlePlatformLogin();
+                  }}
+                >
                   <label className="grid gap-2 text-sm font-medium text-slate-900">
                     Email address
                     <input
                       value={platformEmail}
                       onChange={(event) => setPlatformEmail(event.target.value)}
+                      onKeyDown={() => setPlatformManualEntry(true)}
                       className="control-input"
                       placeholder="Platform admin email"
                     />
@@ -429,27 +490,34 @@ export function HomePortal({
                       type="password"
                       value={platformPassword}
                       onChange={(event) => setPlatformPassword(event.target.value)}
+                      onKeyDown={() => setPlatformManualEntry(true)}
                       className="control-input"
                       placeholder="Password"
                     />
                   </label>
                   <button
-                    type="button"
-                    onClick={handlePlatformLogin}
+                    type="submit"
                     disabled={platformPending}
                     className="btn-primary w-full !rounded-xl !py-3.5"
                   >
                     {platformPending ? 'Signing in...' : 'Login'}
                   </button>
                   {platformError ? <p className="feedback-error">{platformError}</p> : null}
-                </div>
+                </form>
               ) : (
-                <div className="space-y-4">
+                <form
+                  className="space-y-4"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    handleTenantPasswordLogin();
+                  }}
+                >
                   <label className="grid gap-2 text-sm font-medium text-slate-900">
                     Work email
                     <input
                       value={tenantEmail}
                       onChange={(event) => setTenantEmail(event.target.value)}
+                      onKeyDown={() => setTenantManualEntry(true)}
                       className="control-input"
                       placeholder="Work email"
                     />
@@ -460,13 +528,13 @@ export function HomePortal({
                       type="password"
                       value={tenantPassword}
                       onChange={(event) => setTenantPassword(event.target.value)}
+                      onKeyDown={() => setTenantManualEntry(true)}
                       className="control-input"
                       placeholder="Password"
                     />
                   </label>
                   <button
-                    type="button"
-                    onClick={handleTenantPasswordLogin}
+                    type="submit"
                     disabled={tenantPending}
                     className="btn-primary w-full !rounded-xl !py-3.5"
                   >
@@ -504,7 +572,7 @@ export function HomePortal({
                   {tenantError ?? tenantErrorFromQuery ? (
                     <p className="feedback-error">{tenantError ?? tenantErrorFromQuery}</p>
                   ) : null}
-                </div>
+                </form>
               )}
 
               {sessionState?.session ? (

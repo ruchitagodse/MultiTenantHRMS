@@ -258,8 +258,17 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [viewLoadingEmployeeId, setViewLoadingEmployeeId] = useState<string | null>(null);
+  const [headerLoading, setHeaderLoading] = useState<'import' | 'export' | 'add' | null>(null);
+  const [filterLoading, setFilterLoading] = useState<'apply' | 'reset' | null>(null);
+  const [drawerButtonLoading, setDrawerButtonLoading] = useState<'close' | 'cancel' | 'create' | null>(null);
+  const [tableLoading, setTableLoading] = useState(false);
+  const [includeArchivedOffices, setIncludeArchivedOffices] = useState(false);
 
-  const loadEmployees = (nextFilters = filters) => {
+  const loadEmployees = (nextFilters = filters, source?: 'apply' | 'reset') => {
+    if (source) {
+      setFilterLoading(source);
+    }
+    setTableLoading(true);
     startTransition(async () => {
       setError(null);
       try {
@@ -279,6 +288,11 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
             ? formatEmployeeAccessError(loadError.message)
             : 'Unable to load employees'
         );
+      } finally {
+        setTableLoading(false);
+        if (source) {
+          setFilterLoading(null);
+        }
       }
     });
   };
@@ -288,6 +302,7 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
       return;
     }
 
+    setTableLoading(true);
     startTransition(async () => {
       setError(null);
       try {
@@ -307,6 +322,8 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
             ? formatEmployeeAccessError(loadError.message)
             : 'Unable to load employees'
         );
+      } finally {
+        setTableLoading(false);
       }
     });
   }, [initialData]);
@@ -326,6 +343,66 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
     };
   }, [employees]);
 
+  const officeFilterOptions = useMemo(() => {
+    const activeOfficeNames = new Set(
+      offices
+        .filter((office) => office.status === 'active')
+        .map((office) => office.name.toLowerCase())
+    );
+
+    return filterOptions.offices
+      .filter((officeName) => {
+        const isActive = activeOfficeNames.has(officeName.toLowerCase());
+        if (isActive) {
+          return true;
+        }
+        if (includeArchivedOffices) {
+          return true;
+        }
+        return filters.office.toLowerCase() === officeName.toLowerCase();
+      })
+      .map((officeName) => {
+        const isActive = activeOfficeNames.has(officeName.toLowerCase());
+        return {
+          value: officeName,
+          label: isActive ? officeName : `${officeName} (Archived)`
+        };
+      });
+  }, [filterOptions.offices, filters.office, includeArchivedOffices, offices]);
+
+  const activeOfficeNameSet = useMemo(
+    () =>
+      new Set(
+        offices
+          .filter((office) => office.status === 'active')
+          .map((office) => office.name.toLowerCase())
+      ),
+    [offices]
+  );
+
+  const visibleEmployees = useMemo(() => {
+    const hasSearch = filters.search.trim().length > 0;
+
+    return employees.filter((employee) => {
+      const officeName = (employee.office ?? '').trim();
+      if (!officeName) {
+        return true;
+      }
+
+      const isActiveOffice = activeOfficeNameSet.has(officeName.toLowerCase());
+      if (isActiveOffice) {
+        return true;
+      }
+
+      if (includeArchivedOffices) {
+        return true;
+      }
+
+      // With toggle off, hide archived-office employees except explicit search results.
+      return hasSearch;
+    });
+  }, [activeOfficeNameSet, employees, filters.search, includeArchivedOffices]);
+
   const updateForm = <K extends keyof EmployeeFormState>(
     key: K,
     value: EmployeeFormState[K]
@@ -339,14 +416,16 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
   const resetForm = () => {
     setFormState(DEFAULT_FORM_STATE);
     setDrawerOpen(false);
+    setDrawerButtonLoading(null);
   };
 
   const applyFilters = () => {
     setStatusMessage(null);
-    loadEmployees(filters);
+    loadEmployees(filters, 'apply');
   };
 
   const downloadCsv = () => {
+    setHeaderLoading('export');
     const rows = [
       [
         'Employee Name',
@@ -379,11 +458,15 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
     link.download = 'employees.csv';
     link.click();
     URL.revokeObjectURL(url);
+    setTimeout(() => {
+      setHeaderLoading(null);
+    }, 250);
   };
 
   const submitEmployee = () => {
     setError(null);
     setStatusMessage(null);
+    setDrawerButtonLoading('create');
 
     startTransition(async () => {
       try {
@@ -429,6 +512,8 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
             ? formatEmployeeAccessError(submitError.message)
             : 'Unable to create employee'
         );
+      } finally {
+        setDrawerButtonLoading(null);
       }
     });
   };
@@ -473,14 +558,41 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
         title="Employees"
         actions={
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" className="btn-secondary">
-              Import
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                setHeaderLoading('import');
+                setStatusMessage('Employee import is not configured yet.');
+                setTimeout(() => {
+                  setHeaderLoading(null);
+                }, 500);
+              }}
+              disabled={headerLoading !== null}
+            >
+              {headerLoading === 'import' ? 'Loading...' : 'Import'}
             </button>
-            <button type="button" onClick={downloadCsv} className="btn-secondary">
-              Export
+            <button
+              type="button"
+              onClick={downloadCsv}
+              className="btn-secondary"
+              disabled={headerLoading !== null}
+            >
+              {headerLoading === 'export' ? 'Exporting...' : 'Export'}
             </button>
-            <button type="button" onClick={() => setDrawerOpen(true)} className="btn-primary">
-              Add New
+            <button
+              type="button"
+              onClick={() => {
+                setHeaderLoading('add');
+                setDrawerOpen(true);
+                setTimeout(() => {
+                  setHeaderLoading(null);
+                }, 150);
+              }}
+              className="btn-primary"
+              disabled={headerLoading !== null}
+            >
+              {headerLoading === 'add' ? 'Opening...' : 'Add New'}
             </button>
             <button
               type="button"
@@ -488,6 +600,7 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
               className="flex h-11 w-11 items-center justify-center rounded-full border border-[color:var(--border-strong)] bg-white text-lg font-semibold text-slate-700 transition hover:bg-[color:var(--surface-muted)]"
               aria-label="Toggle employee help"
               title="Employees vs users"
+              disabled={headerLoading !== null}
             >
               i
             </button>
@@ -518,12 +631,20 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
               className="control-input"
             >
               <option value="">All offices</option>
-              {filterOptions.offices.map((office) => (
-                <option key={office} value={office}>
-                  {office}
+              {officeFilterOptions.map((office) => (
+                <option key={office.value} value={office.value}>
+                  {office.label}
                 </option>
               ))}
             </select>
+            <label className="inline-flex items-center gap-2 rounded-xl border border-[color:var(--border)] px-3">
+              <input
+                type="checkbox"
+                checked={includeArchivedOffices}
+                onChange={(event) => setIncludeArchivedOffices(event.target.checked)}
+              />
+              <span className="text-sm text-slate-700">Include archived offices</span>
+            </label>
             <select
               value={filters.jobTitle}
               onChange={(event) =>
@@ -558,8 +679,13 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
           </div>
 
           <div className="flex flex-wrap gap-3">
-            <button type="button" onClick={applyFilters} className="btn-primary">
-              Apply filters
+            <button
+              type="button"
+              onClick={applyFilters}
+              className="btn-primary"
+              disabled={filterLoading !== null}
+            >
+              {filterLoading === 'apply' ? 'Applying...' : 'Apply filters'}
             </button>
             <button
               type="button"
@@ -568,11 +694,12 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                   ...DEFAULT_FILTERS
                 };
                 setFilters(cleared);
-                loadEmployees(cleared);
+                loadEmployees(cleared, 'reset');
               }}
               className="btn-secondary"
+              disabled={filterLoading !== null}
             >
-              Reset
+              {filterLoading === 'reset' ? 'Resetting...' : 'Reset'}
             </button>
           </div>
 
@@ -589,12 +716,32 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
               <span>View</span>
             </div>
 
-            {employees.length === 0 ? (
+            {tableLoading ? (
+              Array.from({ length: 6 }).map((_, rowIndex) => (
+                <div
+                  key={`employee-skeleton-${rowIndex}`}
+                  className="table-grid-row lg:grid-cols-[0.35fr_1.4fr_1fr_1fr_1fr_1fr_0.9fr_0.9fr_0.6fr]"
+                >
+                  <div className="h-4 w-8 animate-pulse rounded bg-slate-200" />
+                  <div className="space-y-2">
+                    <div className="h-4 w-3/4 animate-pulse rounded bg-slate-200" />
+                    <div className="h-3 w-2/3 animate-pulse rounded bg-slate-100" />
+                  </div>
+                  <div className="h-4 w-20 animate-pulse rounded bg-slate-100" />
+                  <div className="h-4 w-20 animate-pulse rounded bg-slate-100" />
+                  <div className="h-4 w-20 animate-pulse rounded bg-slate-100" />
+                  <div className="h-4 w-20 animate-pulse rounded bg-slate-100" />
+                  <div className="h-6 w-20 animate-pulse rounded-full bg-slate-100" />
+                  <div className="h-6 w-20 animate-pulse rounded-full bg-slate-100" />
+                  <div className="h-9 w-10 animate-pulse rounded-full bg-slate-100" />
+                </div>
+              ))
+            ) : visibleEmployees.length === 0 ? (
               <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
                 No employees match your current filters.
               </div>
             ) : (
-              employees.map((employee) => (
+              visibleEmployees.map((employee) => (
                 <div
                   key={employee.id}
                   className="table-grid-row lg:grid-cols-[0.35fr_1.4fr_1fr_1fr_1fr_1fr_0.9fr_0.9fr_0.6fr]"
@@ -609,7 +756,15 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                   <p className="text-sm text-slate-700">{employee.designation ?? 'Not set'}</p>
                   <p className="text-sm text-slate-700">{employee.lineManagerName ?? 'Not set'}</p>
                   <p className="text-sm text-slate-700">{employee.department?.name ?? 'Not linked'}</p>
-                  <p className="text-sm text-slate-700">{employee.office ?? 'Not set'}</p>
+                  <div>
+                    <p className="text-sm text-slate-700">{employee.office ?? 'Not set'}</p>
+                    {employee.office &&
+                    !activeOfficeNameSet.has(employee.office.toLowerCase()) ? (
+                      <p className="text-xs text-amber-700">
+                        Belongs to archived office
+                      </p>
+                    ) : null}
+                  </div>
                   <div>
                     <span className={getPrimaryStatusPillClass(employee)}>
                       {getPrimaryStatusLabel(employee)}
@@ -652,8 +807,15 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                   Create a basic employee record here, then complete the rest from the employee detail page.
                 </p>
               </div>
-              <button type="button" onClick={resetForm} className="btn-secondary !px-4 !py-2">
-                Close
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerButtonLoading('close');
+                  resetForm();
+                }}
+                className="btn-secondary !px-4 !py-2"
+              >
+                {drawerButtonLoading === 'close' ? 'Closing...' : 'Close'}
               </button>
             </div>
 
@@ -895,13 +1057,20 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                 <button
                   type="button"
                   onClick={submitEmployee}
-                  disabled={pending}
+                  disabled={pending || drawerButtonLoading === 'create'}
                   className="btn-primary"
                 >
-                  {pending ? 'Creating...' : 'Create employee'}
+                  {drawerButtonLoading === 'create' ? 'Creating...' : 'Create employee'}
                 </button>
-                <button type="button" onClick={resetForm} className="btn-secondary">
-                  Cancel
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawerButtonLoading('cancel');
+                    resetForm();
+                  }}
+                  className="btn-secondary"
+                >
+                  {drawerButtonLoading === 'cancel' ? 'Cancelling...' : 'Cancel'}
                 </button>
               </div>
 

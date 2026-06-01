@@ -31,6 +31,7 @@ const ALLOWED_ATTACHMENT_TYPES = new Set([
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 ]);
 const ALLOWED_BANNER_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_BANNER_URL_LENGTH = 5000;
 
 const audienceInputSchema = z.object({
   audienceType: z.nativeEnum(AnnouncementAudienceType),
@@ -65,7 +66,7 @@ const createAnnouncementSchema = z.object({
     .default(AnnouncementStatus.draft),
   audiences: z.array(audienceInputSchema).min(1),
   attachments: z.array(attachmentInputSchema).max(10).default([]),
-  bannerImageUrl: z.string().trim().min(1).max(500).optional().nullable(),
+  bannerImageUrl: z.string().trim().min(1).max(MAX_BANNER_URL_LENGTH).optional().nullable(),
   bannerStoragePath: z.string().trim().min(1).max(500).optional().nullable()
 });
 
@@ -82,7 +83,7 @@ const updateAnnouncementSchema = z.object({
   isActive: z.boolean().optional(),
   audiences: z.array(audienceInputSchema).min(1).optional(),
   attachments: z.array(attachmentInputSchema).max(10).optional(),
-  bannerImageUrl: z.string().trim().min(1).max(500).optional().nullable(),
+  bannerImageUrl: z.string().trim().min(1).max(MAX_BANNER_URL_LENGTH).optional().nullable(),
   bannerStoragePath: z.string().trim().min(1).max(500).optional().nullable()
 });
 
@@ -793,6 +794,8 @@ const emitAnnouncementNotification = async (input: {
   }
 
   const payload = buildAnnouncementNotificationPayload(input.announcement);
+  const shouldIncludeActionUrl =
+    input.eventType === 'published' || input.eventType === 'updated';
 
   await notifyEvent({
     tenantId: input.tenantId,
@@ -803,7 +806,7 @@ const emitAnnouncementNotification = async (input: {
     entityId: payload.entityId,
     title: payload.title,
     message: payload.message,
-    actionUrl: payload.actionUrl,
+    actionUrl: shouldIncludeActionUrl ? payload.actionUrl : null,
     metadata: {
       announcementId: input.announcement.id,
       announcementEvent: input.eventType

@@ -89,18 +89,24 @@ const serializeNotificationRecipient = (recipient: {
     actionUrl: string | null;
     createdAt: Date;
   };
-}) => ({
-  id: recipient.notification.id,
-  recipientId: recipient.id,
-  type: recipient.notification.type,
-  title: recipient.notification.title,
-  message: recipient.notification.message,
-  entityType: recipient.notification.entityType,
-  entityId: recipient.notification.entityId,
-  actionUrl: recipient.notification.actionUrl,
-  readAt: recipient.readAt?.toISOString() ?? null,
-  createdAt: recipient.notification.createdAt.toISOString()
-});
+}) => {
+  const shouldHideAnnouncementAction =
+    recipient.notification.type === 'announcement.scheduled' ||
+    recipient.notification.type === 'announcement.expired';
+
+  return {
+    id: recipient.notification.id,
+    recipientId: recipient.id,
+    type: recipient.notification.type,
+    title: recipient.notification.title,
+    message: recipient.notification.message,
+    entityType: recipient.notification.entityType,
+    entityId: recipient.notification.entityId,
+    actionUrl: shouldHideAnnouncementAction ? null : recipient.notification.actionUrl,
+    readAt: recipient.readAt?.toISOString() ?? null,
+    createdAt: recipient.notification.createdAt.toISOString()
+  };
+};
 
 const getCurrentEmployeeId = async (ctx: TenantScopedSession) =>
   (

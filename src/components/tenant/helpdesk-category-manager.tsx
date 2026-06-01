@@ -37,11 +37,17 @@ export function HelpdeskCategoryManager({
 }: {
   initialCategories?: HelpdeskCategory[];
 }) {
+  const DESCRIPTION_MAX_LENGTH = 240;
   const [categories, setCategories] = useState<HelpdeskCategory[]>(initialCategories ?? []);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [formErrors, setFormErrors] = useState<{
+    name?: string;
+    code?: string;
+    description?: string;
+  }>({});
   const [pending, startTransition] = useTransition();
   const [form, setForm] = useState({
     name: '',
@@ -74,6 +80,7 @@ export function HelpdeskCategoryManager({
   const resetForm = () => {
     setEditingId(null);
     setIsFormOpen(false);
+    setFormErrors({});
     setForm({
       name: '',
       code: '',
@@ -82,10 +89,39 @@ export function HelpdeskCategoryManager({
   };
 
   const saveCategory = () => {
+    const nextErrors: {
+      name?: string;
+      code?: string;
+      description?: string;
+    } = {};
+
+    if (!form.name.trim()) {
+      nextErrors.name = 'Category name is required.';
+    } else if (form.name.trim().length < 2 || form.name.trim().length > 80) {
+      nextErrors.name = 'Category name must be between 2 and 80 characters.';
+    }
+
+    if (!form.code.trim()) {
+      nextErrors.code = 'Category code is required.';
+    } else if (form.code.trim().length < 2 || form.code.trim().length > 50) {
+      nextErrors.code = 'Category code must be between 2 and 50 characters.';
+    }
+
+    if (form.description.length > DESCRIPTION_MAX_LENGTH) {
+      nextErrors.description = `Description must be ${DESCRIPTION_MAX_LENGTH} characters or fewer.`;
+    }
+
+    setFormErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      setError('Please fix the highlighted fields.');
+      return;
+    }
+
     startTransition(async () => {
       try {
         setError(null);
         setStatusMessage(null);
+        setFormErrors({});
 
         if (editingId) {
           await requestJson(`/api/tenant/helpdesk/categories/${editingId}`, {
@@ -145,81 +181,28 @@ export function HelpdeskCategoryManager({
         title="Category management"
         description="Create and maintain tenant-specific helpdesk categories for ticket routing."
         actions={
-          !isFormOpen ? (
-            <button
-              type="button"
-              onClick={() => {
-                setStatusMessage(null);
-                setError(null);
-                setEditingId(null);
-                setIsFormOpen(true);
-              }}
-              className="btn-primary"
-            >
-              Add category
-            </button>
-          ) : null
+          <button
+            type="button"
+            onClick={() => {
+              setStatusMessage(null);
+              setError(null);
+              setEditingId(null);
+              setIsFormOpen(true);
+              setForm({
+                name: '',
+                code: '',
+                description: ''
+              });
+            }}
+            className="btn-primary"
+          >
+            Add category
+          </button>
         }
       >
-        {isFormOpen ? (
-          <div className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-2">
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Category name
-                <input
-                  value={form.name}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      name: event.target.value
-                    }))
-                  }
-                  className="control-input"
-                  placeholder="Payroll"
-                />
-              </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Category code
-                <input
-                  value={form.code}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      code: event.target.value
-                    }))
-                  }
-                  className="control-input"
-                  placeholder="payroll"
-                />
-              </label>
-            </div>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Description
-              <textarea
-                value={form.description}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    description: event.target.value
-                  }))
-                }
-                className="control-textarea"
-              />
-            </label>
-            <div className="flex flex-wrap gap-3">
-              <button type="button" onClick={saveCategory} className="btn-primary">
-                {editingId ? 'Update category' : 'Save category'}
-              </button>
-              <button type="button" onClick={resetForm} className="btn-secondary">
-                Cancel
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="rounded-[var(--radius-xl)] border border-dashed border-[color:var(--border)] bg-[color:var(--surface-muted)] px-5 py-6 text-sm text-[color:var(--text-muted)]">
-            Categories are tenant-scoped and control which ticket groups employees can choose while raising helpdesk requests.
-          </div>
-        )}
+        <div className="rounded-[var(--radius-xl)] border border-dashed border-[color:var(--border)] bg-[color:var(--surface-muted)] px-5 py-6 text-sm text-[color:var(--text-muted)]">
+          Categories are tenant-scoped and control which ticket groups employees can choose while raising helpdesk requests.
+        </div>
       </SectionCard>
 
       <SectionCard
@@ -274,6 +257,94 @@ export function HelpdeskCategoryManager({
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
       {pending ? <p className="text-sm text-[color:var(--text-muted)]">Saving changes...</p> : null}
+
+      {isFormOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close helpdesk category drawer"
+            className="app-drawer-backdrop"
+            onClick={resetForm}
+          />
+          <aside className="app-drawer-panel">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Helpdesk</p>
+                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                  {editingId ? 'Edit category' : 'Add category'}
+                </h2>
+                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                  Create and maintain tenant-specific helpdesk categories for ticket routing.
+                </p>
+              </div>
+              <button type="button" onClick={resetForm} className="btn-secondary !px-4 !py-2">
+                Close
+              </button>
+            </div>
+
+            <div className="mt-8 space-y-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Category name
+                  <input
+                    value={form.name}
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        name: event.target.value
+                      }))
+                    }
+                    className="control-input"
+                    placeholder="Payroll"
+                  />
+                  {formErrors.name ? <p className="feedback-error">{formErrors.name}</p> : null}
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Category code
+                  <input
+                    value={form.code}
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        code: event.target.value
+                      }))
+                    }
+                    className="control-input"
+                    placeholder="payroll"
+                  />
+                  {formErrors.code ? <p className="feedback-error">{formErrors.code}</p> : null}
+                </label>
+              </div>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Description
+                <textarea
+                  value={form.description}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      description: event.target.value
+                    }))
+                  }
+                  className="control-textarea"
+                  maxLength={DESCRIPTION_MAX_LENGTH}
+                />
+                <p className="text-xs text-[color:var(--text-soft)]">
+                  {Math.max(DESCRIPTION_MAX_LENGTH - form.description.length, 0)} characters remaining
+                </p>
+                {formErrors.description ? <p className="feedback-error">{formErrors.description}</p> : null}
+              </label>
+              <div className="flex flex-wrap gap-3">
+                <button type="button" onClick={saveCategory} className="btn-primary">
+                  {editingId ? 'Update category' : 'Save category'}
+                </button>
+                <button type="button" onClick={resetForm} className="btn-secondary">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </aside>
+        </>
+      ) : null}
     </div>
   );
 }

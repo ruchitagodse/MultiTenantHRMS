@@ -332,11 +332,18 @@ const getFocusedEditAction = (
 };
 
 export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps) {
+  const PAGE_SIZE_OPTIONS = [10, 30, 50] as const;
   const [filters, setFilters] = useState({
     search: '',
     status: '',
     announcementType: ''
   });
+  const [page, setPage] = useState(initialData.pagination.page ?? 1);
+  const [pageSize, setPageSize] = useState(initialData.pagination.pageSize ?? 25);
+  const [pageSizeMode, setPageSizeMode] = useState<'preset' | 'custom'>('preset');
+  const [customPageSize, setCustomPageSize] = useState(
+    String(initialData.pagination.pageSize ?? 25)
+  );
   const [data, setData] = useState<ListResponse>(initialData);
   const [selectedId, setSelectedId] = useState<string | null>(
     initialData.announcements[0]?.id ?? null
@@ -403,7 +410,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
 
   const reloadList = (
     targetId?: string | null,
-    filterOverrides?: { search: string; status: string; announcementType: string }
+    filterOverrides?: { search: string; status: string; announcementType: string },
+    pageOverride?: number,
+    pageSizeOverride?: number
   ) => {
     setListLoading(true);
     startTransition(async () => {
@@ -420,8 +429,8 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
         if (activeFilters.announcementType) {
           query.set('announcementType', activeFilters.announcementType);
         }
-        query.set('page', '1');
-        query.set('pageSize', '25');
+        query.set('page', String(pageOverride ?? page));
+        query.set('pageSize', String(pageSizeOverride ?? pageSize));
 
         const response = await requestJson<ListResponse>(
           `/api/tenant/announcements?${query.toString()}`
@@ -440,6 +449,21 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
         setListLoading(false);
       }
     });
+  };
+
+  useEffect(() => {
+    if (initialData && page === initialData.pagination.page && pageSize === initialData.pagination.pageSize) {
+      return;
+    }
+    reloadList(undefined, undefined, page, pageSize);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, pageSize]);
+
+  const applyPageSize = (nextSize: number) => {
+    const sanitized = Math.min(1000, Math.max(1, Number.isFinite(nextSize) ? nextSize : 10));
+    setPageSize(sanitized);
+    setCustomPageSize(String(sanitized));
+    setPage(1);
   };
 
   const loadDetail = (announcementId: string) => {
@@ -899,12 +923,55 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
               </option>
             ))}
           </select>
+          <select
+            value={pageSizeMode === 'custom' ? 'custom' : String(pageSize)}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value === 'custom') {
+                setPageSizeMode('custom');
+                return;
+              }
+              setPageSizeMode('preset');
+              applyPageSize(Number(value));
+            }}
+            className="control-input"
+            title="Rows per page"
+          >
+            {PAGE_SIZE_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                Show {option}
+              </option>
+            ))}
+            <option value="custom">Custom</option>
+          </select>
+          {pageSizeMode === 'custom' ? (
+            <input
+              type="number"
+              min={1}
+              max={1000}
+              value={customPageSize}
+              onChange={(event) => setCustomPageSize(event.target.value)}
+              onBlur={() => applyPageSize(Number(customPageSize))}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  applyPageSize(Number(customPageSize));
+                }
+              }}
+              className="control-input"
+              placeholder="1-1000"
+              title="Custom rows per page"
+            />
+          ) : null}
         </div>
 
         <div className="mt-3 flex gap-3">
           <button
             type="button"
-            onClick={() => reloadList()}
+            onClick={() => {
+              setPage(1);
+              reloadList(undefined, undefined, 1, pageSize);
+            }}
             className={`btn-secondary ${pressableButtonClass}`}
             disabled={pending}
           >
@@ -919,7 +986,8 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 announcementType: ''
               };
               setFilters(clearedFilters);
-              reloadList(undefined, clearedFilters);
+              setPage(1);
+              reloadList(undefined, clearedFilters, 1, pageSize);
             }}
             className={`btn-secondary ${pressableButtonClass}`}
             disabled={pending}
@@ -1000,6 +1068,29 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 </div>
               ))
             )}
+          </div>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-[color:var(--text-muted)]">
+            Page {data.pagination.page} of {data.pagination.totalPages} · {data.pagination.total} announcements
+          </p>
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              disabled={pending || data.pagination.page <= 1}
+              className={`btn-secondary ${pressableButtonClass}`}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              onClick={() => setPage((current) => Math.min(data.pagination.totalPages, current + 1))}
+              disabled={pending || data.pagination.page >= data.pagination.totalPages}
+              className={`btn-secondary ${pressableButtonClass}`}
+            >
+              Next
+            </button>
           </div>
         </div>
       </SectionCard>

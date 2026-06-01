@@ -3,6 +3,7 @@ import {
   assertTenantSession,
   getCurrentSessionFromRequest
 } from '@/modules/auth-session';
+import { getFirebaseAdminStorage } from '@/modules/auth-session/firebase-admin';
 import { createEmployeeDocument, listEmployeeDocuments } from '@/modules/employees';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
 import { toErrorResponse } from '@/shared/http/error-response';
@@ -12,6 +13,31 @@ type RouteParams = {
   params: Promise<{
     employeeId: string;
   }>;
+};
+
+const MAX_UPLOAD_SIZE_BYTES = 25 * 1024 * 1024;
+
+const sanitizeFileName = (value: string) =>
+  value
+    .trim()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-zA-Z0-9._-]/g, '')
+    .toLowerCase();
+
+const readBoolean = (value: FormDataEntryValue | null, fallback: boolean) => {
+  if (typeof value !== 'string') {
+    return fallback;
+  }
+
+  if (value === 'true') {
+    return true;
+  }
+
+  if (value === 'false') {
+    return false;
+  }
+
+  return fallback;
 };
 
 export async function GET(request: NextRequest, { params }: RouteParams) {
@@ -41,27 +67,61 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     const { employeeId } = await params;
-    const body = (await request.json()) as {
-      categoryId: string;
-      title: string;
-      fileName?: string | null;
-      fileUrl: string;
-      mimeType?: string | null;
-      notes?: string | null;
-      visibleToEmployee?: boolean;
-    };
+    const formData = await request.formData();
+    const fileEntry = formData.get('file');
+
+    if (!(fileEntry instanceof File)) {
+      throw new ValidationError('Upload file is required');
+    }
+
+    if (fileEntry.size <= 0) {
+      throw new ValidationError('Uploaded file is empty');
+    }
+
+    if (fileEntry.size > MAX_UPLOAD_SIZE_BYTES) {
+      throw new ValidationError('File size exceeds 25 MB limit');
+    }
+
+    const originalName = fileEntry.name || 'employee-document';
+    const safeName = sanitizeFileName(originalName) || 'employee-document';
+    const storagePath = `tenants/${tenant.tenantId}/employees/${employeeId}/documents/${Date.now()}-${safeName}`;
+    const buffer = Buffer.from(await fileEntry.arrayBuffer());
+    const bucket = getFirebaseAdminStorage().bucket();
+    const storageFile = bucket.file(storagePath);
+
+    await storageFile.save(buffer, {
+      resumable: false,
+      metadata: {
+        contentType: fileEntry.type || 'application/octet-stream'
+      }
+    });
+
+    const [fileUrl] = await storageFile.getSignedUrl({
+      action: 'read',
+      expires: '03-01-2500'
+    });
+
+    const categoryIdValue = formData.get('categoryId');
+    const titleValue = formData.get('title');
+    const notesValue = formData.get('notes');
+    const visibleToEmployee = readBoolean(formData.get('visibleToEmployee'), true);
+    const categoryId = typeof categoryIdValue === 'string' ? categoryIdValue : '';
+    const title =
+      typeof titleValue === 'string' && titleValue.trim().length > 0
+        ? titleValue
+        : originalName;
 
     const document = await createEmployeeDocument(
       {
         tenantId: tenant.tenantId,
         employeeId,
-        categoryId: body.categoryId,
-        title: body.title,
-        fileName: body.fileName,
-        fileUrl: body.fileUrl,
-        mimeType: body.mimeType,
-        notes: body.notes,
-        visibleToEmployee: body.visibleToEmployee
+        categoryId,
+        title,
+        fileName: originalName,
+        fileUrl,
+        mimeType: fileEntry.type || null,
+        notes: typeof notesValue === 'string' ? notesValue : null,
+        visibleToEmployee
       },
       session
     );

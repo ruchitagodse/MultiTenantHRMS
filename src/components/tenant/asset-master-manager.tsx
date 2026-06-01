@@ -2,6 +2,7 @@
 
 import Image from 'next/image';
 import { useCallback, useDeferredValue, useEffect, useRef, useState, useTransition } from 'react';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
 
@@ -33,6 +34,7 @@ type AssetStatus =
   | 'archived';
 
 type AssetConditionStatus = 'working' | 'repaired' | 'not_working' | 'unknown';
+type CanonicalAssetStatus = 'available' | 'allocated' | 'under_maintenance' | 'retired' | 'disposed';
 
 type Asset = {
   id: string;
@@ -74,6 +76,15 @@ type Asset = {
       displayName: string;
       email: string;
       employeeCode: string | null;
+    };
+  } | null;
+  currentSpaceAllocation: {
+    id: string;
+    allocationDate: string;
+    assetSpace: {
+      id: string;
+      name: string;
+      code: string;
     };
   } | null;
   images: AssetImage[];
@@ -153,8 +164,32 @@ type AssetDisposalEvent = {
   createdAt: string;
 };
 
+type AssetStatusHistoryEvent = {
+  id: string;
+  previousStatus: string | null;
+  nextStatus: string | null;
+  notes: string | null;
+  createdAt: string;
+};
+
+type AssetSpace = {
+  id: string;
+  tenantId: string;
+  name: string;
+  code: string;
+  description: string | null;
+  isActive: boolean;
+  activeAllocationCount: number;
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type DrawerAssignmentTarget = 'individual' | 'common_space';
+
 type AssetFilterState = {
   status: 'all' | AssetStatus;
+  holder: 'all' | 'employee' | 'space' | 'unallocated';
   search: string;
   sortBy: 'updatedAt' | 'assetName' | 'status';
   sortDirection: 'asc' | 'desc';
@@ -162,27 +197,35 @@ type AssetFilterState = {
 
 const DEFAULT_ASSET_FILTERS: AssetFilterState = {
   status: 'all',
+  holder: 'all',
   search: '',
   sortBy: 'updatedAt',
   sortDirection: 'desc'
 };
 
 const STATUS_CHANGE_OPTIONS: Array<{
-  value: AssetStatus;
+  value: CanonicalAssetStatus;
   label: string;
 }> = [
-  { value: 'inventory', label: 'Inventory' },
   { value: 'available', label: 'Available' },
   { value: 'allocated', label: 'Allocated' },
-  { value: 'in_storage', label: 'In storage' },
-  { value: 'not_in_use', label: 'Not in use' },
-  { value: 'in_use', label: 'In use' },
-  { value: 'returned', label: 'Returned' },
   { value: 'under_maintenance', label: 'Under maintenance' },
-  { value: 'faulty', label: 'Faulty' },
   { value: 'retired', label: 'Retired' },
   { value: 'disposed', label: 'Disposed' }
 ];
+
+const normalizeDisplayStatus = (value: AssetStatus): AssetStatus => {
+  if (value === 'in_use') {
+    return 'allocated';
+  }
+  if (value === 'inventory' || value === 'in_storage' || value === 'not_in_use' || value === 'returned') {
+    return 'available';
+  }
+  if (value === 'faulty') {
+    return 'under_maintenance';
+  }
+  return value;
+};
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const response = await fetch(input, {
@@ -241,6 +284,7 @@ const formatFileSize = (size: number) => {
 };
 
 export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps) {
+  const PAGE_SIZE_OPTIONS = [10, 30, 50] as const;
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const [assets, setAssets] = useState<Asset[]>(initialResponse?.assets ?? []);
   const [pageInfo, setPageInfo] = useState<AssetsPageInfo | null>(initialResponse?.pageInfo ?? null);
@@ -253,11 +297,26 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [filters, setFilters] = useState(DEFAULT_ASSET_FILTERS);
   const [draftFilters, setDraftFilters] = useState(DEFAULT_ASSET_FILTERS);
   const [page, setPage] = useState(initialResponse?.pageInfo.page ?? 1);
-  const [pageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(initialResponse?.pageInfo.pageSize ?? 10);
+  const [pageSizeMode, setPageSizeMode] = useState<'preset' | 'custom'>('preset');
+  const [customPageSize, setCustomPageSize] = useState(
+    String(initialResponse?.pageInfo.pageSize ?? 10)
+  );
   const [skipInitialLoad, setSkipInitialLoad] = useState(Boolean(initialResponse));
   const [showHelp, setShowHelp] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [spaceDrawerOpen, setSpaceDrawerOpen] = useState(false);
+  const [reopenAssetDrawerAfterSpace, setReopenAssetDrawerAfterSpace] = useState(false);
   const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
+  const [editingHasEmployeeAllocation, setEditingHasEmployeeAllocation] = useState(false);
+  const [editingSpaceAllocationId, setEditingSpaceAllocationId] = useState<string | null>(null);
+  const [editingSpaceId, setEditingSpaceId] = useState<string | null>(null);
+  const [assignmentTarget, setAssignmentTarget] = useState<DrawerAssignmentTarget>('individual');
+  const [selectedDrawerSpaceId, setSelectedDrawerSpaceId] = useState('');
+  const [newSpaceName, setNewSpaceName] = useState('');
+  const [newSpaceCode, setNewSpaceCode] = useState('');
+  const [newSpaceDescription, setNewSpaceDescription] = useState('');
+  const [archiveSpaceTarget, setArchiveSpaceTarget] = useState<AssetSpace | null>(null);
   const [assetName, setAssetName] = useState('');
   const [assetTag, setAssetTag] = useState('');
   const [itemType, setItemType] = useState('');
@@ -269,7 +328,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [model, setModel] = useState('');
   const [conditionStatus, setConditionStatus] = useState<AssetConditionStatus>('unknown');
   const [description, setDescription] = useState('');
-  const [status, setStatus] = useState<AssetStatus>('inventory');
+  const [status, setStatus] = useState<AssetStatus>('available');
   const [procuredOn, setProcuredOn] = useState('');
   const [newImages, setNewImages] = useState<File[]>([]);
   const [newImagePreviews, setNewImagePreviews] = useState<
@@ -289,7 +348,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [historyLoading, setHistoryLoading] = useState(false);
   const [lifecycleAsset, setLifecycleAsset] = useState<Asset | null>(null);
   const [lifecycleLoading, setLifecycleLoading] = useState(false);
-  const [lifecycleStatus, setLifecycleStatus] = useState<AssetStatus>('inventory');
+  const [lifecycleStatus, setLifecycleStatus] = useState<AssetStatus>('available');
   const [lifecycleStatusNotes, setLifecycleStatusNotes] = useState('');
   const [maintenanceDate, setMaintenanceDate] = useState(new Date().toISOString().slice(0, 10));
   const [maintenanceEventType, setMaintenanceEventType] = useState<
@@ -304,13 +363,24 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [disposalReason, setDisposalReason] = useState('');
   const [disposalRemarks, setDisposalRemarks] = useState('');
   const [disposalEvents, setDisposalEvents] = useState<AssetDisposalEvent[]>([]);
+  const [statusHistoryEvents, setStatusHistoryEvents] = useState<AssetStatusHistoryEvent[]>([]);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [assetSpaces, setAssetSpaces] = useState<AssetSpace[]>([]);
+  const activeAssetSpaces = assetSpaces.filter((space) => !space.archivedAt && space.isActive);
+  const archivedAssetSpacesCount = assetSpaces.filter((space) => Boolean(space.archivedAt)).length;
+  const [selectedSpaceByAsset, setSelectedSpaceByAsset] = useState<Record<string, string>>({});
+  const [assetsTableLoading, setAssetsTableLoading] = useState(false);
+  const [toolbarActionLoading, setToolbarActionLoading] = useState<
+    'refresh' | 'export' | 'import' | null
+  >(null);
+  const [filterActionLoading, setFilterActionLoading] = useState<'apply' | 'reset' | null>(null);
   const [pending, startTransition] = useTransition();
 
   const handleImportFile = (file: File) => {
     setStatusMessage(null);
     setError(null);
+    setToolbarActionLoading('import');
     startTransition(async () => {
       try {
         const previewData = new FormData();
@@ -350,6 +420,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         loadSummary();
       } catch (importError) {
         setError(importError instanceof Error ? importError.message : 'Unable to import assets');
+      } finally {
+        setToolbarActionLoading((current) => (current === 'import' ? null : current));
       }
     });
   };
@@ -357,21 +429,25 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const loadAssets = useCallback((overrides?: {
     page?: number;
     status?: 'all' | AssetStatus;
+    holder?: 'all' | 'employee' | 'space' | 'unallocated';
     search?: string;
     sortBy?: 'updatedAt' | 'assetName' | 'status';
     sortDirection?: 'asc' | 'desc';
   }) => {
     const nextPage = overrides?.page ?? page;
     const nextStatus = overrides?.status ?? filters.status;
+    const nextHolder = overrides?.holder ?? filters.holder;
     const nextSearch = overrides?.search ?? deferredSearch;
     const nextSortBy = overrides?.sortBy ?? filters.sortBy;
     const nextSortDirection = overrides?.sortDirection ?? filters.sortDirection;
+    setError(null);
+    setAssetsTableLoading(true);
 
-    startTransition(async () => {
-      setError(null);
+    void (async () => {
       try {
         const query = new URLSearchParams({
           status: nextStatus,
+          holder: nextHolder,
           page: String(nextPage),
           pageSize: String(pageSize),
           sortBy: nextSortBy,
@@ -386,9 +462,13 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         setPageInfo(response.pageInfo);
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load assets');
+      } finally {
+        setAssetsTableLoading(false);
+        setToolbarActionLoading((current) => (current === 'refresh' ? null : current));
+        setFilterActionLoading(null);
       }
-    });
-  }, [deferredSearch, filters.sortBy, filters.sortDirection, filters.status, page, pageSize, startTransition]);
+    })();
+  }, [deferredSearch, filters.holder, filters.sortBy, filters.sortDirection, filters.status, page, pageSize]);
 
   const loadSummary = useCallback(() => {
     startTransition(async () => {
@@ -421,11 +501,27 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     });
   }, [startTransition]);
 
+  const loadAssetSpaces = useCallback(() => {
+    startTransition(async () => {
+      try {
+        const response = await requestJson<{ assetSpaces: AssetSpace[] }>(
+          '/api/tenant/asset-spaces?includeArchived=1'
+        );
+        setAssetSpaces(response.assetSpaces);
+      } catch {
+        // Keep the current space list visible even if refresh fails.
+      }
+    });
+  }, [startTransition]);
+
   const loadLifecycleData = useCallback((assetId: string) => {
     startTransition(async () => {
       setLifecycleLoading(true);
       try {
-        const [maintenanceResponse, disposalResponse] = await Promise.all([
+        const [statusResponse, maintenanceResponse, disposalResponse] = await Promise.all([
+          requestJson<{ events: AssetStatusHistoryEvent[] }>(
+            `/api/tenant/assets/${assetId}/status`
+          ),
           requestJson<{ events: AssetMaintenanceEvent[] }>(
             `/api/tenant/assets/${assetId}/maintenance`
           ),
@@ -433,6 +529,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             `/api/tenant/assets/${assetId}/disposal`
           )
         ]);
+        setStatusHistoryEvents(statusResponse.events);
         setMaintenanceEvents(maintenanceResponse.events);
         setDisposalEvents(disposalResponse.disposals);
       } catch (loadError) {
@@ -450,6 +547,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       skipInitialLoad &&
       page === 1 &&
       filters.status === 'all' &&
+      filters.holder === 'all' &&
       filters.sortBy === 'updatedAt' &&
       filters.sortDirection === 'desc' &&
       deferredSearch.trim().length === 0
@@ -460,7 +558,11 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     }
 
     loadAssets();
-  }, [deferredSearch, filters.sortBy, filters.sortDirection, filters.status, loadAssets, loadSummary, page, skipInitialLoad]);
+  }, [deferredSearch, filters.holder, filters.sortBy, filters.sortDirection, filters.status, loadAssets, loadSummary, page, skipInitialLoad]);
+
+  useEffect(() => {
+    loadAssetSpaces();
+  }, [loadAssetSpaces]);
 
   useEffect(() => {
     const previews = newImages.map((file) => ({
@@ -479,6 +581,11 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
   const resetForm = () => {
     setEditingAssetId(null);
+    setEditingHasEmployeeAllocation(false);
+    setEditingSpaceAllocationId(null);
+    setEditingSpaceId(null);
+    setAssignmentTarget('individual');
+    setSelectedDrawerSpaceId('');
     setAssetName('');
     setAssetTag('');
     setItemType('');
@@ -490,11 +597,23 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setModel('');
     setConditionStatus('unknown');
     setDescription('');
-    setStatus('inventory');
+    setStatus('available');
     setProcuredOn('');
     setNewImages([]);
     setExistingImages([]);
     setDrawerOpen(false);
+  };
+
+  const resetSpaceDrawer = () => {
+    setNewSpaceName('');
+    setNewSpaceCode('');
+    setNewSpaceDescription('');
+    setArchiveSpaceTarget(null);
+    setSpaceDrawerOpen(false);
+    if (reopenAssetDrawerAfterSpace) {
+      setDrawerOpen(true);
+      setReopenAssetDrawerAfterSpace(false);
+    }
   };
 
   const closeHistoryDrawer = () => {
@@ -505,6 +624,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
   const closeLifecycleDrawer = () => {
     setLifecycleAsset(null);
+    setStatusHistoryEvents([]);
     setMaintenanceEvents([]);
     setDisposalEvents([]);
     setLifecycleLoading(false);
@@ -513,6 +633,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const openCreateDrawer = () => {
     setStatusMessage(null);
     setError(null);
+    setSpaceDrawerOpen(false);
     closeHistoryDrawer();
     closeLifecycleDrawer();
     resetForm();
@@ -522,9 +643,15 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const openEditDrawer = (asset: Asset) => {
     setStatusMessage(null);
     setError(null);
+    setSpaceDrawerOpen(false);
     closeHistoryDrawer();
     closeLifecycleDrawer();
     setEditingAssetId(asset.id);
+    setEditingHasEmployeeAllocation(Boolean(asset.currentAllocation));
+    setEditingSpaceAllocationId(asset.currentSpaceAllocation?.id ?? null);
+    setEditingSpaceId(asset.currentSpaceAllocation?.assetSpace.id ?? null);
+    setAssignmentTarget(asset.currentSpaceAllocation ? 'common_space' : 'individual');
+    setSelectedDrawerSpaceId(asset.currentSpaceAllocation?.assetSpace.id ?? '');
     setAssetName(asset.assetName);
     setAssetTag(asset.assetTag ?? '');
     setItemType(asset.itemType ?? '');
@@ -536,9 +663,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setModel(asset.model ?? '');
     setConditionStatus(asset.conditionStatus ?? 'unknown');
     setDescription(asset.description ?? '');
-    setStatus(
-      asset.status === 'archived' ? 'inventory' : asset.status
-    );
+    setStatus(asset.status === 'archived' ? 'available' : normalizeDisplayStatus(asset.status));
     setProcuredOn(asset.procuredOn ? asset.procuredOn.slice(0, 10) : '');
     setNewImages([]);
     setExistingImages(asset.images.map((image) => ({ ...image, markedForRemoval: false })));
@@ -548,6 +673,23 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const submitAsset = () => {
     setStatusMessage(null);
     setError(null);
+    const wantsCommonSpace = assignmentTarget === 'common_space';
+    const hasCurrentSpaceAllocation = Boolean(editingSpaceAllocationId);
+
+    if (wantsCommonSpace && !selectedDrawerSpaceId) {
+      setError('Select a common space to continue.');
+      return;
+    }
+
+    if (wantsCommonSpace && editingHasEmployeeAllocation) {
+      setError('This asset is currently assigned to an employee. Release that assignment first.');
+      return;
+    }
+
+    if (wantsCommonSpace && !hasCurrentSpaceAllocation && status !== 'available') {
+      setError('For common space assignment, keep asset status as Available. It will be updated after assignment.');
+      return;
+    }
 
     startTransition(async () => {
       try {
@@ -569,6 +711,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         }
 
         newImages.forEach((file) => formData.append('images', file));
+        let persistedAssetId = editingAssetId;
 
         if (editingAssetId) {
           const removeImageIds = existingImages
@@ -581,16 +724,73 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           formData.set('removeImageIds', JSON.stringify(removeImageIds));
           formData.set('imageOrder', JSON.stringify(imageOrder));
 
-          await requestForm<{ asset: Asset }>(
+          const response = await requestForm<{ asset: Asset }>(
             `/api/tenant/assets/${editingAssetId}`,
             formData,
             'PATCH'
           );
-          setStatusMessage('Asset updated.');
+          persistedAssetId = response.asset.id;
         } else {
-          await requestForm<{ asset: Asset }>('/api/tenant/assets', formData, 'POST');
-          setStatusMessage('Asset created.');
+          const response = await requestForm<{ asset: Asset }>('/api/tenant/assets', formData, 'POST');
+          persistedAssetId = response.asset.id;
           setPage(1);
+        }
+
+        if (persistedAssetId && wantsCommonSpace) {
+          if (hasCurrentSpaceAllocation) {
+            if (editingSpaceId && editingSpaceId !== selectedDrawerSpaceId) {
+              await requestJson<{ allocation: { id: string } }>(
+                `/api/tenant/assets/${persistedAssetId}/space-release`,
+                {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    nextAssetStatus: 'available'
+                  })
+                }
+              );
+              await requestJson<{ allocation: { id: string } }>(
+                `/api/tenant/assets/${persistedAssetId}/space-allocate`,
+                {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    assetSpaceId: selectedDrawerSpaceId
+                  })
+                }
+              );
+            }
+          } else {
+            await requestJson<{ allocation: { id: string } }>(
+              `/api/tenant/assets/${persistedAssetId}/space-allocate`,
+              {
+                method: 'POST',
+                body: JSON.stringify({
+                  assetSpaceId: selectedDrawerSpaceId
+                })
+              }
+            );
+          }
+        }
+
+        if (persistedAssetId && !wantsCommonSpace && hasCurrentSpaceAllocation) {
+          await requestJson<{ allocation: { id: string } }>(
+            `/api/tenant/assets/${persistedAssetId}/space-release`,
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                nextAssetStatus: 'available'
+              })
+            }
+          );
+        }
+
+        if (editingAssetId) {
+          setStatusMessage(
+            wantsCommonSpace ? 'Asset updated and linked to common space.' : 'Asset updated.'
+          );
+        } else {
+          setStatusMessage(
+            wantsCommonSpace ? 'Asset created and linked to common space.' : 'Asset created.'
+          );
         }
 
         resetForm();
@@ -637,10 +837,174 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     });
   };
 
+  const openCommonSpaceDrawer = () => {
+    setStatusMessage(null);
+    setError(null);
+    setReopenAssetDrawerAfterSpace(drawerOpen);
+    setDrawerOpen(false);
+    closeHistoryDrawer();
+    closeLifecycleDrawer();
+    setSpaceDrawerOpen(true);
+  };
+
+  const submitCommonSpace = () => {
+    const name = newSpaceName.trim();
+    if (!name) {
+      setError('Common space name is required.');
+      return;
+    }
+
+    const code = newSpaceCode.trim() || null;
+    const description = newSpaceDescription.trim() || null;
+    setStatusMessage(null);
+    setError(null);
+    startTransition(async () => {
+      try {
+        const response = await requestJson<{ assetSpace: AssetSpace }>('/api/tenant/asset-spaces', {
+          method: 'POST',
+          body: JSON.stringify({
+            name,
+            code,
+            description
+          })
+        });
+        setStatusMessage('Common space created.');
+        loadAssetSpaces();
+        if (assignmentTarget === 'common_space' && !selectedDrawerSpaceId) {
+          setSelectedDrawerSpaceId(response.assetSpace.id);
+        }
+        resetSpaceDrawer();
+      } catch (spaceError) {
+        setError(spaceError instanceof Error ? spaceError.message : 'Unable to create common space');
+      }
+    });
+  };
+
+  const selectCommonSpaceFromDrawer = (assetSpaceId: string) => {
+    const selectedSpace = assetSpaces.find((space) => space.id === assetSpaceId);
+    if (!selectedSpace || selectedSpace.archivedAt || !selectedSpace.isActive) {
+      setError('Archived common spaces cannot be selected.');
+      return;
+    }
+    setError(null);
+    setSelectedDrawerSpaceId(assetSpaceId);
+    setStatusMessage('Common space selected.');
+    resetSpaceDrawer();
+  };
+
+  const openArchiveCommonSpaceModal = (space: AssetSpace) => {
+    setStatusMessage(null);
+    setError(null);
+    if (space.archivedAt || !space.isActive) {
+      setError('This common space is already archived.');
+      return;
+    }
+
+    if (space.activeAllocationCount > 0) {
+      setError(
+        `Cannot archive "${space.name}" because ${space.activeAllocationCount} asset(s) are still assigned.`
+      );
+      return;
+    }
+
+    setArchiveSpaceTarget(space);
+  };
+
+  const closeArchiveCommonSpaceModal = () => {
+    setArchiveSpaceTarget(null);
+  };
+
+  const archiveCommonSpaceFromDrawer = () => {
+    if (!archiveSpaceTarget) {
+      return;
+    }
+
+    const space = archiveSpaceTarget;
+    setStatusMessage(null);
+    setError(null);
+    startTransition(async () => {
+      try {
+        await requestJson<{ assetSpace: AssetSpace }>(`/api/tenant/asset-spaces/${space.id}`, {
+          method: 'DELETE'
+        });
+        if (selectedDrawerSpaceId === space.id) {
+          setSelectedDrawerSpaceId('');
+        }
+        setStatusMessage('Common space archived.');
+        closeArchiveCommonSpaceModal();
+        loadAssetSpaces();
+      } catch (archiveError) {
+        setError(
+          archiveError instanceof Error ? archiveError.message : 'Unable to archive common space'
+        );
+      }
+    });
+  };
+
+  const allocateToSpace = (asset: Asset) => {
+    const assetSpaceId = selectedSpaceByAsset[asset.id];
+    if (!assetSpaceId) {
+      setError('Choose a common space first.');
+      return;
+    }
+    setStatusMessage(null);
+    setError(null);
+    startTransition(async () => {
+      try {
+        await requestJson<{ allocation: { id: string } }>(
+          `/api/tenant/assets/${asset.id}/space-allocate`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              assetSpaceId
+            })
+          }
+        );
+        setStatusMessage('Asset allocated to common space.');
+        loadAssets({ page });
+        loadSummary();
+      } catch (allocationError) {
+        setError(
+          allocationError instanceof Error
+            ? allocationError.message
+            : 'Unable to allocate asset to common space'
+        );
+      }
+    });
+  };
+
+  const releaseFromSpace = (asset: Asset) => {
+    setStatusMessage(null);
+    setError(null);
+    startTransition(async () => {
+      try {
+        await requestJson<{ allocation: { id: string } }>(
+          `/api/tenant/assets/${asset.id}/space-release`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              nextAssetStatus: 'available'
+            })
+          }
+        );
+        setStatusMessage('Asset released from common space.');
+        loadAssets({ page });
+        loadSummary();
+      } catch (releaseError) {
+        setError(
+          releaseError instanceof Error
+            ? releaseError.message
+            : 'Unable to release asset from common space'
+        );
+      }
+    });
+  };
+
   const openHistoryDrawer = (asset: Asset) => {
     setStatusMessage(null);
     setError(null);
     setDrawerOpen(false);
+    setSpaceDrawerOpen(false);
     closeLifecycleDrawer();
     setHistoryForAsset(asset);
     setHistoryLoading(true);
@@ -662,9 +1026,10 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setStatusMessage(null);
     setError(null);
     setDrawerOpen(false);
+    setSpaceDrawerOpen(false);
     closeHistoryDrawer();
     setLifecycleAsset(asset);
-    setLifecycleStatus(asset.status);
+    setLifecycleStatus(normalizeDisplayStatus(asset.status));
     setLifecycleStatusNotes('');
     setMaintenanceDate(new Date().toISOString().slice(0, 10));
     setMaintenanceEventType('inspection');
@@ -681,7 +1046,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const refreshLifecycleAsset = async (assetId: string) => {
     const response = await requestJson<{ asset: Asset }>(`/api/tenant/assets/${assetId}`);
     setLifecycleAsset(response.asset);
-    setLifecycleStatus(response.asset.status);
+    setLifecycleStatus(normalizeDisplayStatus(response.asset.status));
   };
 
   const changeLifecycleStatus = () => {
@@ -703,7 +1068,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           }
         );
         setLifecycleAsset(response.asset);
-        setLifecycleStatus(response.asset.status);
+        setLifecycleStatus(normalizeDisplayStatus(response.asset.status));
         setLifecycleStatusNotes('');
         setStatusMessage('Asset status updated.');
         loadAssets();
@@ -776,7 +1141,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           }
         );
         setLifecycleAsset(response.asset);
-        setLifecycleStatus(response.asset.status);
+        setLifecycleStatus(normalizeDisplayStatus(response.asset.status));
         setDisposalMethod('');
         setDisposalReason('');
         setDisposalRemarks('');
@@ -805,9 +1170,11 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
   const applyFilters = () => {
     setStatusMessage(null);
+    setFilterActionLoading('apply');
     setPage(1);
     setFilters({
       status: draftFilters.status,
+      holder: draftFilters.holder,
       search: draftFilters.search,
       sortBy: draftFilters.sortBy,
       sortDirection: draftFilters.sortDirection
@@ -816,15 +1183,23 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
   const resetFilters = () => {
     setStatusMessage(null);
+    setFilterActionLoading('reset');
     setDraftFilters(DEFAULT_ASSET_FILTERS);
     setPage(1);
     setFilters(DEFAULT_ASSET_FILTERS);
   };
 
-  const downloadCsv = () => {
-    const rows = [
+  const applyPageSize = (nextSize: number) => {
+    const sanitized = Math.min(1000, Math.max(1, Number.isFinite(nextSize) ? nextSize : 10));
+    setPageSize(sanitized);
+    setCustomPageSize(String(sanitized));
+    setPage(1);
+  };
+
+  const buildCsvRows = (rowsSource: Asset[]) => {
+    return [
       ['Asset', 'Category', 'Code', 'Serial', 'Status', 'Allocated To', 'Allocation Date', 'Images'].join(','),
-      ...assets.map((asset) =>
+      ...rowsSource.map((asset) =>
         [
           `"${asset.assetName.replaceAll('"', '""')}"`,
           `"${asset.assetCategory.replaceAll('"', '""')}"`,
@@ -837,14 +1212,52 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         ].join(',')
       )
     ];
+  };
 
+  const triggerCsvDownload = (rowsSource: Asset[], fileName: string) => {
+    const rows = buildCsvRows(rowsSource);
     const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'assets.csv';
+    link.download = fileName;
     link.click();
     URL.revokeObjectURL(url);
+  };
+
+  const downloadCsv = () => {
+    setToolbarActionLoading('export');
+    startTransition(async () => {
+      try {
+        const filteredAssets: Asset[] = [];
+        let nextPage = 1;
+        let totalPages = 1;
+
+        while (nextPage <= totalPages) {
+          const query = new URLSearchParams({
+            status: filters.status,
+            holder: filters.holder,
+            page: String(nextPage),
+            pageSize: '1000',
+            sortBy: filters.sortBy,
+            sortDirection: filters.sortDirection
+          });
+          if (filters.search.trim()) {
+            query.set('search', filters.search.trim());
+          }
+          const response = await requestJson<AssetsResponse>(`/api/tenant/assets?${query.toString()}`);
+          filteredAssets.push(...response.assets);
+          totalPages = response.pageInfo.totalPages;
+          nextPage += 1;
+        }
+
+        triggerCsvDownload(filteredAssets, 'assets.csv');
+      } catch (exportError) {
+        setError(exportError instanceof Error ? exportError.message : 'Unable to export assets');
+      } finally {
+        setToolbarActionLoading(null);
+      }
+    });
   };
 
   return (
@@ -884,18 +1297,35 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         description="Manage reusable company assets and keep inventory ready for employee allocation."
         actions={
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" onClick={() => loadAssets({ page })} className="btn-secondary">
-              Refresh
+            <button
+              type="button"
+              onClick={() => {
+                setToolbarActionLoading('refresh');
+                loadAssets({ page });
+              }}
+              className="btn-secondary"
+              disabled={toolbarActionLoading !== null || assetsTableLoading}
+            >
+              {toolbarActionLoading === 'refresh' ? 'Refreshing...' : 'Refresh'}
             </button>
-            <button type="button" onClick={downloadCsv} className="btn-secondary">
-              Export
+            <button
+              type="button"
+              onClick={downloadCsv}
+              className="btn-secondary"
+              disabled={toolbarActionLoading !== null || assetsTableLoading}
+            >
+              {toolbarActionLoading === 'export' ? 'Exporting...' : 'Export'}
             </button>
             <button
               type="button"
               onClick={() => importInputRef.current?.click()}
               className="btn-secondary"
+              disabled={toolbarActionLoading !== null || assetsTableLoading}
             >
-              Import CSV
+              {toolbarActionLoading === 'import' ? 'Importing...' : 'Import CSV'}
+            </button>
+            <button type="button" onClick={openCommonSpaceDrawer} className="btn-secondary">
+              common space
             </button>
             <button type="button" onClick={openCreateDrawer} className="btn-primary">
               Add asset
@@ -935,9 +1365,12 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           <div className="filter-bar">
             <input
               value={draftFilters.search}
-              onChange={(event) =>
-                setDraftFilters((current) => ({ ...current, search: event.target.value }))
-              }
+              onChange={(event) => {
+                const nextSearch = event.target.value;
+                setDraftFilters((current) => ({ ...current, search: nextSearch }));
+                setPage(1);
+                setFilters((current) => ({ ...current, search: nextSearch }));
+              }}
               className="control-input"
               placeholder="Search assets"
             />
@@ -950,12 +1383,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
               className="control-input"
             >
               <option value="all">All statuses</option>
-              <option value="inventory">Inventory</option>
-              <option value="in_use">In use</option>
-              <option value="in_storage">In storage</option>
-              <option value="not_in_use">Not in use</option>
-              <option value="returned">Returned</option>
-              <option value="faulty">Faulty</option>
               <option value="available">Available</option>
               <option value="allocated">Allocated</option>
               <option value="under_maintenance">Under maintenance</option>
@@ -964,37 +1391,55 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
               <option value="archived">Archived</option>
             </select>
             <select
-              value={draftFilters.sortBy}
+              value={pageSizeMode === 'custom' ? 'custom' : String(pageSize)}
               onChange={(event) => {
-                setDraftFilters((current) => ({
-                  ...current,
-                  sortBy: event.target.value as 'updatedAt' | 'assetName' | 'status'
-                }));
+                const value = event.target.value;
+                if (value === 'custom') {
+                  setPageSizeMode('custom');
+                  return;
+                }
+                setPageSizeMode('preset');
+                applyPageSize(Number(value));
               }}
-              className="control-input"
+              className="control-input min-w-[10rem]"
+              title="Rows per page"
             >
-              <option value="updatedAt">Sort by updated date</option>
-              <option value="assetName">Sort by asset name</option>
-              <option value="status">Sort by status</option>
+              {PAGE_SIZE_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  Show {option}
+                </option>
+              ))}
+              <option value="custom">Custom</option>
             </select>
-            <select
-              value={draftFilters.sortDirection}
-              onChange={(event) => {
-                setDraftFilters((current) => ({
-                  ...current,
-                  sortDirection: event.target.value as 'asc' | 'desc'
-                }));
-              }}
-              className="control-input"
-            >
-              <option value="desc">Newest first</option>
-              <option value="asc">Oldest first</option>
-            </select>
+            {pageSizeMode === 'custom' ? (
+              <input
+                type="number"
+                min={1}
+                max={1000}
+                value={customPageSize}
+                onChange={(event) => setCustomPageSize(event.target.value)}
+                onBlur={() => applyPageSize(Number(customPageSize))}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    applyPageSize(Number(customPageSize));
+                  }
+                }}
+                className="control-input w-28"
+                placeholder="1-1000"
+                title="Custom rows per page"
+              />
+            ) : null}
           </div>
 
           <div className="flex flex-wrap gap-3">
-            <button type="button" onClick={applyFilters} className="btn-primary">
-              Apply filters
+            <button
+              type="button"
+              onClick={applyFilters}
+              className="btn-primary"
+              disabled={assetsTableLoading || filterActionLoading !== null}
+            >
+              {filterActionLoading === 'apply' ? 'Applying...' : 'Apply filters'}
             </button>
             <button type="button" onClick={resetFilters} className="btn-secondary">
               Reset
@@ -1005,6 +1450,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             <table className="min-w-full text-sm">
               <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
                 <tr>
+                  <th className="px-4 py-3 font-semibold">Sr</th>
                   <th className="px-4 py-3 font-semibold">Asset</th>
                   <th className="px-4 py-3 font-semibold">Category</th>
                   <th className="px-4 py-3 font-semibold">Code / Serial</th>
@@ -1014,16 +1460,56 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   <th className="px-4 py-3 font-semibold">Action</th>
                 </tr>
               </thead>
-              <tbody>
-                {assets.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-6 text-[color:var(--text-muted)]">
-                      No assets found.
-                    </td>
-                  </tr>
-                ) : (
-                  assets.map((asset) => (
-                    <tr key={asset.id} className="border-t border-[color:var(--border)]">
+                <tbody>
+                  {assetsTableLoading ? (
+                    Array.from({ length: 8 }).map((_, index) => (
+                      <tr key={`skeleton-row-${index}`} className="border-t border-[color:var(--border)]">
+                        <td className="px-4 py-4">
+                          <div className="h-4 w-8 animate-pulse rounded bg-slate-200" />
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="h-4 w-40 animate-pulse rounded bg-slate-200" />
+                          <div className="mt-2 h-3 w-24 animate-pulse rounded bg-slate-100" />
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="h-4 w-24 animate-pulse rounded bg-slate-200" />
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
+                          <div className="mt-2 h-3 w-20 animate-pulse rounded bg-slate-100" />
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="h-7 w-24 animate-pulse rounded-full bg-slate-200" />
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
+                          <div className="mt-2 h-3 w-16 animate-pulse rounded bg-slate-100" />
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="h-4 w-6 animate-pulse rounded bg-slate-200" />
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="flex gap-2">
+                            <div className="h-8 w-16 animate-pulse rounded-full bg-slate-200" />
+                            <div className="h-8 w-16 animate-pulse rounded-full bg-slate-200" />
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  ) : assets.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="px-4 py-6 text-[color:var(--text-muted)]">
+                        No assets found.
+                      </td>
+                    </tr>
+                  ) : (
+                    assets.map((asset, index) => {
+                      const rowStatus = normalizeDisplayStatus(asset.status);
+                      return (
+                      <tr key={asset.id} className="border-t border-[color:var(--border)]">
+                      <td className="px-4 py-4 text-slate-700">
+                        {(page - 1) * pageSize + index + 1}
+                      </td>
                       <td className="px-4 py-4">
                         <p className="font-medium text-slate-900">{asset.assetName}</p>
                         <p className="text-xs text-[color:var(--text-muted)]">
@@ -1040,26 +1526,35 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       <td className="px-4 py-4">
                         <span
                           className={
-                            asset.status === 'available'
+                            rowStatus === 'available'
                               ? 'status-pill-success'
-                              : asset.status === 'allocated' || asset.status === 'in_use'
+                              : rowStatus === 'allocated'
                                 ? 'status-pill-brand'
-                                : asset.status === 'under_maintenance' || asset.status === 'faulty'
+                                : rowStatus === 'under_maintenance'
                                   ? 'status-pill-warning'
                                   : 'status-pill-neutral'
                           }
                         >
-                          {asset.status.replaceAll('_', ' ')}
+                          {rowStatus.replaceAll('_', ' ')}
                         </span>
                       </td>
                       <td className="px-4 py-4">
                         {asset.currentAllocation ? (
                           <>
                             <p className="font-medium text-slate-900">
-                              {asset.currentAllocation.employee.displayName}
+                              Employee: {asset.currentAllocation.employee.displayName}
                             </p>
                             <p className="text-xs text-[color:var(--text-muted)]">
                               Since {formatDisplayDate(asset.currentAllocation.allocationDate)}
+                            </p>
+                          </>
+                        ) : asset.currentSpaceAllocation ? (
+                          <>
+                            <p className="font-medium text-slate-900">
+                              Space: {asset.currentSpaceAllocation.assetSpace.name}
+                            </p>
+                            <p className="text-xs text-[color:var(--text-muted)]">
+                              Since {formatDisplayDate(asset.currentSpaceAllocation.allocationDate)}
                             </p>
                           </>
                         ) : (
@@ -1069,6 +1564,15 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       <td className="px-4 py-4">{asset.images.length}</td>
                       <td className="px-4 py-4">
                         <div className="flex flex-wrap gap-2">
+                          {!asset.currentAllocation && asset.currentSpaceAllocation ? (
+                            <button
+                              type="button"
+                              onClick={() => releaseFromSpace(asset)}
+                              className="btn-secondary !rounded-full !px-4 !py-2"
+                            >
+                              Release space
+                            </button>
+                          ) : null}
                           <button
                             type="button"
                             onClick={() => openEditDrawer(asset)}
@@ -1111,9 +1615,10 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                           )}
                         </div>
                       </td>
-                    </tr>
-                  ))
-                )}
+                      </tr>
+                    );
+                    })
+                  )}
               </tbody>
             </table>
           </div>
@@ -1123,7 +1628,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
               <p className="text-sm text-[color:var(--text-muted)]">
                 Page {pageInfo.page} of {pageInfo.totalPages} - {pageInfo.total} assets
               </p>
-              <div className="flex gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={() => setPage((current) => Math.max(1, current - 1))}
@@ -1260,6 +1765,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 Close
               </button>
             </div>
+            {statusMessage ? <p className="mt-4 feedback-success">{statusMessage}</p> : null}
+            {error ? <p className="mt-4 feedback-error">{error}</p> : null}
             <div className="mt-8 space-y-6">
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
@@ -1306,7 +1813,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   <div className="mt-3 grid gap-2 text-sm text-[color:var(--text-muted)]">
                     <p>
                       <span className="font-medium text-slate-900">Status:</span>{' '}
-                      {lifecycleAsset.status.replaceAll('_', ' ')}
+                      {normalizeDisplayStatus(lifecycleAsset.status).replaceAll('_', ' ')}
                     </p>
                     <p>
                       <span className="font-medium text-slate-900">Disposed at:</span>{' '}
@@ -1461,6 +1968,37 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
+                <div className="table-shell overflow-x-auto md:col-span-2">
+                  <table className="min-w-full text-sm">
+                    <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
+                      <tr>
+                        <th className="px-4 py-3 font-semibold">Changed on</th>
+                        <th className="px-4 py-3 font-semibold">From</th>
+                        <th className="px-4 py-3 font-semibold">To</th>
+                        <th className="px-4 py-3 font-semibold">Notes</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {statusHistoryEvents.length === 0 ? (
+                        <tr>
+                          <td colSpan={4} className="px-4 py-6 text-[color:var(--text-muted)]">
+                            {lifecycleLoading ? 'Loading status history...' : 'No status changes yet.'}
+                          </td>
+                        </tr>
+                      ) : (
+                        statusHistoryEvents.map((event) => (
+                          <tr key={event.id} className="border-t border-[color:var(--border)]">
+                            <td className="px-4 py-4">{formatDisplayDate(event.createdAt)}</td>
+                            <td className="px-4 py-4">{event.previousStatus?.replaceAll('_', ' ') ?? '-'}</td>
+                            <td className="px-4 py-4">{event.nextStatus?.replaceAll('_', ' ') ?? '-'}</td>
+                            <td className="px-4 py-4">{event.notes ?? '-'}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
                 <div className="table-shell overflow-x-auto">
                   <table className="min-w-full text-sm">
                     <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
@@ -1527,6 +2065,177 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           </aside>
         </>
       ) : null}
+
+      {spaceDrawerOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close common space drawer"
+            className="app-drawer-backdrop"
+            onClick={resetSpaceDrawer}
+          />
+          <aside className="app-drawer-panel">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Common space</p>
+                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                  Manage common spaces
+                </h2>
+                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                  View existing spaces and create new shared locations for assets.
+                </p>
+              </div>
+              <button type="button" onClick={resetSpaceDrawer} className="btn-secondary !px-4 !py-2">
+                Close
+              </button>
+            </div>
+
+            <div className="mt-8 space-y-5">
+              <div className="space-y-3">
+                <p className="text-sm font-semibold text-slate-900">Existing common spaces</p>
+                {archivedAssetSpacesCount > 0 ? (
+                  <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                    Warning: {archivedAssetSpacesCount} archived common space(s) are read-only and
+                    cannot be selected for assignment.
+                  </div>
+                ) : null}
+                <div className="table-shell overflow-x-auto">
+                  <table className="min-w-full text-sm">
+                    <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
+                      <tr>
+                        <th className="px-4 py-3 font-semibold">Name</th>
+                        <th className="px-4 py-3 font-semibold">Code</th>
+                        <th className="px-4 py-3 font-semibold">Active assets</th>
+                        <th className="px-4 py-3 font-semibold">Status</th>
+                        <th className="px-4 py-3 font-semibold">Description</th>
+                        <th className="px-4 py-3 font-semibold">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {assetSpaces.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="px-4 py-6 text-[color:var(--text-muted)]">
+                            No common spaces available.
+                          </td>
+                        </tr>
+                      ) : (
+                        assetSpaces.map((space) => (
+                          <tr key={space.id} className="border-t border-[color:var(--border)]">
+                            <td className="px-4 py-4 font-medium text-slate-900">{space.name}</td>
+                            <td className="px-4 py-4 text-[color:var(--text-muted)]">{space.code}</td>
+                            <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                              {space.activeAllocationCount}
+                            </td>
+                            <td className="px-4 py-4">
+                              {space.archivedAt ? (
+                                <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-amber-800">
+                                  Archived
+                                </span>
+                              ) : (
+                                <span className="rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-emerald-800">
+                                  Active
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                              {space.description ?? '-'}
+                            </td>
+                            <td className="px-4 py-4">
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => selectCommonSpaceFromDrawer(space.id)}
+                                  className="btn-secondary !px-3 !py-1.5"
+                                  disabled={Boolean(space.archivedAt) || !space.isActive}
+                                >
+                                  {selectedDrawerSpaceId === space.id ? 'Selected' : 'Use this space'}
+                                </button>
+                                {!space.archivedAt ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => openArchiveCommonSpaceModal(space)}
+                                    className="btn-secondary !px-3 !py-1.5"
+                                  >
+                                    Archive
+                                  </button>
+                                ) : null}
+                              </div>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="h-px bg-[color:var(--border)]" />
+
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                <FormLabel required>Space name</FormLabel>
+                <input
+                  value={newSpaceName}
+                  onChange={(event) => setNewSpaceName(event.target.value)}
+                  className="control-input"
+                  placeholder="Meeting Room"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Space code
+                <input
+                  value={newSpaceCode}
+                  onChange={(event) => setNewSpaceCode(event.target.value)}
+                  className="control-input"
+                  placeholder="MEETING_ROOM"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Description
+                <textarea
+                  value={newSpaceDescription}
+                  onChange={(event) => setNewSpaceDescription(event.target.value)}
+                  className="control-input min-h-24"
+                  placeholder="Optional notes about this shared space."
+                />
+              </label>
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={submitCommonSpace}
+                  disabled={pending || !newSpaceName.trim()}
+                  className="btn-primary"
+                >
+                  {pending ? 'Saving...' : 'Create common space'}
+                </button>
+                <button type="button" onClick={resetSpaceDrawer} className="btn-secondary">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </aside>
+        </>
+      ) : null}
+
+      <ConfirmModal
+        open={Boolean(archiveSpaceTarget)}
+        title="Archive common space"
+        message={
+          archiveSpaceTarget
+            ? (
+                <>
+                  This will archive{' '}
+                  <strong className="text-slate-900">{archiveSpaceTarget.name}</strong>. Archived
+                  spaces cannot be used for new assignments.
+                </>
+              )
+            : ''
+        }
+        confirmLabel={pending ? 'Archiving...' : 'Archive common space'}
+        confirmButtonClassName="btn-primary"
+        pending={pending}
+        onConfirm={archiveCommonSpaceFromDrawer}
+        onCancel={closeArchiveCommonSpaceModal}
+      />
 
       {drawerOpen ? (
         <>
@@ -1666,18 +2375,53 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <FormLabel required>Assignment flow</FormLabel>
+                  <select
+                    value={assignmentTarget}
+                    onChange={(event) => {
+                      const nextTarget = event.target.value as DrawerAssignmentTarget;
+                      setAssignmentTarget(nextTarget);
+                      if (nextTarget === 'common_space' && !editingSpaceAllocationId) {
+                        setStatus('available');
+                      }
+                    }}
+                    className="control-input"
+                  >
+                    <option value="individual">Individual allocation</option>
+                    <option value="common_space">Common space allocation</option>
+                  </select>
+                </label>
+                {assignmentTarget === 'common_space' ? (
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Common space
+                    <select
+                      value={selectedDrawerSpaceId}
+                      onChange={(event) => setSelectedDrawerSpaceId(event.target.value)}
+                      className="control-input"
+                    >
+                      <option value="">Select common space</option>
+                      {activeAssetSpaces.map((space) => (
+                        <option key={space.id} value={space.id}>
+                          {space.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <div className="rounded-xl border border-dashed border-[color:var(--border)] px-3 py-2 text-sm text-[color:var(--text-muted)]">
+                    Asset will stay ready for employee-level allocation flow.
+                  </div>
+                )}
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Status
                   <select
                     value={status}
                     onChange={(event) => setStatus(event.target.value as AssetStatus)}
                     className="control-input"
                   >
-                    <option value="inventory">Inventory</option>
-                    <option value="in_use">In use</option>
-                    <option value="in_storage">In storage</option>
-                    <option value="not_in_use">Not in use</option>
-                    <option value="returned">Returned</option>
-                    <option value="faulty">Faulty</option>
                     <option value="available">Available</option>
                     <option value="allocated">Allocated</option>
                     <option value="under_maintenance">Under maintenance</option>

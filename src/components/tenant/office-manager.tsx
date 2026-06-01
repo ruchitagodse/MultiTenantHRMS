@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
 import {
@@ -106,12 +107,20 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
     getInitialTimezoneOptions()
   );
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [archiveTarget, setArchiveTarget] = useState<Office | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<Office | null>(null);
   const [editingOfficeId, setEditingOfficeId] = useState<string | null>(null);
+  const [listLoading, setListLoading] = useState(!initialData);
+  const [rowActionOfficeId, setRowActionOfficeId] = useState<string | null>(null);
+  const [rowActionType, setRowActionType] = useState<'archive' | 'restore' | null>(null);
+  const [rowActionErrorOfficeId, setRowActionErrorOfficeId] = useState<string | null>(null);
+  const [rowActionErrorMessage, setRowActionErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   const loadData = () => {
+    setListLoading(true);
     startTransition(async () => {
       setError(null);
       try {
@@ -136,6 +145,8 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
         setAssignments(assignmentResponse.assignments);
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load offices');
+      } finally {
+        setListLoading(false);
       }
     });
   };
@@ -174,6 +185,8 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
     setFormState(DEFAULT_FORM_STATE);
     setStatusMessage(null);
     setError(null);
+    setRowActionErrorOfficeId(null);
+    setRowActionErrorMessage(null);
     setDrawerOpen(true);
   };
 
@@ -195,6 +208,8 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
     });
     setStatusMessage(null);
     setError(null);
+    setRowActionErrorOfficeId(null);
+    setRowActionErrorMessage(null);
     setDrawerOpen(true);
   };
 
@@ -285,6 +300,10 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
   const archiveItem = (office: Office) => {
     setStatusMessage(null);
     setError(null);
+    setRowActionErrorOfficeId(null);
+    setRowActionErrorMessage(null);
+    setRowActionOfficeId(office.id);
+    setRowActionType('archive');
 
     startTransition(async () => {
       try {
@@ -297,11 +316,93 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
         }
         loadData();
       } catch (archiveError) {
-        setError(
-          archiveError instanceof Error ? archiveError.message : 'Unable to archive office'
-        );
+        const message =
+          archiveError instanceof Error ? archiveError.message : 'Unable to archive office';
+        setError(message);
+        setRowActionErrorOfficeId(office.id);
+        setRowActionErrorMessage(message);
+      } finally {
+        setRowActionOfficeId(null);
+        setRowActionType(null);
       }
     });
+  };
+
+  const openArchiveModal = (office: Office) => {
+    setArchiveTarget(office);
+    setStatusMessage(null);
+    setError(null);
+    setRowActionErrorOfficeId(null);
+    setRowActionErrorMessage(null);
+  };
+
+  const openRestoreModal = (office: Office) => {
+    setRestoreTarget(office);
+    setStatusMessage(null);
+    setError(null);
+    setRowActionErrorOfficeId(null);
+    setRowActionErrorMessage(null);
+  };
+
+  const closeArchiveModal = () => {
+    if (pending) {
+      return;
+    }
+    setArchiveTarget(null);
+  };
+
+  const closeRestoreModal = () => {
+    if (pending) {
+      return;
+    }
+    setRestoreTarget(null);
+  };
+
+  const confirmArchiveOffice = () => {
+    if (!archiveTarget) {
+      return;
+    }
+    const target = archiveTarget;
+    setArchiveTarget(null);
+    archiveItem(target);
+  };
+
+  const restoreItem = (office: Office) => {
+    setStatusMessage(null);
+    setError(null);
+    setRowActionErrorOfficeId(null);
+    setRowActionErrorMessage(null);
+    setRowActionOfficeId(office.id);
+    setRowActionType('restore');
+
+    startTransition(async () => {
+      try {
+        await requestJson<{ office: Office }>(`/api/tenant/offices/${office.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ action: 'restore' })
+        });
+        setStatusMessage(`Office "${office.name}" restored to active.`);
+        loadData();
+      } catch (restoreError) {
+        const message =
+          restoreError instanceof Error ? restoreError.message : 'Unable to restore office';
+        setError(message);
+        setRowActionErrorOfficeId(office.id);
+        setRowActionErrorMessage(message);
+      } finally {
+        setRowActionOfficeId(null);
+        setRowActionType(null);
+      }
+    });
+  };
+
+  const confirmRestoreOffice = () => {
+    if (!restoreTarget) {
+      return;
+    }
+    const target = restoreTarget;
+    setRestoreTarget(null);
+    restoreItem(target);
   };
 
   const removeAssignment = (officeId: string) => {
@@ -385,7 +486,22 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
 
       <SectionCard title="Office list">
         <div className="grid gap-4">
-          {offices.length === 0 ? (
+          {listLoading ? (
+            Array.from({ length: 3 }).map((_, index) => (
+              <article key={`office-skeleton-${index}`} className="surface-card p-5">
+                <div className="space-y-4 animate-pulse">
+                  <div className="h-6 w-40 rounded bg-slate-200" />
+                  <div className="h-4 w-28 rounded bg-slate-200" />
+                  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                    <div className="h-12 rounded bg-slate-100" />
+                    <div className="h-12 rounded bg-slate-100" />
+                    <div className="h-12 rounded bg-slate-100" />
+                    <div className="h-12 rounded bg-slate-100" />
+                  </div>
+                </div>
+              </article>
+            ))
+          ) : offices.length === 0 ? (
             <div className="surface-muted px-5 py-10 text-sm text-[color:var(--text-muted)]">
               No offices yet. Add your first office to get started.
             </div>
@@ -394,6 +510,9 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
               const assignment = assignments.find(
                 (item) => item.assigneeType === 'office' && item.assigneeId === office.id
               );
+              const actionBusy = rowActionOfficeId === office.id;
+              const rowError =
+                rowActionErrorOfficeId === office.id ? rowActionErrorMessage : null;
 
               return (
               <article key={office.id} className="surface-card p-5">
@@ -420,6 +539,7 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
                     <button
                       type="button"
                       onClick={() => startEdit(office)}
+                      disabled={pending || actionBusy}
                       className="btn-secondary !rounded-full !px-4 !py-2"
                     >
                       Edit
@@ -427,12 +547,22 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
                     {office.status === 'active' ? (
                       <button
                         type="button"
-                        onClick={() => archiveItem(office)}
+                        onClick={() => openArchiveModal(office)}
+                        disabled={pending || actionBusy}
                         className="btn-accent !rounded-full !px-4 !py-2"
                       >
-                        Archive
+                        {actionBusy && rowActionType === 'archive' ? 'Archiving...' : 'Archive'}
                       </button>
-                    ) : null}
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openRestoreModal(office)}
+                        disabled={pending || actionBusy}
+                        className="btn-secondary !rounded-full !px-4 !py-2"
+                      >
+                        {actionBusy && rowActionType === 'restore' ? 'Restoring...' : 'Restore'}
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -480,12 +610,55 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
                     )}
                   </div>
                 </div>
+                {rowError ? (
+                  <p className="feedback-error mt-4">{rowError}</p>
+                ) : null}
               </article>
             );
             })
           )}
         </div>
       </SectionCard>
+
+      <ConfirmModal
+        open={Boolean(archiveTarget)}
+        title="Archive office"
+        message={
+          archiveTarget
+            ? (
+                <>
+                  This will archive <strong className="text-slate-900">{archiveTarget.name}</strong>. Archived
+                  offices should not be used for new employee setup or new work-schedule assignments.
+                </>
+              )
+            : ''
+        }
+        confirmLabel={pending ? 'Archiving...' : 'Archive office'}
+        confirmButtonClassName="btn-primary"
+        pending={pending}
+        onConfirm={confirmArchiveOffice}
+        onCancel={closeArchiveModal}
+      />
+
+      <ConfirmModal
+        open={Boolean(restoreTarget)}
+        title="Restore office"
+        message={
+          restoreTarget
+            ? (
+                <>
+                  This will restore <strong className="text-slate-900">{restoreTarget.name}</strong> to
+                  active status. Restored offices can be used again in employee setup and assignments.
+                </>
+              )
+            : ''
+        }
+        confirmLabel={pending ? 'Restoring...' : 'Restore office'}
+        confirmButtonClassName="btn-primary"
+        pending={pending}
+        onConfirm={confirmRestoreOffice}
+        onCancel={closeRestoreModal}
+      />
 
       {drawerOpen ? (
         <>

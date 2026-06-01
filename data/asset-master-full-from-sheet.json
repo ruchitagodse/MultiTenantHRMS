@@ -1,0 +1,2801 @@
+﻿[
+    {
+        "assetTag":  "UJB/MRFRG/01",
+        "assetDescription":  "Meeting Room Fridge",
+        "itemType":  "Electric Equipment",
+        "assetType":  "Fridge",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/KR/HPLATE/01",
+        "assetDescription":  "Kitchen Hotplate",
+        "itemType":  "Electric Equipment",
+        "assetType":  "Hotplate",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/KR/TBLFAN/01",
+        "assetDescription":  "Kitchen Table fan",
+        "itemType":  "Electric Equipment",
+        "assetType":  "Table fan",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/EXBRD/01",
+        "assetDescription":  "Extension Board for Work",
+        "itemType":  "Electric Equipment",
+        "assetType":  "Extension Board",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CHA/03",
+        "assetDescription":  "Work Room Charger",
+        "itemType":  "Electronic Item",
+        "assetType":  "Charger",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WR/SHOESRACK/01",
+        "assetDescription":  "Shoe Rack outside Door",
+        "itemType":  "Furniture",
+        "assetType":  "Shoe Rack",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WRAC/02",
+        "assetDescription":  "Work Room AC",
+        "itemType":  "Electric Equipment",
+        "assetType":  "AC",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WRACRMT/02",
+        "assetDescription":  "Work Room AC Remote",
+        "itemType":  "Electronic Item",
+        "assetType":  "AC Remote",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CHA/04",
+        "assetDescription":  "Work Room Charger",
+        "itemType":  "Electronic Item",
+        "assetType":  "Charger",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CHA/02",
+        "assetDescription":  "Work Room Charger",
+        "itemType":  "Electronic Item",
+        "assetType":  "Charger",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CHA/06",
+        "assetDescription":  "Work Room Charger",
+        "itemType":  "Electronic Item",
+        "assetType":  "Charger",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CHA/05",
+        "assetDescription":  "Work Room Charger",
+        "itemType":  "Electronic Item",
+        "assetType":  "Charger",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "WR/CCTV/01",
+        "assetDescription":  "Meeting Room CCTV",
+        "itemType":  "Electronic Item",
+        "assetType":  "CCTV",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/ADMIN/02",
+        "assetDescription":  "Admin Mobile Phone",
+        "itemType":  "Telecom Device",
+        "assetType":  "Admin Mobile",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WR/PRT 01",
+        "assetDescription":  "Work Room Printer",
+        "itemType":  "IT  \u0026 Accessories",
+        "assetType":  "HP-Printer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CHA/01",
+        "assetDescription":  "Cabin Room Charger",
+        "itemType":  "Electronic Item",
+        "assetType":  "Charger",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/CHA/01",
+        "assetDescription":  "UJB CSR Charger",
+        "itemType":  "Electronic Item",
+        "assetType":  "Charger",
+        "owner":  "Computer Depot",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/CHA/02",
+        "assetDescription":  "UJB CSR Charger",
+        "itemType":  "Electronic Item",
+        "assetType":  "Charger",
+        "owner":  "Computer Depot",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/CHA/04",
+        "assetDescription":  "UJB CSR Charger",
+        "itemType":  "Electronic Item",
+        "assetType":  "Charger",
+        "owner":  "Computer Depot",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/CHA/05",
+        "assetDescription":  "UJB CSR Charger",
+        "itemType":  "Electronic Item",
+        "assetType":  "Charger",
+        "owner":  "Computer Depot",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/CHA/06",
+        "assetDescription":  "UJB CSR Charger",
+        "itemType":  "Electronic Item",
+        "assetType":  "Charger",
+        "owner":  "Computer Depot",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/CHA/07",
+        "assetDescription":  "UJB CSR Charger",
+        "itemType":  "Electronic Item",
+        "assetType":  "Charger",
+        "owner":  "Computer Depot",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "WR/LGT/01",
+        "assetDescription":  "Work Room Light",
+        "itemType":  "Office Equipment",
+        "assetType":  "LIGHT",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/clock/01",
+        "assetDescription":  "Work Room Clock",
+        "itemType":  "Office Equipment",
+        "assetType":  "Clock",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "NA",
+        "assetDescription":  "Kitchen Passage Router",
+        "itemType":  "Office Equipment",
+        "assetType":  "Router",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/TV/01",
+        "assetDescription":  "Cabin Room TV",
+        "itemType":  "Electronic Item",
+        "assetType":  "TV",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/TVRMT/01",
+        "assetDescription":  "Cabin Room TV remote",
+        "itemType":  "Electronic Item",
+        "assetType":  "TV Remote",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CRACRMT/02",
+        "assetDescription":  "Cabin Room AC Remote",
+        "itemType":  "Electronic Item",
+        "assetType":  "AC Remote",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/AC/02",
+        "assetDescription":  "Cabin Room AC",
+        "itemType":  "Electric Equipment",
+        "assetType":  "AC",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/A-CHA/01",
+        "assetDescription":  "Work Room Charger",
+        "itemType":  "Electronic Item",
+        "assetType":  "Charger",
+        "owner":  "",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/SPCHAR/1",
+        "assetDescription":  "Charger for Speaker",
+        "itemType":  "Office Equipment",
+        "assetType":  "Charger",
+        "owner":  "",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "",
+        "assetDescription":  "Sony Music Laptop Charger",
+        "itemType":  "Electronic Item",
+        "assetType":  "Charger",
+        "owner":  "",
+        "status":  "Returned",
+        "contents":  "Belonging to Sony Music"
+    },
+    {
+        "assetTag":  "UJB/CSR/MO/01",
+        "assetDescription":  "UJB CSR Mouse",
+        "itemType":  "Electronic Item",
+        "assetType":  "Mouse",
+        "owner":  "",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CD/LAP/01",
+        "assetDescription":  "UJB CSR Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "Computer Depot",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CD/LAP/10",
+        "assetDescription":  "UJB CSR Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "Computer Depot",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CD/LAP/03",
+        "assetDescription":  "UJB CSR Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "Computer Depot",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/HS/01",
+        "assetDescription":  "UJB CSR Headset",
+        "itemType":  "Electronic Item",
+        "assetType":  "Headset",
+        "owner":  "UJustBe",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CD/LAP/04",
+        "assetDescription":  "UJB CSR Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "Computer Depot",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CD/LAP/05",
+        "assetDescription":  "UJB CSR Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "Computer Depot",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/MO/02",
+        "assetDescription":  "UJB CD Mouse",
+        "itemType":  "Electronic Item",
+        "assetType":  "Mouse",
+        "owner":  "Computer Depot",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/HS/02",
+        "assetDescription":  "UJB CSR Headset",
+        "itemType":  "Electronic Item",
+        "assetType":  "Headset",
+        "owner":  "UJustBe",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CD/LAP/06",
+        "assetDescription":  "UJB CSR Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "Computer Depot",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/HS/04",
+        "assetDescription":  "UJB CSR Headset",
+        "itemType":  "Electronic Item",
+        "assetType":  "Headset",
+        "owner":  "UJustBe",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CD/LAP/16",
+        "assetDescription":  "UJB CSR Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "Computer Depot",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CD/LAP/08",
+        "assetDescription":  "UJB CSR Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "Computer Depot",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/HS/05",
+        "assetDescription":  "UJB CSR Headset",
+        "itemType":  "Electronic Item",
+        "assetType":  "Headset",
+        "owner":  "UJustBe",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CD/LAP/02",
+        "assetDescription":  "UJB CSR Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "Computer Depot",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CD/LAP/09",
+        "assetDescription":  "UJB CSR Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "Computer Depot",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/ADMIN/01",
+        "assetDescription":  "Admin Mobile Phone",
+        "itemType":  "Telecom Device",
+        "assetType":  "Admin Mobile",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/ADMIN/02",
+        "assetDescription":  "Admin Mobile Phone",
+        "itemType":  "Telecom Device",
+        "assetType":  "Admin Mobile",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MCHA/01",
+        "assetDescription":  "Main Chair 1",
+        "itemType":  "Furniture",
+        "assetType":  "Chair",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CCHA/02",
+        "assetDescription":  "Cabin Chair 2",
+        "itemType":  "Furniture",
+        "assetType":  "Chair",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CCHA/03",
+        "assetDescription":  "Cabin Chair 3",
+        "itemType":  "Furniture",
+        "assetType":  "Chair",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WRCHAR/01",
+        "assetDescription":  "Work Room Chair 1",
+        "itemType":  "Furniture",
+        "assetType":  "Chair",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WRCHAR/02",
+        "assetDescription":  "Work Room Chair 2",
+        "itemType":  "Furniture",
+        "assetType":  "Chair",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WRCHAR/03",
+        "assetDescription":  "Work Room Chair 3",
+        "itemType":  "Furniture",
+        "assetType":  "Chair",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WRCHAR/04",
+        "assetDescription":  "Work Room Chair 4",
+        "itemType":  "Furniture",
+        "assetType":  "Chair",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WRCHAR/05",
+        "assetDescription":  "Work Room Chair 5",
+        "itemType":  "Furniture",
+        "assetType":  "Chair",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "WR/TBL/01",
+        "assetDescription":  "Work Room Table",
+        "itemType":  "Furniture",
+        "assetType":  "Side Table",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WRTBL/01",
+        "assetDescription":  "Work Room Table",
+        "itemType":  "Furniture",
+        "assetType":  "Table",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WRTBL/02",
+        "assetDescription":  "Work Room Table",
+        "itemType":  "Furniture",
+        "assetType":  "Table",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WRTBL/03",
+        "assetDescription":  "Work Room Table",
+        "itemType":  "Furniture",
+        "assetType":  "Table",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WRTBL/04",
+        "assetDescription":  "Work Room Table",
+        "itemType":  "Furniture",
+        "assetType":  "Table",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WRTBL/05",
+        "assetDescription":  "Work Room Table",
+        "itemType":  "Furniture",
+        "assetType":  "Table",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WRTBL/06",
+        "assetDescription":  "Work Room Table",
+        "itemType":  "Furniture",
+        "assetType":  "Table",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WRTBL/07",
+        "assetDescription":  "Work Room Table",
+        "itemType":  "Furniture",
+        "assetType":  "Table",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WRTBL/08",
+        "assetDescription":  "Work Room Table",
+        "itemType":  "Furniture",
+        "assetType":  "Table",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WRTBL/09",
+        "assetDescription":  "Work Room Table",
+        "itemType":  "Furniture",
+        "assetType":  "Table",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WRTBL/10",
+        "assetDescription":  "Work Room Table",
+        "itemType":  "Furniture",
+        "assetType":  "Table",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "WR/GBOARD/01",
+        "assetDescription":  "Work Room Green Board",
+        "itemType":  "Office Equipment",
+        "assetType":  "Board",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "WR/BOARD/01",
+        "assetDescription":  "Work Room White Board",
+        "itemType":  "Office Equipment",
+        "assetType":  "Board",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WRFRM/03",
+        "assetDescription":  "Work Room Frame",
+        "itemType":  "Office Equipment",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Creator"
+    },
+    {
+        "assetTag":  "UJB/WRFRM/10",
+        "assetDescription":  "Work Room Frame",
+        "itemType":  "Office Equipment",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Caring"
+    },
+    {
+        "assetTag":  "UJB/WRFRM/11",
+        "assetDescription":  "Work Room Frame",
+        "itemType":  "Office Equipment",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Adaptive"
+    },
+    {
+        "assetTag":  "UJB/WRFRM/12",
+        "assetDescription":  "Work Room Frame",
+        "itemType":  "Office Equipment",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Explore"
+    },
+    {
+        "assetTag":  "UJB/WRFRM/13",
+        "assetDescription":  "Work Room Frame",
+        "itemType":  "Office Equipment",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Fairness"
+    },
+    {
+        "assetTag":  "UJB/WRFRM/14",
+        "assetDescription":  "Work Room Frame",
+        "itemType":  "Office Equipment",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Trust"
+    },
+    {
+        "assetTag":  "UJB/WRFRM/20",
+        "assetDescription":  "Work Room Frame",
+        "itemType":  "Office Equipment",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Openness"
+    },
+    {
+        "assetTag":  "UJB/WRFRM/08",
+        "assetDescription":  "Work Room Frame",
+        "itemType":  "Office Equipment",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Authentic"
+    },
+    {
+        "assetTag":  "UJB/WRFRM/07",
+        "assetDescription":  "Work Room Frame",
+        "itemType":  "Office Equipment",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Selfless"
+    },
+    {
+        "assetTag":  "UJB/WRFRM/06",
+        "assetDescription":  "Work Room Frame",
+        "itemType":  "Office Equipment",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Communication"
+    },
+    {
+        "assetTag":  "UJB/WRFRM/05",
+        "assetDescription":  "Work Room Frame",
+        "itemType":  "Office Equipment",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Inclusive"
+    },
+    {
+        "assetTag":  "UJB/WRFRM/04",
+        "assetDescription":  "Work Room Frame",
+        "itemType":  "Office Equipment",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Bold"
+    },
+    {
+        "assetTag":  "UJB/WRFRM/15",
+        "assetDescription":  "Work Room Frame",
+        "itemType":  "Office Equipment",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Awareness"
+    },
+    {
+        "assetTag":  "UJB/WRFRM/19",
+        "assetDescription":  "Work Room Frame",
+        "itemType":  "Office Equipment",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Integrity"
+    },
+    {
+        "assetTag":  "UJB/WRFRM/17",
+        "assetDescription":  "Work Room Frame",
+        "itemType":  "Office Equipment",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Mentorbiter"
+    },
+    {
+        "assetTag":  "UJB/WRFRM/16",
+        "assetDescription":  "Work Room Frame",
+        "itemType":  "Office Equipment",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Orbiter"
+    },
+    {
+        "assetTag":  "UJB/WRFRM/18",
+        "assetDescription":  "Work Room Frame",
+        "itemType":  "Office Equipment",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Cosmorbiter"
+    },
+    {
+        "assetTag":  "WR/BUDDHA/02",
+        "assetDescription":  "Work Room Statue",
+        "itemType":  "Office Equipment",
+        "assetType":  "Statue",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Buddha + 4 Buddhas"
+    },
+    {
+        "assetTag":  "WR/DUCK/01",
+        "assetDescription":  "Work Room Statue",
+        "itemType":  "Office Equipment",
+        "assetType":  "Statue",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Duck"
+    },
+    {
+        "assetTag":  "WR/DUCK/02",
+        "assetDescription":  "Work Room Statue",
+        "itemType":  "Office Equipment",
+        "assetType":  "Statue",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Duck"
+    },
+    {
+        "assetTag":  "WR/INDTROPHY/01",
+        "assetDescription":  "Work Room Trophy",
+        "itemType":  "Office Equipment",
+        "assetType":  "Trophy",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WRFG/01",
+        "assetDescription":  "Work Room Fire Guard",
+        "itemType":  "Office Equipment",
+        "assetType":  "Fire guard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MCOUP/01",
+        "assetDescription":  "Work Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "6 Headsets, HDMI wire,  office backup hard drive, laptop battery, charging wires, wired earphones, mobile boxes, webcam, 2 mouse, tab and mobile holders"
+    },
+    {
+        "assetTag":  "UJB/MCOUP/02",
+        "assetDescription":  "Work Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Laptop exhaust fan, Bluetooth speaker, HP Laptop + charger, B100 mouse, LED laptop light, ASUS laptop with Dell Bag"
+    },
+    {
+        "assetTag":  "UJB/MCOUP/03",
+        "assetDescription":  "Work Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Cupboard",
+        "owner":  "UJustBe",
+        "status":  "Not In use",
+        "contents":  "UjustBe Cosmorbiter Brochures, Priyank sample trays, Laptop Cooler, White magnetic board, Photoshoot LED light"
+    },
+    {
+        "assetTag":  "UJB/MCOUP/04",
+        "assetDescription":  "Work Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Lenovo Desktop, Empty Cartons,"
+    },
+    {
+        "assetTag":  "UJB/WRCOUP/01",
+        "assetDescription":  "Work Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Value cards, water fountain, visiting cards, Caregiver frame, NT Certificates and gifts, Unniversary Frames, 2 UJustBe receipt books, Moon Tag, 2 Notepads, Branding books - Karuyaki and UJustConnect, P.A.C.E. Success Gyan book"
+    },
+    {
+        "assetTag":  "UJB/WRCOUP/02",
+        "assetDescription":  "Work Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Long Term Bills, Candidates, Elec and Maintenance Bills, Temporary Bills, Inventory Handover Letters, UjustBe PAN and TAN, Rectangle Office Puchase Bills, Suraj Netscribe Offer Letter, Lagom Contract, Partner Data, Kamadhenu AGM Minutes, Mousepad"
+    },
+    {
+        "assetTag":  "UJB/WRDRAW/01",
+        "assetDescription":  "Work Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Personal Contents of UJB/WRTBL/02"
+    },
+    {
+        "assetTag":  "UJB/WRDRAW/02",
+        "assetDescription":  "Work Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Personal Contents of UJB/WRTBL/03"
+    },
+    {
+        "assetTag":  "UJB/WRDRAW/03",
+        "assetDescription":  "Work Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "Not In use",
+        "contents":  "Personal Contents of UJB/WRTBL/06"
+    },
+    {
+        "assetTag":  "UJB/WRDRAW/04",
+        "assetDescription":  "Work Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "Not In use",
+        "contents":  "Office Stationery Items - stapler, punch, gum, ruler, yellow laptop duster, laptop keyboard brush"
+    },
+    {
+        "assetTag":  "UJB/WRDRAW/05",
+        "assetDescription":  "Work Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "Not In use",
+        "contents":  "UJB UXC ribbons, notepads and pens"
+    },
+    {
+        "assetTag":  "UJB/WRDRAW/06",
+        "assetDescription":  "Work Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "Not In use",
+        "contents":  "100 GSM printer paper, photo paper, clear sheet protectors, separators, unused notebooks"
+    },
+    {
+        "assetTag":  "UJB/WRDRAW/07",
+        "assetDescription":  "Work Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Phone, Petty cash voucher, Hard disk"
+    },
+    {
+        "assetTag":  "UJB/WRDRAW/08",
+        "assetDescription":  "Work Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Stationary"
+    },
+    {
+        "assetTag":  "UJB/WRDRAW/09",
+        "assetDescription":  "Work Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "New envelopes"
+    },
+    {
+        "assetTag":  "UJB/WRDRAW/10",
+        "assetDescription":  "Work Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Reusable envelopes"
+    },
+    {
+        "assetTag":  "UJB/WRDRAW/11",
+        "assetDescription":  "Work Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "Not In use",
+        "contents":  "Attendance registers, guest register"
+    },
+    {
+        "assetTag":  "UJB/WRDRAW/12",
+        "assetDescription":  "Work Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "Not In use",
+        "contents":  "Personal Contents of UJB/WRTBL/05"
+    },
+    {
+        "assetTag":  "UJB/WRDRAW/13",
+        "assetDescription":  "Work Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "Not In use",
+        "contents":  "Restaurant menu cards"
+    },
+    {
+        "assetTag":  "UJB/WRDRAW/14",
+        "assetDescription":  "Work Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "Not In use",
+        "contents":  "E-waste - 2 keyboards and 1 mouse"
+    },
+    {
+        "assetTag":  "UJB/TCOUP/01",
+        "assetDescription":  "Work Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Empty"
+    },
+    {
+        "assetTag":  "UJB/TCOUP/02",
+        "assetDescription":  "Work Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Empty"
+    },
+    {
+        "assetTag":  "UJB/TCOUP/03",
+        "assetDescription":  "Work Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Empty"
+    },
+    {
+        "assetTag":  "UJB/TCOUP/04",
+        "assetDescription":  "Work Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Empty"
+    },
+    {
+        "assetTag":  "UJB/TCOUP/05",
+        "assetDescription":  "Work Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Empty"
+    },
+    {
+        "assetTag":  "UJB/TCOUP/06",
+        "assetDescription":  "Work Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Empty"
+    },
+    {
+        "assetTag":  "UJB/TCOUP/07",
+        "assetDescription":  "Work Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Empty"
+    },
+    {
+        "assetTag":  "UJB/TCOUP/08",
+        "assetDescription":  "Work Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Empty"
+    },
+    {
+        "assetTag":  "UJB/TCOUP/09",
+        "assetDescription":  "Work Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Fridge Carton"
+    },
+    {
+        "assetTag":  "UJB/TCOUP/10",
+        "assetDescription":  "Work Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Empty Big Box Carton"
+    },
+    {
+        "assetTag":  "UJB/TCOUP/11",
+        "assetDescription":  "Work Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MRLOC/01",
+        "assetDescription":  "Work Room Locker",
+        "itemType":  "Furniture",
+        "assetType":  "Locker",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Key Doesn\u0027t work"
+    },
+    {
+        "assetTag":  "UJB/MRLOC/02",
+        "assetDescription":  "Work Room Locker",
+        "itemType":  "Furniture",
+        "assetType":  "Locker",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Key Doesn\u0027t work"
+    },
+    {
+        "assetTag":  "UJB/MRLOC/03",
+        "assetDescription":  "Work Room Locker",
+        "itemType":  "Furniture",
+        "assetType":  "Locker",
+        "owner":  "UJustBe",
+        "status":  "Not in use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MRLOC/04",
+        "assetDescription":  "Work Room Locker",
+        "itemType":  "Furniture",
+        "assetType":  "Locker",
+        "owner":  "UJustBe",
+        "status":  "Not in use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MRLOC/05",
+        "assetDescription":  "Work Room Locker",
+        "itemType":  "Furniture",
+        "assetType":  "Locker",
+        "owner":  "UJustBe",
+        "status":  "Not in use",
+        "contents":  "Key Doesn\u0027t work"
+    },
+    {
+        "assetTag":  "UJB/MRLOC/06",
+        "assetDescription":  "Work Room Locker",
+        "itemType":  "Furniture",
+        "assetType":  "Locker",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MRLOC/07",
+        "assetDescription":  "Work Room Locker",
+        "itemType":  "Furniture",
+        "assetType":  "Locker",
+        "owner":  "UJustBe",
+        "status":  "Not in use",
+        "contents":  "Without Key"
+    },
+    {
+        "assetTag":  "UJB/MRLOC/08",
+        "assetDescription":  "Work Room Locker",
+        "itemType":  "Furniture",
+        "assetType":  "Locker",
+        "owner":  "UJustBe",
+        "status":  "Not in use",
+        "contents":  "Without Key"
+    },
+    {
+        "assetTag":  "KR/UCOUP/01",
+        "assetDescription":  "Kitchen Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "KR/UCOUP/02",
+        "assetDescription":  "Kitchen Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "KR/LCOUP/01",
+        "assetDescription":  "Kitchen Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Lower Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "KR/LCOUP/02",
+        "assetDescription":  "Kitchen Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Lower Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "KR/DRAW/01",
+        "assetDescription":  "Kitchen Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "KR/DRAW/02",
+        "assetDescription":  "Kitchen Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "KR/UCOUP/03",
+        "assetDescription":  "Kitchen Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "KR/UCOUP/04",
+        "assetDescription":  "Kitchen Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CD/LAP/11",
+        "assetDescription":  "UJB CSR Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "Computer Depot",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/TREE/02",
+        "assetDescription":  "Meeting Room Tree",
+        "itemType":  "Office Equipment",
+        "assetType":  "Tree",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/TREE/03",
+        "assetDescription":  "Meeting Room Tree",
+        "itemType":  "Office Equipment",
+        "assetType":  "Tree",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MRFRM/27",
+        "assetDescription":  "Meeting Room Frame",
+        "itemType":  "Office Equipment",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MRFRM/25",
+        "assetDescription":  "Meeting Room Frame",
+        "itemType":  "Office Equipment",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MRFRM/28",
+        "assetDescription":  "Meeting Room Frame",
+        "itemType":  "Office Equipment",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MRFRM/26",
+        "assetDescription":  "Meeting Room Frame",
+        "itemType":  "Office Equipment",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/Clock/03",
+        "assetDescription":  "Meeting Room Clock",
+        "itemType":  "Office Equipment",
+        "assetType":  "Clock",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/TREE/01",
+        "assetDescription":  "Meeting Room Tree",
+        "itemType":  "Office Equipment",
+        "assetType":  "Big Tree",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/SPG/01",
+        "assetDescription":  "Meeting Room Spike Guard",
+        "itemType":  "Office Equipment",
+        "assetType":  "Spike Guard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/SCHAR/01",
+        "assetDescription":  "Meeting Room Chair",
+        "itemType":  "Furniture",
+        "assetType":  "Chair",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/SCHAR/02",
+        "assetDescription":  "Meeting Room Chair",
+        "itemType":  "Furniture",
+        "assetType":  "Chair",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/SCHAR/03",
+        "assetDescription":  "Meeting Room Chair",
+        "itemType":  "Furniture",
+        "assetType":  "Chair",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/SCHAR/04",
+        "assetDescription":  "Meeting Room Chair",
+        "itemType":  "Furniture",
+        "assetType":  "Chair",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/SCHAR/05",
+        "assetDescription":  "Meeting Room Chair",
+        "itemType":  "Furniture",
+        "assetType":  "Chair",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/SCHAR/06",
+        "assetDescription":  "Meeting Room Chair",
+        "itemType":  "Furniture",
+        "assetType":  "Chair",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/SCHAR/07",
+        "assetDescription":  "Meeting Room Chair",
+        "itemType":  "Furniture",
+        "assetType":  "Chair",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/SCHAR/08",
+        "assetDescription":  "Meeting Room Chair",
+        "itemType":  "Furniture",
+        "assetType":  "Chair",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "CR/TBL/02",
+        "assetDescription":  "Cabin Room Stool",
+        "itemType":  "Furniture",
+        "assetType":  "Stool",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MRSTOOL/02",
+        "assetDescription":  "Meeting Room Stool",
+        "itemType":  "Furniture",
+        "assetType":  "Stool",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MTBL/01",
+        "assetDescription":  "Meeting Room Table",
+        "itemType":  "Furniture",
+        "assetType":  "Table",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MTBL/02",
+        "assetDescription":  "Meeting Room Table",
+        "itemType":  "Furniture",
+        "assetType":  "Table",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/LBRCOUP/01",
+        "assetDescription":  "Meeting Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Library and Computer Study Books"
+    },
+    {
+        "assetTag":  "UJB/TCOUP/18",
+        "assetDescription":  "Meeting Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Empty Cartons"
+    },
+    {
+        "assetTag":  "UJB/TCOUP/17",
+        "assetDescription":  "Meeting Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Empty"
+    },
+    {
+        "assetTag":  "UJB/TCOUP/16",
+        "assetDescription":  "Meeting Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Diwali kandil"
+    },
+    {
+        "assetTag":  "UJB/TCOUP/15",
+        "assetDescription":  "Meeting Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Christmas and Diwali decorative material"
+    },
+    {
+        "assetTag":  "UJB/TCOUP/14",
+        "assetDescription":  "Meeting Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Empty"
+    },
+    {
+        "assetTag":  "UJB/TCOUP/13",
+        "assetDescription":  "Meeting Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Product cartons"
+    },
+    {
+        "assetTag":  "UJB/TCOUP/12",
+        "assetDescription":  "Meeting Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Top Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Empty"
+    },
+    {
+        "assetTag":  "UJB/LCOUP/01",
+        "assetDescription":  "Meeting Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Reusable plastic containers and bottles"
+    },
+    {
+        "assetTag":  "UJB/COUP/01",
+        "assetDescription":  "Meeting Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "No key - TV, Decorative material for shooting, NT Lanyards, Red and blue Lanyards, 3 camera tripods, 2 lights, 2 mics, rangoli material, 1 paath, 2 big India flags, empty paper bags, 4 x 6 unused frames"
+    },
+    {
+        "assetTag":  "UJB/COUP/02",
+        "assetDescription":  "Meeting Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Has key - Management Personal, blazers, neckties, fridge tray, beddings, HR files, Accounts and Taxation\nfiles, Employees, Resigned employee file, Share Transfer file"
+    },
+    {
+        "assetTag":  "UJB/COUP/03",
+        "assetDescription":  "Meeting Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "No key - Microwave carton, unused notepads, group games material, unused wired mic, mic and speaker bag, Takara speaker, 2 Bisleri cans, 1 bat"
+    },
+    {
+        "assetTag":  "UJB/COUP/04",
+        "assetDescription":  "Meeting Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Has key - 12 Flowerpots, handmop, happy anniversary balloons, Unniversary standee, hosepipe, mic stand, 1 big suitcase, pink umbrella"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/01",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Biscuits and eatables, 3 plastic containers box set"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/02",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Tea powder, sugar, matchbox, birthday candles"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/03",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Reusable Plastic and paper bags"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/04",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Pooja material"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/05",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Warranty material boxes and user manuals"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/06",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Medical kit"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/07",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Temporary office papers"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/08",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Umbrella and big bag"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/09",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Big brass diya, empty phone boxes"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/10",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Thermocol material"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/11",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Kitchen masalas"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/12",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Tool kit, measuring tape, 2 whiteboard stand hooks, L keys, nylon ties"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/13",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Needle and thread for garland, electrical switches, 3M scotch tape, screws, lock and key, 3 sockets, white labelling tags, key tags, box of keys"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/14",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Routers (Netgear, DLink, Octilink), LAN wires, phone, polycab wire, extension cord"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/15",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "2 Extension boards, Computer wires"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/16",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Glass Crockery - plates, bowls"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/17",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Steel Spoonsand forks, glasses, strainer"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/18",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "3 Steel plates"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/19",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Empty"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/20",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Empty"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/21",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Coasters"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/22",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Paper napkins and toilet rolls"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/23",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Old newspapers"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/24",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Cloth Napkins, strings"
+    },
+    {
+        "assetTag":  "UJB/MRDRW/25",
+        "assetDescription":  "Meeting Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Cloth bags"
+    },
+    {
+        "assetTag":  "UJB/CRFTBL/01",
+        "assetDescription":  "Cabin Room Table",
+        "itemType":  "Furniture",
+        "assetType":  "Foot Table",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSTBL/01",
+        "assetDescription":  "Cabin Room Table",
+        "itemType":  "Furniture",
+        "assetType":  "Side Table",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CTBL/01",
+        "assetDescription":  "Cabin Room Table",
+        "itemType":  "Furniture",
+        "assetType":  "Table",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CDRW/01",
+        "assetDescription":  "Cabin Room Drawer",
+        "itemType":  "Furniture",
+        "assetType":  "Drawer",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Visiting Cards, Chequebooks, Pendrive, Window Keys, Window Grill Keys, Post-Its, Cabin drawer keys, Webcam, IPhone charger, Type B wire, Microfibre cloth, Sony Voice recorder, Wall chargers"
+    },
+    {
+        "assetTag":  "UJB/MCOUP/01",
+        "assetDescription":  "Cabin Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Crystal Showpiece"
+    },
+    {
+        "assetTag":  "UJB/MCOUP/02",
+        "assetDescription":  "Cabin Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Karuyaki docs - AOA and MOA, share certificates"
+    },
+    {
+        "assetTag":  "UJB/MCOUP/03",
+        "assetDescription":  "Cabin Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MCOUP/04",
+        "assetDescription":  "Cabin Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Kavita Diaries, Laptop Bags"
+    },
+    {
+        "assetTag":  "UJB/MCOUP/05",
+        "assetDescription":  "Cabin Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Mobile Stand, TV stand, Bluetooth speaker with Mic, Mobile Wall-stand, Orci cup holder, Kavita frame, napkins, Freshener"
+    },
+    {
+        "assetTag":  "UJB/CCOUP/01",
+        "assetDescription":  "Cabin Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "File folders, Kavita Diaries, Selfie book, Starfish vs Spider spiral book, Small notepads, 3 Hard disks, Dell Laptop, Company stamps"
+    },
+    {
+        "assetTag":  "UJB/CCOUP/02",
+        "assetDescription":  "Cabin Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Cupboard",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "1 Spike guard, 1 Airtel Router with charger, 1 ZTE phone with charger, 2 AA batteries, Mobile stand"
+    },
+    {
+        "assetTag":  "UJB/CRFRM/01",
+        "assetDescription":  "Cabin Room Frame",
+        "itemType":  "Furniture",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Aham Brahmasmi"
+    },
+    {
+        "assetTag":  "UJB/CRFRM/02",
+        "assetDescription":  "Cabin Room Frame",
+        "itemType":  "Furniture",
+        "assetType":  "Frame",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Tatwamasi"
+    },
+    {
+        "assetTag":  "UJB/TREE/09",
+        "assetDescription":  "Cabin Room Tree",
+        "itemType":  "Office Equipment",
+        "assetType":  "Tree",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Cactus Tree"
+    },
+    {
+        "assetTag":  "UJB/TREE/08",
+        "assetDescription":  "Cabin Room Tree",
+        "itemType":  "Office Equipment",
+        "assetType":  "Tree",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Cactus Tree"
+    },
+    {
+        "assetTag":  "UJB/TREE/07",
+        "assetDescription":  "Cabin Room Tree",
+        "itemType":  "Office Equipment",
+        "assetType":  "Tree",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Temple Tree"
+    },
+    {
+        "assetTag":  "UJB/TREE/06",
+        "assetDescription":  "Cabin Room Tree",
+        "itemType":  "Office Equipment",
+        "assetType":  "Tree",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Hanging Plant"
+    },
+    {
+        "assetTag":  "UJB/Clock/02",
+        "assetDescription":  "Cabin Room Clock",
+        "itemType":  "Office Equipment",
+        "assetType":  "Clock",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/TEMPLE/01",
+        "assetDescription":  "Cabin Room Temple",
+        "itemType":  "Office Equipment",
+        "assetType":  "Temple",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "CR/ST/01",
+        "assetDescription":  "Cabin Room Statue",
+        "itemType":  "Office Equipment",
+        "assetType":  "Statue",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  "Buddha"
+    },
+    {
+        "assetTag":  "CR/BOARD/02",
+        "assetDescription":  "Cabin Room Board",
+        "itemType":  "Office Equipment",
+        "assetType":  "Board",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/KEY/01",
+        "assetDescription":  "Office Main Door Keys",
+        "itemType":  "Office Equipment",
+        "assetType":  "Keys",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/KEY/02",
+        "assetDescription":  "Office Keys",
+        "itemType":  "Office Equipment",
+        "assetType":  "Keys",
+        "owner":  "UJustBe",
+        "status":  "NA",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/KEY/03",
+        "assetDescription":  "Office Main Door Keys",
+        "itemType":  "Office Equipment",
+        "assetType":  "Keys",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/KEY/04",
+        "assetDescription":  "Office Main Door Keys",
+        "itemType":  "Office Equipment",
+        "assetType":  "Keys",
+        "owner":  "UJustBe",
+        "status":  "Inventory",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/KEY/05",
+        "assetDescription":  "Office Main Door Keys",
+        "itemType":  "Office Equipment",
+        "assetType":  "Keys",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/SPK/01",
+        "assetDescription":  "Speaker",
+        "itemType":  "Office Equipment",
+        "assetType":  "Speaker",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WMC/1",
+        "assetDescription":  "Wireless Microphone for Speaker",
+        "itemType":  "Office Equipment",
+        "assetType":  "Wireless Microphone",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WMC/2",
+        "assetDescription":  "Wireless Microphone for Speaker",
+        "itemType":  "Office Equipment",
+        "assetType":  "Wireless Microphone",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CMC/1",
+        "assetDescription":  "Corded Microphone for Speaker",
+        "itemType":  "Office Equipment",
+        "assetType":  "Corded Microphone",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WRCHAR/06",
+        "assetDescription":  "Work Room Chair 6",
+        "itemType":  "Furniture",
+        "assetType":  "Chair",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WRCHAR/07",
+        "assetDescription":  "Work Room Chair 7",
+        "itemType":  "Furniture",
+        "assetType":  "Chair",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CMC/2",
+        "assetDescription":  "Corded Microphone for Speaker",
+        "itemType":  "Office Equipment",
+        "assetType":  "Corded Microphone",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CD/LAP/12",
+        "assetDescription":  "UJB CSR Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "Computer Depot",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "CR/SPK/01",
+        "assetDescription":  "Cabin Room Speaker",
+        "itemType":  "Office Equipment",
+        "assetType":  "Speaker",
+        "owner":  "UJustBe",
+        "status":  "",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "CR/ST/02",
+        "assetDescription":  "Cabin Room Statue",
+        "itemType":  "",
+        "assetType":  "Statue",
+        "owner":  "UJustBe",
+        "status":  "",
+        "contents":  "3 Astronauts"
+    },
+    {
+        "assetTag":  "CR/ST/03",
+        "assetDescription":  "Cabin Room Idol",
+        "itemType":  "",
+        "assetType":  "Statue",
+        "owner":  "UJustBe",
+        "status":  "",
+        "contents":  "Ganesha idol"
+    },
+    {
+        "assetTag":  "CR/ST/04",
+        "assetDescription":  "Cabin Room Idol",
+        "itemType":  "",
+        "assetType":  "Statue",
+        "owner":  "UJustBe",
+        "status":  "",
+        "contents":  "Vitthal - Rakhumai"
+    },
+    {
+        "assetTag":  "CR/LMP/01",
+        "assetDescription":  "Cabin Room Diya",
+        "itemType":  "",
+        "assetType":  "Lamp",
+        "owner":  "UJustBe",
+        "status":  "",
+        "contents":  "Long Diya"
+    },
+    {
+        "assetTag":  "CR/LMP/02",
+        "assetDescription":  "Cabin Room Diya",
+        "itemType":  "",
+        "assetType":  "Lamp",
+        "owner":  "UJustBe",
+        "status":  "",
+        "contents":  "Long Diya"
+    },
+    {
+        "assetTag":  "CR/ST/05",
+        "assetDescription":  "Cabin Room Statue",
+        "itemType":  "",
+        "assetType":  "Statue",
+        "owner":  "UJustBe",
+        "status":  "",
+        "contents":  "Elephant"
+    },
+    {
+        "assetTag":  "CR/ST/06",
+        "assetDescription":  "Cabin Room Statue",
+        "itemType":  "",
+        "assetType":  "Statue",
+        "owner":  "UJustBe",
+        "status":  "",
+        "contents":  "Laughing Buddha"
+    },
+    {
+        "assetTag":  "CR/ST/07",
+        "assetDescription":  "Cabin Room Statue",
+        "itemType":  "",
+        "assetType":  "Statue",
+        "owner":  "UJustBe",
+        "status":  "",
+        "contents":  "Metal Buddha with Tree"
+    },
+    {
+        "assetTag":  "CR/FL/01",
+        "assetDescription":  "Cabin Room Flag",
+        "itemType":  "",
+        "assetType":  "Flag",
+        "owner":  "UJustBe",
+        "status":  "",
+        "contents":  "India Flag"
+    },
+    {
+        "assetTag":  "CR/OB/01",
+        "assetDescription":  "Cabin Room Office Board",
+        "itemType":  "",
+        "assetType":  "IKEA Office board",
+        "owner":  "UJustBe",
+        "status":  "",
+        "contents":  "Four key holders, 2 clips, 1 tray"
+    },
+    {
+        "assetTag":  "CR/OB/02",
+        "assetDescription":  "Cabin Road Blue Board",
+        "itemType":  "",
+        "assetType":  "Blue Soft board",
+        "owner":  "UJustBe",
+        "status":  "",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "CR/PNH/01",
+        "assetDescription":  "",
+        "itemType":  "",
+        "assetType":  "Paper Napkin holder",
+        "owner":  "UJustBe",
+        "status":  "",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "CR/SH/01",
+        "assetDescription":  "",
+        "itemType":  "",
+        "assetType":  "Stationery Holder",
+        "owner":  "UJustBe",
+        "status":  "",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "CR/PH/01",
+        "assetDescription":  "",
+        "itemType":  "",
+        "assetType":  "Pen holder",
+        "owner":  "UJustBe",
+        "status":  "",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "CR/DB/01",
+        "assetDescription":  "Cabin Room Dustbin",
+        "itemType":  "",
+        "assetType":  "Dustbin",
+        "owner":  "UJustBe",
+        "status":  "",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/LCOUP/01",
+        "assetDescription":  "Work Room Lower Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Lower Cupboard",
+        "owner":  "UJustBe",
+        "status":  "",
+        "contents":  "Rental Laptop with bags"
+    },
+    {
+        "assetTag":  "UJB/CD/LAP/13",
+        "assetDescription":  "UJB CSR Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "Computer Depot",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/LCOUP/02",
+        "assetDescription":  "Meeting Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Cupboard",
+        "owner":  "UJustBe",
+        "status":  "",
+        "contents":  "Gardening material, 2 plant sprays, 1 wall clock white, 1 small stool, new IKEA kitchen stand, pen stands, jet spray, 1 broom, unused mop, drain basket, office cleaning material - freshener, toilet roll, Harpic, dustbin bags, window cleaning brush, handwash, water dispenser"
+    },
+    {
+        "assetTag":  "UJB/LCOUP/03",
+        "assetDescription":  "Meeting Room Cupboard",
+        "itemType":  "Furniture",
+        "assetType":  "Cupboard",
+        "owner":  "UJustBe",
+        "status":  "",
+        "contents":  "Disposable plates, spoons, cups, small water bottles, partitioned steel plates,"
+    },
+    {
+        "assetTag":  "UJB/CSR/HS/07",
+        "assetDescription":  "UJB CSR Headset",
+        "itemType":  "Electronic Item",
+        "assetType":  "Headset",
+        "owner":  "UJustBe",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CD/MO/03",
+        "assetDescription":  "UJB CD Mouse",
+        "itemType":  "Electronic Item",
+        "assetType":  "Mouse",
+        "owner":  "Computer Depot",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CD/LAP/14",
+        "assetDescription":  "UJB CSR Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "Computer Depot",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CD/LAP/15",
+        "assetDescription":  "UJB CSR Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "Computer Depot",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CD/LAP/17",
+        "assetDescription":  "UJB CSR Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "Computer Depot",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/LAP/01",
+        "assetDescription":  "UJC Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "UJustBe",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/LAP/02",
+        "assetDescription":  "UJB Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "UJustBe",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/LAP/03",
+        "assetDescription":  "UJC Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/LAP/04",
+        "assetDescription":  "UJC Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/LAP/05",
+        "assetDescription":  "UJC Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/LAP/06",
+        "assetDescription":  "UJC Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/LAP/07",
+        "assetDescription":  "UJC Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "UJustBe",
+        "status":  "In Storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/LAP/08",
+        "assetDescription":  "UJC Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "UJustBe",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "",
+        "assetDescription":  "",
+        "itemType":  "",
+        "assetType":  "",
+        "owner":  "",
+        "status":  "",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/LAP/09",
+        "assetDescription":  "UJB Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CFUSB/01",
+        "assetDescription":  "Laptop Cooling Fan with USB wire",
+        "itemType":  "Electronic Item",
+        "assetType":  "Fan",
+        "owner":  "UJustBe",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/MO/04",
+        "assetDescription":  "UJB CSR Mouse",
+        "itemType":  "Electronic Item",
+        "assetType":  "Mouse",
+        "owner":  "",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/MO/05",
+        "assetDescription":  "UJB CSR Mouse",
+        "itemType":  "Electronic Item",
+        "assetType":  "Mouse",
+        "owner":  "",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WCam/01",
+        "assetDescription":  "UJB Web Camera",
+        "itemType":  "Electronic Item",
+        "assetType":  "Web Camera",
+        "owner":  "UJustBe",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/HS/08",
+        "assetDescription":  "UJB CSR Headset",
+        "itemType":  "Electronic Item",
+        "assetType":  "Headset",
+        "owner":  "UJustBe",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/MO/06",
+        "assetDescription":  "UJB CSR Mouse",
+        "itemType":  "Electronic Item",
+        "assetType":  "Mouse",
+        "owner":  "",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/KB/01",
+        "assetDescription":  "UJB Keyboard",
+        "itemType":  "Electronic Item",
+        "assetType":  "Keyboard",
+        "owner":  "UJustBe",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/LAP/10",
+        "assetDescription":  "UJB Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/MO/07",
+        "assetDescription":  "UJB CSR Mouse",
+        "itemType":  "Electronic Item",
+        "assetType":  "Mouse",
+        "owner":  "",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/HS/09",
+        "assetDescription":  "UJB CSR Headset",
+        "itemType":  "Electronic Item",
+        "assetType":  "Headset",
+        "owner":  "UJustBe",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/HS/10",
+        "assetDescription":  "UJB Headset",
+        "itemType":  "Electronic Item",
+        "assetType":  "Headset",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/HS/11",
+        "assetDescription":  "UJB CSR Headset",
+        "itemType":  "Electronic Item",
+        "assetType":  "Headset",
+        "owner":  "UJustBe",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/HS/12",
+        "assetDescription":  "UJB CSR Headset",
+        "itemType":  "Electronic Item",
+        "assetType":  "Headset",
+        "owner":  "UJustBe",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/MO/08",
+        "assetDescription":  "UJB CSR Mouse",
+        "itemType":  "Electronic Item",
+        "assetType":  "Mouse",
+        "owner":  "",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/LAP/11",
+        "assetDescription":  "UJB Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/LAP/12",
+        "assetDescription":  "UJB Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/LAP/13",
+        "assetDescription":  "UJB Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "",
+        "assetDescription":  "Sony Music Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "Sony Music",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "",
+        "assetDescription":  "Sony Music Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "Sony Music",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MOU/01",
+        "assetDescription":  "UJB Mouse",
+        "itemType":  "Electronic Item",
+        "assetType":  "Mouse",
+        "owner":  "UJB",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MOU/02",
+        "assetDescription":  "UJB Mouse",
+        "itemType":  "Electronic Item",
+        "assetType":  "Mouse",
+        "owner":  "UJB",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MOU/03",
+        "assetDescription":  "UJB Mouse",
+        "itemType":  "Electronic Item",
+        "assetType":  "Mouse",
+        "owner":  "UJB",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MOU/04",
+        "assetDescription":  "UJB Mouse",
+        "itemType":  "Electronic Item",
+        "assetType":  "Mouse",
+        "owner":  "UJB",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/TV/LAP/01",
+        "assetDescription":  "TrendVision Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "Trend Vision",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MOU/05",
+        "assetDescription":  "UJB Mouse",
+        "itemType":  "Electronic Item",
+        "assetType":  "Mouse",
+        "owner":  "UJB",
+        "status":  "Faulty",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MOU/06",
+        "assetDescription":  "UJB Mouse",
+        "itemType":  "Electronic Item",
+        "assetType":  "Mouse",
+        "owner":  "UJB",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "",
+        "assetDescription":  "Office Drawer Keys",
+        "itemType":  "Office Equipment",
+        "assetType":  "Keys",
+        "owner":  "UJustBe",
+        "status":  "Inventory",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/HS/03",
+        "assetDescription":  "UJB CSR Headset",
+        "itemType":  "Electronic Item",
+        "assetType":  "Headset",
+        "owner":  "UJustBe",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/HS/06",
+        "assetDescription":  "UJB CSR Headset",
+        "itemType":  "Electronic Item",
+        "assetType":  "Headset",
+        "owner":  "UJustBe",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/HS/13",
+        "assetDescription":  "UJB Headset",
+        "itemType":  "Electronic Item",
+        "assetType":  "Headset",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/HS/14",
+        "assetDescription":  "UJB CSR Headset",
+        "itemType":  "Electronic Item",
+        "assetType":  "Headset",
+        "owner":  "UJustBe",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/HS/15",
+        "assetDescription":  "UJB CSR Headset",
+        "itemType":  "Electronic Item",
+        "assetType":  "Headset",
+        "owner":  "UJustBe",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CSR/HS/16",
+        "assetDescription":  "UJB CSR Headset",
+        "itemType":  "Electronic Item",
+        "assetType":  "Headset",
+        "owner":  "UJustBe",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/CD/LAP/07",
+        "assetDescription":  "UJB CSR Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "Computer Depot",
+        "status":  "Returned",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MOU/07",
+        "assetDescription":  "UJB Mouse",
+        "itemType":  "Electronic Item",
+        "assetType":  "Mouse",
+        "owner":  "UJB",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/MOU/08",
+        "assetDescription":  "UJB Mouse",
+        "itemType":  "Electronic Item",
+        "assetType":  "Mouse",
+        "owner":  "UJB",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "WR/CCTV/02",
+        "assetDescription":  "Work Room CCTV",
+        "itemType":  "Electronic Item",
+        "assetType":  "CCTV",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/WCam/02",
+        "assetDescription":  "UJB Web Camera",
+        "itemType":  "Electronic Item",
+        "assetType":  "Web Camera",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "UJB/KB/02",
+        "assetDescription":  "UJB Keyboard",
+        "itemType":  "Electronic Item",
+        "assetType":  "Keyboard",
+        "owner":  "UJustBe",
+        "status":  "In storage",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "EDIFY-18053",
+        "assetDescription":  "UJB Laptop",
+        "itemType":  "Electronic Item",
+        "assetType":  "Laptop",
+        "owner":  "UJustBe",
+        "status":  "In use",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "",
+        "assetDescription":  "",
+        "itemType":  "",
+        "assetType":  "",
+        "owner":  "",
+        "status":  "",
+        "contents":  ""
+    },
+    {
+        "assetTag":  "",
+        "assetDescription":  "",
+        "itemType":  "",
+        "assetType":  "",
+        "owner":  "",
+        "status":  "",
+        "contents":  ""
+    }
+]

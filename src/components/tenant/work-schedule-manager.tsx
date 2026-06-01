@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
 import {
@@ -283,6 +284,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
   );
   const [search, setSearch] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [archiveTarget, setArchiveTarget] = useState<WorkSchedule | null>(null);
   const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
   const [formState, setFormState] = useState<WorkScheduleFormState>(DEFAULT_FORM_STATE);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -479,6 +481,28 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
     });
   };
 
+  const openArchiveModal = (schedule: WorkSchedule) => {
+    setArchiveTarget(schedule);
+    setStatusMessage(null);
+    setError(null);
+  };
+
+  const closeArchiveModal = () => {
+    if (pending) {
+      return;
+    }
+    setArchiveTarget(null);
+  };
+
+  const confirmArchiveSchedule = () => {
+    if (!archiveTarget) {
+      return;
+    }
+    const target = archiveTarget;
+    setArchiveTarget(null);
+    archiveSchedule(target);
+  };
+
   const makeDefault = (schedule: WorkSchedule) => {
     setStatusMessage(null);
     setError(null);
@@ -602,7 +626,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                       {schedule.status === 'active' ? (
                         <button
                           type="button"
-                          onClick={() => archiveSchedule(schedule)}
+                          onClick={() => openArchiveModal(schedule)}
                           className="btn-accent !rounded-full !px-4 !py-2"
                         >
                           Archive
@@ -681,6 +705,27 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
           </div>
         </div>
       </SectionCard>
+
+      <ConfirmModal
+        open={Boolean(archiveTarget)}
+        title="Archive work schedule"
+        message={
+          archiveTarget
+            ? (
+                <>
+                  This will archive{' '}
+                  <strong className="text-slate-900">{archiveTarget.name}</strong>. Archived
+                  schedules cannot be used for new assignments.
+                </>
+              )
+            : ''
+        }
+        confirmLabel={pending ? 'Archiving...' : 'Archive schedule'}
+        confirmButtonClassName="btn-primary"
+        pending={pending}
+        onConfirm={confirmArchiveSchedule}
+        onCancel={closeArchiveModal}
+      />
 
       {drawerOpen ? (
         <>

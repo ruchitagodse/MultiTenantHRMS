@@ -1,5 +1,5 @@
 # SSOT - asset-management Module
-## Status: Planned (SSOT First)
+## Status: In Progress (Canonical Status Model Active)
 
 **Module:** `asset-management`  
 **Project:** SaaSHRMS  
@@ -12,6 +12,7 @@ It owns:
 - asset master create/update/list/archive behavior in Settings
 - asset image upload and gallery metadata for each asset
 - asset allocation, replacement, deallocation, and history behavior for employee records
+- common-space assignment lifecycle for non-employee/shared assets
 - ESS read-only visibility for employee asset details and allocation history
 - asset status transitions linked to allocation lifecycle
 
@@ -28,7 +29,7 @@ Asset Management supports:
 - allocation history timeline with allocation and return dates
 - asset replacement workflow in employee detail
 - multiple image upload for asset records (gallery style)
-- tenant asset-master overview filters, sorting, and pagination for scale
+- tenant asset-master overview filters, live search, and pagination for scale
 
 Tenant/admin side behavior:
 - HR can add new assets
@@ -42,7 +43,12 @@ Tenant/admin side behavior:
 - HR can view allocation history per employee and per asset
 - HR can view current holder snapshot in asset master when an asset is allocated
 - HR can open per-asset allocation history from asset-master list context
-- HR can filter by status and sort/paginate asset inventory from tenant side
+- HR can filter by status and paginate asset inventory from tenant side
+- HR can use live search in asset master (type-to-filter without mandatory apply click for search text)
+- HR can manage common spaces from a dedicated drawer (list existing, create new, archive with warning)
+- HR asset create/edit drawer enforces required assignment flow (`Individual` or `Common space`)
+- HR can import legacy asset-master CSV records through preview/apply flow
+- HR can run controlled owner-mapping and allocation onboarding scripts after master import
 
 ESS side behavior:
 - employee can view currently assigned assets
@@ -59,6 +65,8 @@ Primary tables:
 - `asset_images`
 - `employee_asset_allocations`
 - `employee_asset_events`
+- `asset_spaces`
+- `asset_space_allocations`
 
 Minimum `assets` fields:
 - `id`
@@ -115,12 +123,18 @@ Minimum `asset_images` fields:
 - `created_at`
 - `updated_at`
 
-Minimum status values for `assets`:
+Canonical status values for `assets`:
 - `available`
 - `allocated`
 - `under_maintenance`
 - `retired`
+- `disposed`
 - `archived`
+
+Legacy aliases accepted during migration/import normalization:
+- `inventory`, `in_storage`, `not_in_use`, `returned` -> `available`
+- `in_use` -> `allocated` (or `available` when no active allocation exists during normalization pass)
+- `faulty` -> `under_maintenance` (and condition may be set to `not_working`)
 
 Minimum status values for `employee_asset_allocations`:
 - `active`
@@ -150,6 +164,12 @@ Required behaviors:
 - `allocateAssetToEmployee(input, ctx)`
 - `replaceEmployeeAsset(input, ctx)`
 - `deallocateEmployeeAsset(input, ctx)`
+- `listAssetSpaces(tenantId, ctx, options?)`
+- `createAssetSpace(input, ctx)`
+- `archiveAssetSpace(assetSpaceId, tenantId, ctx)`
+- `allocateAssetToSpace(input, ctx)`
+- `releaseAssetFromSpace(input, ctx)`
+- `listAssetStatusEvents(assetId, tenantId, ctx)`
 - `listEmployeeAssets(employeeId, tenantId, ctx)`
 - `listEmployeeAssetHistory(employeeId, tenantId, ctx)`
 - `listAssetAllocationHistory(assetId, tenantId, ctx)`
@@ -162,8 +182,15 @@ Required tenant API surfaces:
 - `GET /api/tenant/assets/[assetId]`
 - `PATCH /api/tenant/assets/[assetId]` (supports metadata update and optional image add/remove/reorder payload)
 - `DELETE /api/tenant/assets/[assetId]`
+- `GET /api/tenant/assets/[assetId]/status`
+- `POST /api/tenant/assets/[assetId]/status`
 - `GET /api/tenant/assets/[assetId]/history`
 - `POST /api/tenant/assets/[assetId]/restore`
+- `GET /api/tenant/asset-spaces` (supports `includeArchived` query flag)
+- `POST /api/tenant/asset-spaces`
+- `DELETE /api/tenant/asset-spaces/[spaceId]`
+- `POST /api/tenant/assets/[assetId]/space-allocate`
+- `POST /api/tenant/assets/[assetId]/space-release`
 - `GET /api/tenant/employees/[employeeId]/assets`
 - `POST /api/tenant/employees/[employeeId]/assets/allocate`
 - `POST /api/tenant/employees/[employeeId]/assets/replace`
@@ -181,14 +208,22 @@ Required UI surfaces:
 - asset-master table columns include at least:
   - asset identity (`asset_name`, `asset_code`, category)
   - current status
-  - current allocation snapshot (employee + allocation date) when allocated
+  - current allocation snapshot (employee/common-space + allocation date) when allocated
   - image count
   - row actions
 - asset-master must provide:
   - status filter
-  - search
-  - sorting controls (minimum one sortable dimension from `updated_at` / `asset_name` / `status`)
+  - live search (type-to-filter; no required apply click for search text)
   - paginated navigation for larger datasets
+- common-space management drawer must provide:
+  - list of existing common spaces with status (`active`/`archived`)
+  - warning visibility when archived common spaces exist
+  - create common-space form
+  - archive action with warning/confirmation
+  - selection support only for active/non-archived spaces
+- asset create/edit drawer must provide:
+  - required `Assignment flow` field (`Individual allocation` or `Common space allocation`)
+  - common-space dropdown when `Common space allocation` is selected
 - ESS assets tab must provide:
   - assigned-assets table
   - asset-history table
@@ -203,9 +238,16 @@ Required UI surfaces:
 - max image count per asset in v1: `10`
 - allowed image mime types in v1: `image/jpeg`, `image/png`, `image/webp`
 - `available` assets can be newly allocated
+- an asset can have at most one active holder at a time:
+  - active employee allocation or active space allocation
+  - never both simultaneously
+- asset status transitions from lifecycle actions must emit `status_changed` events and be visible in lifecycle status history logs
+- legacy status aliases are normalized to canonical statuses during import and migration workflows
 - `allocated` assets cannot be allocated again until returned/deallocated/replaced
 - archived assets may be restored by tenant admin
 - archived assets must not be editable until restored
+- archived common spaces are read-only and cannot be selected for new asset assignments
+- common space archive is allowed only when that space has zero active space allocations
 - replacement must atomically:
   - mark old allocation as `replaced`
   - set old asset status to `available` or `under_maintenance` based on input
@@ -215,6 +257,7 @@ Required UI surfaces:
 - asset history must remain immutable after event creation
 - archived assets cannot receive new allocations
 - ESS user can only view own assets and own history
+- unresolved legacy owner names must not auto-create allocations; keep those assets unallocated until explicit override mapping is approved
 
 ## 6. Failure Cases
 - duplicate `asset_code` or serial conflict per tenant -> conflict
@@ -224,6 +267,7 @@ Required UI surfaces:
 - allocating already allocated/archived/retired asset -> conflict
 - replacing with unavailable asset -> conflict
 - deallocating non-active allocation -> conflict
+- archiving a common space with active allocations -> conflict
 - unauthorized management attempt -> forbidden
 - ESS user requesting another employee asset history -> not found/forbidden by resource pattern
 
@@ -237,6 +281,10 @@ Audit events required for:
 - asset deallocated/returned
 - asset status changed (including maintenance/retired transitions)
 - asset restored
+- common space created
+- common space archived
+- asset allocated to common space
+- asset released from common space
 
 ## 8. Tests Required
 - tenant admin can create asset with valid unique code
@@ -247,16 +295,22 @@ Audit events required for:
 - tenant admin can restore archived asset
 - archived asset cannot be edited until restored
 - tenant admin can allocate available asset to employee
+- tenant admin can allocate available asset to common space
+- tenant admin can release asset from common space to next status
+- tenant admin can archive common space only when no active space allocations exist
+- archived common space is visible with warning badge and cannot be selected for new assignment
+- lifecycle status history table shows `available -> under_maintenance -> available` transitions after status updates
 - allocated asset cannot be allocated to second employee
 - replace flow updates old and new allocations atomically
 - deallocation stamps return date and updates statuses correctly
 - tenant asset-master list returns allocation snapshot for allocated rows
-- tenant asset-master filter/sort/pagination contracts return stable scoped results
+- tenant asset-master filter/search/pagination contracts return stable scoped results
 - employee detail `Assets` tab returns current and historical records
 - ESS employee can only view own assigned assets and history
 - ESS assets tab filter/search behavior is applied correctly on assigned-assets and history tables
 - ESS employee can open and preview uploaded asset images from assigned-assets and history rows
 - cross-tenant access to assets and histories is rejected
+- legacy allocation onboarding applies only matched/override-resolved current-owner rows and skips unresolved rows safely
 
 ## 9. SSOT Rule
 Asset-management code must follow this contract and remain compatible with employee, ESS, and tenant-settings ownership boundaries.
@@ -274,3 +328,16 @@ Asset-management code must follow this contract and remain compatible with emplo
 - include optimistic concurrency guard (`updated_at` or version column) for high-contention asset updates
 - keep category initially free-text with optional future migration to `asset_categories` lookup table if tenants demand governed catalogs
 - design API contracts so future employee-initiated request/return workflows can be added without breaking v1 admin-driven lifecycle
+- legacy migration execution order:
+  - Phase 1: import asset master only (no allocation rows written)
+  - Phase 2: map current-owner names against tenant employees
+  - Phase 3: apply allocations for matched/override-resolved rows only
+  - unresolved rows remain unallocated with legacy owner text preserved
+- canonical status migration completion:
+  - tenant `karuyaki` (`cmp27ofpx0005uugg6acdg6ux`) normalized on May 29, 2026
+  - legacy status rows after normalization: `0`
+- operational scripts:
+  - `npm run assets:master:import`
+  - `npm run assets:owners:map`
+  - `npm run assets:owners:prepare`
+  - `npm run assets:owners:apply`

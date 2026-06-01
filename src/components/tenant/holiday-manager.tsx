@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, useTransition } from 'react';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 
 type DepartmentOption = {
@@ -25,7 +26,7 @@ type HolidayFormState = {
   name: string;
   holidayDate: string;
   scope: 'tenant' | 'department';
-  departmentId: string;
+  departmentIds: string[];
 };
 
 type HolidayManagerInitialData = {
@@ -37,7 +38,7 @@ const DEFAULT_FORM_STATE: HolidayFormState = {
   name: '',
   holidayDate: new Date().toISOString().slice(0, 10),
   scope: 'tenant',
-  departmentId: ''
+  departmentIds: []
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -68,11 +69,13 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
   );
   const [search, setSearch] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Holiday | null>(null);
   const [editingHolidayId, setEditingHolidayId] = useState<string | null>(null);
   const [formState, setFormState] = useState<HolidayFormState>(DEFAULT_FORM_STATE);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const selectedDepartmentIds = formState.departmentIds ?? [];
 
   const loadHolidays = () => {
     startTransition(async () => {
@@ -146,7 +149,7 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
       name: holiday.name,
       holidayDate: holiday.holidayDateKey,
       scope: holiday.scope,
-      departmentId: holiday.departmentId ?? ''
+      departmentIds: holiday.departmentId ? [holiday.departmentId] : []
     });
     setStatusMessage(null);
     setError(null);
@@ -162,21 +165,57 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
         const payload = {
           name: formState.name,
           holidayDate: formState.holidayDate,
-          scope: formState.scope,
-          departmentId: formState.scope === 'department' ? formState.departmentId || null : null
+          scope: formState.scope
         };
 
         if (editingHolidayId) {
           await requestJson<{ holiday: Holiday }>(`/api/tenant/holidays/${editingHolidayId}`, {
             method: 'PATCH',
-            body: JSON.stringify(payload)
+            body: JSON.stringify({
+              ...payload,
+              departmentId:
+                formState.scope === 'department' ? selectedDepartmentIds[0] ?? null : null
+            })
           });
           setStatusMessage('Holiday updated.');
         } else {
-          await requestJson<{ holiday: Holiday }>('/api/tenant/holidays', {
-            method: 'POST',
-            body: JSON.stringify(payload)
-          });
+          if (formState.scope === 'department') {
+            if (selectedDepartmentIds.length === 0) {
+              throw new Error('Select at least one department for department-scoped holiday.');
+            }
+
+            const createResults = await Promise.allSettled(
+              selectedDepartmentIds.map((departmentId) =>
+                requestJson<{ holiday: Holiday }>('/api/tenant/holidays', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    ...payload,
+                    departmentId
+                  })
+                })
+              )
+            );
+
+            const failedResults = createResults.filter(
+              (result): result is PromiseRejectedResult => result.status === 'rejected'
+            );
+            if (failedResults.length > 0) {
+              const firstError = failedResults[0].reason;
+              const firstMessage =
+                firstError instanceof Error ? firstError.message : 'Unable to create holiday';
+              throw new Error(
+                `${createResults.length - failedResults.length} succeeded, ${failedResults.length} failed. ${firstMessage}`
+              );
+            }
+          } else {
+            await requestJson<{ holiday: Holiday }>('/api/tenant/holidays', {
+              method: 'POST',
+              body: JSON.stringify({
+                ...payload,
+                departmentId: null
+              })
+            });
+          }
           setStatusMessage('Holiday created.');
         }
 
@@ -206,6 +245,28 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
         setError(deleteError instanceof Error ? deleteError.message : 'Unable to delete holiday');
       }
     });
+  };
+
+  const openDeleteModal = (holiday: Holiday) => {
+    setDeleteTarget(holiday);
+    setStatusMessage(null);
+    setError(null);
+  };
+
+  const closeDeleteModal = () => {
+    if (pending) {
+      return;
+    }
+    setDeleteTarget(null);
+  };
+
+  const confirmDeleteHoliday = () => {
+    if (!deleteTarget) {
+      return;
+    }
+    const target = deleteTarget;
+    setDeleteTarget(null);
+    removeHoliday(target);
   };
 
   const tenantWideCount = holidays.filter((holiday) => holiday.scope === 'tenant').length;
@@ -300,7 +361,7 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
                       </button>
                       <button
                         type="button"
-                        onClick={() => removeHoliday(holiday)}
+                        onClick={() => openDeleteModal(holiday)}
                         className="btn-accent !rounded-full !px-4 !py-2"
                       >
                         Delete
@@ -376,7 +437,7 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
                         setFormState((current) => ({
                           ...current,
                           scope: 'tenant',
-                          departmentId: ''
+                          departmentIds: []
                         }))
                       }
                       className={
@@ -414,26 +475,41 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
               </div>
 
               {formState.scope === 'department' ? (
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   <FormLabel required>Department</FormLabel>
-                  <select
-                    value={formState.departmentId}
-                    onChange={(event) =>
-                      setFormState((current) => ({
-                        ...current,
-                        departmentId: event.target.value
-                      }))
-                    }
-                    className="control-input"
-                  >
-                    <option value="">Select department</option>
-                    {departments.map((department) => (
-                      <option key={department.id} value={department.id}>
-                        {department.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                  <div className="grid gap-2 rounded-2xl border border-[color:var(--border)] bg-white p-3">
+                    {departments.length === 0 ? (
+                      <p className="text-sm text-[color:var(--text-muted)]">
+                        No active departments available.
+                      </p>
+                    ) : (
+                      departments.map((department) => {
+                        const checked = selectedDepartmentIds.includes(department.id);
+                        return (
+                          <label key={department.id} className="flex items-center gap-3 text-sm text-slate-900">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(event) =>
+                                setFormState((current) => ({
+                                  ...current,
+                                  departmentIds: event.target.checked
+                                    ? [...(current.departmentIds ?? []), department.id]
+                                    : (current.departmentIds ?? []).filter((id) => id !== department.id)
+                                }))
+                              }
+                              className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                            />
+                            <span>{department.name}</span>
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+                  <p className="text-xs text-[color:var(--text-soft)]">
+                    You can select multiple departments.
+                  </p>
+                </div>
               ) : null}
 
               <div className="flex flex-wrap gap-3">
@@ -456,6 +532,28 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
           </aside>
         </>
       ) : null}
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete holiday"
+        message={
+          deleteTarget
+            ? (
+                <>
+                  This action will permanently delete{' '}
+                  <strong className="text-slate-900">{deleteTarget.name}</strong> scheduled on{' '}
+                  <strong className="text-slate-900">{deleteTarget.holidayDateKey}</strong>. This
+                  action cannot be undone.
+                </>
+              )
+            : ''
+        }
+        confirmLabel={pending ? 'Deleting...' : 'Delete holiday'}
+        confirmButtonClassName="btn-primary"
+        pending={pending}
+        onConfirm={confirmDeleteHoliday}
+        onCancel={closeDeleteModal}
+      />
     </div>
   );
 }
