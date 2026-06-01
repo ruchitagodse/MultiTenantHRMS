@@ -13,6 +13,7 @@ import type {
 } from '@/modules/auth-session/types';
 import { resolveHolidayForDepartment } from '@/modules/holidays';
 import { leaveSettingsUtils } from '@/modules/leave-settings/leave-settings.service';
+import { resolveWorkScheduleForEmployee } from '@/modules/work-schedules';
 import {
   notifyLeaveCancelled,
   notifyLeaveReviewed,
@@ -669,6 +670,76 @@ const isWeekendDate = (date: Date) => {
   return day === 0 || day === 6;
 };
 
+const getOccurrenceNumberInMonthFromDate = (date: Date) =>
+  Math.floor((date.getUTCDate() - 1) / 7) + 1;
+
+const isWeekendByResolvedWorkSchedule = (
+  workSchedule: {
+    saturdayPattern: string;
+    days: Array<{
+      dayOfWeek: string;
+      enabled: boolean;
+    }>;
+    occurrenceRules: Array<{
+      dayOfWeek: string;
+      occurrenceNumber: number;
+      enabled: boolean;
+    }>;
+  },
+  date: Date
+) => {
+  const weekday = date.getUTCDay();
+  const saturdayDay = workSchedule.days.find((day) => day.dayOfWeek === 'saturday');
+  const sundayDay = workSchedule.days.find((day) => day.dayOfWeek === 'sunday');
+
+  if (weekday === 0) {
+    return !(sundayDay?.enabled ?? false);
+  }
+
+  if (weekday === 6) {
+    const occurrenceNumber = getOccurrenceNumberInMonthFromDate(date);
+    const occurrenceRule = workSchedule.occurrenceRules.find(
+      (rule) => rule.dayOfWeek === 'saturday' && rule.occurrenceNumber === occurrenceNumber
+    );
+    const saturdayEnabled =
+      workSchedule.saturdayPattern === 'second_fourth'
+        ? occurrenceNumber === 2 || occurrenceNumber === 4
+        : workSchedule.saturdayPattern === 'second_fourth_fifth'
+          ? occurrenceNumber === 2 || occurrenceNumber === 4 || occurrenceNumber === 5
+          : occurrenceRule
+            ? occurrenceRule.enabled
+            : (saturdayDay?.enabled ?? false);
+
+    return !saturdayEnabled;
+  }
+
+  return false;
+};
+
+const resolveWeekendFlagForDate = async ({
+  employeeId,
+  date,
+  session
+}: {
+  employeeId: string;
+  date: Date;
+  session: TenantScopedSession;
+}) => {
+  try {
+    const resolution = await resolveWorkScheduleForEmployee(employeeId, date, session);
+    return isWeekendByResolvedWorkSchedule(resolution.workSchedule, date);
+  } catch (error) {
+    if (
+      error instanceof ValidationError &&
+      error.message === 'No resolved work schedule is available for this employee and date'
+    ) {
+      return isWeekendDate(date);
+    }
+
+    throw error;
+  }
+};
+
 const findMatchingLeaveType = (
   leaveTypes: ActiveLeaveType[],
   requestedValue: string
@@ -783,14 +854,22 @@ const evaluateLeaveRequest = async (
   const dateRange = getDateKeysBetween(startDate, endDate);
   const holidayEntries = await Promise.all(
     dateRange.map(async ({ date, key }) => {
-      const holiday = await resolveHolidayForDepartment(employee.departmentId, date, {
-        tenantId: parsedInput.tenantId,
-        timeZone: tenantTimezone
-      });
+      const [holiday, isWeekend] = await Promise.all([
+        resolveHolidayForDepartment(employee.departmentId, date, {
+          tenantId: parsedInput.tenantId,
+          timeZone: tenantTimezone
+        }),
+        resolveWeekendFlagForDate({
+          employeeId: employee.id,
+          date,
+          session
+        })
+      ]);
       return {
         key,
         date,
-        holiday
+        holiday,
+        isWeekend
       };
     })
   );
@@ -803,13 +882,13 @@ const evaluateLeaveRequest = async (
   );
 
   const weekendExcludedDays = holidayEntries.filter(
-    ({ date }) => policy.excludeWeekends && isWeekendDate(date)
+    ({ isWeekend }) => policy.excludeWeekends && isWeekend
   );
   const holidayExcludedDays = holidayEntries.filter(
     ({ holiday }) => policy.excludeHolidays && Boolean(holiday)
   );
-  const standardIncludedDays = holidayEntries.filter(({ date, holiday }) => {
-    if (policy.excludeWeekends && isWeekendDate(date)) {
+  const standardIncludedDays = holidayEntries.filter(({ isWeekend, holiday }) => {
+    if (policy.excludeWeekends && isWeekend) {
       return false;
     }
 
@@ -821,6 +900,7 @@ const evaluateLeaveRequest = async (
   });
 
   let sandwichDays = 0;
+  let sandwichDayKeys: string[] = [];
   let sandwichWarning = false;
   if (
     policy.sandwichRuleEnabled &&
@@ -830,21 +910,24 @@ const evaluateLeaveRequest = async (
     const firstIncludedKey = standardIncludedDays[0]?.key ?? null;
     const lastIncludedKey = standardIncludedDays[standardIncludedDays.length - 1]?.key ?? null;
 
-    sandwichDays = holidayEntries.filter(({ key, date, holiday }) => {
-      if (!firstIncludedKey || !lastIncludedKey || key <= firstIncludedKey || key >= lastIncludedKey) {
+    sandwichDayKeys = holidayEntries
+      .filter(({ key, isWeekend, holiday }) => {
+        if (!firstIncludedKey || !lastIncludedKey || key <= firstIncludedKey || key >= lastIncludedKey) {
+          return false;
+        }
+
+        if (policy.sandwichAppliesToWeekends && isWeekend) {
+          return true;
+        }
+
+        if (policy.sandwichAppliesToHolidays && holiday) {
+          return true;
+        }
+
         return false;
-      }
-
-      if (policy.sandwichAppliesToWeekends && isWeekendDate(date)) {
-        return true;
-      }
-
-      if (policy.sandwichAppliesToHolidays && holiday) {
-        return true;
-      }
-
-      return false;
-    }).length;
+      })
+      .map(({ key }) => key);
+    sandwichDays = sandwichDayKeys.length;
 
     sandwichWarning = sandwichDays > 0;
   }
@@ -900,6 +983,7 @@ const evaluateLeaveRequest = async (
   const countedLeaveDays =
     standardIncludedDays.length +
     (policy.sandwichMode === 'count_as_leave' ? sandwichDays : 0);
+  const sandwichDayKeySet = new Set(sandwichDayKeys);
 
   return {
     employee,
@@ -922,6 +1006,28 @@ const evaluateLeaveRequest = async (
       holidayNames: holidayEntries
         .filter(({ holiday }) => Boolean(holiday))
         .map(({ holiday, key }) => `${key} - ${holiday?.name}`),
+      dayBreakdown: holidayEntries.map(({ key, holiday, isWeekend }) => {
+        const isHoliday = Boolean(holiday);
+        const isExcludedWeekend = policy.excludeWeekends && isWeekend;
+        const isExcludedHoliday = policy.excludeHolidays && isHoliday;
+        const isCountedStandard = !isExcludedWeekend && !isExcludedHoliday;
+        const isSandwichCounted =
+          sandwichDayKeySet.has(key) &&
+          policy.sandwichMode === 'count_as_leave' &&
+          sandwichWarning;
+
+        return {
+          dateKey: key,
+          isWeekend,
+          isHoliday,
+          holidayName: holiday?.name ?? null,
+          isExcludedWeekend,
+          isExcludedHoliday,
+          isCountedStandard,
+          isSandwichCounted,
+          isCountedLeave: isCountedStandard || isSandwichCounted
+        };
+      }),
       leaveType
     }
   };
@@ -1742,4 +1848,10 @@ export const getEmployeePendingLeaveCount = async (
       status: 'pending'
     }
   });
+};
+
+export const leaveUtils = {
+  isWeekendDate,
+  getOccurrenceNumberInMonthFromDate,
+  isWeekendByResolvedWorkSchedule
 };

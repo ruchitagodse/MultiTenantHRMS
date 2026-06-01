@@ -165,6 +165,23 @@ const normalizeOccurrenceRules = (
     });
 };
 
+const assertSaturdayOccurrenceConsistency = ({
+  normalizedDays,
+  normalizedOccurrenceRules
+}: {
+  normalizedDays: ReturnType<typeof normalizeDays>;
+  normalizedOccurrenceRules: ReturnType<typeof normalizeOccurrenceRules>;
+}) => {
+  const saturday = normalizedDays.find((day) => day.dayOfWeek === 'saturday');
+  const hasEnabledSaturdayOccurrence = normalizedOccurrenceRules.some((rule) => rule.enabled);
+
+  if (saturday && hasEnabledSaturdayOccurrence && !saturday.enabled) {
+    throw new ValidationError(
+      'Saturday must be enabled when Saturday occurrence rules include working Saturdays'
+    );
+  }
+};
+
 const deriveSaturdayPattern = (
   saturdayEnabled: boolean,
   occurrenceRules: Array<{ occurrenceNumber: number; enabled: boolean }>
@@ -474,6 +491,10 @@ export const createWorkSchedule = async (
   const normalizedName = normalizeName(parsedInput.name);
   const normalizedDays = normalizeDays(parsedInput.scheduleType, parsedInput.days);
   const normalizedOccurrenceRules = normalizeOccurrenceRules(parsedInput.occurrenceRules);
+  assertSaturdayOccurrenceConsistency({
+    normalizedDays,
+    normalizedOccurrenceRules
+  });
   const normalizedTimezone = normalizeTimezone(parsedInput.timezone) ?? parsedInput.timezone;
   assertValidTimezone(normalizedTimezone);
   await ensureUniqueScheduleName(parsedInput.tenantId, normalizedName);
@@ -576,6 +597,12 @@ export const updateWorkSchedule = async (
           }))
         )
       : normalizeOccurrenceRules(parsedInput.occurrenceRules);
+  if (parsedInput.days !== undefined || parsedInput.occurrenceRules !== undefined) {
+    assertSaturdayOccurrenceConsistency({
+      normalizedDays,
+      normalizedOccurrenceRules
+    });
+  }
   const nextTimezone =
     parsedInput.timezone === undefined
       ? existing.timezone
@@ -827,6 +854,7 @@ export const setDefaultWorkSchedule = async (
 export const workScheduleUtils = {
   normalizeDays,
   normalizeOccurrenceRules,
+  assertSaturdayOccurrenceConsistency,
   deriveSaturdayPattern,
   formatMinutesAsHours,
   createScheduleDaysPayload

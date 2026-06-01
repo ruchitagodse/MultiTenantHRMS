@@ -93,6 +93,17 @@ export type LeavePreview = {
   blocks: string[];
   approvalFlow: string;
   holidayNames: string[];
+  dayBreakdown: Array<{
+    dateKey: string;
+    isWeekend: boolean;
+    isHoliday: boolean;
+    holidayName: string | null;
+    isExcludedWeekend: boolean;
+    isExcludedHoliday: boolean;
+    isCountedStandard: boolean;
+    isSandwichCounted: boolean;
+    isCountedLeave: boolean;
+  }>;
   leaveType: LeaveTypeOption;
 };
 
@@ -330,6 +341,10 @@ function LeaveRequestForm({
     selectedStartKey && selectedEndKey
       ? enumerateDateKeys(selectedStartKey, selectedEndKey).length
       : 0;
+  const previewDayLookup = useMemo(
+    () => new Map((preview?.dayBreakdown ?? []).map((day) => [day.dateKey, day])),
+    [preview]
+  );
 
   const applyRange = (startKey: string, endKey: string) => {
     onChange('startDate', startKey);
@@ -372,7 +387,6 @@ function LeaveRequestForm({
     setHoverRangeKey(null);
     setPointerHintPosition(null);
     setRangePickerError(null);
-    setIsRangePickerOpen(false);
   };
 
   return (
@@ -450,7 +464,8 @@ function LeaveRequestForm({
         </button>
 
         {isRangePickerOpen ? (
-          <div className="rounded-3xl border border-[color:var(--border)] bg-white p-4 shadow-sm">
+          <div className="relative rounded-3xl border border-[color:var(--border)] bg-white p-4 shadow-sm">
+            <div className={previewPending ? 'pointer-events-none opacity-60 transition' : 'transition'}>
             <div className="flex items-center justify-between gap-3">
               <button
                 type="button"
@@ -519,6 +534,7 @@ function LeaveRequestForm({
                 const isPast = day.key < todayKey;
                 const isBlocked = blockedDateKeys.has(day.key);
                 const isInRange = day.key >= selectedStartKey && day.key <= selectedEndKey;
+                const dayPreview = previewDayLookup.get(day.key);
                 const isInPreviewRange =
                   Boolean(previewRangeStartKey && previewRangeEndKey) &&
                   day.key >= (previewRangeStartKey ?? '') &&
@@ -537,7 +553,7 @@ function LeaveRequestForm({
                     : '';
 
                 const baseClass =
-                  'h-10 rounded-xl text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand)] focus-visible:ring-offset-2';
+                  'relative h-10 rounded-xl text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand)] focus-visible:ring-offset-2';
                 const toneClass = !day.isCurrentMonth
                   ? 'text-slate-300'
                   : isStart || isEnd
@@ -566,6 +582,16 @@ function LeaveRequestForm({
                     className={`${baseClass} ${toneClass} ${fadeClass}`}
                   >
                     {day.dayOfMonth}
+                    {isInRange && dayPreview?.isHoliday ? (
+                      <span className="pointer-events-none absolute bottom-1 right-1 rounded-full bg-rose-500/90 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-white">
+                        H
+                      </span>
+                    ) : null}
+                    {isInRange && dayPreview?.isWeekend ? (
+                      <span className="pointer-events-none absolute bottom-1 left-1 rounded-full bg-slate-700/90 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-white">
+                        O
+                      </span>
+                    ) : null}
                   </button>
                 );
               })}
@@ -595,9 +621,29 @@ function LeaveRequestForm({
                 <span className="h-3 w-3 rounded-full bg-rose-100" />
                 Already applied
               </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-semibold text-white">
+                  H
+                </span>
+                Holiday
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-slate-700 px-1 text-[9px] font-semibold text-white">
+                  O
+                </span>
+                Off day
+              </span>
             </div>
 
             {rangePickerError ? <p className="mt-3 text-sm text-rose-700">{rangePickerError}</p> : null}
+            </div>
+            {previewPending ? (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-3xl bg-white/55">
+                <span className="inline-flex items-center rounded-full border border-[color:var(--border)] bg-white px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                  Calculating preview...
+                </span>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -987,7 +1033,7 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
     return () => {
       window.clearTimeout(timeoutId);
     };
-  }, [formState.endDate, formState.leaveType, formState.reason, formState.startDate, workspace]);
+  }, [formState, workspace]);
 
   useEffect(() => {
     if (!errorRef.current) {
