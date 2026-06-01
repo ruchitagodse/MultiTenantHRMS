@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { FormLabel, PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
 
@@ -132,6 +132,83 @@ type TaskDetail = {
   };
 };
 
+type StoryComment = {
+  id: string;
+  storyId: string;
+  body: string;
+  authorMembershipId: string;
+  author: {
+    membershipId: string;
+    displayName: string;
+    email: string;
+  };
+  permissions: {
+    canEdit: boolean;
+  };
+  createdAt: string;
+  updatedAt: string;
+};
+
+type StoryAttachment = {
+  id: string;
+  storyId: string;
+  fileName: string;
+  fileUrl: string;
+  storagePath?: string;
+  mimeType: string | null;
+  fileSizeBytes: number;
+  uploadedByMembershipId: string;
+  uploadedBy: {
+    membershipId: string;
+    displayName: string;
+    email: string;
+  };
+  permissions: {
+    canDelete: boolean;
+  };
+  createdAt: string;
+};
+
+type TaskComment = {
+  id: string;
+  taskId: string;
+  body: string;
+  authorMembershipId: string;
+  author: {
+    membershipId: string;
+    displayName: string;
+    email: string;
+  };
+  permissions: {
+    canEdit: boolean;
+  };
+  createdAt: string;
+  updatedAt: string;
+};
+
+type StoryDetailTask = Task & {
+  permissions: {
+    canEdit: boolean;
+    canAssign: boolean;
+    canManageBlockers: boolean;
+    canLogTime: boolean;
+  };
+};
+
+type StoryDetail = {
+  story: Story;
+  tasks: StoryDetailTask[];
+  attachments: StoryAttachment[];
+  comments: StoryComment[];
+  permissions: {
+    canEditStory: boolean;
+    canMoveStatus: boolean;
+    canCreateTask: boolean;
+    canComment: boolean;
+    canManageAttachments: boolean;
+  };
+};
+
 type VelocityReport = {
   velocity: {
     averageCommitted: number;
@@ -212,8 +289,7 @@ type EmployeeOption = {
 
 type ScrumProjectsWorkspaceProps = {
   initialProjectId?: string;
-  initialTaskId?: string;
-  mode?: 'list' | 'new' | 'detail' | 'settings' | 'members' | 'backlog' | 'sprints' | 'board' | 'reports' | 'task';
+  mode?: 'list' | 'new' | 'detail' | 'settings' | 'members' | 'backlog' | 'sprints' | 'board' | 'reports';
 };
 type WorkspaceMode = NonNullable<ScrumProjectsWorkspaceProps['mode']>;
 
@@ -273,14 +349,38 @@ const projectSettingsHelpCopy = {
   }
 } as const;
 const projectTabs = [
-  ['detail', 'Overview'],
-  ['settings', 'Settings'],
-  ['members', 'Members'],
-  ['backlog', 'Backlog'],
-  ['sprints', 'Sprints'],
-  ['board', 'Board'],
-  ['reports', 'Reports']
+  ['detail', 'Overview', ''],
+  ['settings', 'Settings', '/settings'],
+  ['members', 'Members', '/members'],
+  ['backlog', 'Backlog', '/backlog'],
+  ['sprints', 'Sprints', '/sprints'],
+  ['board', 'Board', '/board'],
+  ['reports', 'Reports', '/reports']
 ] as const;
+
+type StoryBoardColumn = 'to_do' | 'in_progress' | 'done';
+
+const storyBoardColumns: Array<{
+  id: StoryBoardColumn;
+  title: string;
+  description: string;
+}> = [
+  {
+    id: 'to_do',
+    title: 'To Do',
+    description: 'Ready to be picked in the active sprint'
+  },
+  {
+    id: 'in_progress',
+    title: 'In Progress',
+    description: 'Stories actively under execution'
+  },
+  {
+    id: 'done',
+    title: 'Done',
+    description: 'Stories completed within the sprint'
+  }
+];
 
 const pageCopy: Record<ScrumProjectsWorkspaceProps['mode'] & string, { title: string; subtitle: string }> = {
   list: {
@@ -313,15 +413,11 @@ const pageCopy: Record<ScrumProjectsWorkspaceProps['mode'] & string, { title: st
   },
   board: {
     title: 'Sprint board',
-    subtitle: 'Run daily execution: tasks, status updates, blockers, and time logs.'
+    subtitle: 'Track active sprint stories in To Do, In Progress, and Done.'
   },
   reports: {
     title: 'Project reports',
     subtitle: 'Review delivery health, velocity, blockers, workload, and sprint progress.'
-  },
-  task: {
-    title: 'Task detail',
-    subtitle: 'Update assignment, status, time logs, and blocker context in one place.'
   }
 };
 
@@ -331,6 +427,36 @@ const labelize = (value?: string | null) =>
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ')
     .trim() || 'Unknown';
+
+const formatFileSize = (bytes: number) => {
+  if (!Number.isFinite(bytes) || bytes <= 0) {
+    return '0 B';
+  }
+  const units = ['B', 'KB', 'MB', 'GB'];
+  const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  const value = bytes / 1024 ** exponent;
+  return `${value >= 10 || exponent === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[exponent]}`;
+};
+
+const mapStoryStatusToBoardColumn = (status?: string | null): StoryBoardColumn => {
+  if (status === 'in_sprint') {
+    return 'in_progress';
+  }
+  if (status === 'done') {
+    return 'done';
+  }
+  return 'to_do';
+};
+
+const mapBoardColumnToStoryStatus = (column: StoryBoardColumn): 'sprint_ready' | 'in_sprint' | 'done' => {
+  if (column === 'in_progress') {
+    return 'in_sprint';
+  }
+  if (column === 'done') {
+    return 'done';
+  }
+  return 'sprint_ready';
+};
 
 const priorityPillClassName = (priority: string) => {
   if (priority === 'critical') {
@@ -344,6 +470,12 @@ const priorityPillClassName = (priority: string) => {
   }
   return 'status-pill-brand';
 };
+
+const escapeHtml = (input: string) =>
+  input
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 
 const stripHtml = (value?: string | null) =>
   value
@@ -396,18 +528,87 @@ const plainTextToRichText = (value: string) => {
     return normalized;
   }
 
-  const escapeHtml = (input: string) =>
-    input
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-
   return normalized
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
     .map((line) => `<p>${escapeHtml(line)}</p>`)
     .join('');
+};
+
+const STORY_NARRATIVE_PATTERNS = [/^as an?\b/i, /^i want\b/i, /^so that\b/i];
+const ACCEPTANCE_HEADING_PATTERN = /^acceptance criteria:?$/i;
+
+const normalizeStoryLine = (line: string) =>
+  line
+    .toLowerCase()
+    .replace(/^[\s\-*Ã¢â‚¬Â¢\d.)]+/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const formatLinesAsRichText = (lines: string[]) =>
+  lines
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => `<p>${escapeHtml(line)}</p>`)
+    .join('');
+
+const sanitizeStoryComposerContent = (story: Story) => {
+  const rawDescriptionRichText = story.description ? plainTextToRichText(story.description) : '';
+  const descriptionLines = richTextToPlainText(rawDescriptionRichText)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const acceptanceCriteriaRaw = story.acceptanceCriteria.map((line) => line.trim()).filter(Boolean);
+  const acceptanceCriteriaWithoutNarrative = acceptanceCriteriaRaw.filter(
+    (line) =>
+      !STORY_NARRATIVE_PATTERNS.some((pattern) => pattern.test(line)) &&
+      !ACCEPTANCE_HEADING_PATTERN.test(line)
+  );
+  const acceptanceCriteriaLines = acceptanceCriteriaWithoutNarrative.length
+    ? acceptanceCriteriaWithoutNarrative
+    : acceptanceCriteriaRaw;
+
+  let cleanedDescriptionLines = descriptionLines;
+  if (acceptanceCriteriaLines.length > 0 && descriptionLines.length > 0) {
+    const normalizedCriteriaSet = new Set(acceptanceCriteriaLines.map(normalizeStoryLine));
+    const headingIndex = descriptionLines.findIndex((line) => ACCEPTANCE_HEADING_PATTERN.test(line));
+
+    if (headingIndex >= 0) {
+      const beforeHeading = descriptionLines.slice(0, headingIndex);
+      const afterHeading = descriptionLines
+        .slice(headingIndex + 1)
+        .filter((line) => !normalizedCriteriaSet.has(normalizeStoryLine(line)));
+      cleanedDescriptionLines = [...beforeHeading, ...afterHeading];
+    } else {
+      const overlapCount = descriptionLines.filter((line) =>
+        normalizedCriteriaSet.has(normalizeStoryLine(line))
+      ).length;
+      if (overlapCount >= Math.max(2, Math.ceil(acceptanceCriteriaLines.length * 0.6))) {
+        cleanedDescriptionLines = descriptionLines.filter(
+          (line) => !normalizedCriteriaSet.has(normalizeStoryLine(line))
+        );
+      }
+    }
+  }
+
+  if (!cleanedDescriptionLines.length && descriptionLines.length) {
+    const narrativeLines = descriptionLines.filter((line) =>
+      STORY_NARRATIVE_PATTERNS.some((pattern) => pattern.test(line))
+    );
+    if (narrativeLines.length) {
+      cleanedDescriptionLines = narrativeLines;
+    }
+  }
+
+  return {
+    description:
+      cleanedDescriptionLines.length > 0
+        ? formatLinesAsRichText(cleanedDescriptionLines)
+        : rawDescriptionRichText,
+    acceptanceCriteria:
+      acceptanceCriteriaLines.length > 0 ? formatLinesAsRichText(acceptanceCriteriaLines) : ''
+  };
 };
 
 type RichTextEditorProps = {
@@ -534,15 +735,14 @@ function RichTextEditor({
 
 export function ScrumProjectsWorkspaceView({
   initialProjectId,
-  initialTaskId,
   mode = 'list'
 }: ScrumProjectsWorkspaceProps) {
   const [activeViewMode, setActiveViewMode] = useState<WorkspaceMode>(mode);
-  const [activeViewTaskId, setActiveViewTaskId] = useState(initialTaskId ?? '');
   const [projects, setProjects] = useState<ScrumProjectSummary[]>([]);
   const [workspace, setWorkspace] = useState<ProjectWorkspace | null>(null);
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [taskDetail, setTaskDetail] = useState<TaskDetail | null>(null);
+  const [storyDetail, setStoryDetail] = useState<StoryDetail | null>(null);
   const [velocityReport, setVelocityReport] = useState<VelocityReport | null>(null);
   const [burndownReport, setBurndownReport] = useState<BurndownReport | null>(null);
   const [canCreateProject, setCanCreateProject] = useState(false);
@@ -611,6 +811,7 @@ export function ScrumProjectsWorkspaceView({
     storyPoints: '',
     labels: '',
     assignedProjectMemberId: '',
+    description: '',
     acceptanceCriteria: ''
   });
   const [backlogQuery, setBacklogQuery] = useState('');
@@ -625,6 +826,9 @@ export function ScrumProjectsWorkspaceView({
     incompleteAction: 'move_to_backlog',
     targetSprintId: ''
   });
+  const [isMoveStorySprintPickerOpen, setIsMoveStorySprintPickerOpen] = useState(false);
+  const [movingStoryId, setMovingStoryId] = useState<string | null>(null);
+  const [moveStorySprintId, setMoveStorySprintId] = useState('');
   const [taskForm, setTaskForm] = useState({
     storyId: '',
     title: '',
@@ -649,6 +853,22 @@ export function ScrumProjectsWorkspaceView({
     hours: '1',
     description: ''
   });
+  const [isTaskDetailDrawerOpen, setIsTaskDetailDrawerOpen] = useState(false);
+  const [isStoryComposerTaskQuickAddOpen, setIsStoryComposerTaskQuickAddOpen] = useState(false);
+  const [storyComposerActivityTab, setStoryComposerActivityTab] = useState<'all' | 'comments' | 'history' | 'work_log'>('all');
+  const [taskDrawerActivityTab, setTaskDrawerActivityTab] = useState<'comments' | 'history' | 'work_log'>('comments');
+  const [storyDrawerError, setStoryDrawerError] = useState<string | null>(null);
+  const [storyAttachmentUploading, setStoryAttachmentUploading] = useState(false);
+  const [storyAttachmentRemovingId, setStoryAttachmentRemovingId] = useState<string | null>(null);
+  const [storyCommentDraft, setStoryCommentDraft] = useState('');
+  const [editingStoryCommentId, setEditingStoryCommentId] = useState<string | null>(null);
+  const [editingStoryCommentBody, setEditingStoryCommentBody] = useState('');
+  const [selectedTaskForCommentsId, setSelectedTaskForCommentsId] = useState<string | null>(null);
+  const [taskComments, setTaskComments] = useState<TaskComment[]>([]);
+  const [taskCommentDraft, setTaskCommentDraft] = useState('');
+  const [editingTaskCommentId, setEditingTaskCommentId] = useState<string | null>(null);
+  const [editingTaskCommentBody, setEditingTaskCommentBody] = useState('');
+  const [draggingStoryId, setDraggingStoryId] = useState<string | null>(null);
   const [boardFilters, setBoardFilters] = useState({
     search: '',
     ownership: 'all',
@@ -658,19 +878,13 @@ export function ScrumProjectsWorkspaceView({
     due: 'all'
   });
   const memberEmployeePickerRef = useRef<HTMLDivElement>(null);
+  const storyAttachmentInputRef = useRef<HTMLInputElement>(null);
 
-  const openProjectTab = useCallback((nextMode: Exclude<WorkspaceMode, 'list' | 'new' | 'task'>) => {
+  const openProjectTab = useCallback((nextMode: Exclude<WorkspaceMode, 'list' | 'new'>) => {
     setActiveViewMode(nextMode);
-    setActiveViewTaskId('');
-  }, []);
-
-  const openTaskDetailView = useCallback((taskId: string) => {
-    setActiveViewTaskId(taskId);
-    setActiveViewMode('task');
   }, []);
 
   const effectiveMode: WorkspaceMode = mode === 'list' || mode === 'new' ? mode : activeViewMode;
-  const taskDetailId = effectiveMode === 'task' ? activeViewTaskId : '';
 
   const activeProjectId =
     effectiveMode === 'list' || effectiveMode === 'new'
@@ -683,6 +897,30 @@ export function ScrumProjectsWorkspaceView({
         : [],
     [workspace]
   );
+  const activeSprintBoardStories = useMemo(
+    () =>
+      activeSprintStories.filter((story) =>
+        ['backlog', 'sprint_ready', 'in_sprint', 'done'].includes((story.status ?? '').toLowerCase())
+      ),
+    [activeSprintStories]
+  );
+  const boardStoriesByColumn = useMemo(
+    () =>
+      activeSprintBoardStories.reduce<Record<StoryBoardColumn, Story[]>>(
+        (result, story) => {
+          const column = mapStoryStatusToBoardColumn(story.status);
+          result[column].push(story);
+          return result;
+        },
+        {
+          to_do: [],
+          in_progress: [],
+          done: []
+        }
+      ),
+    [activeSprintBoardStories]
+  );
+  const canMoveBoardStories = Boolean(workspace && (workspace.currentMember || workspace.permissions.canManageSprints));
   const filteredBoardTasks = useMemo(() => {
     if (!workspace) {
       return [];
@@ -821,20 +1059,82 @@ export function ScrumProjectsWorkspaceView({
   const nextPlannedSprint =
     workspace?.sprints.find((sprint) => sprint.status === 'planned' && sprint.id !== workspace.activeSprint?.id) ??
     null;
-  const normalizedMode = effectiveMode === 'list' ? 'detail' : effectiveMode;
-  const activeTabMode = normalizedMode === 'task' ? 'board' : normalizedMode;
-  const currentPageCopy = pageCopy[effectiveMode];
-  const settingsDescriptionCount = stripHtml(settingsForm.description).length;
-  const storyDescriptionCount = richTextToPlainText(storyForm.acceptanceCriteria).length;
-  const shouldShowCreateForm = effectiveMode === 'new' || (!projects.length && canCreateProject);
-  const shouldShowProjectLanding = effectiveMode === 'list';
-  const shouldShowProjectWorkspace = effectiveMode !== 'list' && effectiveMode !== 'new';
-
-  const loadProjects = useCallback(() => {
-    if (effectiveMode !== 'list' && effectiveMode !== 'new') {
-      return;
+  const moveToSprintCandidates = useMemo(() => {
+    if (!workspace) {
+      return [];
     }
 
+    return [...workspace.sprints]
+      .filter((sprint) => sprint.status === 'active' || sprint.status === 'planned')
+      .sort((left, right) => {
+        if (left.status === right.status) {
+          return new Date(left.startDate).getTime() - new Date(right.startDate).getTime();
+        }
+        return left.status === 'active' ? -1 : 1;
+      });
+  }, [workspace]);
+  const movingStory = useMemo(
+    () => workspace?.stories.find((story) => story.id === movingStoryId) ?? null,
+    [movingStoryId, workspace]
+  );
+  const editingStoryForComposer = useMemo(
+    () => workspace?.stories.find((story) => story.id === editingStoryId) ?? null,
+    [editingStoryId, workspace]
+  );
+  const activeStoryInteractionId = editingStoryId || null;
+  const composerStoryDetail =
+    editingStoryId && storyDetail?.story.id === editingStoryId ? storyDetail : null;
+  const isStoryComposerEditMode = Boolean(editingStoryId);
+  const storyComposerSectionsEnabled = isStoryComposerEditMode;
+  const isComposerStoryDetailLoading =
+    isStoryComposerOpen && isStoryComposerEditMode && !composerStoryDetail && pending;
+  const composerTasks = useMemo(
+    () =>
+      composerStoryDetail?.tasks ??
+      (workspace && editingStoryForComposer
+        ? workspace.tasks.filter((task) => task.story?.storyKey === editingStoryForComposer.storyKey)
+        : []),
+    [composerStoryDetail, editingStoryForComposer, workspace]
+  );
+  const composerAttachments = composerStoryDetail?.attachments ?? [];
+  const composerCanCreateTasks =
+    storyComposerSectionsEnabled &&
+    (composerStoryDetail?.permissions.canCreateTask ??
+      Boolean(workspace?.permissions.canManageBacklog));
+  const composerCanManageAttachments =
+    storyComposerSectionsEnabled &&
+    (composerStoryDetail?.permissions.canManageAttachments ??
+      Boolean(workspace?.permissions.canManageBacklog));
+  const composerStatusLabel = editingStoryForComposer ? labelize(editingStoryForComposer.status) : 'Backlog';
+  const composerSprintLabel =
+    editingStoryForComposer?.sprintId
+      ? workspace?.sprints.find((sprint) => sprint.id === editingStoryForComposer.sprintId)?.name ?? 'Assigned sprint'
+      : 'Backlog';
+  const normalizedMode = mode === 'list' ? 'detail' : mode;
+  const activeTabMode = normalizedMode;
+  const currentPageCopy = pageCopy[mode];
+  const headerLabel = mode === 'list' ? 'Scrum Projects' : 'Scrum';
+  const headerTitle = mode === 'list' ? '' : currentPageCopy.title;
+  const headerSubtitle = mode === 'list' ? '' : currentPageCopy.subtitle;
+  const settingsDescriptionCount = stripHtml(settingsForm.description).length;
+  const storyDescriptionCount = richTextToPlainText(storyForm.description).length;
+  const acceptanceCriteriaLines = useMemo(
+    () => richTextToLines(storyForm.acceptanceCriteria),
+    [storyForm.acceptanceCriteria]
+  );
+  const acceptanceCriteriaInputLineCount = useMemo(
+    () =>
+      richTextToPlainText(storyForm.acceptanceCriteria)
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean).length,
+    [storyForm.acceptanceCriteria]
+  );
+  const shouldShowCreateForm = mode === 'new' || (!projects.length && canCreateProject);
+  const shouldShowProjectLanding = mode === 'list';
+  const shouldShowProjectWorkspace = mode !== 'list' && mode !== 'new';
+
+  const loadProjects = useCallback(() => {
     runAsync(async () => {
       setError(null);
       try {
@@ -854,7 +1154,7 @@ export function ScrumProjectsWorkspaceView({
         setError(loadError instanceof Error ? loadError.message : 'Unable to load Scrum projects');
       }
     });
-  }, [effectiveMode, initialProjectId, runAsync, selectedProjectId]);
+  }, [initialProjectId, runAsync, selectedProjectId]);
 
   const loadWorkspace = useCallback((projectId: string) => {
     if (!projectId) {
@@ -906,6 +1206,43 @@ export function ScrumProjectsWorkspaceView({
     });
   }, [runAsync]);
 
+  const loadStoryDetail = useCallback((storyId: string) => {
+    if (!storyId) {
+      setStoryDetail(null);
+      return;
+    }
+
+    runAsync(async () => {
+      setStoryDrawerError(null);
+      try {
+        const response = await requestJson<StoryDetail>(`/api/v1/scrum/stories/${storyId}`);
+        setStoryDetail(response);
+        if (!selectedTaskForCommentsId || !response.tasks.some((task) => task.id === selectedTaskForCommentsId)) {
+          setSelectedTaskForCommentsId(response.tasks[0]?.id ?? null);
+        }
+      } catch (loadError) {
+        setStoryDrawerError(loadError instanceof Error ? loadError.message : 'Unable to load story drawer');
+      }
+    });
+  }, [runAsync, selectedTaskForCommentsId]);
+
+  const loadTaskComments = useCallback((taskId: string | null) => {
+    if (!taskId) {
+      setTaskComments([]);
+      return;
+    }
+
+    runAsync(async () => {
+      setStoryDrawerError(null);
+      try {
+        const response = await requestJson<{ comments: TaskComment[] }>(`/api/v1/scrum/tasks/${taskId}/comments`);
+        setTaskComments(response.comments);
+      } catch (loadError) {
+        setStoryDrawerError(loadError instanceof Error ? loadError.message : 'Unable to load task comments');
+      }
+    });
+  }, [runAsync]);
+
   const loadReports = useCallback((projectId: string, sprintId?: string | null) => {
     if (!projectId) {
       setVelocityReport(null);
@@ -947,15 +1284,6 @@ export function ScrumProjectsWorkspaceView({
   }, [activeProjectId, loadWorkspace]);
 
   useEffect(() => {
-    if (effectiveMode === 'task' && taskDetailId) {
-      const timeoutId = window.setTimeout(() => {
-        loadTaskDetail(taskDetailId);
-      }, 0);
-      return () => window.clearTimeout(timeoutId);
-    }
-  }, [effectiveMode, loadTaskDetail, taskDetailId]);
-
-  useEffect(() => {
     if (!workspace) {
       return;
     }
@@ -979,13 +1307,13 @@ export function ScrumProjectsWorkspaceView({
   }, [workspace]);
 
   useEffect(() => {
-    if ((effectiveMode === 'reports' || effectiveMode === 'sprints') && activeProjectId && workspace) {
+    if ((mode === 'reports' || mode === 'sprints') && activeProjectId && workspace) {
       const timeoutId = window.setTimeout(() => {
         loadReports(activeProjectId, workspace.activeSprint?.id ?? planningSprint?.id ?? null);
       }, 0);
       return () => window.clearTimeout(timeoutId);
     }
-  }, [activeProjectId, effectiveMode, loadReports, planningSprint?.id, workspace]);
+  }, [activeProjectId, loadReports, mode, planningSprint?.id, workspace]);
 
   useEffect(() => {
     if (!isMemberEmployeePickerOpen) {
@@ -1241,7 +1569,7 @@ export function ScrumProjectsWorkspaceView({
             .map((label) => label.trim())
             .filter(Boolean),
           assignedProjectMemberId: storyForm.assignedProjectMemberId || null,
-          description: storyForm.acceptanceCriteria,
+          description: storyForm.description,
           acceptanceCriteria: richTextToLines(storyForm.acceptanceCriteria)
         };
         await requestJson(
@@ -1256,8 +1584,15 @@ export function ScrumProjectsWorkspaceView({
         setStatusMessage(editingStoryId ? 'Story updated.' : 'Story added to backlog.');
         setEditingStoryId(null);
         setIsStoryComposerOpen(false);
+        setIsStoryComposerTaskQuickAddOpen(false);
+        setStoryComposerActivityTab('all');
         setStoryComposerMode('create');
         setStoryInlineError(null);
+        setStoryCommentDraft('');
+        setEditingStoryCommentId(null);
+        setEditingStoryCommentBody('');
+        setStoryAttachmentUploading(false);
+        setStoryAttachmentRemovingId(null);
         setStoryForm({
           epicId: '',
           title: '',
@@ -1266,8 +1601,19 @@ export function ScrumProjectsWorkspaceView({
           storyPoints: '',
           labels: '',
           assignedProjectMemberId: '',
+          description: '',
           acceptanceCriteria: ''
         });
+        setTaskForm((current) => ({
+          ...current,
+          storyId: '',
+          title: '',
+          description: '',
+          assigneeProjectMemberId: '',
+          originalEstimateHours: '0',
+          priority: 'medium',
+          dueDate: ''
+        }));
         loadWorkspace(activeProjectId);
       } catch (submitError) {
         const message = submitError instanceof Error ? submitError.message : 'Unable to save story';
@@ -1281,10 +1627,19 @@ export function ScrumProjectsWorkspaceView({
   };
 
   const editStory = (story: Story) => {
+    const sanitizedContent = sanitizeStoryComposerContent(story);
     setStoryComposerMode('edit');
     setIsStoryComposerOpen(true);
+    setIsStoryComposerTaskQuickAddOpen(false);
+    setStoryComposerActivityTab('all');
+    setStoryDrawerError(null);
     setStoryInlineError(null);
     setEditingStoryId(story.id);
+    setStoryCommentDraft('');
+    setEditingStoryCommentId(null);
+    setEditingStoryCommentBody('');
+    setStoryAttachmentUploading(false);
+    setStoryAttachmentRemovingId(null);
     setStoryForm({
       epicId: story.epicId ?? '',
       title: story.title,
@@ -1293,10 +1648,20 @@ export function ScrumProjectsWorkspaceView({
       storyPoints: story.storyPoints ? String(story.storyPoints) : '',
       labels: story.labels.join(', '),
       assignedProjectMemberId: story.assignedProjectMemberId ?? '',
-      acceptanceCriteria:
-        (story.description ? plainTextToRichText(story.description) : '') ||
-        story.acceptanceCriteria.map((criteria) => `<p>${criteria}</p>`).join('')
+      description: sanitizedContent.description,
+      acceptanceCriteria: sanitizedContent.acceptanceCriteria
     });
+    setTaskForm((current) => ({
+      ...current,
+      storyId: story.id,
+      title: '',
+      description: '',
+      assigneeProjectMemberId: '',
+      originalEstimateHours: '0',
+      priority: 'medium',
+      dueDate: ''
+    }));
+    loadStoryDetail(story.id);
     setStatusMessage(null);
     setError(null);
   };
@@ -1304,8 +1669,16 @@ export function ScrumProjectsWorkspaceView({
   const cancelStoryEdit = () => {
     setEditingStoryId(null);
     setIsStoryComposerOpen(false);
+    setIsStoryComposerTaskQuickAddOpen(false);
+    setStoryComposerActivityTab('all');
+    setStoryDrawerError(null);
     setStoryComposerMode('create');
     setStoryInlineError(null);
+    setStoryCommentDraft('');
+    setEditingStoryCommentId(null);
+    setEditingStoryCommentBody('');
+    setStoryAttachmentUploading(false);
+    setStoryAttachmentRemovingId(null);
     setStoryForm({
       epicId: '',
       title: '',
@@ -1314,8 +1687,19 @@ export function ScrumProjectsWorkspaceView({
       storyPoints: '',
       labels: '',
       assignedProjectMemberId: '',
+      description: '',
       acceptanceCriteria: ''
     });
+    setTaskForm((current) => ({
+      ...current,
+      storyId: '',
+      title: '',
+      description: '',
+      assigneeProjectMemberId: '',
+      originalEstimateHours: '0',
+      priority: 'medium',
+      dueDate: ''
+    }));
   };
 
   const submitEpic = () => {
@@ -1381,11 +1765,28 @@ export function ScrumProjectsWorkspaceView({
     });
   };
 
+  const closeComposerDrawer = () => {
+    if (isStoryComposerOpen) {
+      cancelStoryEdit();
+      return;
+    }
+    cancelEpicEdit();
+  };
+
   const estimateStory = (story: Story) => {
+    const sanitizedContent = sanitizeStoryComposerContent(story);
     setStoryComposerMode('estimate');
     setIsStoryComposerOpen(true);
+    setIsStoryComposerTaskQuickAddOpen(false);
+    setStoryComposerActivityTab('all');
+    setStoryDrawerError(null);
     setStoryInlineError(null);
     setEditingStoryId(story.id);
+    setStoryCommentDraft('');
+    setEditingStoryCommentId(null);
+    setEditingStoryCommentBody('');
+    setStoryAttachmentUploading(false);
+    setStoryAttachmentRemovingId(null);
     setStoryForm({
       epicId: story.epicId ?? '',
       title: story.title,
@@ -1394,10 +1795,20 @@ export function ScrumProjectsWorkspaceView({
       storyPoints: story.storyPoints ? String(story.storyPoints) : '',
       labels: story.labels.join(', '),
       assignedProjectMemberId: story.assignedProjectMemberId ?? '',
-      acceptanceCriteria:
-        (story.description ? plainTextToRichText(story.description) : '') ||
-        story.acceptanceCriteria.map((criteria) => `<p>${criteria}</p>`).join('')
+      description: sanitizedContent.description,
+      acceptanceCriteria: sanitizedContent.acceptanceCriteria
     });
+    setTaskForm((current) => ({
+      ...current,
+      storyId: story.id,
+      title: '',
+      description: '',
+      assigneeProjectMemberId: '',
+      originalEstimateHours: '0',
+      priority: 'medium',
+      dueDate: ''
+    }));
+    loadStoryDetail(story.id);
     setStatusMessage(null);
     setError(null);
   };
@@ -1482,21 +1893,336 @@ export function ScrumProjectsWorkspaceView({
   };
 
   const moveStoryToSprint = (storyId: string) => {
-    if (!planningSprint) {
-      setError('Create a sprint before moving stories.');
+    if (!moveToSprintCandidates.length) {
+      setError('Create an active or planned sprint before moving stories.');
+      return;
+    }
+
+    const preferredSprintId =
+      planningSprint && moveToSprintCandidates.some((sprint) => sprint.id === planningSprint.id)
+        ? planningSprint.id
+        : moveToSprintCandidates[0]?.id ?? '';
+
+    setMovingStoryId(storyId);
+    setMoveStorySprintId(preferredSprintId);
+    setIsMoveStorySprintPickerOpen(true);
+    setStatusMessage(null);
+    setError(null);
+  };
+
+  const closeMoveStorySprintPicker = () => {
+    setIsMoveStorySprintPickerOpen(false);
+    setMovingStoryId(null);
+    setMoveStorySprintId('');
+  };
+
+  const confirmMoveStoryToSprint = () => {
+    if (!movingStoryId || !moveStorySprintId) {
+      setError('Choose a sprint before moving this story.');
       return;
     }
 
     runAsync(async () => {
       setError(null);
       try {
-        await requestJson(`/api/v1/scrum/stories/${storyId}/move-to-sprint`, {
+        await requestJson(`/api/v1/scrum/stories/${movingStoryId}/move-to-sprint`, {
           method: 'POST',
-          body: JSON.stringify({ sprintId: planningSprint.id })
+          body: JSON.stringify({ sprintId: moveStorySprintId })
         });
+        setStatusMessage('Story moved to sprint.');
+        closeMoveStorySprintPicker();
         loadWorkspace(activeProjectId);
       } catch (submitError) {
         setError(submitError instanceof Error ? submitError.message : 'Unable to move story');
+      }
+    });
+  };
+
+  const openTaskDetailDrawer = (taskId: string) => {
+    setIsTaskDetailDrawerOpen(true);
+    setTaskDrawerActivityTab('comments');
+    setSelectedTaskForCommentsId(taskId);
+    setTaskCommentDraft('');
+    setEditingTaskCommentId(null);
+    setEditingTaskCommentBody('');
+    loadTaskDetail(taskId);
+    loadTaskComments(taskId);
+  };
+
+  const closeTaskDetailDrawer = () => {
+    setIsTaskDetailDrawerOpen(false);
+    setTaskDrawerActivityTab('comments');
+    setTaskDetail(null);
+  };
+
+  const updateStoryBoardStatus = (storyId: string, column: StoryBoardColumn) => {
+    runAsync(async () => {
+      setError(null);
+      setStoryDrawerError(null);
+      try {
+        await requestJson(`/api/v1/scrum/stories/${storyId}/status`, {
+          method: 'POST',
+          body: JSON.stringify({
+            status: mapBoardColumnToStoryStatus(column)
+          })
+        });
+        setStatusMessage('Story status updated.');
+        loadWorkspace(activeProjectId);
+        if (activeStoryInteractionId === storyId) {
+          loadStoryDetail(storyId);
+        }
+      } catch (submitError) {
+        const message = submitError instanceof Error ? submitError.message : 'Unable to update story status';
+        setError(message);
+        setStoryDrawerError(message);
+      }
+    });
+  };
+
+  const onStoryCardDrop = (column: StoryBoardColumn, event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    if (!canMoveBoardStories) {
+      setDraggingStoryId(null);
+      return;
+    }
+    const droppedStoryId = event.dataTransfer.getData('text/plain') || draggingStoryId;
+    setDraggingStoryId(null);
+    if (!droppedStoryId) {
+      return;
+    }
+    const sourceStory = activeSprintBoardStories.find((story) => story.id === droppedStoryId);
+    if (!sourceStory) {
+      return;
+    }
+    if (mapStoryStatusToBoardColumn(sourceStory.status) === column) {
+      return;
+    }
+    updateStoryBoardStatus(droppedStoryId, column);
+  };
+
+  const submitTaskForActiveStory = () => {
+    const storyId = activeStoryInteractionId;
+    if (!storyId) {
+      setStoryDrawerError('Choose a story before creating a task.');
+      return;
+    }
+
+    if (!taskForm.title.trim()) {
+      setStoryDrawerError('Task title is required.');
+      return;
+    }
+
+    runAsync(async () => {
+      setStoryDrawerError(null);
+      setError(null);
+      try {
+        await requestJson(`/api/v1/scrum/stories/${storyId}/tasks`, {
+          method: 'POST',
+          body: JSON.stringify({
+            title: taskForm.title,
+            description: taskForm.description,
+            assigneeProjectMemberId: taskForm.assigneeProjectMemberId || null,
+            originalEstimateHours: Number(taskForm.originalEstimateHours || 0),
+            priority: taskForm.priority,
+            dueDate: taskForm.dueDate || null
+          })
+        });
+        setStatusMessage('Task created.');
+        setTaskForm((current) => ({
+          ...current,
+          storyId,
+          title: '',
+          description: '',
+          assigneeProjectMemberId: '',
+          originalEstimateHours: '0',
+          priority: 'medium',
+          dueDate: ''
+        }));
+        loadWorkspace(activeProjectId);
+        loadStoryDetail(storyId);
+      } catch (submitError) {
+        const message = submitError instanceof Error ? submitError.message : 'Unable to create task';
+        setError(message);
+        setStoryDrawerError(message);
+      }
+    });
+  };
+
+  const uploadStoryAttachment = (file: File) => {
+    const storyId = activeStoryInteractionId;
+    if (!storyId) {
+      setStoryDrawerError('Save story first to enable attachments.');
+      return;
+    }
+
+    runAsync(async () => {
+      setStoryDrawerError(null);
+      setError(null);
+      setStoryAttachmentUploading(true);
+      try {
+        const formData = new FormData();
+        formData.append('attachment', file);
+
+        const response = await fetch(`/api/v1/scrum/stories/${storyId}/attachments`, {
+          method: 'POST',
+          credentials: 'include',
+          body: formData
+        });
+        const payload = await response.json().catch(() => null);
+
+        if (!response.ok) {
+          throw new Error(payload?.error?.message ?? 'Unable to upload story attachment');
+        }
+
+        setStatusMessage('Attachment uploaded.');
+        loadStoryDetail(storyId);
+      } catch (submitError) {
+        const message = submitError instanceof Error ? submitError.message : 'Unable to upload story attachment';
+        setError(message);
+        setStoryDrawerError(message);
+      } finally {
+        setStoryAttachmentUploading(false);
+      }
+    });
+  };
+
+  const onStoryAttachmentFileSelected = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0] ?? null;
+    event.target.value = '';
+    if (!file) {
+      return;
+    }
+    uploadStoryAttachment(file);
+  };
+
+  const removeStoryAttachment = (attachmentId: string) => {
+    const storyId = activeStoryInteractionId;
+    if (!storyId) {
+      setStoryDrawerError('Story context is missing for this attachment action.');
+      return;
+    }
+
+    runAsync(async () => {
+      setStoryDrawerError(null);
+      setError(null);
+      setStoryAttachmentRemovingId(attachmentId);
+      try {
+        await requestJson(`/api/v1/scrum/stories/${storyId}/attachments/${attachmentId}`, {
+          method: 'DELETE'
+        });
+        setStatusMessage('Attachment removed.');
+        loadStoryDetail(storyId);
+      } catch (submitError) {
+        const message = submitError instanceof Error ? submitError.message : 'Unable to remove story attachment';
+        setError(message);
+        setStoryDrawerError(message);
+      } finally {
+        setStoryAttachmentRemovingId(null);
+      }
+    });
+  };
+
+  const submitStoryComment = () => {
+    const storyId = activeStoryInteractionId;
+    if (!storyId) {
+      return;
+    }
+    const body = storyCommentDraft.trim();
+    if (!body) {
+      setStoryDrawerError('Comment cannot be empty.');
+      return;
+    }
+
+    runAsync(async () => {
+      setStoryDrawerError(null);
+      try {
+        await requestJson(`/api/v1/scrum/stories/${storyId}/comments`, {
+          method: 'POST',
+          body: JSON.stringify({ body })
+        });
+        setStoryCommentDraft('');
+        loadStoryDetail(storyId);
+      } catch (submitError) {
+        setStoryDrawerError(submitError instanceof Error ? submitError.message : 'Unable to add story comment');
+      }
+    });
+  };
+
+  const saveStoryCommentEdit = () => {
+    const storyId = activeStoryInteractionId;
+    if (!storyId || !editingStoryCommentId) {
+      return;
+    }
+    const body = editingStoryCommentBody.trim();
+    if (!body) {
+      setStoryDrawerError('Comment cannot be empty.');
+      return;
+    }
+
+    runAsync(async () => {
+      setStoryDrawerError(null);
+      try {
+        await requestJson(`/api/v1/scrum/stories/${storyId}/comments/${editingStoryCommentId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ body })
+        });
+        setEditingStoryCommentId(null);
+        setEditingStoryCommentBody('');
+        loadStoryDetail(storyId);
+      } catch (submitError) {
+        setStoryDrawerError(submitError instanceof Error ? submitError.message : 'Unable to update story comment');
+      }
+    });
+  };
+
+  const submitTaskComment = () => {
+    if (!selectedTaskForCommentsId) {
+      setStoryDrawerError('Choose a task before adding a comment.');
+      return;
+    }
+    const body = taskCommentDraft.trim();
+    if (!body) {
+      setStoryDrawerError('Comment cannot be empty.');
+      return;
+    }
+
+    runAsync(async () => {
+      setStoryDrawerError(null);
+      try {
+        await requestJson(`/api/v1/scrum/tasks/${selectedTaskForCommentsId}/comments`, {
+          method: 'POST',
+          body: JSON.stringify({ body })
+        });
+        setTaskCommentDraft('');
+        loadTaskComments(selectedTaskForCommentsId);
+      } catch (submitError) {
+        setStoryDrawerError(submitError instanceof Error ? submitError.message : 'Unable to add task comment');
+      }
+    });
+  };
+
+  const saveTaskCommentEdit = () => {
+    if (!selectedTaskForCommentsId || !editingTaskCommentId) {
+      return;
+    }
+    const body = editingTaskCommentBody.trim();
+    if (!body) {
+      setStoryDrawerError('Comment cannot be empty.');
+      return;
+    }
+
+    runAsync(async () => {
+      setStoryDrawerError(null);
+      try {
+        await requestJson(`/api/v1/scrum/tasks/${selectedTaskForCommentsId}/comments/${editingTaskCommentId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ body })
+        });
+        setEditingTaskCommentId(null);
+        setEditingTaskCommentBody('');
+        loadTaskComments(selectedTaskForCommentsId);
+      } catch (submitError) {
+        setStoryDrawerError(submitError instanceof Error ? submitError.message : 'Unable to update task comment');
       }
     });
   };
@@ -1554,8 +2280,14 @@ export function ScrumProjectsWorkspaceView({
         });
         setStatusMessage('Task status updated.');
         loadWorkspace(activeProjectId);
-        if (effectiveMode === 'task' && taskDetailId === taskId) {
+        if (taskDetail?.task.id === taskId) {
           loadTaskDetail(taskId);
+        }
+        if (activeStoryInteractionId) {
+          loadStoryDetail(activeStoryInteractionId);
+        }
+        if (selectedTaskForCommentsId === taskId) {
+          loadTaskComments(taskId);
         }
       } catch (submitError) {
         setError(submitError instanceof Error ? submitError.message : 'Unable to update task');
@@ -1585,8 +2317,11 @@ export function ScrumProjectsWorkspaceView({
         setStatusMessage('Time logged.');
         setTimeLogForm({ taskId: '', hours: '1', description: '' });
         loadWorkspace(activeProjectId);
-        if (effectiveMode === 'task' && taskDetailId) {
-          loadTaskDetail(taskDetailId);
+        if (taskDetail?.task.id === taskId) {
+          loadTaskDetail(taskId);
+        }
+        if (activeStoryInteractionId) {
+          loadStoryDetail(activeStoryInteractionId);
         }
       } catch (submitError) {
         setError(submitError instanceof Error ? submitError.message : 'Unable to log time');
@@ -1695,7 +2430,8 @@ export function ScrumProjectsWorkspaceView({
   };
 
   const saveTaskDetail = () => {
-    if (!taskDetail || !taskDetailId || !activeProjectId) {
+    const targetTaskId = taskDetail?.task.id || '';
+    if (!taskDetail || !targetTaskId || !activeProjectId) {
       return;
     }
 
@@ -1703,7 +2439,7 @@ export function ScrumProjectsWorkspaceView({
       setError(null);
       setStatusMessage(null);
       try {
-        await requestJson(`/api/v1/scrum/tasks/${taskDetailId}`, {
+        await requestJson(`/api/v1/scrum/tasks/${targetTaskId}`, {
           method: 'PATCH',
           body: JSON.stringify({
             title: taskEditForm.title,
@@ -1718,7 +2454,10 @@ export function ScrumProjectsWorkspaceView({
         });
         setStatusMessage('Task updated.');
         loadWorkspace(activeProjectId);
-        loadTaskDetail(taskDetailId);
+        loadTaskDetail(targetTaskId);
+        if (activeStoryInteractionId) {
+          loadStoryDetail(activeStoryInteractionId);
+        }
       } catch (submitError) {
         setError(submitError instanceof Error ? submitError.message : 'Unable to update task');
       }
@@ -1735,11 +2474,46 @@ export function ScrumProjectsWorkspaceView({
         });
         setStatusMessage('Task assignment updated.');
         loadWorkspace(activeProjectId);
-        if (effectiveMode === 'task' && taskDetailId === taskId) {
+        if (taskDetail?.task.id === taskId) {
           loadTaskDetail(taskId);
+        }
+        if (activeStoryInteractionId) {
+          loadStoryDetail(activeStoryInteractionId);
         }
       } catch (submitError) {
         setError(submitError instanceof Error ? submitError.message : 'Unable to assign task');
+      }
+    });
+  };
+
+  const updateTaskPriority = (task: Task, priority: string) => {
+    runAsync(async () => {
+      setError(null);
+      try {
+        await requestJson(`/api/v1/scrum/tasks/${task.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            parentTaskId: task.parentTaskId ?? null,
+            title: task.title,
+            description: task.description ?? null,
+            taskType: task.taskType ?? 'development',
+            assigneeProjectMemberId: task.assigneeProjectMemberId ?? null,
+            originalEstimateHours: Number(task.originalEstimateHours ?? task.remainingEstimateHours ?? 0),
+            remainingEstimateHours: Number(task.remainingEstimateHours ?? task.originalEstimateHours ?? 0),
+            priority,
+            dueDate: task.dueDate ? task.dueDate.slice(0, 10) : null
+          })
+        });
+        setStatusMessage('Task priority updated.');
+        loadWorkspace(activeProjectId);
+        if (taskDetail?.task.id === task.id) {
+          loadTaskDetail(task.id);
+        }
+        if (activeStoryInteractionId) {
+          loadStoryDetail(activeStoryInteractionId);
+        }
+      } catch (submitError) {
+        setError(submitError instanceof Error ? submitError.message : 'Unable to update task priority');
       }
     });
   };
@@ -1759,8 +2533,11 @@ export function ScrumProjectsWorkspaceView({
         });
         setStatusMessage('Task marked blocked.');
         loadWorkspace(activeProjectId);
-        if (effectiveMode === 'task' && taskDetailId === taskId) {
+        if (taskDetail?.task.id === taskId) {
           loadTaskDetail(taskId);
+        }
+        if (activeStoryInteractionId) {
+          loadStoryDetail(activeStoryInteractionId);
         }
       } catch (submitError) {
         setError(submitError instanceof Error ? submitError.message : 'Unable to block task');
@@ -1777,8 +2554,11 @@ export function ScrumProjectsWorkspaceView({
         });
         setStatusMessage('Task unblocked.');
         loadWorkspace(activeProjectId);
-        if (effectiveMode === 'task' && taskDetailId === taskId) {
+        if (taskDetail?.task.id === taskId) {
           loadTaskDetail(taskId);
+        }
+        if (activeStoryInteractionId) {
+          loadStoryDetail(activeStoryInteractionId);
         }
       } catch (submitError) {
         setError(submitError instanceof Error ? submitError.message : 'Unable to unblock task');
@@ -1788,11 +2568,11 @@ export function ScrumProjectsWorkspaceView({
 
   return (
     <div className="space-y-6">
-      {!shouldShowProjectWorkspace ? (
+      {!shouldShowProjectWorkspace && mode !== 'list' ? (
         <PageHeader
-          label="Scrum"
-          title={currentPageCopy.title}
-          subtitle={currentPageCopy.subtitle}
+          label={headerLabel}
+          title={headerTitle}
+          subtitle={headerSubtitle}
           actions={
             canCreateProject && mode !== 'new' ? (
               <Link className="btn-primary" href="/ess/projects/new">
@@ -1896,7 +2676,6 @@ export function ScrumProjectsWorkspaceView({
                 >
                   <option value="fibonacci">Fibonacci</option>
                   <option value="linear">Linear</option>
-                  <option value="tshirt">T-shirt size</option>
                 </select>
               </label>
               <label className="space-y-2 text-sm font-medium">
@@ -1934,7 +2713,13 @@ export function ScrumProjectsWorkspaceView({
       {shouldShowProjectLanding ? (
         <SectionCard
           title="My projects"
-          description="Pick a project first. Each card opens a dedicated project workspace with its own left-side tabs."
+          actions={
+            canCreateProject ? (
+              <Link className="btn-primary" href="/ess/projects/new">
+                New project
+              </Link>
+            ) : null
+          }
         >
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {projects.map((project) => (
@@ -2002,22 +2787,19 @@ export function ScrumProjectsWorkspaceView({
               <aside className="space-y-4 xl:sticky xl:top-6 xl:self-start">
                 <div className="surface-card p-6">
                   <div className="space-y-2">
-                    {projectTabs.map(([tabMode, label]) => (
-                      <button
+                    {projectTabs.map(([tabMode, label, suffix]) => (
+                      <Link
                         key={tabMode}
-                        className={`flex w-full items-center justify-between rounded-2xl border px-4 py-3 text-left text-sm font-semibold transition ${
+                        className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-semibold transition ${
                           activeTabMode === tabMode
                             ? 'border-[color:var(--brand)] bg-[color:var(--brand-soft)] text-[color:var(--brand-deep)]'
                             : 'border-[color:var(--border)] bg-white text-[color:var(--text-muted)] hover:bg-slate-50'
                         }`}
-                        type="button"
-                        onClick={() =>
-                          openProjectTab(tabMode as Exclude<WorkspaceMode, 'list' | 'new' | 'task'>)
-                        }
+                        href={`/ess/projects/${workspace.project.id}${suffix}`}
                       >
-                        <span className="pr-3">{label}</span>
-                        <span aria-hidden="true" className="ml-3 shrink-0">&gt;</span>
-                      </button>
+                        <span>{label}</span>
+                        <span aria-hidden="true">&gt;</span>
+                      </Link>
                     ))}
                   </div>
                 </div>
@@ -2055,18 +2837,18 @@ export function ScrumProjectsWorkspaceView({
                       <div className="space-y-3">
                         <p className="text-3xl font-semibold text-slate-900">{workspace.dashboard.blockedTasks}</p>
                         <p className="text-sm text-[color:var(--text-muted)]">Blocked tasks need review.</p>
-                        <button className="btn-secondary w-full" type="button" onClick={() => openProjectTab('board')}>
+                        <Link className="btn-secondary w-full" href={`/ess/projects/${workspace.project.id}/board`}>
                           Open board
-                        </button>
+                        </Link>
                       </div>
                     </SectionCard>
                     <SectionCard title="Team setup" description="Project roles and access summary.">
                       <div className="space-y-3">
                         <p className="text-3xl font-semibold text-slate-900">{workspace.members.length}</p>
                         <p className="text-sm text-[color:var(--text-muted)]">Members assigned to this project.</p>
-                        <button className="btn-secondary w-full" type="button" onClick={() => openProjectTab('members')}>
+                        <Link className="btn-secondary w-full" href={`/ess/projects/${workspace.project.id}/members`}>
                           Open members
-                        </button>
+                        </Link>
                       </div>
                     </SectionCard>
                   </div>
@@ -2296,7 +3078,7 @@ export function ScrumProjectsWorkspaceView({
                     >
                       <span className="truncate">{selectedMemberEmployeeLabel}</span>
                       <span aria-hidden="true" className="ml-3 shrink-0 text-xs text-[color:var(--text-muted)]">
-                        {isMemberEmployeePickerOpen ? '▲' : '▼'}
+                        {isMemberEmployeePickerOpen ? 'Ã¢â€“Â²' : 'Ã¢â€“Â¼'}
                       </span>
                     </button>
                     {isMemberEmployeePickerOpen ? (
@@ -2469,231 +3251,697 @@ export function ScrumProjectsWorkspaceView({
               </SectionCard>
             ) : null}
 
-            {normalizedMode === 'backlog' &&
-            workspace.permissions.canManageBacklog &&
-            (isStoryComposerOpen || isEpicComposerOpen) ? (
+            {((normalizedMode === 'backlog' &&
+              workspace.permissions.canManageBacklog &&
+              (isStoryComposerOpen || isEpicComposerOpen)) ||
+              (normalizedMode === 'sprints' &&
+                workspace.permissions.canManageBacklog &&
+                isStoryComposerOpen) ||
+              (normalizedMode === 'board' &&
+                workspace.permissions.canManageBacklog &&
+                isStoryComposerOpen)) ? (
               <>
                 <button
                   type="button"
                   aria-label="Close backlog drawer"
                   className="app-drawer-backdrop"
-                  onClick={() => {
-                    if (isStoryComposerOpen) {
-                      cancelStoryEdit();
-                    } else {
-                      cancelEpicEdit();
-                    }
-                  }}
+                  onClick={closeComposerDrawer}
                 />
-                <aside className="app-drawer-panel">
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                        {isStoryComposerOpen
-                          ? storyComposerMode === 'estimate'
-                            ? 'Update story points'
-                            : editingStoryId
-                              ? 'Edit story'
-                              : 'Add story'
-                          : editingEpicId
-                            ? 'Edit epic'
-                            : 'Add epic'}
-                      </h2>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn-secondary !px-4 !py-2"
-                      onClick={() => {
-                        if (isStoryComposerOpen) {
-                          cancelStoryEdit();
-                        } else {
-                          cancelEpicEdit();
-                        }
-                      }}
-                    >
-                      Close
-                    </button>
-                  </div>
-
-                  {isEpicComposerOpen ? (
-                    <div className="mt-8 space-y-5">
-                      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_11rem_11rem]">
-                        <input
-                          className="input-field"
-                          value={epicForm.name}
-                          onChange={(event) =>
-                            setEpicForm((current) => ({ ...current, name: event.target.value }))
-                          }
-                          placeholder="Epic name"
-                        />
-                        <input
-                          className="input-field"
-                          value={epicForm.description}
-                          onChange={(event) =>
-                            setEpicForm((current) => ({ ...current, description: event.target.value }))
-                          }
-                          placeholder="Epic description"
-                        />
-                        <input
-                          className="input-field"
-                          type="date"
-                          value={epicForm.startDate}
-                          onChange={(event) =>
-                            setEpicForm((current) => ({ ...current, startDate: event.target.value }))
-                          }
-                        />
-                        <input
-                          className="input-field"
-                          type="date"
-                          value={epicForm.targetDate}
-                          onChange={(event) =>
-                            setEpicForm((current) => ({ ...current, targetDate: event.target.value }))
-                          }
-                        />
-                      </div>
-                      <div className="flex flex-wrap items-center justify-end gap-3">
-                        <button className="btn-primary" type="button" disabled={pending} onClick={submitEpic}>
-                          {pending ? 'Saving...' : editingEpicId ? 'Update epic' : 'Add epic'}
-                        </button>
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {isStoryComposerOpen ? (
-                    <div className="mt-8 space-y-5">
-                      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_12rem_11rem_8rem]">
-                        <label className="space-y-2 text-sm font-medium">
-                          <FormLabel>Epic</FormLabel>
-                          <select
-                            className="input-field"
-                            value={storyForm.epicId}
-                            onChange={(event) =>
-                              setStoryForm((current) => ({ ...current, epicId: event.target.value }))
-                            }
-                          >
-                            <option value="">No epic</option>
-                            {workspace.epics.map((epic) => (
-                              <option key={epic.id} value={epic.id}>
-                                {epic.name}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="space-y-2 text-sm font-medium">
-                          <FormLabel>Story type</FormLabel>
-                          <select
-                            className="input-field"
-                            value={storyForm.storyType}
-                            onChange={(event) =>
-                              setStoryForm((current) => ({ ...current, storyType: event.target.value }))
-                            }
-                          >
-                            {storyTypeOptions.map((storyType) => (
-                              <option key={storyType} value={storyType}>
-                                {labelize(storyType)}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="space-y-2 text-sm font-medium">
-                          <FormLabel>Assignee</FormLabel>
-                          <select
-                            className="input-field"
-                            value={storyForm.assignedProjectMemberId}
-                            onChange={(event) =>
-                              setStoryForm((current) => ({
-                                ...current,
-                                assignedProjectMemberId: event.target.value
-                              }))
-                            }
-                          >
-                            <option value="">Unassigned</option>
-                            {workspace.members.map((member) => (
-                              <option key={member.id} value={member.id}>
-                                {member.employee.displayName}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="space-y-2 text-sm font-medium">
-                          <FormLabel>Points</FormLabel>
-                          <input
-                            className="input-field"
-                            value={storyForm.storyPoints}
-                            onChange={(event) =>
-                              setStoryForm((current) => ({ ...current, storyPoints: event.target.value }))
-                            }
-                            placeholder="3"
-                          />
-                        </label>
-                      </div>
-                      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_11rem]">
-                        <label className="space-y-2 text-sm font-medium">
-                          <FormLabel required>Story title</FormLabel>
-                          <input
-                            className="input-field"
-                            value={storyForm.title}
-                            onChange={(event) =>
-                              setStoryForm((current) => ({ ...current, title: event.target.value }))
-                            }
-                            placeholder="As an employee, I can apply for leave from mobile"
-                          />
-                        </label>
-                        <label className="space-y-2 text-sm font-medium">
-                          <FormLabel>Priority</FormLabel>
-                          <select
-                            className="input-field"
-                            value={storyForm.priority}
-                            onChange={(event) =>
-                              setStoryForm((current) => ({ ...current, priority: event.target.value }))
-                            }
-                          >
-                            {priorityOptions.map((priority) => (
-                              <option key={priority} value={priority}>
-                                {labelize(priority)}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="space-y-2 text-sm font-medium">
-                          <FormLabel>Labels</FormLabel>
-                          <input
-                            className="input-field"
-                            value={storyForm.labels}
-                            onChange={(event) =>
-                              setStoryForm((current) => ({ ...current, labels: event.target.value }))
-                            }
-                            placeholder="mobile, leave, approval"
-                          />
-                        </label>
-                      </div>
-                      <RichTextEditor
-                        label="Acceptance criteria / story details"
-                        value={storyForm.acceptanceCriteria}
-                        onChange={(acceptanceCriteria) => {
-                          setStoryInlineError(null);
-                          setStoryForm((current) => ({ ...current, acceptanceCriteria }));
-                        }}
-                        placeholder="Example: Employee can select leave type, dates are validated, manager receives request, and balance is shown before submit."
-                        helperText="Use bullets or numbered points. The first 10 clear lines become acceptance criteria for sprint readiness."
-                        minHeightClassName="min-h-[12rem]"
-                        errorText={storyInlineError}
-                        characterCount={storyDescriptionCount}
-                        maxCharacters={5000}
-                      />
-                      <div className="flex justify-end">
-                        <button className="btn-primary min-w-40" type="button" disabled={pending} onClick={submitStory}>
-                          {pending
-                            ? 'Saving...'
-                            : storyComposerMode === 'estimate'
+                <aside className="story-composer-drawer">
+                  <div className="story-composer-drawer-layout">
+                    <div className="story-composer-drawer-header flex items-start justify-between gap-4">
+                      <div>
+                        <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                          {isStoryComposerOpen
+                            ? storyComposerMode === 'estimate'
                               ? 'Update story points'
                               : editingStoryId
-                                ? 'Update story'
-                                : 'Add story'}
+                                ? 'Edit story'
+                                : 'Add story'
+                            : editingEpicId
+                              ? 'Edit epic'
+                              : 'Add epic'}
+                        </h2>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-secondary !px-4 !py-2"
+                        onClick={closeComposerDrawer}
+                      >
+                        Close
+                      </button>
+                    </div>
+
+                    <div className="story-composer-drawer-body">
+                      {normalizedMode === 'backlog' && isEpicComposerOpen ? (
+                        <div className="space-y-5">
+                          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_11rem_11rem]">
+                            <input
+                              className="input-field"
+                              value={epicForm.name}
+                              onChange={(event) =>
+                                setEpicForm((current) => ({ ...current, name: event.target.value }))
+                              }
+                              placeholder="Epic name"
+                            />
+                            <input
+                              className="input-field"
+                              value={epicForm.description}
+                              onChange={(event) =>
+                                setEpicForm((current) => ({ ...current, description: event.target.value }))
+                              }
+                              placeholder="Epic description"
+                            />
+                            <input
+                              className="input-field"
+                              type="date"
+                              value={epicForm.startDate}
+                              onChange={(event) =>
+                                setEpicForm((current) => ({ ...current, startDate: event.target.value }))
+                              }
+                            />
+                            <input
+                              className="input-field"
+                              type="date"
+                              value={epicForm.targetDate}
+                              onChange={(event) =>
+                                setEpicForm((current) => ({ ...current, targetDate: event.target.value }))
+                              }
+                            />
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {isStoryComposerOpen ? (
+                        <div className="space-y-6">
+                          {storyDrawerError ? <div className="status-pill-warning">{storyDrawerError}</div> : null}
+                          <label className="space-y-2 text-sm font-medium">
+                            <FormLabel required>Story title</FormLabel>
+                            <input
+                              className="input-field"
+                              value={storyForm.title}
+                              onChange={(event) =>
+                                setStoryForm((current) => ({ ...current, title: event.target.value }))
+                              }
+                              placeholder="As an employee, I can apply for leave from mobile"
+                            />
+                          </label>
+
+                          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+                            <div className="space-y-6">
+                              <RichTextEditor
+                                label="Description"
+                                value={storyForm.description}
+                                onChange={(description) => {
+                                  setStoryInlineError(null);
+                                  setStoryForm((current) => ({ ...current, description }));
+                                }}
+                                placeholder="As a Candidate, I want to apply online through the career portal so that I can submit my profile for consideration."
+                                helperText="Keep description outcome-focused and easy to scan."
+                                minHeightClassName="min-h-[10rem]"
+                                errorText={storyInlineError}
+                                characterCount={storyDescriptionCount}
+                                maxCharacters={5000}
+                              />
+
+                              <section className="story-composer-section">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <p className="section-label">Acceptance criteria</p>
+                                  <p className="text-xs text-[color:var(--text-muted)]">{acceptanceCriteriaLines.length}/10 saved lines</p>
+                                </div>
+                                <div className="mt-4">
+                                  <RichTextEditor
+                                    label=""
+                                    value={storyForm.acceptanceCriteria}
+                                    onChange={(acceptanceCriteria) =>
+                                      setStoryForm((current) => ({ ...current, acceptanceCriteria }))
+                                    }
+                                    placeholder="Candidate can upload resume and enter profile details."
+                                    helperText="Use bullets or numbered points. The first 10 clear lines are saved as acceptance criteria."
+                                    minHeightClassName="min-h-[12rem]"
+                                    errorText={
+                                      acceptanceCriteriaInputLineCount > 10
+                                        ? 'Only the first 10 lines are saved as acceptance criteria.'
+                                        : null
+                                    }
+                                  />
+                                </div>
+                              </section>
+
+                              <section className="story-composer-section">
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                  <p className="section-label">Attachments</p>
+                                  <div className="flex items-center gap-2">
+                                    {storyComposerSectionsEnabled ? (
+                                      <p className="text-xs text-[color:var(--text-muted)]">{composerAttachments.length} files</p>
+                                    ) : null}
+                                    <input
+                                      ref={storyAttachmentInputRef}
+                                      type="file"
+                                      className="hidden"
+                                      onChange={onStoryAttachmentFileSelected}
+                                      disabled={!composerCanManageAttachments || storyAttachmentUploading}
+                                    />
+                                    <button
+                                      className="btn-secondary !text-xs"
+                                      type="button"
+                                      onClick={() => storyAttachmentInputRef.current?.click()}
+                                      disabled={!composerCanManageAttachments || storyAttachmentUploading}
+                                    >
+                                      {storyAttachmentUploading ? 'Uploading...' : 'Add attachment'}
+                                    </button>
+                                  </div>
+                                </div>
+                                {!storyComposerSectionsEnabled ? (
+                                  <p className="mt-3 text-sm text-[color:var(--text-muted)]">Save story first to enable this section.</p>
+                                ) : isComposerStoryDetailLoading ? (
+                                  <p className="mt-3 text-sm text-[color:var(--text-muted)]">Loading story attachments...</p>
+                                ) : composerAttachments.length ? (
+                                  <div className="mt-4 overflow-hidden rounded-2xl border border-[color:var(--border)]">
+                                    {composerAttachments.map((attachment) => (
+                                      <div
+                                        key={attachment.id}
+                                        className="flex flex-wrap items-center justify-between gap-3 border-t border-[color:var(--border)] px-3 py-3 first:border-t-0"
+                                      >
+                                        <div className="min-w-0 flex-1">
+                                          <a
+                                            href={attachment.fileUrl}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="block truncate text-sm font-semibold text-slate-900 hover:underline"
+                                            title={attachment.fileName}
+                                          >
+                                            {attachment.fileName}
+                                          </a>
+                                          <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                                            {formatFileSize(attachment.fileSizeBytes)}
+                                            {attachment.mimeType ? ` • ${attachment.mimeType}` : ''}
+                                            {` • ${attachment.uploadedBy.displayName} • `}
+                                            {new Date(attachment.createdAt).toLocaleString()}
+                                          </p>
+                                        </div>
+                                        {attachment.permissions.canDelete ? (
+                                          <button
+                                            className="btn-secondary !py-2 !px-3 !text-xs"
+                                            type="button"
+                                            onClick={() => removeStoryAttachment(attachment.id)}
+                                            disabled={storyAttachmentRemovingId === attachment.id}
+                                          >
+                                            {storyAttachmentRemovingId === attachment.id ? 'Removing...' : 'Remove'}
+                                          </button>
+                                        ) : null}
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <p className="mt-3 text-sm text-[color:var(--text-muted)]">
+                                    No story attachments yet.
+                                  </p>
+                                )}
+                              </section>
+                            </div>
+
+                            <div className="story-composer-details-panel lg:sticky lg:top-0 lg:self-start">
+                              <p className="section-label">Details</p>
+                              <div className="mt-4 space-y-4">
+                                <label className="space-y-2 text-sm font-medium">
+                                  <FormLabel>Status</FormLabel>
+                                  <input className="input-field bg-slate-100" value={composerStatusLabel} disabled />
+                                </label>
+                                <label className="space-y-2 text-sm font-medium">
+                                  <FormLabel>Assignee</FormLabel>
+                                  <select
+                                    className="input-field"
+                                    value={storyForm.assignedProjectMemberId}
+                                    onChange={(event) =>
+                                      setStoryForm((current) => ({
+                                        ...current,
+                                        assignedProjectMemberId: event.target.value
+                                      }))
+                                    }
+                                  >
+                                    <option value="">Unassigned</option>
+                                    {workspace.members.map((member) => (
+                                      <option key={member.id} value={member.id}>
+                                        {member.employee.displayName}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label className="space-y-2 text-sm font-medium">
+                                  <FormLabel>Priority</FormLabel>
+                                  <select
+                                    className="input-field"
+                                    value={storyForm.priority}
+                                    onChange={(event) =>
+                                      setStoryForm((current) => ({ ...current, priority: event.target.value }))
+                                    }
+                                  >
+                                    {priorityOptions.map((priority) => (
+                                      <option key={priority} value={priority}>
+                                        {labelize(priority)}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label className="space-y-2 text-sm font-medium">
+                                  <FormLabel>Story points</FormLabel>
+                                  <input
+                                    className="input-field"
+                                    value={storyForm.storyPoints}
+                                    onChange={(event) =>
+                                      setStoryForm((current) => ({ ...current, storyPoints: event.target.value }))
+                                    }
+                                    placeholder="5"
+                                  />
+                                </label>
+                                <label className="space-y-2 text-sm font-medium">
+                                  <FormLabel>Epic</FormLabel>
+                                  <select
+                                    className="input-field"
+                                    value={storyForm.epicId}
+                                    onChange={(event) =>
+                                      setStoryForm((current) => ({ ...current, epicId: event.target.value }))
+                                    }
+                                  >
+                                    <option value="">No epic</option>
+                                    {workspace.epics.map((epic) => (
+                                      <option key={epic.id} value={epic.id}>
+                                        {epic.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label className="space-y-2 text-sm font-medium">
+                                  <FormLabel>Story type</FormLabel>
+                                  <select
+                                    className="input-field"
+                                    value={storyForm.storyType}
+                                    onChange={(event) =>
+                                      setStoryForm((current) => ({ ...current, storyType: event.target.value }))
+                                    }
+                                  >
+                                    {storyTypeOptions.map((storyType) => (
+                                      <option key={storyType} value={storyType}>
+                                        {labelize(storyType)}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label className="space-y-2 text-sm font-medium">
+                                  <FormLabel>Sprint</FormLabel>
+                                  <input className="input-field bg-slate-100" value={composerSprintLabel} disabled />
+                                </label>
+                                <label className="space-y-2 text-sm font-medium">
+                                  <FormLabel>Due date</FormLabel>
+                                  <input className="input-field bg-slate-100" value="Available after story schema update" disabled />
+                                </label>
+                                <label className="space-y-2 text-sm font-medium">
+                                  <FormLabel>Labels</FormLabel>
+                                  <input
+                                    className="input-field"
+                                    value={storyForm.labels}
+                                    onChange={(event) =>
+                                      setStoryForm((current) => ({ ...current, labels: event.target.value }))
+                                    }
+                                    placeholder="mobile, leave, approval"
+                                  />
+                                </label>
+                              </div>
+                            </div>
+                          </div>
+
+                          <section className="story-composer-section">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <p className="section-label">Tasks</p>
+                              <div className="flex items-center gap-2">
+                                <p className="text-xs text-[color:var(--text-muted)]">{composerTasks.length} items</p>
+                                <button
+                                  className="btn-secondary !text-xs"
+                                  type="button"
+                                  disabled={!composerCanCreateTasks}
+                                  onClick={() => {
+                                    setIsStoryComposerTaskQuickAddOpen((current) => !current);
+                                    if (editingStoryId) {
+                                      setTaskForm((current) => ({ ...current, storyId: editingStoryId }));
+                                    }
+                                  }}
+                                >
+                                  {isStoryComposerTaskQuickAddOpen ? 'Hide add task' : '+ Add task'}
+                                </button>
+                              </div>
+                            </div>
+                            {!storyComposerSectionsEnabled ? (
+                              <p className="mt-3 text-sm text-[color:var(--text-muted)]">Save story first to enable this section.</p>
+                            ) : isComposerStoryDetailLoading ? (
+                              <p className="mt-3 text-sm text-[color:var(--text-muted)]">Loading story tasks...</p>
+                            ) : editingStoryId ? (
+                              <div className="mt-4 space-y-4">
+                                {isStoryComposerTaskQuickAddOpen ? (
+                                  <div className="space-y-4 rounded-2xl border border-[color:var(--border)] p-4">
+                                    <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_10rem_10rem]">
+                                      <input
+                                        className="input-field"
+                                        value={taskForm.title}
+                                        onChange={(event) =>
+                                          setTaskForm((current) => ({ ...current, title: event.target.value, storyId: editingStoryId }))
+                                        }
+                                        placeholder="Task title"
+                                        disabled={!composerCanCreateTasks}
+                                      />
+                                      <select
+                                        className="input-field"
+                                        value={taskForm.assigneeProjectMemberId}
+                                        onChange={(event) =>
+                                          setTaskForm((current) => ({
+                                            ...current,
+                                            storyId: editingStoryId,
+                                            assigneeProjectMemberId: event.target.value
+                                          }))
+                                        }
+                                        disabled={!composerCanCreateTasks}
+                                      >
+                                        <option value="">Unassigned</option>
+                                        {workspace.members.map((member) => (
+                                          <option key={member.id} value={member.id}>
+                                            {member.employee.displayName}
+                                          </option>
+                                        ))}
+                                      </select>
+                                      <input
+                                        className="input-field"
+                                        value={taskForm.originalEstimateHours}
+                                        onChange={(event) =>
+                                          setTaskForm((current) => ({
+                                            ...current,
+                                            storyId: editingStoryId,
+                                            originalEstimateHours: event.target.value
+                                          }))
+                                        }
+                                        placeholder="Estimate (h)"
+                                        disabled={!composerCanCreateTasks}
+                                      />
+                                      <input
+                                        className="input-field"
+                                        type="date"
+                                        value={taskForm.dueDate}
+                                        onChange={(event) =>
+                                          setTaskForm((current) => ({
+                                            ...current,
+                                            storyId: editingStoryId,
+                                            dueDate: event.target.value
+                                          }))
+                                        }
+                                        disabled={!composerCanCreateTasks}
+                                      />
+                                      <select
+                                        className="input-field"
+                                        value={taskForm.priority}
+                                        onChange={(event) =>
+                                          setTaskForm((current) => ({
+                                            ...current,
+                                            storyId: editingStoryId,
+                                            priority: event.target.value
+                                          }))
+                                        }
+                                        disabled={!composerCanCreateTasks}
+                                      >
+                                        {priorityOptions.map((priority) => (
+                                          <option key={priority} value={priority}>
+                                            {labelize(priority)}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+                                    <textarea
+                                      className="input-field min-h-24"
+                                      value={taskForm.description}
+                                      onChange={(event) =>
+                                        setTaskForm((current) => ({
+                                          ...current,
+                                          storyId: editingStoryId,
+                                          description: event.target.value
+                                        }))
+                                      }
+                                      placeholder="Task description"
+                                      disabled={!composerCanCreateTasks}
+                                    />
+                                    <div className="flex justify-end">
+                                      <button
+                                        className="btn-primary"
+                                        type="button"
+                                        onClick={submitTaskForActiveStory}
+                                        disabled={pending || !composerCanCreateTasks}
+                                      >
+                                        Add task
+                                      </button>
+                                    </div>
+                                  </div>
+                                ) : null}
+                                <div className="overflow-hidden rounded-2xl border border-[color:var(--border)]">
+                                  <div className="hidden bg-slate-50 text-xs font-semibold uppercase tracking-[0.08em] text-[color:var(--text-muted)] md:grid md:grid-cols-[minmax(0,1.6fr)_minmax(0,0.9fr)_minmax(0,1fr)_9.5rem]">
+                                    <p className="px-3 py-2.5">Work</p>
+                                    <p className="px-3 py-2.5">Priority</p>
+                                    <p className="px-3 py-2.5">Assignee</p>
+                                    <p className="px-3 py-2.5">Status</p>
+                                  </div>
+                                  {composerTasks.length ? (
+                                    composerTasks.map((task) => (
+                                      <div
+                                        key={task.id}
+                                        className="grid border-t border-[color:var(--border)] bg-white first:border-t-0 md:grid-cols-[minmax(0,1.6fr)_minmax(0,0.9fr)_minmax(0,1fr)_9.5rem]"
+                                      >
+                                        <button
+                                          type="button"
+                                          className="px-3 py-3 text-left hover:bg-slate-50"
+                                          onClick={() => openTaskDetailDrawer(task.id)}
+                                        >
+                                          <p className="text-xs font-medium text-[color:var(--text-muted)]">{task.taskKey}</p>
+                                          <p className="text-sm font-semibold text-slate-900">{task.title}</p>
+                                        </button>
+                                        <div className="px-3 py-3">
+                                          <select
+                                            className="input-field !h-9 !py-1 !text-xs"
+                                            value={task.priority}
+                                            onChange={(event) => updateTaskPriority(task, event.target.value)}
+                                          >
+                                            {priorityOptions.map((priority) => (
+                                              <option key={priority} value={priority}>
+                                                {labelize(priority)}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </div>
+                                        <div className="px-3 py-3">
+                                          <select
+                                            className="input-field !h-9 !py-1 !text-xs"
+                                            value={task.assigneeProjectMemberId ?? ''}
+                                            onChange={(event) => assignTask(task.id, event.target.value)}
+                                          >
+                                            <option value="">Unassigned</option>
+                                            {workspace.members.map((member) => (
+                                              <option key={member.id} value={member.id}>
+                                                {member.employee.displayName}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </div>
+                                        <div className="px-3 py-3">
+                                          <select
+                                            className="input-field !h-9 !py-1 !text-xs"
+                                            value={task.status}
+                                            onChange={(event) => updateTaskStatus(task.id, event.target.value)}
+                                          >
+                                            {taskStatusOptions.map((status) => (
+                                              <option key={status} value={status}>
+                                                {labelize(status)}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </div>
+                                      </div>
+                                    ))
+                                  ) : (
+                                    <p className="px-3 py-4 text-sm text-[color:var(--text-muted)]">No tasks added yet.</p>
+                                  )}
+                                </div>
+                              </div>
+                            ) : (
+                              <p className="mt-3 text-sm text-[color:var(--text-muted)]">Story details are not available yet.</p>
+                            )}
+                          </section>
+
+                          <section className="story-composer-section">
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3" style={{ borderColor: 'var(--border)' }}>
+                              <p className="section-label">Activity</p>
+                              <div className="story-composer-activity-tabs">
+                                <button
+                                  type="button"
+                                  className={storyComposerActivityTab === 'all' ? 'btn-primary !py-2 !px-4 !text-xs' : 'btn-secondary !py-2 !px-4 !text-xs'}
+                                  onClick={() => setStoryComposerActivityTab('all')}
+                                  disabled={!storyComposerSectionsEnabled}
+                                >
+                                  All
+                                </button>
+                                <button
+                                  type="button"
+                                  className={storyComposerActivityTab === 'comments' ? 'btn-primary !py-2 !px-4 !text-xs' : 'btn-secondary !py-2 !px-4 !text-xs'}
+                                  onClick={() => setStoryComposerActivityTab('comments')}
+                                  disabled={!storyComposerSectionsEnabled}
+                                >
+                                  Comments
+                                </button>
+                                <button
+                                  type="button"
+                                  className={storyComposerActivityTab === 'history' ? 'btn-primary !py-2 !px-4 !text-xs' : 'btn-secondary !py-2 !px-4 !text-xs'}
+                                  onClick={() => setStoryComposerActivityTab('history')}
+                                  disabled={!storyComposerSectionsEnabled}
+                                >
+                                  History
+                                </button>
+                                <button
+                                  type="button"
+                                  className={storyComposerActivityTab === 'work_log' ? 'btn-primary !py-2 !px-4 !text-xs' : 'btn-secondary !py-2 !px-4 !text-xs'}
+                                  onClick={() => setStoryComposerActivityTab('work_log')}
+                                  disabled={!storyComposerSectionsEnabled}
+                                >
+                                  Work Log
+                                </button>
+                              </div>
+                            </div>
+                            {!storyComposerSectionsEnabled ? (
+                              <p className="mt-3 text-sm text-[color:var(--text-muted)]">Save story first to enable this section.</p>
+                            ) : isComposerStoryDetailLoading ? (
+                              <p className="mt-3 text-sm text-[color:var(--text-muted)]">Loading story activity...</p>
+                            ) : storyComposerActivityTab === 'comments' ? (
+                              <div className="mt-4 space-y-3">
+                                {composerStoryDetail?.comments.length ? (
+                                  composerStoryDetail.comments.map((comment) => (
+                                    <div key={comment.id} className="rounded-2xl bg-slate-50 p-3 text-sm">
+                                      <div className="flex items-center justify-between gap-3">
+                                        <p className="font-semibold text-slate-900">{comment.author.displayName}</p>
+                                        <p className="text-xs text-[color:var(--text-muted)]">
+                                          {new Date(comment.updatedAt).toLocaleString()}
+                                        </p>
+                                      </div>
+                                      {editingStoryCommentId === comment.id ? (
+                                        <div className="mt-3 space-y-2">
+                                          <textarea
+                                            className="input-field min-h-24"
+                                            value={editingStoryCommentBody}
+                                            onChange={(event) => setEditingStoryCommentBody(event.target.value)}
+                                          />
+                                          <div className="flex gap-2">
+                                            <button className="btn-primary !text-xs" type="button" onClick={saveStoryCommentEdit}>
+                                              Save
+                                            </button>
+                                            <button
+                                              className="btn-secondary !text-xs"
+                                              type="button"
+                                              onClick={() => {
+                                                setEditingStoryCommentId(null);
+                                                setEditingStoryCommentBody('');
+                                              }}
+                                            >
+                                              Cancel
+                                            </button>
+                                          </div>
+                                        </div>
+                                      ) : (
+                                        <>
+                                          <p className="mt-2 text-[color:var(--text-muted)]">{comment.body}</p>
+                                          {comment.permissions.canEdit ? (
+                                            <button
+                                              className="btn-secondary mt-2 !text-xs"
+                                              type="button"
+                                              onClick={() => {
+                                                setEditingStoryCommentId(comment.id);
+                                                setEditingStoryCommentBody(comment.body);
+                                              }}
+                                            >
+                                              Edit
+                                            </button>
+                                          ) : null}
+                                        </>
+                                      )}
+                                    </div>
+                                  ))
+                                ) : (
+                                  <p className="text-sm text-[color:var(--text-muted)]">No story comments yet.</p>
+                                )}
+                                <textarea
+                                  className="input-field mt-3 min-h-24"
+                                  value={storyCommentDraft}
+                                  onChange={(event) => setStoryCommentDraft(event.target.value)}
+                                  placeholder="Add a comment..."
+                                  disabled={!composerStoryDetail?.permissions.canComment}
+                                />
+                                <div className="flex justify-end">
+                                  <button
+                                    className="btn-primary"
+                                    type="button"
+                                    onClick={submitStoryComment}
+                                    disabled={!composerStoryDetail?.permissions.canComment}
+                                  >
+                                    Add comment
+                                  </button>
+                                </div>
+                              </div>
+                            ) : storyComposerActivityTab === 'all' ? (
+                              <div className="mt-4 space-y-3">
+                                {composerStoryDetail?.comments.length ? (
+                                  composerStoryDetail.comments.slice(0, 3).map((comment) => (
+                                    <div key={comment.id} className="rounded-2xl bg-slate-50 p-3 text-sm">
+                                      <div className="flex items-center justify-between gap-3">
+                                        <p className="font-semibold text-slate-900">{comment.author.displayName}</p>
+                                        <p className="text-xs text-[color:var(--text-muted)]">
+                                          {new Date(comment.updatedAt).toLocaleString()}
+                                        </p>
+                                      </div>
+                                      <p className="mt-2 text-[color:var(--text-muted)]">{comment.body}</p>
+                                    </div>
+                                  ))
+                                ) : (
+                                  <p className="text-sm text-[color:var(--text-muted)]">No story comments yet.</p>
+                                )}
+                                <div className="rounded-2xl border border-dashed border-[color:var(--border)] p-3 text-sm text-[color:var(--text-muted)]">
+                                  Story history and work-log aggregation will appear here after story-level activity APIs are added.
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="mt-4 rounded-2xl border border-dashed border-[color:var(--border)] p-4 text-sm text-[color:var(--text-muted)]">
+                                {storyComposerActivityTab === 'history'
+                                  ? 'Story history data is not available yet in the current API response.'
+                                  : 'Story work-log summary is not available yet in the current API response.'}
+                              </div>
+                            )}
+                          </section>
+                        </div>
+                      ) : null}
+                    </div>
+                    <div className="story-composer-drawer-footer">
+                      <div className="flex flex-wrap items-center justify-end gap-3">
+                        <button className="btn-secondary min-w-28" type="button" onClick={closeComposerDrawer}>
+                          Cancel
                         </button>
+                        {isStoryComposerOpen ? (
+                          <button className="btn-primary min-w-40" type="button" disabled={pending} onClick={submitStory}>
+                            {pending
+                              ? 'Saving...'
+                              : storyComposerMode === 'estimate'
+                                ? 'Update story points'
+                                : editingStoryId
+                                  ? 'Update story'
+                                  : 'Add story'}
+                          </button>
+                        ) : normalizedMode === 'backlog' && isEpicComposerOpen ? (
+                          <button className="btn-primary min-w-40" type="button" disabled={pending} onClick={submitEpic}>
+                            {pending ? 'Saving...' : editingEpicId ? 'Update epic' : 'Add epic'}
+                          </button>
+                        ) : null}
                       </div>
                     </div>
-                  ) : null}
+                  </div>
                 </aside>
               </>
             ) : null}
@@ -2703,145 +3951,23 @@ export function ScrumProjectsWorkspaceView({
                 title="Sprint planning"
                 description="Plan sprints and commit ready backlog items."
                 actions={
-                  <button
-                    className="btn-primary"
-                    type="button"
-                    onClick={() => {
-                      setEditingSprintId('__new__');
-                      setSprintForm({ goal: '', startDate: '', endDate: '' });
-                    }}
-                  >
-                    Add sprint
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link className="btn-secondary" href={`/ess/projects/${workspace.project.id}/reports`}>
+                      Report
+                    </Link>
+                    <button
+                      className="btn-primary"
+                      type="button"
+                      onClick={() => {
+                        setEditingSprintId('__new__');
+                        setSprintForm({ goal: '', startDate: '', endDate: '' });
+                      }}
+                    >
+                      Add sprint
+                    </button>
+                  </div>
                 }
               >
-                {planningSprint ? (
-                  <div className="mt-5 rounded-[1.5rem] border bg-white p-5" style={{ borderColor: 'var(--border)' }}>
-                    <div className="flex flex-wrap items-start justify-between gap-4">
-                      <div>
-                        <p className="section-label">
-                          {planningSprint.status === 'active' ? 'Active sprint' : 'Next planned sprint'}
-                        </p>
-                        <h3 className="mt-2 text-lg font-semibold text-slate-900">
-                          {planningSprint.name}
-                        </h3>
-                        <p className="mt-2 text-sm leading-6 text-[color:var(--text-muted)]">
-                          {stripHtml(planningSprint.goal) || 'No goal recorded.'}
-                        </p>
-                        <p className="mt-2 text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
-                          {formatDisplayDate(planningSprint.startDate)} to {formatDisplayDate(planningSprint.endDate)} / {labelize(planningSprint.status)}
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap gap-3">
-                        {planningSprint.status === 'planned' ? (
-                          <>
-                            <button className="btn-secondary" type="button" onClick={() => startEditSprint(planningSprint)}>
-                              Edit sprint
-                            </button>
-                            <button className="btn-secondary" type="button" onClick={() => startSprint()}>
-                              Start sprint
-                            </button>
-                          </>
-                        ) : null}
-                        {planningSprint.status === 'active' ? (
-                          <>
-                            <button className="btn-secondary" type="button" onClick={() => startEditSprint(planningSprint)}>
-                              Edit sprint
-                            </button>
-                            <button className="btn-secondary" type="button" onClick={() => completeSprint()}>
-                              Complete sprint
-                            </button>
-                          </>
-                        ) : null}
-                      </div>
-                    </div>
-                    {planningSprint.status === 'active' ? (
-                      <div className="mt-5 grid gap-4 rounded-[1.25rem] border bg-slate-50/80 p-4 lg:grid-cols-[minmax(0,1fr)_16rem_auto]" style={{ borderColor: 'var(--border)' }}>
-                        <div>
-                          <p className="text-sm font-semibold text-slate-900">When this sprint completes</p>
-                          <p className="mt-2 text-sm leading-6 text-[color:var(--text-muted)]">
-                            Choose what should happen to unfinished stories before you close the sprint.
-                          </p>
-                        </div>
-                        <div className="grid gap-3">
-                          <select
-                            className="input-field"
-                            value={sprintCompletionForm.incompleteAction}
-                            onChange={(event) =>
-                              setSprintCompletionForm((current) => ({
-                                ...current,
-                                incompleteAction: event.target.value
-                              }))
-                            }
-                          >
-                            <option value="move_to_backlog">Move unfinished work to backlog</option>
-                            <option value="move_to_sprint">Move unfinished work to another sprint</option>
-                          </select>
-                          {sprintCompletionForm.incompleteAction === 'move_to_sprint' ? (
-                            <select
-                              className="input-field"
-                              value={sprintCompletionForm.targetSprintId}
-                              onChange={(event) =>
-                                setSprintCompletionForm((current) => ({
-                                  ...current,
-                                  targetSprintId: event.target.value
-                                }))
-                              }
-                            >
-                              <option value="">Choose target sprint</option>
-                              {workspace.sprints
-                                .filter((sprint) => sprint.id !== planningSprint.id && sprint.status !== 'completed')
-                                .map((sprint) => (
-                                  <option key={sprint.id} value={sprint.id}>
-                                    {sprint.name} / {labelize(sprint.status)}
-                                  </option>
-                                ))}
-                            </select>
-                          ) : null}
-                        </div>
-                        <button className="btn-primary self-start" type="button" onClick={() => completeSprint()}>
-                          Complete sprint
-                        </button>
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-                {burndownReport ? (
-                  <div className="mt-5 grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
-                    <div className="surface-panel p-4">
-                      <p className="section-label">Sprint forecast</p>
-                      <div className="mt-4 space-y-3 text-sm text-[color:var(--text-muted)]">
-                        <p>
-                          Committed: <span className="font-semibold text-slate-900">{burndownReport.burndown.committedPoints}</span>
-                        </p>
-                        <p>
-                          Burned: <span className="font-semibold text-slate-900">{burndownReport.burndown.completedPoints}</span>
-                        </p>
-                        <p>
-                          Remaining: <span className="font-semibold text-slate-900">
-                            {Math.max(0, burndownReport.burndown.committedPoints - burndownReport.burndown.completedPoints)}
-                          </span>
-                        </p>
-                      </div>
-                    </div>
-                    <div className="surface-panel overflow-x-auto p-4">
-                      <p className="section-label">Burndown trend</p>
-                      <div className="mt-4 min-w-[32rem] space-y-2">
-                        {burndownReport.burndown.points.map((point) => (
-                          <div key={point.date} className="grid grid-cols-[8rem_1fr_1fr] items-center gap-3 text-sm">
-                            <span className="text-[color:var(--text-muted)]">{point.date}</span>
-                            <div className="rounded-full bg-slate-100 px-3 py-2 text-slate-700">
-                              Ideal: {point.idealRemaining}
-                            </div>
-                            <div className="rounded-full bg-[color:var(--brand-soft)] px-3 py-2 text-[color:var(--brand-deep)]">
-                              Actual: {point.actualRemaining}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                ) : null}
                 {workspace.sprints.length ? (
                   <div className="mt-5 space-y-3">
                     <p className="section-label">Sprint board view</p>
@@ -2852,9 +3978,16 @@ export function ScrumProjectsWorkspaceView({
                       >
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div>
-                            <p className="font-semibold text-slate-900">
-                              {sprint.name} ({stories.length} work items)
-                            </p>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="font-semibold text-slate-900">
+                                {sprint.name} ({stories.length} work items)
+                              </p>
+                              {workspace.permissions.canManageSprints && sprint.status !== 'completed' ? (
+                                <button className="btn-secondary" type="button" onClick={() => startEditSprint(sprint)}>
+                                  Edit
+                                </button>
+                              ) : null}
+                            </div>
                             <p className="text-sm text-[color:var(--text-muted)]">
                               Start: {formatDisplayDate(sprint.startDate)} / End: {formatDisplayDate(sprint.endDate)} / {labelize(sprint.status)}
                             </p>
@@ -2926,11 +4059,6 @@ export function ScrumProjectsWorkspaceView({
                           <p>{sprint.completedPoints}/{sprint.committedPoints} points</p>
                           <p>{Math.round(sprint.capacityHours)} capacity hours</p>
                         </div>
-                        {workspace.permissions.canManageSprints && sprint.status !== 'completed' ? (
-                          <button className="btn-secondary" type="button" onClick={() => startEditSprint(sprint)}>
-                            Edit
-                          </button>
-                        ) : null}
                       </div>
                     ))}
                   </div>
@@ -3011,6 +4139,73 @@ export function ScrumProjectsWorkspaceView({
                         onClick={editingSprintId === '__new__' ? submitSprint : saveSprintEdit}
                       >
                         {pending ? 'Saving...' : editingSprintId === '__new__' ? 'Create sprint' : 'Save sprint'}
+                      </button>
+                    </div>
+                  </div>
+                </aside>
+              </>
+            ) : null}
+
+            {isMoveStorySprintPickerOpen ? (
+              <>
+                <button
+                  type="button"
+                  aria-label="Close move story drawer"
+                  className="app-drawer-backdrop"
+                  onClick={closeMoveStorySprintPicker}
+                />
+                <aside className="app-drawer-panel">
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                        Move story to sprint
+                      </h2>
+                      <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                        Choose an active or upcoming sprint for this story.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-secondary !px-4 !py-2"
+                      onClick={closeMoveStorySprintPicker}
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  <div className="mt-8 space-y-5">
+                    <div className="rounded-[1.25rem] border bg-slate-50/70 p-4" style={{ borderColor: 'var(--border)' }}>
+                      <p className="section-label">Story</p>
+                      <p className="mt-2 font-semibold text-slate-900">
+                        {movingStory ? `${movingStory.storyKey} / ${movingStory.title}` : 'Selected story'}
+                      </p>
+                    </div>
+                    <label className="space-y-2 text-sm font-medium">
+                      <FormLabel required>Target sprint</FormLabel>
+                      <select
+                        className="input-field"
+                        value={moveStorySprintId}
+                        onChange={(event) => setMoveStorySprintId(event.target.value)}
+                      >
+                        <option value="">Choose sprint</option>
+                        {moveToSprintCandidates.map((sprint) => (
+                          <option key={sprint.id} value={sprint.id}>
+                            {sprint.name} / {labelize(sprint.status)} / {formatDisplayDate(sprint.startDate)} to {formatDisplayDate(sprint.endDate)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="flex flex-wrap items-center justify-end gap-3">
+                      <button className="btn-secondary min-w-28" type="button" onClick={closeMoveStorySprintPicker}>
+                        Cancel
+                      </button>
+                      <button
+                        className="btn-primary min-w-40"
+                        type="button"
+                        disabled={pending || !moveStorySprintId}
+                        onClick={confirmMoveStoryToSprint}
+                      >
+                        {pending ? 'Moving...' : 'Move to sprint'}
                       </button>
                     </div>
                   </div>
@@ -3104,7 +4299,14 @@ export function ScrumProjectsWorkspaceView({
                     onClick={() => {
                       setIsStoryComposerOpen(true);
                       setStoryComposerMode('create');
+                      setIsStoryComposerTaskQuickAddOpen(false);
+                      setStoryComposerActivityTab('all');
+                      setStoryDrawerError(null);
+                      setStoryInlineError(null);
                       setEditingStoryId(null);
+                      setStoryCommentDraft('');
+                      setEditingStoryCommentId(null);
+                      setEditingStoryCommentBody('');
                       setStoryForm({
                         epicId: '',
                         title: '',
@@ -3113,8 +4315,19 @@ export function ScrumProjectsWorkspaceView({
                         storyPoints: '',
                         labels: '',
                         assignedProjectMemberId: '',
+                        description: '',
                         acceptanceCriteria: ''
                       });
+                      setTaskForm((current) => ({
+                        ...current,
+                        storyId: '',
+                        title: '',
+                        description: '',
+                        assigneeProjectMemberId: '',
+                        originalEstimateHours: '0',
+                        priority: 'medium',
+                        dueDate: ''
+                      }));
                     }}
                   >
                     Add story
@@ -3192,285 +4405,489 @@ export function ScrumProjectsWorkspaceView({
             ) : null}
 
             {normalizedMode === 'board' ? (
-            <SectionCard title="Create task" description="Break sprint stories into assigned tasks.">
-              <div className="space-y-4">
-                <div className="grid gap-4 lg:grid-cols-2">
-                  <select
-                    className="input-field"
-                    value={taskForm.storyId}
-                    onChange={(event) =>
-                      setTaskForm((current) => ({ ...current, storyId: event.target.value }))
-                    }
-                  >
-                    <option value="">Choose story</option>
-                    {(activeSprintStories.length ? activeSprintStories : workspace.stories).map((story) => (
-                      <option key={story.id} value={story.id}>
-                        {story.storyKey} / {story.title}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    className="input-field"
-                    value={taskForm.title}
-                    onChange={(event) =>
-                      setTaskForm((current) => ({ ...current, title: event.target.value }))
-                    }
-                    placeholder="Task title"
-                  />
+            <SectionCard title="Story board" description="Active sprint stories only, with Jira-style status flow.">
+              {!workspace.activeSprint ? (
+                <div className="surface-panel space-y-3 p-5">
+                  <p className="font-semibold text-slate-900">No active sprint is running.</p>
+                  <p className="text-sm text-[color:var(--text-muted)]">
+                    Start a sprint from Sprint planning to begin moving stories on this board.
+                  </p>
+                  <div>
+                    <Link className="btn-secondary" href={`/ess/projects/${workspace.project.id}/sprints`}>
+                      Open sprints tab
+                    </Link>
+                  </div>
                 </div>
-                <RichTextEditor
-                  label="Task description"
-                  value={taskForm.description}
-                  onChange={(description) => setTaskForm((current) => ({ ...current, description }))}
-                  placeholder="Describe the delivery step, acceptance note, or dependency."
-                  helperText="Keep task instructions clear so assignees can move quickly."
-                  minHeightClassName="min-h-[8rem]"
-                />
-                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-                  <select
-                    className="input-field"
-                    value={taskForm.assigneeProjectMemberId}
-                    onChange={(event) =>
-                      setTaskForm((current) => ({
-                        ...current,
-                        assigneeProjectMemberId: event.target.value
-                      }))
-                    }
-                  >
-                    <option value="">Unassigned</option>
-                    {workspace.members.map((member) => (
-                      <option key={member.id} value={member.id}>
-                        {member.employee.displayName}
-                      </option>
+              ) : (
+                <div className="space-y-4">
+                  <div className="surface-panel p-4">
+                    <p className="font-semibold text-slate-900">
+                      {workspace.activeSprint.name} / {activeSprintBoardStories.length} stories
+                    </p>
+                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                      Drag stories across columns or use the inline status selector. Click a story to open the Edit Story drawer.
+                    </p>
+                  </div>
+                  <div className="grid gap-4 xl:grid-cols-3">
+                    {storyBoardColumns.map((column) => (
+                      <div
+                        key={column.id}
+                        className="surface-panel min-h-40 p-4"
+                        onDragOver={(event) => event.preventDefault()}
+                        onDrop={(event) => onStoryCardDrop(column.id, event)}
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <p className="section-label">{column.title}</p>
+                          <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-600">
+                            {boardStoriesByColumn[column.id].length}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-[color:var(--text-muted)]">{column.description}</p>
+                        <div className="mt-4 space-y-3">
+                          {boardStoriesByColumn[column.id].length ? (
+                            boardStoriesByColumn[column.id].map((story) => (
+                              <div
+                                key={story.id}
+                                className="cursor-pointer rounded-2xl border border-[color:var(--border)] bg-white p-3"
+                                draggable={canMoveBoardStories}
+                                onDragStart={(event) => {
+                                  if (!canMoveBoardStories) {
+                                    return;
+                                  }
+                                  setDraggingStoryId(story.id);
+                                  event.dataTransfer.setData('text/plain', story.id);
+                                  event.dataTransfer.effectAllowed = 'move';
+                                }}
+                                onDragEnd={() => setDraggingStoryId(null)}
+                                onClick={() => editStory(story)}
+                                onKeyDown={(event) => {
+                                  if (event.key === 'Enter' || event.key === ' ') {
+                                    event.preventDefault();
+                                    editStory(story);
+                                  }
+                                }}
+                                role="button"
+                                tabIndex={0}
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <p className="font-semibold text-slate-900">{story.storyKey}</p>
+                                  <span className={priorityPillClassName(story.priority)}>
+                                    {labelize(story.priority)}
+                                  </span>
+                                </div>
+                                <p className="mt-1 text-sm text-slate-900">{story.title}</p>
+                                <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                                  {story.storyPoints ?? 0} points / {story.taskCount} tasks / {story.assignee?.displayName ?? 'Unassigned'}
+                                </p>
+                                <div
+                                  className="mt-3"
+                                  onClick={(event) => event.stopPropagation()}
+                                  onKeyDown={(event) => event.stopPropagation()}
+                                >
+                                  <select
+                                    className="input-field !py-1.5 !text-xs"
+                                    value={mapStoryStatusToBoardColumn(story.status)}
+                                    disabled={!canMoveBoardStories}
+                                    onChange={(event) =>
+                                      updateStoryBoardStatus(story.id, event.target.value as StoryBoardColumn)
+                                    }
+                                  >
+                                    <option value="to_do">To Do</option>
+                                    <option value="in_progress">In Progress</option>
+                                    <option value="done">Done</option>
+                                  </select>
+                                </div>
+                              </div>
+                            ))
+                          ) : (
+                            <p className="rounded-2xl border border-dashed border-[color:var(--border)] bg-white/70 px-3 py-4 text-sm text-[color:var(--text-muted)]">
+                              No stories in this column.
+                            </p>
+                          )}
+                        </div>
+                      </div>
                     ))}
-                  </select>
-                  <select
-                    className="input-field"
-                    value={taskForm.priority}
-                    onChange={(event) =>
-                      setTaskForm((current) => ({ ...current, priority: event.target.value }))
-                    }
-                  >
-                    {priorityOptions.map((priority) => (
-                      <option key={priority} value={priority}>
-                        {labelize(priority)}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    className="input-field"
-                    value={taskForm.originalEstimateHours}
-                    onChange={(event) =>
-                      setTaskForm((current) => ({
-                        ...current,
-                        originalEstimateHours: event.target.value
-                      }))
-                    }
-                    placeholder="Estimate hours"
-                  />
-                  <input
-                    className="input-field"
-                    type="date"
-                    value={taskForm.dueDate}
-                    onChange={(event) =>
-                      setTaskForm((current) => ({ ...current, dueDate: event.target.value }))
-                    }
-                  />
+                  </div>
                 </div>
-                <div className="flex justify-end">
-                  <button className="btn-primary min-w-40" type="button" onClick={submitTask}>
-                    Add task
-                  </button>
-                </div>
-              </div>
+              )}
             </SectionCard>
             ) : null}
 
-            {normalizedMode === 'board' ? (
-            <SectionCard title="Sprint board" description="Move work through the default Scrum board columns.">
-              <div className="mb-5 grid gap-4 md:grid-cols-2 2xl:grid-cols-[minmax(0,1.3fr)_repeat(5,minmax(0,11rem))]">
-                <input
-                  className="input-field min-w-0"
-                  value={boardFilters.search}
-                  onChange={(event) =>
-                    setBoardFilters((current) => ({ ...current, search: event.target.value }))
-                  }
-                  placeholder="Search task, story, assignee, or priority"
+            {isTaskDetailDrawerOpen ? (
+              <>
+                <button
+                  type="button"
+                  aria-label="Close task drawer"
+                  className="app-drawer-backdrop"
+                  onClick={closeTaskDetailDrawer}
                 />
-                <select
-                  className="input-field min-w-0"
-                  value={boardFilters.ownership}
-                  onChange={(event) =>
-                    setBoardFilters((current) => ({ ...current, ownership: event.target.value }))
-                  }
-                >
-                  <option value="all">All ownership</option>
-                  <option value="mine">My tasks</option>
-                  <option value="unassigned">Unassigned</option>
-                </select>
-                <select
-                  className="input-field min-w-0"
-                  value={boardFilters.assigneeProjectMemberId}
-                  onChange={(event) =>
-                    setBoardFilters((current) => ({
-                      ...current,
-                      assigneeProjectMemberId: event.target.value
-                    }))
-                  }
-                >
-                  <option value="">All assignees</option>
-                  {workspace.members.map((member) => (
-                    <option key={member.id} value={member.id}>
-                      {member.employee.displayName}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  className="input-field min-w-0"
-                  value={boardFilters.priority}
-                  onChange={(event) =>
-                    setBoardFilters((current) => ({ ...current, priority: event.target.value }))
-                  }
-                >
-                  <option value="all">All priorities</option>
-                  {priorityOptions.map((priority) => (
-                    <option key={priority} value={priority}>
-                      {labelize(priority)}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  className="input-field min-w-0"
-                  value={boardFilters.blocked}
-                  onChange={(event) =>
-                    setBoardFilters((current) => ({ ...current, blocked: event.target.value }))
-                  }
-                >
-                  <option value="all">All blockers</option>
-                  <option value="blocked">Blocked only</option>
-                  <option value="unblocked">Unblocked only</option>
-                </select>
-                <select
-                  className="input-field min-w-0"
-                  value={boardFilters.due}
-                  onChange={(event) =>
-                    setBoardFilters((current) => ({ ...current, due: event.target.value }))
-                  }
-                >
-                  <option value="all">All due dates</option>
-                  <option value="today">Due today</option>
-                  <option value="overdue">Overdue</option>
-                </select>
-              </div>
-              <div className="grid gap-4 xl:grid-cols-5">
-                {taskStatusOptions.map((status) => (
-                  <div key={status} className="surface-panel min-h-40 min-w-0 p-4">
-                    <p className="section-label">{labelize(status)}</p>
-                    <div className="mt-4 space-y-3">
-                      {filteredBoardTasks
-                        .filter((task) => task.status === status)
-                        .map((task) => (
-                          <div key={task.id} className="rounded-2xl border border-[color:var(--border)] bg-white p-3">
-                            <button
-                              className="break-words text-left text-sm font-semibold text-slate-900 hover:text-[color:var(--brand-deep)]"
-                              type="button"
-                              onClick={() => openTaskDetailView(task.id)}
-                            >
-                              {task.taskKey} / {task.title}
-                            </button>
-                            <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                              {task.story?.storyKey ?? 'No story'} / {task.assignee?.displayName ?? 'Unassigned'}
-                            </p>
-                            <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                              {labelize(task.priority)} / {task.timeLoggedHours}h logged / {task.remainingEstimateHours}h left
-                            </p>
-                            {task.isBlocked ? (
-                              <p className="mt-2 text-xs font-semibold text-red-600">
-                                Blocked: {task.blockerDescription}
-                              </p>
-                            ) : null}
-                            <div className="mt-3 flex flex-wrap gap-2">
-                              {workspace.permissions.canManageSprints ? (
-                                <select
-                                  className="input-field text-xs"
-                                  value={task.assigneeProjectMemberId ?? ''}
-                                  onChange={(event) => assignTask(task.id, event.target.value)}
-                                >
-                                  <option value="">Unassigned</option>
-                                  {workspace.members.map((member) => (
-                                    <option key={member.id} value={member.id}>
-                                      {member.employee.displayName}
-                                    </option>
-                                  ))}
-                                </select>
-                              ) : null}
-                              {task.isBlocked || task.status === 'blocked' ? (
-                                <button className="btn-secondary" type="button" onClick={() => unblockTask(task.id)}>
-                                  Unblock
-                                </button>
-                              ) : (
-                                <button className="btn-secondary" type="button" onClick={() => blockTask(task.id)}>
-                                  Block
-                                </button>
-                              )}
-                            </div>
-                            <select
-                              className="input-field mt-3 text-xs"
-                              value={task.status}
-                              onChange={(event) => updateTaskStatus(task.id, event.target.value)}
-                            >
-                              {taskStatusOptions.map((nextStatus) => (
-                                <option key={nextStatus} value={nextStatus}>
-                                  {labelize(nextStatus)}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        ))}
+                <aside className="app-drawer-panel">
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <p className="section-label">Task details</p>
+                      <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                        {taskDetail ? `${taskDetail.task.taskKey} / ${taskDetail.task.title}` : 'Loading task'}
+                      </h2>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" className="btn-secondary !px-4 !py-2" onClick={closeTaskDetailDrawer}>
+                        Close
+                      </button>
                     </div>
                   </div>
-                ))}
-              </div>
-            </SectionCard>
-            ) : null}
 
-            {normalizedMode === 'board' ? (
-            <SectionCard title="Log time" description="Team members can log their own task time.">
-              <div className="grid gap-4 md:grid-cols-[1fr_8rem_1fr_auto]">
-                <select
-                  className="input-field"
-                  value={timeLogForm.taskId}
-                  onChange={(event) =>
-                    setTimeLogForm((current) => ({ ...current, taskId: event.target.value }))
-                  }
-                >
-                  <option value="">Choose task</option>
-                  {workspace.tasks.map((task) => (
-                    <option key={task.id} value={task.id}>
-                      {task.taskKey} / {task.title}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  className="input-field"
-                  value={timeLogForm.hours}
-                  onChange={(event) =>
-                    setTimeLogForm((current) => ({ ...current, hours: event.target.value }))
-                  }
-                />
-                <input
-                  className="input-field"
-                  value={timeLogForm.description}
-                  onChange={(event) =>
-                    setTimeLogForm((current) => ({ ...current, description: event.target.value }))
-                  }
-                  placeholder="What did you work on?"
-                />
-                <button className="btn-primary" type="button" onClick={() => submitTimeLog()}>
-                  Log time
-                </button>
-              </div>
-            </SectionCard>
+                  {!taskDetail ? (
+                    <p className="mt-8 text-sm text-[color:var(--text-muted)]">Loading task details...</p>
+                  ) : (
+                    <div className="mt-8 space-y-6">
+                      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+                        <div className="space-y-6">
+                          <label className="space-y-2 text-sm font-medium">
+                            <FormLabel required>Task title</FormLabel>
+                            <input
+                              className="input-field"
+                              value={taskEditForm.title}
+                              onChange={(event) =>
+                                setTaskEditForm((current) => ({ ...current, title: event.target.value }))
+                              }
+                              disabled={!taskDetail.permissions.canEdit}
+                            />
+                          </label>
+                          <RichTextEditor
+                            label="Description"
+                            value={taskEditForm.description}
+                            onChange={(description) => setTaskEditForm((current) => ({ ...current, description }))}
+                            placeholder="Clarify the task scope, dependencies, and done criteria."
+                            helperText="Keep it practical and action-oriented for the assignee."
+                            minHeightClassName="min-h-[12rem]"
+                            disabled={!taskDetail.permissions.canEdit}
+                          />
+                        </div>
+                        <div className="story-composer-details-panel lg:sticky lg:top-0 lg:self-start">
+                          <p className="section-label">Details</p>
+                          <div className="mt-4 space-y-4">
+                            <label className="space-y-2 text-sm font-medium">
+                              <FormLabel>Status</FormLabel>
+                              <select
+                                className="input-field"
+                                value={taskDetail.task.status}
+                                onChange={(event) => updateTaskStatus(taskDetail.task.id, event.target.value)}
+                              >
+                                {taskStatusOptions.map((status) => (
+                                  <option key={status} value={status}>
+                                    {labelize(status)}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <label className="space-y-2 text-sm font-medium">
+                              <FormLabel>Assignee</FormLabel>
+                              <select
+                                className="input-field"
+                                value={taskEditForm.assigneeProjectMemberId}
+                                onChange={(event) => {
+                                  setTaskEditForm((current) => ({
+                                    ...current,
+                                    assigneeProjectMemberId: event.target.value
+                                  }));
+                                  if (taskDetail.permissions.canAssign) {
+                                    assignTask(taskDetail.task.id, event.target.value);
+                                  }
+                                }}
+                                disabled={!taskDetail.permissions.canAssign}
+                              >
+                                <option value="">Unassigned</option>
+                                {workspace.members.map((member) => (
+                                  <option key={member.id} value={member.id}>
+                                    {member.employee.displayName}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <label className="space-y-2 text-sm font-medium">
+                              <FormLabel>Priority</FormLabel>
+                              <select
+                                className="input-field"
+                                value={taskEditForm.priority}
+                                onChange={(event) =>
+                                  setTaskEditForm((current) => ({ ...current, priority: event.target.value }))
+                                }
+                                disabled={!taskDetail.permissions.canEdit}
+                              >
+                                {priorityOptions.map((priority) => (
+                                  <option key={priority} value={priority}>
+                                    {labelize(priority)}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <label className="space-y-2 text-sm font-medium">
+                              <FormLabel>Story</FormLabel>
+                              <input
+                                className="input-field bg-slate-100"
+                                value={`${taskDetail.task.story?.storyKey ?? 'No story'} / ${taskDetail.task.story?.title ?? ''}`}
+                                disabled
+                              />
+                            </label>
+                            <label className="space-y-2 text-sm font-medium">
+                              <FormLabel>Due date</FormLabel>
+                              <input
+                                className="input-field"
+                                type="date"
+                                value={taskEditForm.dueDate}
+                                onChange={(event) =>
+                                  setTaskEditForm((current) => ({ ...current, dueDate: event.target.value }))
+                                }
+                                disabled={!taskDetail.permissions.canEdit}
+                              />
+                            </label>
+                            <label className="space-y-2 text-sm font-medium">
+                              <FormLabel>Original estimate (h)</FormLabel>
+                              <input
+                                className="input-field"
+                                value={taskEditForm.originalEstimateHours}
+                                onChange={(event) =>
+                                  setTaskEditForm((current) => ({
+                                    ...current,
+                                    originalEstimateHours: event.target.value
+                                  }))
+                                }
+                                disabled={!taskDetail.permissions.canEdit}
+                              />
+                            </label>
+                            <label className="space-y-2 text-sm font-medium">
+                              <FormLabel>Remaining (h)</FormLabel>
+                              <input
+                                className="input-field"
+                                value={taskEditForm.remainingEstimateHours}
+                                onChange={(event) =>
+                                  setTaskEditForm((current) => ({
+                                    ...current,
+                                    remainingEstimateHours: event.target.value
+                                  }))
+                                }
+                                disabled={!taskDetail.permissions.canEdit}
+                              />
+                            </label>
+                            {taskDetail.task.blockerDescription ? (
+                              <p className="text-sm text-[color:var(--text-muted)]">
+                                Blocker:{' '}
+                                <span className="font-semibold text-red-600">{taskDetail.task.blockerDescription}</span>
+                              </p>
+                            ) : null}
+                          </div>
+                          <div className="mt-5 flex flex-wrap gap-3">
+                            {taskDetail.task.isBlocked || taskDetail.task.status === 'blocked' ? (
+                              <button className="btn-secondary" type="button" onClick={() => unblockTask(taskDetail.task.id)}>
+                                Unblock task
+                              </button>
+                            ) : (
+                              <button className="btn-secondary" type="button" onClick={() => blockTask(taskDetail.task.id)}>
+                                Mark blocked
+                              </button>
+                            )}
+                            <button
+                              className="btn-primary min-w-40"
+                              type="button"
+                              onClick={saveTaskDetail}
+                              disabled={!taskDetail.permissions.canEdit}
+                            >
+                              Save task
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="surface-panel p-4">
+                        <div className="flex items-center justify-between gap-3 border-b pb-3" style={{ borderColor: 'var(--border)' }}>
+                          <p className="section-label">Activity</p>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              className={taskDrawerActivityTab === 'comments' ? 'btn-primary !py-2 !px-4' : 'btn-secondary !py-2 !px-4'}
+                              onClick={() => setTaskDrawerActivityTab('comments')}
+                            >
+                              Comments
+                            </button>
+                            <button
+                              type="button"
+                              className={taskDrawerActivityTab === 'history' ? 'btn-primary !py-2 !px-4' : 'btn-secondary !py-2 !px-4'}
+                              onClick={() => setTaskDrawerActivityTab('history')}
+                            >
+                              History
+                            </button>
+                            <button
+                              type="button"
+                              className={taskDrawerActivityTab === 'work_log' ? 'btn-primary !py-2 !px-4' : 'btn-secondary !py-2 !px-4'}
+                              onClick={() => setTaskDrawerActivityTab('work_log')}
+                            >
+                              Work log
+                            </button>
+                          </div>
+                        </div>
+
+                        {taskDrawerActivityTab === 'comments' ? (
+                          <div className="mt-4 space-y-3">
+                            {taskComments.length ? (
+                              taskComments.map((comment) => (
+                                <div key={comment.id} className="rounded-2xl bg-slate-50 p-3 text-sm">
+                                  <div className="flex items-center justify-between gap-3">
+                                    <p className="font-semibold text-slate-900">{comment.author.displayName}</p>
+                                    <p className="text-xs text-[color:var(--text-muted)]">
+                                      {new Date(comment.updatedAt).toLocaleString()}
+                                    </p>
+                                  </div>
+                                  {editingTaskCommentId === comment.id ? (
+                                    <div className="mt-3 space-y-2">
+                                      <textarea
+                                        className="input-field min-h-24"
+                                        value={editingTaskCommentBody}
+                                        onChange={(event) => setEditingTaskCommentBody(event.target.value)}
+                                      />
+                                      <div className="flex gap-2">
+                                        <button className="btn-primary !text-xs" type="button" onClick={saveTaskCommentEdit}>
+                                          Save
+                                        </button>
+                                        <button
+                                          className="btn-secondary !text-xs"
+                                          type="button"
+                                          onClick={() => {
+                                            setEditingTaskCommentId(null);
+                                            setEditingTaskCommentBody('');
+                                          }}
+                                        >
+                                          Cancel
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <>
+                                      <p className="mt-2 text-[color:var(--text-muted)]">{comment.body}</p>
+                                      {comment.permissions.canEdit ? (
+                                        <button
+                                          className="btn-secondary mt-2 !text-xs"
+                                          type="button"
+                                          onClick={() => {
+                                            setEditingTaskCommentId(comment.id);
+                                            setEditingTaskCommentBody(comment.body);
+                                          }}
+                                        >
+                                          Edit
+                                        </button>
+                                      ) : null}
+                                    </>
+                                  )}
+                                </div>
+                              ))
+                            ) : (
+                              <p className="text-sm text-[color:var(--text-muted)]">No comments for this task yet.</p>
+                            )}
+                            <textarea
+                              className="input-field mt-4 min-h-24"
+                              value={taskCommentDraft}
+                              onChange={(event) => setTaskCommentDraft(event.target.value)}
+                              placeholder="Add task comment"
+                            />
+                            <div className="mt-2 flex justify-end">
+                              <button className="btn-primary" type="button" onClick={submitTaskComment}>
+                                Add comment
+                              </button>
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {taskDrawerActivityTab === 'history' ? (
+                          <div className="mt-4 space-y-3">
+                            {taskDetail.activity.length ? (
+                              taskDetail.activity.map((entry) => (
+                                <div key={entry.id} className="rounded-2xl bg-slate-50 p-3 text-sm">
+                                  <div className="flex items-center justify-between gap-3">
+                                    <p className="font-semibold text-slate-900">{entry.actor.displayName}</p>
+                                    <p className="text-[color:var(--text-muted)]">
+                                      {entry.createdAt.slice(0, 16).replace('T', ' ')}
+                                    </p>
+                                  </div>
+                                  <p className="mt-2 text-[color:var(--text-muted)]">
+                                    {labelize(entry.eventType.replace('scrum_', ''))}
+                                  </p>
+                                </div>
+                              ))
+                            ) : (
+                              <p className="text-sm text-[color:var(--text-muted)]">No activity recorded yet.</p>
+                            )}
+                          </div>
+                        ) : null}
+
+                        {taskDrawerActivityTab === 'work_log' ? (
+                          <div className="mt-4 space-y-4">
+                            <div className="grid gap-3 md:grid-cols-3">
+                              <div className="rounded-2xl bg-slate-50 p-3 text-sm">
+                                <p className="text-[color:var(--text-muted)]">Original estimate</p>
+                                <p className="mt-1 font-semibold text-slate-900">{taskDetail.task.originalEstimateHours ?? 0}h</p>
+                              </div>
+                              <div className="rounded-2xl bg-slate-50 p-3 text-sm">
+                                <p className="text-[color:var(--text-muted)]">Logged time</p>
+                                <p className="mt-1 font-semibold text-slate-900">{taskDetail.task.timeLoggedHours}h</p>
+                              </div>
+                              <div className="rounded-2xl bg-slate-50 p-3 text-sm">
+                                <p className="text-[color:var(--text-muted)]">Remaining</p>
+                                <p className="mt-1 font-semibold text-slate-900">{taskDetail.task.remainingEstimateHours}h</p>
+                              </div>
+                            </div>
+                            <div className="grid gap-3 md:grid-cols-[9rem_9rem_minmax(0,1fr)_auto]">
+                              <input className="input-field" value={taskDetail.task.taskKey} readOnly />
+                              <input
+                                className="input-field"
+                                value={timeLogForm.hours}
+                                onChange={(event) =>
+                                  setTimeLogForm((current) => ({
+                                    ...current,
+                                    taskId: taskDetail.task.id,
+                                    hours: event.target.value
+                                  }))
+                                }
+                                placeholder="Hours"
+                              />
+                              <input
+                                className="input-field"
+                                value={timeLogForm.description}
+                                onChange={(event) =>
+                                  setTimeLogForm((current) => ({
+                                    ...current,
+                                    taskId: taskDetail.task.id,
+                                    description: event.target.value
+                                  }))
+                                }
+                                placeholder="What did you work on?"
+                              />
+                              <button className="btn-primary" type="button" onClick={() => submitTimeLog(taskDetail.task.id)}>
+                                Log work
+                              </button>
+                            </div>
+                            <div className="space-y-3">
+                              {taskDetail.timeLogs.length ? (
+                                taskDetail.timeLogs.map((entry) => (
+                                  <div key={entry.id} className="rounded-2xl bg-slate-50 p-3 text-sm">
+                                    <div className="flex items-center justify-between gap-3">
+                                      <p className="font-semibold text-slate-900">{entry.employee.displayName}</p>
+                                      <p className="text-[color:var(--text-muted)]">
+                                        {formatDisplayDate(entry.logDate)} / {entry.hours}h
+                                      </p>
+                                    </div>
+                                    <p className="mt-2 text-[color:var(--text-muted)]">{entry.description || 'No note added.'}</p>
+                                  </div>
+                                ))
+                              ) : (
+                                <p className="text-sm text-[color:var(--text-muted)]">No work logs yet.</p>
+                              )}
+                            </div>
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  )}
+                </aside>
+              </>
             ) : null}
 
             {normalizedMode === 'reports' ? (
@@ -3552,201 +4969,6 @@ export function ScrumProjectsWorkspaceView({
               </SectionCard>
             ) : null}
 
-            {normalizedMode === 'task' && taskDetail ? (
-              <SectionCard title={`${taskDetail.task.taskKey} / ${taskDetail.task.title}`} description="Use one screen for assignment, status, estimate, blockers, and time tracking.">
-                <div className="space-y-6">
-                  <div className="grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_22rem]">
-                    <div className="space-y-5 rounded-[1.5rem] border bg-slate-50/70 p-5" style={{ borderColor: 'var(--border)' }}>
-                      <div className="grid gap-4 md:grid-cols-2">
-                        <label className="space-y-2 text-sm font-medium">
-                          <FormLabel required>Task title</FormLabel>
-                          <input
-                            className="input-field"
-                            value={taskEditForm.title}
-                            onChange={(event) => setTaskEditForm((current) => ({ ...current, title: event.target.value }))}
-                            disabled={!taskDetail.permissions.canEdit}
-                          />
-                        </label>
-                        <label className="space-y-2 text-sm font-medium">
-                          <FormLabel>Story</FormLabel>
-                          <input
-                            className="input-field bg-slate-100"
-                            value={`${taskDetail.task.story?.storyKey ?? 'No story'} / ${taskDetail.task.story?.title ?? ''}`}
-                            disabled
-                          />
-                        </label>
-                      </div>
-                      <RichTextEditor
-                        label="Task description"
-                        value={taskEditForm.description}
-                        onChange={(description) => setTaskEditForm((current) => ({ ...current, description }))}
-                        placeholder="Clarify the task scope, dependencies, or handoff notes."
-                        helperText="Keep this practical so the assignee can act without extra back-and-forth."
-                        minHeightClassName="min-h-[10rem]"
-                        disabled={!taskDetail.permissions.canEdit}
-                      />
-                      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-                        <select
-                          className="input-field"
-                          value={taskEditForm.assigneeProjectMemberId}
-                          onChange={(event) => {
-                            setTaskEditForm((current) => ({ ...current, assigneeProjectMemberId: event.target.value }));
-                            if (taskDetail.permissions.canAssign) {
-                              assignTask(taskDetail.task.id, event.target.value);
-                            }
-                          }}
-                          disabled={!taskDetail.permissions.canAssign}
-                        >
-                          <option value="">Unassigned</option>
-                          {workspace.members.map((member) => (
-                            <option key={member.id} value={member.id}>
-                              {member.employee.displayName}
-                            </option>
-                          ))}
-                        </select>
-                        <select
-                          className="input-field"
-                          value={taskDetail.task.status}
-                          onChange={(event) => updateTaskStatus(taskDetail.task.id, event.target.value)}
-                        >
-                          {taskStatusOptions.map((status) => (
-                            <option key={status} value={status}>
-                              {labelize(status)}
-                            </option>
-                          ))}
-                        </select>
-                        <select
-                          className="input-field"
-                          value={taskEditForm.priority}
-                          onChange={(event) => setTaskEditForm((current) => ({ ...current, priority: event.target.value }))}
-                          disabled={!taskDetail.permissions.canEdit}
-                        >
-                          {priorityOptions.map((priority) => (
-                            <option key={priority} value={priority}>
-                              {labelize(priority)}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          className="input-field"
-                          type="date"
-                          value={taskEditForm.dueDate}
-                          onChange={(event) => setTaskEditForm((current) => ({ ...current, dueDate: event.target.value }))}
-                          disabled={!taskDetail.permissions.canEdit}
-                        />
-                      </div>
-                      <div className="grid gap-4 md:grid-cols-2">
-                        <input
-                          className="input-field"
-                          value={taskEditForm.originalEstimateHours}
-                          onChange={(event) => setTaskEditForm((current) => ({ ...current, originalEstimateHours: event.target.value }))}
-                          disabled={!taskDetail.permissions.canEdit}
-                          placeholder="Original estimate hours"
-                        />
-                        <input
-                          className="input-field"
-                          value={taskEditForm.remainingEstimateHours}
-                          onChange={(event) => setTaskEditForm((current) => ({ ...current, remainingEstimateHours: event.target.value }))}
-                          disabled={!taskDetail.permissions.canEdit}
-                          placeholder="Remaining hours"
-                        />
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-5" style={{ borderColor: 'var(--border)' }}>
-                        <div className="flex flex-wrap gap-3">
-                          {taskDetail.task.isBlocked || taskDetail.task.status === 'blocked' ? (
-                            <button className="btn-secondary" type="button" onClick={() => unblockTask(taskDetail.task.id)}>
-                              Unblock task
-                            </button>
-                          ) : (
-                            <button className="btn-secondary" type="button" onClick={() => blockTask(taskDetail.task.id)}>
-                              Mark blocked
-                            </button>
-                          )}
-                        </div>
-                        <button className="btn-primary min-w-40" type="button" onClick={saveTaskDetail} disabled={!taskDetail.permissions.canEdit}>
-                          Save task
-                        </button>
-                      </div>
-                    </div>
-                    <div className="space-y-4">
-                      <div className="surface-panel p-4">
-                        <p className="section-label">Task health</p>
-                        <div className="mt-4 space-y-3 text-sm text-[color:var(--text-muted)]">
-                          <p>Status: <span className="font-semibold text-slate-900">{labelize(taskDetail.task.status)}</span></p>
-                          <p>Logged: <span className="font-semibold text-slate-900">{taskDetail.task.timeLoggedHours}h</span></p>
-                          <p>Remaining: <span className="font-semibold text-slate-900">{taskDetail.task.remainingEstimateHours}h</span></p>
-                          <p>Assignee: <span className="font-semibold text-slate-900">{taskDetail.task.assignee?.displayName ?? 'Unassigned'}</span></p>
-                          {taskDetail.task.blockerDescription ? (
-                            <p>Blocker: <span className="font-semibold text-red-600">{taskDetail.task.blockerDescription}</span></p>
-                          ) : null}
-                        </div>
-                      </div>
-                      <div className="surface-panel p-4">
-                        <p className="section-label">Log time</p>
-                        <div className="mt-4 grid gap-3">
-                          <input
-                            className="input-field"
-                            value={timeLogForm.taskId || taskDetail.task.id}
-                            readOnly
-                          />
-                          <input
-                            className="input-field"
-                            value={timeLogForm.hours}
-                            onChange={(event) => setTimeLogForm((current) => ({ ...current, taskId: taskDetail.task.id, hours: event.target.value }))}
-                            placeholder="Hours"
-                          />
-                          <input
-                            className="input-field"
-                            value={timeLogForm.description}
-                            onChange={(event) => setTimeLogForm((current) => ({ ...current, taskId: taskDetail.task.id, description: event.target.value }))}
-                            placeholder="What did you work on?"
-                          />
-                          <button className="btn-primary" type="button" onClick={() => {
-                            submitTimeLog(taskDetail.task.id);
-                          }}>
-                            Log time
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="grid gap-4 xl:grid-cols-2">
-                    <div className="surface-panel p-4">
-                      <p className="section-label">Time history</p>
-                      <div className="mt-4 space-y-3">
-                        {taskDetail.timeLogs.length ? taskDetail.timeLogs.map((entry) => (
-                          <div key={entry.id} className="rounded-2xl bg-slate-50 p-3 text-sm">
-                            <div className="flex items-center justify-between gap-3">
-                              <p className="font-semibold text-slate-900">{entry.employee.displayName}</p>
-                              <p className="text-[color:var(--text-muted)]">{entry.hours}h / {formatDisplayDate(entry.logDate)}</p>
-                            </div>
-                            <p className="mt-2 text-[color:var(--text-muted)]">{entry.description || 'No note added.'}</p>
-                          </div>
-                        )) : (
-                          <p className="text-sm text-[color:var(--text-muted)]">No time logged yet.</p>
-                        )}
-                      </div>
-                    </div>
-                    <div className="surface-panel p-4">
-                      <p className="section-label">Activity</p>
-                      <div className="mt-4 space-y-3">
-                        {taskDetail.activity.length ? taskDetail.activity.map((entry) => (
-                          <div key={entry.id} className="rounded-2xl bg-slate-50 p-3 text-sm">
-                            <div className="flex items-center justify-between gap-3">
-                              <p className="font-semibold text-slate-900">{entry.actor.displayName}</p>
-                              <p className="text-[color:var(--text-muted)]">{entry.createdAt.slice(0, 16).replace('T', ' ')}</p>
-                            </div>
-                            <p className="mt-2 text-[color:var(--text-muted)]">{labelize(entry.eventType.replace('scrum_', ''))}</p>
-                          </div>
-                        )) : (
-                          <p className="text-sm text-[color:var(--text-muted)]">No activity recorded yet.</p>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </SectionCard>
-            ) : null}
             </div>
           </div>
         </div>

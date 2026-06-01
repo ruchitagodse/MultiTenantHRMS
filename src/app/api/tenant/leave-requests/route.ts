@@ -55,7 +55,6 @@ export async function GET(request: NextRequest) {
     return toErrorResponse(error);
   }
 }
-
 export async function POST(request: NextRequest) {
   try {
     const session = assertTenantSession(await getCurrentSessionFromRequest(request));
@@ -66,6 +65,23 @@ export async function POST(request: NextRequest) {
     }
 
     const body = (await request.json()) as CreateLeaveRequestBody;
+    if (!body.startDate) {
+      throw new ValidationError('Start date is required');
+    }
+
+    if (!body.endDate) {
+      throw new ValidationError('End date is required');
+    }
+
+    const startDate = new Date(body.startDate);
+    const endDate = new Date(body.endDate); 
+    
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    if (startDate < today) {
+      throw new ValidationError('Start date cannot be in the past');
+    }
+
     const leaveRequest = await submitLeaveRequest(
       {
         tenantId: tenant.tenantId,

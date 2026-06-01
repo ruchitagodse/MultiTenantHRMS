@@ -6,6 +6,7 @@ import {
 import {
   archiveDepartment,
   getDepartmentById,
+  restoreDepartment,
   updateDepartment
 } from '@/modules/departments';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
@@ -22,6 +23,7 @@ type UpdateDepartmentBody = {
   name?: string;
   code?: string | null;
   timezone?: string;
+  action?: 'restore';
 };
 
 export async function GET(request: NextRequest, { params }: RouteParams) {
@@ -66,16 +68,19 @@ export async function PATCH(
 
     const { departmentId } = await params;
     const body = (await request.json()) as UpdateDepartmentBody;
-    const department = await updateDepartment(
-      {
-        departmentId,
-        tenantId: tenant.tenantId,
-        name: body.name,
-        code: body.code ?? null,
-        timezone: body.timezone
-      },
-      session
-    );
+    const department =
+      body.action === 'restore'
+        ? await restoreDepartment(departmentId, tenant.tenantId, session)
+        : await updateDepartment(
+            {
+              departmentId,
+              tenantId: tenant.tenantId,
+              name: body.name,
+              code: body.code ?? null,
+              timezone: body.timezone
+            },
+            session
+          );
 
     return NextResponse.json({
       department

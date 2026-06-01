@@ -28,6 +28,7 @@ It does not own:
 - workflow status values are `pending`, `approved`, `declined`
 - leave date logic uses tenant default timezone
 - holiday interactions use precedence `department -> tenant -> none`
+- overlapping leave requests for the same employee are not allowed when an existing request is `pending` or `approved`
 
 ## 3. Data Ownership
 
@@ -129,6 +130,9 @@ Expected ESS surfaces:
 - tenant admin may review leave only within their tenant
 - leave dates are business dates in tenant default timezone
 - start date must be on or before end date
+- submit must reject when requested date range overlaps an existing leave request for the same employee with status `pending` or `approved`
+- overlap is defined as `existing.start_date <= new.end_date` and `existing.end_date >= new.start_date`
+- declined requests do not block a new submission for the same date range
 - approved/declined requests remain stored and queryable; they do not disappear from history
 - leave classification in reporting must account for holiday precedence supplied by holidays module
 - successful review actions must trigger notification workflow through notifications module contract
@@ -138,6 +142,7 @@ Expected ESS surfaces:
 ## 6. Failure Cases
 - cross-tenant leave access -> not found
 - invalid date range -> validation error
+- overlapping request for same employee where existing status is `pending` or `approved` -> conflict
 - unauthorized approval attempt -> forbidden
 - approving already reviewed request -> conflict
 - declining already reviewed request -> conflict
@@ -150,6 +155,9 @@ Audit events required for:
 ## 8. Tests Required
 - employee can submit valid leave request
 - invalid date range is rejected
+- employee cannot submit a leave request that overlaps existing `pending` leave for same employee
+- employee cannot submit a leave request that overlaps existing `approved` leave for same employee
+- employee can submit a leave request for dates previously declined
 - tenant admin can approve pending request
 - tenant admin can decline pending request
 - already reviewed request cannot be reviewed again

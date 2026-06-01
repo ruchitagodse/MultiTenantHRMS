@@ -450,8 +450,8 @@ export function ScrumGovernanceWorkspace(props: Props) {
                       </p>
                       <p className="mt-2 text-sm text-red-600">{task.blockerDescription ?? 'Blocked without a note'}</p>
                     </div>
-                    <Link className="btn-secondary" href={`/ess/projects/${detail.project.id}/tasks/${task.id}`}>
-                      Open task
+                    <Link className="btn-secondary" href={`/ess/projects/${detail.project.id}/board`}>
+                      Open board
                     </Link>
                   </div>
                 </div>

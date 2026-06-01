@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { AnnouncementType } from '@prisma/client';
 import Link from 'next/link';
@@ -97,6 +97,7 @@ export function EssAnnouncementsWorkspace({
   const [selectedId, setSelectedId] = useState<string | null>(
     initialAnnouncementId ?? initialData.announcements[0]?.id ?? null
   );
+  const [drawerOpen, setDrawerOpen] = useState(Boolean(initialAnnouncementId));
   const [detail, setDetail] = useState<DetailResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -171,6 +172,14 @@ export function EssAnnouncementsWorkspace({
     });
   };
 
+  const openAnnouncement = (item: AnnouncementItem) => {
+    setSelectedId(item.id);
+    setDrawerOpen(true);
+    if (!item.readAt) {
+      markRead(item.id);
+    }
+  };
+
   useEffect(() => {
     if (!selectedId) {
       return;
@@ -201,11 +210,8 @@ export function EssAnnouncementsWorkspace({
   }, [initialAnnouncementId, selectedAnnouncementFromList?.id]);
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
-      <SectionCard
-        title="Announcements"
-        description="Latest announcements are shown first. Track unread items and open full details."
-      >
+    <div className="space-y-6">
+      <SectionCard title="Announcements" description="Review employee announcements in a table and open details in a side drawer.">
         <div className="grid gap-3 md:grid-cols-3">
           <input
             className="control-input"
@@ -243,13 +249,17 @@ export function EssAnnouncementsWorkspace({
             <span className="text-sm text-slate-700">Unread only</span>
           </label>
         </div>
-        <div className="mt-3 flex gap-3">
-          <button type="button" className="btn-secondary" onClick={() => loadList(undefined, 1, pageSize)} disabled={pending}>
+
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => loadList(undefined, 1, pageSize)}
+            disabled={pending}
+          >
             Search
           </button>
-          <p className="text-sm text-[color:var(--text-muted)]">
-            Unread: {data.unreadCount}
-          </p>
+          <p className="text-sm text-[color:var(--text-muted)]">Unread: {data.unreadCount}</p>
           <select
             value={pageSizeMode === 'custom' ? 'custom' : String(pageSize)}
             onChange={(event) => {
@@ -292,40 +302,68 @@ export function EssAnnouncementsWorkspace({
           ) : null}
         </div>
 
-        <div className="mt-6 space-y-3">
-          {data.announcements.length === 0 ? (
-            <p className="text-sm text-[color:var(--text-muted)]">No announcements found.</p>
-          ) : (
-            data.announcements.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setSelectedId(item.id);
-                  if (!item.readAt) {
-                    markRead(item.id);
-                  }
-                }}
-                className={[
-                  'w-full rounded-2xl border px-4 py-3 text-left transition',
-                  selectedId === item.id
-                    ? 'border-[color:var(--brand)] bg-[color:var(--brand-soft)]'
-                    : 'border-[color:var(--border)] bg-white hover:bg-slate-50'
-                ].join(' ')}
-              >
-                <div className="flex items-center gap-2">
-                  <p className="text-sm font-semibold text-slate-900">{item.title}</p>
-                  <span className="status-pill-brand">{typeLabels[item.announcementType]}</span>
-                  {!item.readAt ? <span className="status-pill-warning">Unread</span> : null}
-                </div>
-                <p className="mt-1 text-sm text-[color:var(--text-muted)]">{item.subject}</p>
-                <p className="mt-2 text-xs text-[color:var(--text-soft)]">
-                  Published: {formatDateTime(item.publishedAt)}
-                </p>
-              </button>
-            ))
-          )}
+        <div className="table-shell mt-6 overflow-x-auto">
+          <table className="min-w-full text-sm">
+            <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
+              <tr>
+                <th className="px-4 py-3 font-semibold">Sr</th>
+                <th className="px-4 py-3 font-semibold">Title</th>
+                <th className="px-4 py-3 font-semibold">Type</th>
+                <th className="px-4 py-3 font-semibold">Published</th>
+                <th className="px-4 py-3 font-semibold">Status</th>
+                <th className="px-4 py-3 font-semibold">Attachments</th>
+                <th className="px-4 py-3 font-semibold">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.announcements.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-4 py-6 text-[color:var(--text-muted)]">
+                    No announcements found.
+                  </td>
+                </tr>
+              ) : (
+                data.announcements.map((item, index) => (
+                  <tr
+                    key={item.id}
+                    className={[
+                      'border-t border-[color:var(--border)]',
+                      selectedId === item.id ? 'bg-[color:var(--brand-soft)]' : ''
+                    ].join(' ')}
+                  >
+                    <td className="px-4 py-4">{(data.pagination.page - 1) * data.pagination.pageSize + index + 1}</td>
+                    <td className="px-4 py-4">
+                      <p className="font-medium text-slate-900">{item.title}</p>
+                      <p className="text-xs text-[color:var(--text-muted)]">{item.subject}</p>
+                    </td>
+                    <td className="px-4 py-4">
+                      <span className="status-pill-brand">{typeLabels[item.announcementType]}</span>
+                    </td>
+                    <td className="px-4 py-4">{formatDateTime(item.publishedAt)}</td>
+                    <td className="px-4 py-4">
+                      {item.readAt ? (
+                        <span className="status-pill-neutral">Read</span>
+                      ) : (
+                        <span className="status-pill-warning">Unread</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-4">{item.attachments.length}</td>
+                    <td className="px-4 py-4">
+                      <button
+                        type="button"
+                        onClick={() => openAnnouncement(item)}
+                        className="btn-secondary !rounded-full !px-4 !py-2"
+                      >
+                        View
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
+
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-[color:var(--text-muted)]">
             Page {data.pagination.page} of {data.pagination.totalPages} · {data.pagination.total} announcements
@@ -349,79 +387,103 @@ export function EssAnnouncementsWorkspace({
             </button>
           </div>
         </div>
-      </SectionCard>
-
-      <SectionCard
-        title="Announcement Detail"
-        description="Read the full announcement content and open attachments."
-        actions={
-          selectedId ? (
-            <Link href={`/ess/announcements/${selectedId}`} className="btn-secondary">
-              Open Direct Link
-            </Link>
-          ) : null
-        }
-      >
-        {!activeDetail ? (
-          <p className="text-sm text-[color:var(--text-muted)]">
-            Select an announcement to view details.
-          </p>
-        ) : (
-          <div className="space-y-4">
-            <div className="rounded-2xl border border-[color:var(--border)] p-4">
-              <div className="flex items-center gap-2">
-                <span className="status-pill-brand">
-                  {typeLabels[activeDetail.announcement.announcementType]}
-                </span>
-                {!activeDetail.announcement.readAt ? (
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    onClick={() => markRead(activeDetail.announcement.id)}
-                    disabled={pending}
-                  >
-                    Mark as read
-                  </button>
-                ) : (
-                  <span className="status-pill-neutral">Read</span>
-                )}
-              </div>
-              <h2 className="mt-3 text-xl font-semibold text-slate-900">
-                {activeDetail.announcement.title}
-              </h2>
-              <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                {activeDetail.announcement.subject}
-              </p>
-              <p className="mt-2 text-xs text-[color:var(--text-soft)]">
-                Published: {formatDateTime(activeDetail.announcement.publishedAt)} | Expires:{' '}
-                {formatDateTime(activeDetail.announcement.expiresAt)}
-              </p>
-              <div
-                className="prose prose-sm mt-4 max-w-none text-[color:var(--text-muted)]"
-                dangerouslySetInnerHTML={{ __html: activeDetail.announcement.contentHtml }}
-              />
-              {activeDetail.announcement.attachments.length > 0 ? (
-                <div className="mt-4 space-y-2">
-                  <p className="text-sm font-semibold text-slate-900">Attachments</p>
-                  {activeDetail.announcement.attachments.map((attachment) => (
-                    <a
-                      key={attachment.id}
-                      href={attachment.fileUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="block text-sm text-[color:var(--brand)]"
-                    >
-                      {attachment.fileName}
-                    </a>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          </div>
-        )}
 
         {error ? <p className="feedback-error mt-4">{error}</p> : null}
       </SectionCard>
+
+      {drawerOpen && selectedId ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close announcement drawer"
+            className="app-drawer-backdrop"
+            onClick={() => setDrawerOpen(false)}
+          />
+          <aside className="app-drawer-panel">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Announcement detail</p>
+                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                  {activeDetail?.announcement.title ?? 'Loading announcement'}
+                </h2>
+                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                  Read full details and open attachments from this announcement.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                className="btn-secondary !px-4 !py-2"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Link href={`/ess/announcements/${selectedId}`} className="btn-secondary">
+                Open Direct Link
+              </Link>
+              {activeDetail && !activeDetail.announcement.readAt ? (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => markRead(activeDetail.announcement.id)}
+                  disabled={pending}
+                >
+                  Mark as read
+                </button>
+              ) : (
+                <span className="status-pill-neutral">Read</span>
+              )}
+            </div>
+
+            {!activeDetail ? (
+              <p className="mt-6 text-sm text-[color:var(--text-muted)]">
+                {pending ? 'Loading announcement...' : 'Select an announcement from the table.'}
+              </p>
+            ) : (
+              <div className="mt-6 rounded-2xl border border-[color:var(--border)] p-4">
+                <div className="flex items-center gap-2">
+                  <span className="status-pill-brand">
+                    {typeLabels[activeDetail.announcement.announcementType]}
+                  </span>
+                  {!activeDetail.announcement.readAt ? <span className="status-pill-warning">Unread</span> : null}
+                </div>
+                <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                  {activeDetail.announcement.subject}
+                </p>
+                <p className="mt-2 text-xs text-[color:var(--text-soft)]">
+                  Published: {formatDateTime(activeDetail.announcement.publishedAt)} | Expires:{' '}
+                  {formatDateTime(activeDetail.announcement.expiresAt)}
+                </p>
+                <div
+                  className="prose prose-sm mt-4 max-w-none text-[color:var(--text-muted)]"
+                  dangerouslySetInnerHTML={{ __html: activeDetail.announcement.contentHtml }}
+                />
+                {activeDetail.announcement.attachments.length > 0 ? (
+                  <div className="mt-5 space-y-2">
+                    <p className="text-sm font-semibold text-slate-900">Attachments</p>
+                    {activeDetail.announcement.attachments.map((attachment) => (
+                      <a
+                        key={attachment.id}
+                        href={attachment.fileUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="block text-sm text-[color:var(--brand)]"
+                      >
+                        {attachment.fileName}
+                      </a>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            )}
+
+            {error ? <p className="feedback-error mt-4">{error}</p> : null}
+          </aside>
+        </>
+      ) : null}
     </div>
   );
 }
+

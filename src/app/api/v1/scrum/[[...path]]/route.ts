@@ -3,6 +3,7 @@ import {
   assertTenantSession,
   getCurrentSessionFromRequest
 } from '@/modules/auth-session';
+import { getFirebaseAdminStorage } from '@/modules/auth-session/firebase-admin';
 import {
   addScrumProjectMember,
   assignScrumTask,
@@ -11,7 +12,10 @@ import {
   createScrumProject,
   createScrumSprint,
   createScrumStory,
+  createScrumStoryAttachment,
+  createScrumStoryComment,
   createScrumTask,
+  createScrumTaskComment,
   estimateScrumStory,
   getScrumProject,
   getScrumProjectDashboard,
@@ -23,7 +27,10 @@ import {
   listScrumGovernanceProjects,
   getScrumGovernanceOverview,
   getScrumSettings,
+  getScrumStoryDetail,
   getScrumSprintBurndown,
+  listScrumStoryComments,
+  listScrumTaskComments,
   getScrumTaskDetail,
   getScrumProjectWorkspace,
   getSprintBoard,
@@ -37,6 +44,7 @@ import {
   moveStoryToSprint,
   reorderScrumStories,
   removeScrumProjectMember,
+  removeScrumStoryAttachment,
   removeStoryFromSprint,
   archiveScrumProject,
   startScrumSprint,
@@ -47,7 +55,10 @@ import {
   updateScrumProjectMember,
   updateScrumSettings,
   updateScrumSprint,
+  updateScrumStoryBoardStatus,
+  updateScrumStoryComment,
   updateScrumStory,
+  updateScrumTaskComment,
   updateScrumTask,
   updateScrumTaskStatus
 } from '@/modules/scrum-task-management';
@@ -78,6 +89,51 @@ const readJson = async (request: NextRequest) => {
   } catch {
     return {};
   }
+};
+
+const STORY_ATTACHMENT_MAX_SIZE_BYTES = 10 * 1024 * 1024;
+const STORY_ATTACHMENT_ALLOWED_TYPES = new Set([
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'text/plain',
+  'text/csv',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'application/zip',
+  'application/x-zip-compressed'
+]);
+
+const sanitizeFileName = (value: string) =>
+  value
+    .trim()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-zA-Z0-9._-]/g, '')
+    .toLowerCase();
+
+const getStoryAttachmentFile = (formData: FormData) => {
+  const directEntry = formData.get('attachment');
+  if (directEntry instanceof File) {
+    return directEntry;
+  }
+
+  const fallbackEntry = formData.get('file');
+  if (fallbackEntry instanceof File) {
+    return fallbackEntry;
+  }
+
+  const multiEntry = [...formData.entries()].find(
+    ([key, value]) =>
+      (key === 'attachments' || key === 'attachments[]') && value instanceof File
+  );
+
+  return multiEntry?.[1] instanceof File ? multiEntry[1] : null;
 };
 
 export async function GET(request: NextRequest, { params }: RouteParams) {
@@ -138,6 +194,18 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json(await getScrumTaskDetail(path[1], session));
     }
 
+    if (path[0] === 'stories' && path.length === 2) {
+      return NextResponse.json(await getScrumStoryDetail(path[1], session));
+    }
+
+    if (path[0] === 'stories' && path[2] === 'comments') {
+      return NextResponse.json(await listScrumStoryComments(path[1], session));
+    }
+
+    if (path[0] === 'tasks' && path[2] === 'comments') {
+      return NextResponse.json(await listScrumTaskComments(path[1], session));
+    }
+
     if (path[0] === 'governance') {
       if (path.length === 1) {
         return NextResponse.json(await getScrumGovernanceOverview(tenantId, session));
@@ -176,6 +244,70 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const { session, tenantId } = await getRequestContext(request);
     const { path = [] } = await params;
+
+    if (path[0] === 'stories' && path[2] === 'attachments' && path.length === 3) {
+      const formData = await request.formData();
+      const fileEntry = getStoryAttachmentFile(formData);
+
+      if (!(fileEntry instanceof File)) {
+        throw new ValidationError('Attachment file is required');
+      }
+
+      if (fileEntry.size <= 0) {
+        throw new ValidationError('Uploaded attachment is empty');
+      }
+
+      if (fileEntry.size > STORY_ATTACHMENT_MAX_SIZE_BYTES) {
+        throw new ValidationError('Attachment size exceeds 10 MB limit');
+      }
+
+      if (
+        fileEntry.type &&
+        !STORY_ATTACHMENT_ALLOWED_TYPES.has(fileEntry.type)
+      ) {
+        throw new ValidationError('Unsupported attachment type');
+      }
+
+      const originalName = fileEntry.name || 'story-attachment';
+      const safeName = sanitizeFileName(originalName) || 'story-attachment';
+      const storagePath = `tenants/${tenantId}/scrum/stories/${path[1]}/attachments/${Date.now()}-${safeName}`;
+      const bucket = getFirebaseAdminStorage().bucket();
+      const storageFile = bucket.file(storagePath);
+      const buffer = Buffer.from(await fileEntry.arrayBuffer());
+
+      await storageFile.save(buffer, {
+        resumable: false,
+        metadata: {
+          contentType: fileEntry.type || 'application/octet-stream'
+        }
+      });
+
+      const [fileUrl] = await storageFile.getSignedUrl({
+        action: 'read',
+        expires: '03-01-2500'
+      });
+
+      try {
+        return NextResponse.json(
+          await createScrumStoryAttachment(
+            path[1],
+            {
+              fileName: originalName,
+              fileUrl,
+              storagePath,
+              mimeType: fileEntry.type || null,
+              fileSizeBytes: fileEntry.size
+            },
+            session
+          ),
+          { status: 201 }
+        );
+      } catch (error) {
+        await storageFile.delete({ ignoreNotFound: true }).catch(() => undefined);
+        throw error;
+      }
+    }
+
     const body = await readJson(request);
 
     if (path[0] === 'projects' && path.length === 1) {
@@ -226,9 +358,20 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json(await estimateScrumStory(path[1], body, session));
     }
 
+    if (path[0] === 'stories' && path[2] === 'status') {
+      return NextResponse.json(await updateScrumStoryBoardStatus(path[1], body, session));
+    }
+
     if (path[0] === 'stories' && path[2] === 'tasks') {
       return NextResponse.json(
         await createScrumTask(path[1], body, session),
+        { status: 201 }
+      );
+    }
+
+    if (path[0] === 'stories' && path[2] === 'comments') {
+      return NextResponse.json(
+        await createScrumStoryComment(path[1], body, session),
         { status: 201 }
       );
     }
@@ -264,6 +407,13 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     if (path[0] === 'tasks' && path[2] === 'time-logs') {
       return NextResponse.json(
         await logScrumTaskTime(path[1], body, session),
+        { status: 201 }
+      );
+    }
+
+    if (path[0] === 'tasks' && path[2] === 'comments') {
+      return NextResponse.json(
+        await createScrumTaskComment(path[1], body, session),
         { status: 201 }
       );
     }
@@ -308,6 +458,14 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json(await updateScrumTask(path[1], body, session));
     }
 
+    if (path[0] === 'stories' && path[2] === 'comments' && path.length === 4) {
+      return NextResponse.json(await updateScrumStoryComment(path[1], path[3], body, session));
+    }
+
+    if (path[0] === 'tasks' && path[2] === 'comments' && path.length === 4) {
+      return NextResponse.json(await updateScrumTaskComment(path[1], path[3], body, session));
+    }
+
     if (path[0] === 'governance' && path[1] === 'settings') {
       return NextResponse.json(await updateScrumSettings(session.tenantId, body, session));
     }
@@ -322,6 +480,19 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
   try {
     const { session } = await getRequestContext(request);
     const { path = [] } = await params;
+
+    if (path[0] === 'stories' && path[2] === 'attachments' && path.length === 4) {
+      const response = await removeScrumStoryAttachment(path[1], path[3], session);
+      if (response.attachment.storagePath) {
+        await getFirebaseAdminStorage()
+          .bucket()
+          .file(response.attachment.storagePath)
+          .delete({ ignoreNotFound: true })
+          .catch(() => undefined);
+      }
+      return NextResponse.json(response);
+    }
+
     const body = await readJson(request);
 
     if (path[0] === 'projects' && path.length === 2) {

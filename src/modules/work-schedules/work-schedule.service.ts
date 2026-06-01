@@ -672,6 +672,10 @@ export const archiveWorkSchedule = async (
     throw new NotFoundError('Work schedule', scheduleId);
   }
 
+  if (existing.status === 'archived') {
+    throw new ConflictError('Work schedule is already archived');
+  }
+
   const schedule = await prisma.workSchedule.update({
     where: {
       id: existing.id
@@ -690,6 +694,61 @@ export const archiveWorkSchedule = async (
   });
 
   logAuditEvent('Work schedule archived', {
+    actorUserId: ctx.userId,
+    tenantId,
+    workScheduleId: existing.id
+  });
+
+  return formatWorkSchedule(schedule);
+};
+
+export const restoreWorkSchedule = async (
+  scheduleId: string,
+  tenantId: string,
+  ctx: WorkScheduleContext
+) => {
+  ensureWorkScheduleAdmin(ctx);
+  ensureTenantScope(tenantId, ctx);
+
+  const existing = await prisma.workSchedule.findFirst({
+    where: {
+      id: scheduleId,
+      tenantId
+    },
+    include: {
+      days: {
+        include: {
+          occurrences: true
+        }
+      }
+    }
+  });
+
+  if (!existing) {
+    throw new NotFoundError('Work schedule', scheduleId);
+  }
+
+  if (existing.status === 'active') {
+    throw new ConflictError('Work schedule is already active');
+  }
+
+  const schedule = await prisma.workSchedule.update({
+    where: {
+      id: existing.id
+    },
+    data: {
+      status: 'active'
+    },
+    include: {
+      days: {
+        include: {
+          occurrences: true
+        }
+      }
+    }
+  });
+
+  logAuditEvent('Work schedule restored', {
     actorUserId: ctx.userId,
     tenantId,
     workScheduleId: existing.id

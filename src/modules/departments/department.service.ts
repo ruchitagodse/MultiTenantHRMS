@@ -311,6 +311,10 @@ export const archiveDepartment = async (
     throw new NotFoundError('Department', departmentId);
   }
 
+  if (department.status === 'archived') {
+    throw new ConflictError('Department is already archived');
+  }
+
   const archivedDepartment = await prisma.department.update({
     where: {
       id: department.id
@@ -327,6 +331,47 @@ export const archiveDepartment = async (
   });
 
   return formatDepartment(archivedDepartment);
+};
+
+export const restoreDepartment = async (
+  departmentId: string,
+  tenantId: string,
+  ctx: DepartmentContext
+) => {
+  ensureDepartmentAdmin(ctx);
+  ensureTenantScope(tenantId, ctx);
+
+  const department = await prisma.department.findFirst({
+    where: {
+      id: departmentId,
+      tenantId
+    }
+  });
+
+  if (!department) {
+    throw new NotFoundError('Department', departmentId);
+  }
+
+  if (department.status === 'active') {
+    throw new ConflictError('Department is already active');
+  }
+
+  const restoredDepartment = await prisma.department.update({
+    where: {
+      id: department.id
+    },
+    data: {
+      status: 'active'
+    }
+  });
+
+  logAuditEvent('Department restored', {
+    actorUserId: ctx.userId,
+    tenantId,
+    departmentId: department.id
+  });
+
+  return formatDepartment(restoredDepartment);
 };
 
 export const departmentUtils = {

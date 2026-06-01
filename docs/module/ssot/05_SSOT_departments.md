@@ -9,7 +9,7 @@
 This module manages tenant-scoped departments used by employee assignment and department-aware holiday logic.
 
 It owns:
-- department create/update/list/archive operations
+- department create/update/list/archive/restore operations
 - department identity within a tenant
 - department timezone metadata
 - direct department-level work-schedule assignment controls in the settings workspace
@@ -54,6 +54,7 @@ Required behaviors:
 - `createDepartment(input, ctx)`
 - `updateDepartment(input, ctx)`
 - `archiveDepartment(departmentId, ctx)`
+- `restoreDepartment(departmentId, ctx)`
 - `getDepartmentById(departmentId, tenantId, ctx)`
 
 HTTP surfaces implemented:
@@ -62,6 +63,9 @@ HTTP surfaces implemented:
 - `GET /api/tenant/departments/[departmentId]`
 - `PATCH /api/tenant/departments/[departmentId]`
 - `DELETE /api/tenant/departments/[departmentId]`
+
+`PATCH /api/tenant/departments/[departmentId]` also supports:
+- `{ action: "restore" }`
 
 Tenant admin UI surfaces implemented:
 - `/app/settings/departments`
@@ -72,6 +76,7 @@ Tenant admin UI surfaces implemented:
 - department timezone must be a valid IANA timezone
 - archived departments cannot be assigned to new employees
 - archived departments cannot receive new work-schedule assignments
+- archived departments may be restored back to `active` by tenant admins
 - existing employee associations to archived departments must remain readable historically
 - only tenant admin can manage departments in v1
 - department data is tenant-scoped and never global
@@ -88,6 +93,7 @@ Audit events required for:
 - department created
 - department updated
 - department archived
+- department restored
 
 ## 8. Tests Required
 - tenant admin can create department
@@ -100,6 +106,7 @@ Department management code must match this contract and remain compatible with e
 
 ## 10. Implementation Notes
 - v1 implementation includes optional department `code`, required department `timezone`, and department-level archive action
+- restore action is available from the same settings workspace for archived departments
 - UI is tenant-admin only and exposed from the tenant settings workspace
 - employee assignment is not yet implemented, but department records already support future employee linking
 - department settings now also expose direct work-schedule assignment as the department layer in schedule fallback

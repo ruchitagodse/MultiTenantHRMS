@@ -957,6 +957,29 @@ export const submitLeaveRequest = async (
   const { date: startDate } = normalizeBusinessDateInput(parsedInput.startDate);
   const { date: endDate } = normalizeBusinessDateInput(parsedInput.endDate);
 
+  const overlappingRequest = await prisma.leaveRequest.findFirst({
+    where: {
+      tenantId: parsedInput.tenantId,
+      employeeId: employee.id,
+      status: {
+        in: ['pending', 'approved']
+      },
+      startDate: {
+        lte: endDate
+      },
+      endDate: {
+        gte: startDate
+      }
+    },
+    select: {
+      id: true
+    }
+  });
+
+  if (overlappingRequest) {
+    throw new ConflictError('You already have a leave request for overlapping dates.');
+  }
+
   const request = await prisma.leaveRequest.create({
     data: {
       tenantId: parsedInput.tenantId,
@@ -1113,14 +1136,19 @@ const buildLeaveEmailTemplateData = (input: {
   cancellationReason?: string | null;
 }) => {
   const request = input.request;
+  const employeeCode = request.employee?.employeeCode?.trim();
+  const employeeCodeLabel =
+    employeeCode && employeeCode.length > 0
+      ? employeeCode
+      : 'Employee does not have code';
   const totalDays = Math.max(
     1,
     Math.floor((request.endDate.getTime() - request.startDate.getTime()) / 86_400_000) + 1
   );
   return {
     employee_name: request.employee?.displayName ?? '',
-    employee_id: request.employee?.employeeCode ?? request.employee?.id ?? request.employeeId ?? '',
-    employee_code: request.employee?.employeeCode ?? '',
+    employee_id: employeeCodeLabel,
+    employee_code: employeeCodeLabel,
     department: request.employee?.department?.name ?? '',
     leave_type: request.leaveType,
     from_date: request.startDate.toISOString().slice(0, 10),

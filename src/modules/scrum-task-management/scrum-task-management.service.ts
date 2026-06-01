@@ -161,10 +161,26 @@ const statusSchema = z.object({
   blockerDescription: z.string().trim().max(500).optional().nullable()
 });
 
+const storyBoardStatusSchema = z.object({
+  status: z.enum(['sprint_ready', 'in_sprint', 'done'])
+});
+
 const timeLogSchema = z.object({
   hours: z.coerce.number().gt(0).lte(24),
   logDate: z.string().trim().min(10),
   description: z.string().trim().max(500).optional().nullable()
+});
+
+const commentSchema = z.object({
+  body: z.string().trim().min(1).max(5000)
+});
+
+const storyAttachmentSchema = z.object({
+  fileName: z.string().trim().min(1).max(255),
+  fileUrl: z.string().trim().url(),
+  storagePath: z.string().trim().min(1).max(1000),
+  mimeType: z.string().trim().max(120).optional().nullable(),
+  fileSizeBytes: z.coerce.number().int().min(1).max(10 * 1024 * 1024)
 });
 
 const getTenantScope = (tenantId: string, ctx: ScrumContext) => {
@@ -516,6 +532,47 @@ const formatTask = (task: {
   updatedAt: task.updatedAt.toISOString()
 });
 
+const formatStoryAttachment = (
+  attachment: {
+    id: string;
+    storyId: string;
+    fileName: string;
+    fileUrl: string;
+    storagePath: string;
+    mimeType: string | null;
+    fileSizeBytes: number;
+    uploadedByMembershipId: string;
+    createdAt: Date;
+    uploadedByMembership: {
+      id: string;
+      user: {
+        displayName: string;
+        email: string | null;
+      };
+      employee: {
+        displayName: string;
+        email: string;
+      } | null;
+    };
+  },
+  canDeleteForAll: boolean,
+  ctx: ScrumContext
+) => ({
+  id: attachment.id,
+  storyId: attachment.storyId,
+  fileName: attachment.fileName,
+  fileUrl: attachment.fileUrl,
+  storagePath: attachment.storagePath,
+  mimeType: attachment.mimeType,
+  fileSizeBytes: attachment.fileSizeBytes,
+  uploadedByMembershipId: attachment.uploadedByMembershipId,
+  uploadedBy: formatMembershipIdentity(attachment.uploadedByMembership),
+  permissions: {
+    canDelete: canDeleteForAll || attachment.uploadedByMembershipId === ctx.membershipId
+  },
+  createdAt: attachment.createdAt.toISOString()
+});
+
 const formatTimeLog = (timeLog: {
   id: string;
   hours: number;
@@ -574,6 +631,94 @@ const formatActivityEvent = (event: {
       event.actorMembership.user.email ??
       ''
   }
+});
+
+const formatMembershipIdentity = (membership: {
+  id: string;
+  user: {
+    displayName: string;
+    email: string | null;
+  };
+  employee: {
+    displayName: string;
+    email: string;
+  } | null;
+}) => ({
+  membershipId: membership.id,
+  displayName:
+    membership.employee?.displayName ??
+    membership.user.displayName ??
+    membership.user.email ??
+    'Unknown user',
+  email: membership.employee?.email ?? membership.user.email ?? ''
+});
+
+const formatStoryComment = (
+  comment: {
+    id: string;
+    storyId: string;
+    body: string;
+    createdAt: Date;
+    updatedAt: Date;
+    authorMembershipId: string;
+    authorMembership: {
+      id: string;
+      user: {
+        displayName: string;
+        email: string | null;
+      };
+      employee: {
+        displayName: string;
+        email: string;
+      } | null;
+    };
+  },
+  ctx: ScrumContext
+) => ({
+  id: comment.id,
+  storyId: comment.storyId,
+  body: comment.body,
+  authorMembershipId: comment.authorMembershipId,
+  author: formatMembershipIdentity(comment.authorMembership),
+  permissions: {
+    canEdit: comment.authorMembershipId === ctx.membershipId
+  },
+  createdAt: comment.createdAt.toISOString(),
+  updatedAt: comment.updatedAt.toISOString()
+});
+
+const formatTaskComment = (
+  comment: {
+    id: string;
+    taskId: string;
+    body: string;
+    createdAt: Date;
+    updatedAt: Date;
+    authorMembershipId: string;
+    authorMembership: {
+      id: string;
+      user: {
+        displayName: string;
+        email: string | null;
+      };
+      employee: {
+        displayName: string;
+        email: string;
+      } | null;
+    };
+  },
+  ctx: ScrumContext
+) => ({
+  id: comment.id,
+  taskId: comment.taskId,
+  body: comment.body,
+  authorMembershipId: comment.authorMembershipId,
+  author: formatMembershipIdentity(comment.authorMembership),
+  permissions: {
+    canEdit: comment.authorMembershipId === ctx.membershipId
+  },
+  createdAt: comment.createdAt.toISOString(),
+  updatedAt: comment.updatedAt.toISOString()
 });
 
 const getSprintDateRange = (startDate: Date, endDate: Date) => {
@@ -2076,7 +2221,7 @@ export const moveStoryToSprint = async (
     },
     data: {
       sprintId,
-      status: 'in_sprint'
+      status: 'sprint_ready'
     },
     include: {
       _count: {
@@ -2168,6 +2313,769 @@ export const removeStoryFromSprint = async (storyId: string, ctx: ScrumContext) 
   }
 
   return { story: formatStory(updated) };
+};
+
+export const updateScrumStoryBoardStatus = async (
+  storyId: string,
+  input: unknown,
+  ctx: ScrumContext
+) => {
+  const parsed = storyBoardStatusSchema.parse(input);
+  const story = await prisma.scrumStory.findFirst({
+    where: {
+      id: storyId,
+      tenantId: ctx.tenantId
+    },
+    include: {
+      assignedProjectMember: {
+        include: {
+          employee: {
+            select: {
+              displayName: true,
+              email: true
+            }
+          }
+        }
+      },
+      _count: {
+        select: {
+          tasks: true
+        }
+      }
+    }
+  });
+
+  if (!story) {
+    throw new NotFoundError('Scrum story', storyId);
+  }
+
+  await ensureProjectAccess(story.projectId, ctx);
+
+  const activeSprint = await prisma.scrumSprint.findFirst({
+    where: {
+      tenantId: ctx.tenantId,
+      projectId: story.projectId,
+      status: 'active'
+    },
+    select: {
+      id: true
+    }
+  });
+
+  if (!activeSprint) {
+    throw new ConflictError('No active sprint available for board updates');
+  }
+
+  if (story.sprintId !== activeSprint.id) {
+    throw new ValidationError('Story must belong to the active sprint for board status updates');
+  }
+
+  if (story.status === parsed.status) {
+    return { story: formatStory(story) };
+  }
+
+  const updated = await prisma.scrumStory.update({
+    where: {
+      id: storyId
+    },
+    data: {
+      status: parsed.status
+    },
+    include: {
+      assignedProjectMember: {
+        include: {
+          employee: {
+            select: {
+              displayName: true,
+              email: true
+            }
+          }
+        }
+      },
+      _count: {
+        select: {
+          tasks: true
+        }
+      }
+    }
+  });
+
+  await createActivity({
+    tenantId: ctx.tenantId,
+    projectId: story.projectId,
+    actorMembershipId: ctx.membershipId,
+    entityType: 'story',
+    entityId: storyId,
+    eventType: 'scrum_story_status_updated',
+    metadata: {
+      source: 'board',
+      fromStatus: story.status,
+      toStatus: parsed.status
+    }
+  });
+
+  return { story: formatStory(updated) };
+};
+
+export const getScrumStoryDetail = async (storyId: string, ctx: ScrumContext) => {
+  const story = await prisma.scrumStory.findFirst({
+    where: {
+      id: storyId,
+      tenantId: ctx.tenantId
+    },
+    include: {
+      assignedProjectMember: {
+        include: {
+          employee: {
+            select: {
+              displayName: true,
+              email: true
+            }
+          }
+        }
+      },
+      _count: {
+        select: {
+          tasks: true
+        }
+      }
+    }
+  });
+
+  if (!story) {
+    throw new NotFoundError('Scrum story', storyId);
+  }
+
+  const { member } = await ensureProjectAccess(story.projectId, ctx);
+  const canManageAnyTask =
+    isTenantAdmin(ctx) || Boolean(member && BROAD_TASK_ROLES.includes(member.role));
+  const canManageStoryAttachments = isTenantAdmin(ctx) || Boolean(member);
+  const canDeleteAnyStoryAttachment =
+    isTenantAdmin(ctx) || Boolean(member && PROJECT_LEAD_ROLES.includes(member.role));
+
+  const [tasks, comments, attachments] = await Promise.all([
+    prisma.scrumTask.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        storyId
+      },
+      include: {
+        assigneeProjectMember: {
+          include: {
+            employee: {
+              select: {
+                displayName: true,
+                email: true
+              }
+            }
+          }
+        },
+        story: {
+          select: {
+            storyKey: true,
+            title: true
+          }
+        }
+      },
+      orderBy: [{ updatedAt: 'desc' }]
+    }),
+    prisma.scrumStoryComment.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        storyId
+      },
+      include: {
+        authorMembership: {
+          include: {
+            user: {
+              select: {
+                displayName: true,
+                email: true
+              }
+            },
+            employee: {
+              select: {
+                displayName: true,
+                email: true
+              }
+            }
+          }
+        }
+      },
+      orderBy: [{ createdAt: 'asc' }]
+    }),
+    prisma.scrumStoryAttachment.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        storyId
+      },
+      include: {
+        uploadedByMembership: {
+          include: {
+            user: {
+              select: {
+                displayName: true,
+                email: true
+              }
+            },
+            employee: {
+              select: {
+                displayName: true,
+                email: true
+              }
+            }
+          }
+        }
+      },
+      orderBy: [{ createdAt: 'desc' }]
+    })
+  ]);
+
+  return {
+    story: formatStory(story),
+    tasks: tasks.map((task) => {
+      const isAssignee = task.assigneeProjectMember?.membershipId === ctx.membershipId;
+      return {
+        ...formatTask(task),
+        permissions: {
+          canEdit: canManageAnyTask || isAssignee,
+          canAssign: canManageAnyTask,
+          canManageBlockers: canManageAnyTask || isAssignee,
+          canLogTime: isTenantAdmin(ctx) || Boolean(member)
+        }
+      };
+    }),
+    attachments: attachments.map((attachment) =>
+      formatStoryAttachment(attachment, canDeleteAnyStoryAttachment, ctx)
+    ),
+    comments: comments.map((comment) => formatStoryComment(comment, ctx)),
+    permissions: {
+      canEditStory: isTenantAdmin(ctx) || Boolean(member && PROJECT_LEAD_ROLES.includes(member.role)),
+      canMoveStatus: isTenantAdmin(ctx) || Boolean(member),
+      canCreateTask: isTenantAdmin(ctx) || Boolean(member),
+      canComment: isTenantAdmin(ctx) || Boolean(member),
+      canManageAttachments: canManageStoryAttachments
+    }
+  };
+};
+
+export const listScrumStoryComments = async (storyId: string, ctx: ScrumContext) => {
+  const story = await prisma.scrumStory.findFirst({
+    where: {
+      id: storyId,
+      tenantId: ctx.tenantId
+    },
+    select: {
+      id: true,
+      projectId: true
+    }
+  });
+
+  if (!story) {
+    throw new NotFoundError('Scrum story', storyId);
+  }
+
+  await ensureProjectAccess(story.projectId, ctx);
+
+  const comments = await prisma.scrumStoryComment.findMany({
+    where: {
+      tenantId: ctx.tenantId,
+      storyId
+    },
+    include: {
+      authorMembership: {
+        include: {
+          user: {
+            select: {
+              displayName: true,
+              email: true
+            }
+          },
+          employee: {
+            select: {
+              displayName: true,
+              email: true
+            }
+          }
+        }
+      }
+    },
+    orderBy: [{ createdAt: 'asc' }]
+  });
+
+  return {
+    comments: comments.map((comment) => formatStoryComment(comment, ctx))
+  };
+};
+
+export const createScrumStoryComment = async (
+  storyId: string,
+  input: unknown,
+  ctx: ScrumContext
+) => {
+  const parsed = commentSchema.parse(input);
+  const story = await prisma.scrumStory.findFirst({
+    where: {
+      id: storyId,
+      tenantId: ctx.tenantId
+    },
+    select: {
+      id: true,
+      projectId: true
+    }
+  });
+
+  if (!story) {
+    throw new NotFoundError('Scrum story', storyId);
+  }
+
+  await ensureProjectAccess(story.projectId, ctx);
+
+  const comment = await prisma.scrumStoryComment.create({
+    data: {
+      tenantId: ctx.tenantId,
+      projectId: story.projectId,
+      storyId,
+      authorMembershipId: ctx.membershipId,
+      body: parsed.body
+    },
+    include: {
+      authorMembership: {
+        include: {
+          user: {
+            select: {
+              displayName: true,
+              email: true
+            }
+          },
+          employee: {
+            select: {
+              displayName: true,
+              email: true
+            }
+          }
+        }
+      }
+    }
+  });
+
+  await createActivity({
+    tenantId: ctx.tenantId,
+    projectId: story.projectId,
+    actorMembershipId: ctx.membershipId,
+    entityType: 'story',
+    entityId: storyId,
+    eventType: 'scrum_story_comment_added'
+  });
+
+  return {
+    comment: formatStoryComment(comment, ctx)
+  };
+};
+
+export const updateScrumStoryComment = async (
+  storyId: string,
+  commentId: string,
+  input: unknown,
+  ctx: ScrumContext
+) => {
+  const parsed = commentSchema.parse(input);
+  const comment = await prisma.scrumStoryComment.findFirst({
+    where: {
+      id: commentId,
+      storyId,
+      tenantId: ctx.tenantId
+    },
+    include: {
+      story: {
+        select: {
+          projectId: true
+        }
+      }
+    }
+  });
+
+  if (!comment) {
+    throw new NotFoundError('Scrum story comment', commentId);
+  }
+
+  await ensureProjectAccess(comment.story.projectId, ctx);
+
+  if (comment.authorMembershipId !== ctx.membershipId) {
+    throw new ForbiddenError('You can only edit your own story comments');
+  }
+
+  const updated = await prisma.scrumStoryComment.update({
+    where: {
+      id: commentId
+    },
+    data: {
+      body: parsed.body
+    },
+    include: {
+      authorMembership: {
+        include: {
+          user: {
+            select: {
+              displayName: true,
+              email: true
+            }
+          },
+          employee: {
+            select: {
+              displayName: true,
+              email: true
+            }
+          }
+        }
+      }
+    }
+  });
+
+  await createActivity({
+    tenantId: ctx.tenantId,
+    projectId: comment.story.projectId,
+    actorMembershipId: ctx.membershipId,
+    entityType: 'story',
+    entityId: storyId,
+    eventType: 'scrum_story_comment_updated',
+    metadata: {
+      commentId
+    }
+  });
+
+  return {
+    comment: formatStoryComment(updated, ctx)
+  };
+};
+
+export const createScrumStoryAttachment = async (
+  storyId: string,
+  input: unknown,
+  ctx: ScrumContext
+) => {
+  const parsed = storyAttachmentSchema.parse(input);
+  const story = await prisma.scrumStory.findFirst({
+    where: {
+      id: storyId,
+      tenantId: ctx.tenantId
+    },
+    select: {
+      id: true,
+      projectId: true
+    }
+  });
+
+  if (!story) {
+    throw new NotFoundError('Scrum story', storyId);
+  }
+
+  const { member } = await ensureProjectAccess(story.projectId, ctx);
+  const canDeleteAny =
+    isTenantAdmin(ctx) || Boolean(member && PROJECT_LEAD_ROLES.includes(member.role));
+
+  const attachment = await prisma.scrumStoryAttachment.create({
+    data: {
+      tenantId: ctx.tenantId,
+      projectId: story.projectId,
+      storyId,
+      uploadedByMembershipId: ctx.membershipId,
+      fileName: parsed.fileName,
+      fileUrl: parsed.fileUrl,
+      storagePath: parsed.storagePath,
+      mimeType: parsed.mimeType ?? null,
+      fileSizeBytes: parsed.fileSizeBytes
+    },
+    include: {
+      uploadedByMembership: {
+        include: {
+          user: {
+            select: {
+              displayName: true,
+              email: true
+            }
+          },
+          employee: {
+            select: {
+              displayName: true,
+              email: true
+            }
+          }
+        }
+      }
+    }
+  });
+
+  await createActivity({
+    tenantId: ctx.tenantId,
+    projectId: story.projectId,
+    actorMembershipId: ctx.membershipId,
+    entityType: 'story',
+    entityId: storyId,
+    eventType: 'scrum_story_attachment_added',
+    metadata: {
+      attachmentId: attachment.id,
+      fileName: attachment.fileName
+    }
+  });
+
+  return {
+    attachment: formatStoryAttachment(attachment, canDeleteAny, ctx)
+  };
+};
+
+export const removeScrumStoryAttachment = async (
+  storyId: string,
+  attachmentId: string,
+  ctx: ScrumContext
+) => {
+  const attachment = await prisma.scrumStoryAttachment.findFirst({
+    where: {
+      id: attachmentId,
+      storyId,
+      tenantId: ctx.tenantId
+    },
+    select: {
+      id: true,
+      tenantId: true,
+      projectId: true,
+      storyId: true,
+      uploadedByMembershipId: true,
+      fileName: true,
+      storagePath: true
+    }
+  });
+
+  if (!attachment) {
+    throw new NotFoundError('Scrum story attachment', attachmentId);
+  }
+
+  const { member } = await ensureProjectAccess(attachment.projectId, ctx);
+  const canDeleteAny =
+    isTenantAdmin(ctx) || Boolean(member && PROJECT_LEAD_ROLES.includes(member.role));
+  const canDeleteOwn = attachment.uploadedByMembershipId === ctx.membershipId;
+
+  if (!canDeleteAny && !canDeleteOwn) {
+    throw new ForbiddenError('Only uploader or project leads can remove this attachment');
+  }
+
+  await prisma.scrumStoryAttachment.delete({
+    where: {
+      id: attachment.id
+    }
+  });
+
+  await createActivity({
+    tenantId: ctx.tenantId,
+    projectId: attachment.projectId,
+    actorMembershipId: ctx.membershipId,
+    entityType: 'story',
+    entityId: storyId,
+    eventType: 'scrum_story_attachment_removed',
+    metadata: {
+      attachmentId: attachment.id,
+      fileName: attachment.fileName
+    }
+  });
+
+  return {
+    attachment: {
+      id: attachment.id,
+      storyId: attachment.storyId,
+      fileName: attachment.fileName,
+      storagePath: attachment.storagePath
+    }
+  };
+};
+
+export const listScrumTaskComments = async (taskId: string, ctx: ScrumContext) => {
+  const task = await prisma.scrumTask.findFirst({
+    where: {
+      id: taskId,
+      tenantId: ctx.tenantId
+    },
+    select: {
+      id: true,
+      projectId: true
+    }
+  });
+
+  if (!task) {
+    throw new NotFoundError('Scrum task', taskId);
+  }
+
+  await ensureProjectAccess(task.projectId, ctx);
+
+  const comments = await prisma.scrumTaskComment.findMany({
+    where: {
+      tenantId: ctx.tenantId,
+      taskId
+    },
+    include: {
+      authorMembership: {
+        include: {
+          user: {
+            select: {
+              displayName: true,
+              email: true
+            }
+          },
+          employee: {
+            select: {
+              displayName: true,
+              email: true
+            }
+          }
+        }
+      }
+    },
+    orderBy: [{ createdAt: 'asc' }]
+  });
+
+  return {
+    comments: comments.map((comment) => formatTaskComment(comment, ctx))
+  };
+};
+
+export const createScrumTaskComment = async (
+  taskId: string,
+  input: unknown,
+  ctx: ScrumContext
+) => {
+  const parsed = commentSchema.parse(input);
+  const task = await prisma.scrumTask.findFirst({
+    where: {
+      id: taskId,
+      tenantId: ctx.tenantId
+    },
+    select: {
+      id: true,
+      projectId: true
+    }
+  });
+
+  if (!task) {
+    throw new NotFoundError('Scrum task', taskId);
+  }
+
+  await ensureProjectAccess(task.projectId, ctx);
+
+  const comment = await prisma.scrumTaskComment.create({
+    data: {
+      tenantId: ctx.tenantId,
+      projectId: task.projectId,
+      taskId,
+      authorMembershipId: ctx.membershipId,
+      body: parsed.body
+    },
+    include: {
+      authorMembership: {
+        include: {
+          user: {
+            select: {
+              displayName: true,
+              email: true
+            }
+          },
+          employee: {
+            select: {
+              displayName: true,
+              email: true
+            }
+          }
+        }
+      }
+    }
+  });
+
+  await createActivity({
+    tenantId: ctx.tenantId,
+    projectId: task.projectId,
+    actorMembershipId: ctx.membershipId,
+    entityType: 'task',
+    entityId: taskId,
+    eventType: 'scrum_task_comment_added'
+  });
+
+  return {
+    comment: formatTaskComment(comment, ctx)
+  };
+};
+
+export const updateScrumTaskComment = async (
+  taskId: string,
+  commentId: string,
+  input: unknown,
+  ctx: ScrumContext
+) => {
+  const parsed = commentSchema.parse(input);
+  const comment = await prisma.scrumTaskComment.findFirst({
+    where: {
+      id: commentId,
+      taskId,
+      tenantId: ctx.tenantId
+    },
+    include: {
+      task: {
+        select: {
+          projectId: true
+        }
+      }
+    }
+  });
+
+  if (!comment) {
+    throw new NotFoundError('Scrum task comment', commentId);
+  }
+
+  await ensureProjectAccess(comment.task.projectId, ctx);
+
+  if (comment.authorMembershipId !== ctx.membershipId) {
+    throw new ForbiddenError('You can only edit your own task comments');
+  }
+
+  const updated = await prisma.scrumTaskComment.update({
+    where: {
+      id: commentId
+    },
+    data: {
+      body: parsed.body
+    },
+    include: {
+      authorMembership: {
+        include: {
+          user: {
+            select: {
+              displayName: true,
+              email: true
+            }
+          },
+          employee: {
+            select: {
+              displayName: true,
+              email: true
+            }
+          }
+        }
+      }
+    }
+  });
+
+  await createActivity({
+    tenantId: ctx.tenantId,
+    projectId: comment.task.projectId,
+    actorMembershipId: ctx.membershipId,
+    entityType: 'task',
+    entityId: taskId,
+    eventType: 'scrum_task_comment_updated',
+    metadata: {
+      commentId
+    }
+  });
+
+  return {
+    comment: formatTaskComment(updated, ctx)
+  };
 };
 
 export const startScrumSprint = async (sprintId: string, ctx: ScrumContext) => {
@@ -2595,7 +3503,7 @@ export const updateScrumTaskStatus = async (
       entityId: task.id,
       title: `${task.taskKey} is blocked`,
       message: parsed.blockerDescription ?? 'A task was marked blocked.',
-      actionUrl: `/ess/projects/${task.projectId}/tasks/${task.id}`,
+      actionUrl: `/ess/projects/${task.projectId}/board`,
       eventType: 'scrum_task_blocked'
     });
   }
@@ -3729,7 +4637,7 @@ const maybeNotifyTaskAssignment = async (taskId: string, ctx: ScrumContext) => {
     entityId: task.id,
     title: `${task.taskKey} assigned`,
     message: `You were assigned ${task.title}.`,
-    actionUrl: `/ess/projects/${task.projectId}/tasks/${task.id}`,
+    actionUrl: `/ess/projects/${task.projectId}/board`,
     eventType: 'scrum_task_assigned'
   });
 };
