@@ -2531,6 +2531,128 @@ export const getScrumStoryDetail = async (storyId: string, ctx: ScrumContext) =>
     })
   ]);
 
+  const taskIds = tasks.map((task) => task.id);
+  let timeLogs: Array<{
+    id: string;
+    hours: number;
+    logDate: Date;
+    description: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+    employee: {
+      displayName: string;
+      email: string;
+    };
+  }> = [];
+
+  if (taskIds.length) {
+    try {
+      timeLogs = await prisma.scrumTimeLog.findMany({
+        where: {
+          tenantId: ctx.tenantId,
+          projectId: story.projectId,
+          taskId: {
+            in: taskIds
+          }
+        },
+        include: {
+          employee: {
+            select: {
+              displayName: true,
+              email: true
+            }
+          }
+        },
+        orderBy: [{ logDate: 'desc' }, { createdAt: 'desc' }],
+        take: 100
+      });
+    } catch (error) {
+      logger.error(
+        {
+          err: error,
+          tenantId: ctx.tenantId,
+          storyId
+        },
+        'Unable to load story time logs; returning empty list.'
+      );
+    }
+  }
+
+  const activityFilters: Prisma.ScrumActivityEventWhereInput[] = [
+    {
+      entityType: 'story',
+      entityId: storyId
+    }
+  ];
+
+  if (taskIds.length) {
+    activityFilters.push({
+      entityType: 'task',
+      entityId: {
+        in: taskIds
+      }
+    });
+  }
+
+  let activity: Array<{
+    id: string;
+    entityType: string;
+    entityId: string;
+    eventType: string;
+    metadata: Prisma.JsonValue;
+    createdAt: Date;
+    actorMembership: {
+      id: string;
+      user: {
+        displayName: string;
+        email: string | null;
+      };
+      employee: {
+        displayName: string;
+        email: string;
+      } | null;
+    };
+  }> = [];
+
+  try {
+    activity = await prisma.scrumActivityEvent.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        projectId: story.projectId,
+        OR: activityFilters
+      },
+      include: {
+        actorMembership: {
+          include: {
+            user: {
+              select: {
+                displayName: true,
+                email: true
+              }
+            },
+            employee: {
+              select: {
+                displayName: true,
+                email: true
+              }
+            }
+          }
+        }
+      },
+      orderBy: [{ createdAt: 'desc' }],
+      take: 40
+    });
+  } catch (error) {
+    logger.error(
+      {
+        err: error,
+        tenantId: ctx.tenantId,
+        storyId
+      },
+      'Unable to load story activity; returning empty list.'
+    );
+  }
+
   return {
     story: formatStory(story),
     tasks: tasks.map((task) => {
@@ -2549,6 +2671,8 @@ export const getScrumStoryDetail = async (storyId: string, ctx: ScrumContext) =>
       formatStoryAttachment(attachment, canDeleteAnyStoryAttachment, ctx)
     ),
     comments: comments.map((comment) => formatStoryComment(comment, ctx)),
+    timeLogs: timeLogs.map(formatTimeLog),
+    activity: activity.map(formatActivityEvent),
     permissions: {
       canEditStory: isTenantAdmin(ctx) || Boolean(member && PROJECT_LEAD_ROLES.includes(member.role)),
       canMoveStatus: isTenantAdmin(ctx) || Boolean(member),
