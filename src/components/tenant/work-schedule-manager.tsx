@@ -174,7 +174,11 @@ const deriveWeeklyMinutes = (
 
 const isSaturdayEnabledForPattern = (
   pattern: WorkScheduleFormState['saturdayPattern']
-) => pattern === 'all_working' || pattern === 'first_third_fifth';
+) =>
+  pattern === 'all_working' ||
+  pattern === 'first_third_fifth' ||
+  pattern === 'second_fourth' ||
+  pattern === 'second_fourth_fifth';
 
 const buildOccurrenceRules = (pattern: WorkScheduleFormState['saturdayPattern']) => {
   switch (pattern) {

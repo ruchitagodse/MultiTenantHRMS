@@ -85,14 +85,37 @@ export type LeavePreview = {
   endDateKey: string;
   totalCalendarDays: number;
   countedLeaveDays: number;
-  excludedWeekendDays: number;
+  excludedOffDays: number;
   excludedHolidayDays: number;
   sandwichDays: number;
   requestLeadDays: number;
   warnings: string[];
   blocks: string[];
   approvalFlow: string;
+  calculationTimezone: string;
+  usesMultipleTimezones: boolean;
+  workScheduleName: string | null;
+  workScheduleSourceLabel: string | null;
+  workScheduleSource: 'employee' | 'department' | 'office' | 'tenant';
+  resolutionChain: Array<{
+    source: 'department' | 'office' | 'tenant';
+    label: string;
+    workScheduleName: string | null;
+    timezone: string | null;
+    selected: boolean;
+  }>;
   holidayNames: string[];
+  dayBreakdown: Array<{
+    dateKey: string;
+    isOffDay: boolean;
+    isHoliday: boolean;
+    holidayName: string | null;
+    isExcludedOffDay: boolean;
+    isExcludedHoliday: boolean;
+    isCountedStandard: boolean;
+    isSandwichCounted: boolean;
+    isCountedLeave: boolean;
+  }>;
   leaveType: LeaveTypeOption;
 };
 
@@ -330,6 +353,10 @@ function LeaveRequestForm({
     selectedStartKey && selectedEndKey
       ? enumerateDateKeys(selectedStartKey, selectedEndKey).length
       : 0;
+  const previewDayLookup = useMemo(
+    () => new Map((preview?.dayBreakdown ?? []).map((day) => [day.dateKey, day])),
+    [preview]
+  );
 
   const applyRange = (startKey: string, endKey: string) => {
     onChange('startDate', startKey);
@@ -372,7 +399,6 @@ function LeaveRequestForm({
     setHoverRangeKey(null);
     setPointerHintPosition(null);
     setRangePickerError(null);
-    setIsRangePickerOpen(false);
   };
 
   return (
@@ -450,7 +476,8 @@ function LeaveRequestForm({
         </button>
 
         {isRangePickerOpen ? (
-          <div className="rounded-3xl border border-[color:var(--border)] bg-white p-4 shadow-sm">
+          <div className="relative rounded-3xl border border-[color:var(--border)] bg-white p-4 shadow-sm">
+            <div className={previewPending ? 'pointer-events-none opacity-60 transition' : 'transition'}>
             <div className="flex items-center justify-between gap-3">
               <button
                 type="button"
@@ -519,6 +546,7 @@ function LeaveRequestForm({
                 const isPast = day.key < todayKey;
                 const isBlocked = blockedDateKeys.has(day.key);
                 const isInRange = day.key >= selectedStartKey && day.key <= selectedEndKey;
+                const dayPreview = previewDayLookup.get(day.key);
                 const isInPreviewRange =
                   Boolean(previewRangeStartKey && previewRangeEndKey) &&
                   day.key >= (previewRangeStartKey ?? '') &&
@@ -537,7 +565,7 @@ function LeaveRequestForm({
                     : '';
 
                 const baseClass =
-                  'h-10 rounded-xl text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand)] focus-visible:ring-offset-2';
+                  'relative h-10 rounded-xl text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand)] focus-visible:ring-offset-2';
                 const toneClass = !day.isCurrentMonth
                   ? 'text-slate-300'
                   : isStart || isEnd
@@ -566,6 +594,16 @@ function LeaveRequestForm({
                     className={`${baseClass} ${toneClass} ${fadeClass}`}
                   >
                     {day.dayOfMonth}
+                    {isInRange && dayPreview?.isHoliday ? (
+                      <span className="pointer-events-none absolute bottom-1 right-1 rounded-full bg-rose-500/90 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-white">
+                        H
+                      </span>
+                    ) : null}
+                    {isInRange && dayPreview?.isOffDay ? (
+                      <span className="pointer-events-none absolute bottom-1 left-1 rounded-full bg-slate-700/90 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-white">
+                        O
+                      </span>
+                    ) : null}
                   </button>
                 );
               })}
@@ -595,9 +633,29 @@ function LeaveRequestForm({
                 <span className="h-3 w-3 rounded-full bg-rose-100" />
                 Already applied
               </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-semibold text-white">
+                  H
+                </span>
+                Holiday
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-slate-700 px-1 text-[9px] font-semibold text-white">
+                  O
+                </span>
+                Off day
+              </span>
             </div>
 
             {rangePickerError ? <p className="mt-3 text-sm text-rose-700">{rangePickerError}</p> : null}
+            </div>
+            {previewPending ? (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-3xl bg-white/55">
+                <span className="inline-flex items-center rounded-full border border-[color:var(--border)] bg-white px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                  Calculating preview...
+                </span>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -676,8 +734,30 @@ function LeaveSidebar({
               will be counted from <strong className="text-slate-900">{preview.startDateKey}</strong>{' '}
               to <strong className="text-slate-900">{preview.endDateKey}</strong>.
             </p>
+            <p>
+              Work schedule:{' '}
+              <strong className="text-slate-900">
+                {preview.workScheduleName ?? 'Not resolved yet'}
+              </strong>
+            </p>
+            <p>Schedule source: {preview.workScheduleSourceLabel ?? preview.workScheduleSource}</p>
+            <div className="space-y-1 rounded-2xl border border-[color:var(--border)] bg-white p-3 text-sm text-[color:var(--text-muted)]">
+              {preview.resolutionChain.map((item) => (
+                <div key={item.source} className={item.selected ? 'font-semibold text-slate-900' : ''}>
+                  <p>
+                    {item.label}: {item.workScheduleName ?? 'No direct assignment'}
+                    {item.selected ? ' [selected]' : ''}
+                  </p>
+                  {item.timezone ? <p className="text-xs text-[color:var(--text-soft)]">Timezone: {item.timezone}</p> : null}
+                </div>
+              ))}
+            </div>
             <p>Calendar span: {preview.totalCalendarDays} day(s)</p>
-            <p>Weekend exclusions: {preview.excludedWeekendDays}</p>
+            <p>
+              Timezone used: {preview.calculationTimezone}
+              {preview.usesMultipleTimezones ? ' (multiple schedule timezones in this range)' : ''}
+            </p>
+            <p>Off-day exclusions: {preview.excludedOffDays}</p>
             <p>Holiday exclusions: {preview.excludedHolidayDays}</p>
             <p>Sandwich-counted days: {preview.sandwichDays}</p>
             <p>Applied in advance: {preview.requestLeadDays} day(s)</p>
@@ -848,6 +928,35 @@ function LeavePolicyModal({
             ))}
           </div>
 
+          {preview ? (
+            <div className="mt-6 rounded-3xl border border-[color:var(--border)] bg-white/90 p-5">
+              <p className="text-sm font-semibold text-slate-900">Resolved work schedule</p>
+              <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                {preview.workScheduleName ?? 'Not resolved yet'}
+              </p>
+              <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                Source: {preview.workScheduleSourceLabel ?? preview.workScheduleSource}
+              </p>
+              <div className="mt-3 space-y-1 rounded-2xl border border-[color:var(--border)] bg-white p-3 text-sm text-[color:var(--text-muted)]">
+                {preview.resolutionChain.map((item) => (
+                  <div key={item.source} className={item.selected ? 'font-semibold text-slate-900' : ''}>
+                    <p>
+                      {item.label}: {item.workScheduleName ?? 'No direct assignment'}
+                      {item.selected ? ' [selected]' : ''}
+                    </p>
+                    {item.timezone ? (
+                      <p className="text-xs text-[color:var(--text-soft)]">Timezone: {item.timezone}</p>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+              <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                Timezone used: {preview.calculationTimezone}
+                {preview.usesMultipleTimezones ? ' (multiple schedule timezones across this range)' : ''}
+              </p>
+            </div>
+          ) : null}
+
           {preview?.holidayNames.length ? (
             <div className="mt-6 rounded-3xl border border-[color:var(--border)] bg-white/90 p-5">
               <p className="text-sm font-semibold text-slate-900">Holidays inside this request</p>
@@ -987,7 +1096,7 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
     return () => {
       window.clearTimeout(timeoutId);
     };
-  }, [formState.endDate, formState.leaveType, formState.reason, formState.startDate, workspace]);
+  }, [formState, workspace]);
 
   useEffect(() => {
     if (!errorRef.current) {

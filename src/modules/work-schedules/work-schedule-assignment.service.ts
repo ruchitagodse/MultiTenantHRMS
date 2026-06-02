@@ -185,6 +185,36 @@ const ensureScheduleResolutionAuthority = async (
   }
 };
 
+const applyOfficeTimezoneWhenDepartmentMissing = ({
+  resolution,
+  officeTimezone
+}: {
+  resolution: {
+    source: 'employee' | 'department' | 'office' | 'tenant';
+    sourceLabel: string;
+    assignmentId: string | null;
+    effectiveFrom: string;
+    effectiveTo: string | null;
+    workSchedule: {
+      timezone: string;
+      [key: string]: unknown;
+    };
+  };
+  officeTimezone: string | null | undefined;
+}) => {
+  if (!officeTimezone || resolution.source !== 'office') {
+    return resolution;
+  }
+
+  return {
+    ...resolution,
+    workSchedule: {
+      ...resolution.workSchedule,
+      timezone: officeTimezone
+    }
+  };
+};
+
 const ensureAssignmentAuthority = async (
   tenantId: string,
   assigneeType: z.infer<typeof assigneeTypeSchema>,
@@ -607,7 +637,8 @@ export const resolveWorkScheduleForEmployee = async (
           }
         },
         select: {
-          id: true
+          id: true,
+          timezone: true
         }
       })
     : null;
@@ -645,7 +676,7 @@ export const resolveWorkScheduleForEmployee = async (
     });
 
     if (assignment) {
-      return {
+      const resolution = {
         source: layer.assigneeType,
         sourceLabel: layer.label,
         assignmentId: assignment.id,
@@ -653,6 +684,11 @@ export const resolveWorkScheduleForEmployee = async (
         effectiveTo: assignment.effectiveTo?.toISOString() ?? null,
         workSchedule: await getFormattedSchedule(employee.tenantId, assignment.workScheduleId)
       };
+
+      return applyOfficeTimezoneWhenDepartmentMissing({
+        resolution,
+        officeTimezone: office?.timezone
+      });
     }
   }
 
