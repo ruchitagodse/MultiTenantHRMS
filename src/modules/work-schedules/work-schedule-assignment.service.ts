@@ -17,6 +17,14 @@ import {
 } from './work-schedule.service';
 
 type WorkScheduleContext = TenantScopedSession | PlatformAdminSession;
+type ResolvedWorkSchedule = {
+  source: WorkScheduleAssigneeType;
+  sourceLabel: string;
+  assignmentId: string | null;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  workSchedule: ReturnType<typeof formatWorkSchedule>;
+};
 
 const assigneeTypeSchema = z.enum(['employee', 'department', 'office', 'tenant']);
 const listAssignmentsSchema = z.object({
@@ -189,17 +197,7 @@ const applyOfficeTimezoneWhenDepartmentMissing = ({
   resolution,
   officeTimezone
 }: {
-  resolution: {
-    source: 'employee' | 'department' | 'office' | 'tenant';
-    sourceLabel: string;
-    assignmentId: string | null;
-    effectiveFrom: string;
-    effectiveTo: string | null;
-    workSchedule: {
-      timezone: string;
-      [key: string]: unknown;
-    };
-  };
+  resolution: ResolvedWorkSchedule;
   officeTimezone: string | null | undefined;
 }) => {
   if (!officeTimezone || resolution.source !== 'office') {
@@ -676,7 +674,7 @@ export const resolveWorkScheduleForEmployee = async (
     });
 
     if (assignment) {
-      const resolution = {
+      const resolution: ResolvedWorkSchedule = {
         source: layer.assigneeType,
         sourceLabel: layer.label,
         assignmentId: assignment.id,
@@ -708,7 +706,7 @@ export const resolveWorkScheduleForEmployee = async (
   });
 
   if (defaultSchedule) {
-    return {
+    const resolution: ResolvedWorkSchedule = {
       source: 'tenant' as const,
       sourceLabel: 'Tenant default schedule',
       assignmentId: null,
@@ -716,6 +714,7 @@ export const resolveWorkScheduleForEmployee = async (
       effectiveTo: null,
       workSchedule: formatWorkSchedule(defaultSchedule)
     };
+    return resolution;
   }
 
   throw new ValidationError('No resolved work schedule is available for this employee and date');
