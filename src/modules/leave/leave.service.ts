@@ -665,7 +665,7 @@ const getServiceDays = (joinDate: Date | null, startDate: Date) => {
   return Math.floor(diffMs / 86_400_000);
 };
 
-const isWeekendDate = (date: Date) => {
+const isOffDayDate = (date: Date) => {
   const day = date.getUTCDay();
   return day === 0 || day === 6;
 };
@@ -673,7 +673,7 @@ const isWeekendDate = (date: Date) => {
 const getOccurrenceNumberInMonthFromDate = (date: Date) =>
   Math.floor((date.getUTCDate() - 1) / 7) + 1;
 
-const isWeekendByResolvedWorkSchedule = (
+const isOffDayByResolvedWorkSchedule = (
   workSchedule: {
     saturdayPattern: string;
     days: Array<{
@@ -688,56 +688,165 @@ const isWeekendByResolvedWorkSchedule = (
   },
   date: Date
 ) => {
-  const weekday = date.getUTCDay();
-  const saturdayDay = workSchedule.days.find((day) => day.dayOfWeek === 'saturday');
-  const sundayDay = workSchedule.days.find((day) => day.dayOfWeek === 'sunday');
+  const weekdayIndex = date.getUTCDay();
+  const weekdayName = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][
+    weekdayIndex
+  ];
+  const weekdayConfig = workSchedule.days.find((day) => day.dayOfWeek === weekdayName);
 
-  if (weekday === 0) {
-    return !(sundayDay?.enabled ?? false);
+  if (!weekdayConfig) {
+    return isOffDayDate(date);
   }
 
-  if (weekday === 6) {
-    const occurrenceNumber = getOccurrenceNumberInMonthFromDate(date);
-    const occurrenceRule = workSchedule.occurrenceRules.find(
-      (rule) => rule.dayOfWeek === 'saturday' && rule.occurrenceNumber === occurrenceNumber
-    );
-    const saturdayEnabled =
-      workSchedule.saturdayPattern === 'second_fourth'
-        ? occurrenceNumber === 2 || occurrenceNumber === 4
-        : workSchedule.saturdayPattern === 'second_fourth_fifth'
-          ? occurrenceNumber === 2 || occurrenceNumber === 4 || occurrenceNumber === 5
-          : occurrenceRule
-            ? occurrenceRule.enabled
-            : (saturdayDay?.enabled ?? false);
-
-    return !saturdayEnabled;
+  if (weekdayName !== 'saturday') {
+    return !weekdayConfig.enabled;
   }
 
-  return false;
+  const occurrenceNumber = getOccurrenceNumberInMonthFromDate(date);
+  const occurrenceRule = workSchedule.occurrenceRules.find(
+    (rule) => rule.dayOfWeek === 'saturday' && rule.occurrenceNumber === occurrenceNumber
+  );
+
+  const saturdayEnabled =
+    workSchedule.saturdayPattern === 'second_fourth'
+      ? occurrenceNumber === 2 || occurrenceNumber === 4
+      : workSchedule.saturdayPattern === 'second_fourth_fifth'
+        ? occurrenceNumber === 2 || occurrenceNumber === 4 || occurrenceNumber === 5
+        : occurrenceRule
+          ? occurrenceRule.enabled
+          : weekdayConfig.enabled;
+
+  return !saturdayEnabled;
 };
 
-const resolveWeekendFlagForDate = async ({
+const resolveOffDayFlagForDate = async ({
   employeeId,
   date,
-  session
+  session,
+  fallbackTimezone
 }: {
   employeeId: string;
   date: Date;
   session: TenantScopedSession;
+  fallbackTimezone: string;
 }) => {
   try {
     const resolution = await resolveWorkScheduleForEmployee(employeeId, date, session);
-    return isWeekendByResolvedWorkSchedule(resolution.workSchedule, date);
+    return {
+      isOffDay: isOffDayByResolvedWorkSchedule(resolution.workSchedule, date),
+      timezone: resolution.workSchedule.timezone,
+      workScheduleName: resolution.workSchedule.name,
+      sourceLabel: resolution.sourceLabel,
+      source: resolution.source
+    };
   } catch (error) {
     if (
       error instanceof ValidationError &&
       error.message === 'No resolved work schedule is available for this employee and date'
     ) {
-      return isWeekendDate(date);
+      return {
+        isOffDay: isOffDayDate(date),
+        timezone: fallbackTimezone,
+        workScheduleName: null,
+        sourceLabel: 'Tenant default schedule',
+        source: 'tenant' as const
+      };
     }
 
     throw error;
   }
+};
+
+const resolveWorkScheduleSummaryForSource = async ({
+  tenantId,
+  source,
+  assigneeId,
+  targetDate,
+  officeTimezone
+}: {
+  tenantId: string;
+  source: 'department' | 'office' | 'tenant';
+  assigneeId: string | null;
+  targetDate: Date;
+  officeTimezone: string | null;
+}) => {
+  if (source === 'tenant') {
+    const defaultSchedule = await prisma.workSchedule.findFirst({
+      where: {
+        tenantId,
+        isDefault: true,
+        status: 'active'
+      },
+      select: {
+        name: true,
+        timezone: true
+      }
+    });
+
+    return defaultSchedule
+      ? {
+          source,
+          label: 'Tenant default work schedule',
+          workScheduleName: defaultSchedule.name,
+          timezone: defaultSchedule.timezone
+        }
+      : {
+          source,
+          label: 'Tenant default work schedule',
+          workScheduleName: null,
+          timezone: null
+        };
+  }
+
+  if (!assigneeId) {
+    return {
+      source,
+      label: source === 'department' ? 'Department direct work schedule' : 'Office direct work schedule',
+      workScheduleName: null,
+      timezone: null
+    };
+  }
+
+  const assignment = await prisma.workScheduleAssignment.findFirst({
+    where: {
+      tenantId,
+      assigneeType: source,
+      assigneeId,
+      effectiveFrom: { lte: targetDate },
+      OR: [{ effectiveTo: null }, { effectiveTo: { gte: targetDate } }],
+      workSchedule: {
+        status: 'active'
+      }
+    },
+    orderBy: {
+      effectiveFrom: 'desc'
+    },
+    include: {
+      workSchedule: {
+        select: {
+          name: true,
+          timezone: true
+        }
+      }
+    }
+  });
+
+  if (!assignment) {
+    return {
+      source,
+      label: source === 'department' ? 'Department direct work schedule' : 'Office direct work schedule',
+      workScheduleName: null,
+      timezone: null
+    };
+  }
+
+  return {
+    source,
+    label: source === 'department' ? 'Department direct work schedule' : 'Office direct work schedule',
+    workScheduleName: assignment.workSchedule.name,
+    timezone:
+      source === 'office' && officeTimezone ? officeTimezone : assignment.workSchedule.timezone
+  };
 };
 
 const findMatchingLeaveType = (
@@ -820,7 +929,8 @@ const evaluateLeaveRequest = async (
       employmentStatus: true,
       employeeStatus: true,
       joinDate: true,
-      departmentId: true
+      departmentId: true,
+      office: true
     }
   });
 
@@ -838,6 +948,22 @@ const evaluateLeaveRequest = async (
     getTenantDefaultTimezone(parsedInput.tenantId)
   ]);
 
+  const office = employee.office
+    ? await prisma.office.findFirst({
+        where: {
+          tenantId: parsedInput.tenantId,
+          name: {
+            equals: employee.office,
+            mode: 'insensitive'
+          }
+        },
+        select: {
+          id: true,
+          timezone: true
+        }
+      })
+    : null;
+
   const leaveType = findMatchingLeaveType(leaveTypes, parsedInput.leaveType);
 
   if (!leaveType) {
@@ -847,6 +973,47 @@ const evaluateLeaveRequest = async (
   const { date: startDate, key: startDateKey } = normalizeBusinessDateInput(parsedInput.startDate);
   const { date: endDate, key: endDateKey } = normalizeBusinessDateInput(parsedInput.endDate);
 
+  const resolutionTargetDate = startDate;
+  const departmentResolution = await resolveWorkScheduleSummaryForSource({
+    tenantId: parsedInput.tenantId,
+    source: 'department',
+    assigneeId: employee.departmentId,
+    targetDate: resolutionTargetDate,
+    officeTimezone: office?.timezone ?? null
+  });
+  const officeResolution = await resolveWorkScheduleSummaryForSource({
+    tenantId: parsedInput.tenantId,
+    source: 'office',
+    assigneeId: office?.id ?? null,
+    targetDate: resolutionTargetDate,
+    officeTimezone: office?.timezone ?? null
+  });
+  const tenantResolution = await resolveWorkScheduleSummaryForSource({
+    tenantId: parsedInput.tenantId,
+    source: 'tenant',
+    assigneeId: null,
+    targetDate: resolutionTargetDate,
+    officeTimezone: office?.timezone ?? null
+  });
+
+  const resolutionChain = [
+    {
+      ...departmentResolution,
+      selected: Boolean(departmentResolution.workScheduleName)
+    },
+    {
+      ...officeResolution,
+      selected: !departmentResolution.workScheduleName && Boolean(officeResolution.workScheduleName)
+    },
+    {
+      ...tenantResolution,
+      selected:
+        !departmentResolution.workScheduleName &&
+        !officeResolution.workScheduleName &&
+        Boolean(tenantResolution.workScheduleName)
+    }
+  ];
+
   if (startDateKey > endDateKey) {
     throw new ValidationError('Start date must be on or before end date');
   }
@@ -854,25 +1021,39 @@ const evaluateLeaveRequest = async (
   const dateRange = getDateKeysBetween(startDate, endDate);
   const holidayEntries = await Promise.all(
     dateRange.map(async ({ date, key }) => {
-      const [holiday, isWeekend] = await Promise.all([
+      const [holiday, weekendEvaluation] = await Promise.all([
         resolveHolidayForDepartment(employee.departmentId, date, {
           tenantId: parsedInput.tenantId,
           timeZone: tenantTimezone
         }),
-        resolveWeekendFlagForDate({
+        resolveOffDayFlagForDate({
           employeeId: employee.id,
           date,
-          session
+          session,
+          fallbackTimezone: tenantTimezone
         })
       ]);
       return {
         key,
         date,
         holiday,
-        isWeekend
+        isOffDay: weekendEvaluation.isOffDay,
+        timezone: weekendEvaluation.timezone,
+        workScheduleName: weekendEvaluation.workScheduleName,
+        sourceLabel: weekendEvaluation.sourceLabel,
+        source: weekendEvaluation.source
       };
     })
   );
+  const previewTimezones = Array.from(new Set(holidayEntries.map((entry) => entry.timezone)));
+  const calculationTimezone = previewTimezones[0] ?? tenantTimezone;
+  const selectedResolution =
+    resolutionChain.find((entry) => entry.selected) ??
+    resolutionChain.find((entry) => entry.workScheduleName) ??
+    resolutionChain[0];
+  const resolvedWorkScheduleName = selectedResolution?.workScheduleName ?? null;
+  const resolvedWorkScheduleSourceLabel = selectedResolution?.label ?? null;
+  const resolvedWorkScheduleSource = selectedResolution?.source ?? 'tenant';
 
   const serviceDays = getServiceDays(employee.joinDate, startDate);
   const isOnProbation = employee.employeeStatus === 'probation';
@@ -881,14 +1062,14 @@ const evaluateLeaveRequest = async (
     Math.floor((startDate.getTime() - Date.now()) / 86_400_000)
   );
 
-  const weekendExcludedDays = holidayEntries.filter(
-    ({ isWeekend }) => policy.excludeWeekends && isWeekend
+  const offDayExcludedDays = holidayEntries.filter(
+    ({ isOffDay }) => policy.excludeWeekends && isOffDay
   );
   const holidayExcludedDays = holidayEntries.filter(
     ({ holiday }) => policy.excludeHolidays && Boolean(holiday)
   );
-  const standardIncludedDays = holidayEntries.filter(({ isWeekend, holiday }) => {
-    if (policy.excludeWeekends && isWeekend) {
+  const standardIncludedDays = holidayEntries.filter(({ isOffDay, holiday }) => {
+    if (policy.excludeWeekends && isOffDay) {
       return false;
     }
 
@@ -911,12 +1092,12 @@ const evaluateLeaveRequest = async (
     const lastIncludedKey = standardIncludedDays[standardIncludedDays.length - 1]?.key ?? null;
 
     sandwichDayKeys = holidayEntries
-      .filter(({ key, isWeekend, holiday }) => {
+      .filter(({ key, isOffDay, holiday }) => {
         if (!firstIncludedKey || !lastIncludedKey || key <= firstIncludedKey || key >= lastIncludedKey) {
           return false;
         }
 
-        if (policy.sandwichAppliesToWeekends && isWeekend) {
+        if (policy.sandwichAppliesToWeekends && isOffDay) {
           return true;
         }
 
@@ -995,7 +1176,7 @@ const evaluateLeaveRequest = async (
       endDateKey,
       totalCalendarDays: holidayEntries.length,
       countedLeaveDays,
-      excludedWeekendDays: weekendExcludedDays.length,
+      excludedOffDays: offDayExcludedDays.length,
       excludedHolidayDays: holidayExcludedDays.length,
       sandwichDays:
         policy.sandwichMode === 'count_as_leave' && sandwichWarning ? sandwichDays : 0,
@@ -1003,14 +1184,20 @@ const evaluateLeaveRequest = async (
       warnings,
       blocks,
       approvalFlow: getApprovalFlowLabel(policy),
+      calculationTimezone,
+      usesMultipleTimezones: previewTimezones.length > 1,
+      workScheduleName: resolvedWorkScheduleName,
+      workScheduleSourceLabel: resolvedWorkScheduleSourceLabel,
+      workScheduleSource: resolvedWorkScheduleSource,
+      resolutionChain,
       holidayNames: holidayEntries
         .filter(({ holiday }) => Boolean(holiday))
         .map(({ holiday, key }) => `${key} - ${holiday?.name}`),
-      dayBreakdown: holidayEntries.map(({ key, holiday, isWeekend }) => {
+      dayBreakdown: holidayEntries.map(({ key, holiday, isOffDay }) => {
         const isHoliday = Boolean(holiday);
-        const isExcludedWeekend = policy.excludeWeekends && isWeekend;
+        const isExcludedOffDay = policy.excludeWeekends && isOffDay;
         const isExcludedHoliday = policy.excludeHolidays && isHoliday;
-        const isCountedStandard = !isExcludedWeekend && !isExcludedHoliday;
+        const isCountedStandard = !isExcludedOffDay && !isExcludedHoliday;
         const isSandwichCounted =
           sandwichDayKeySet.has(key) &&
           policy.sandwichMode === 'count_as_leave' &&
@@ -1018,10 +1205,10 @@ const evaluateLeaveRequest = async (
 
         return {
           dateKey: key,
-          isWeekend,
+          isOffDay,
           isHoliday,
           holidayName: holiday?.name ?? null,
-          isExcludedWeekend,
+          isExcludedOffDay,
           isExcludedHoliday,
           isCountedStandard,
           isSandwichCounted,
@@ -1851,7 +2038,7 @@ export const getEmployeePendingLeaveCount = async (
 };
 
 export const leaveUtils = {
-  isWeekendDate,
+  isOffDayDate,
   getOccurrenceNumberInMonthFromDate,
-  isWeekendByResolvedWorkSchedule
+  isOffDayByResolvedWorkSchedule
 };

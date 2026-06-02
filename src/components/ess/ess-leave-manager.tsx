@@ -85,20 +85,32 @@ export type LeavePreview = {
   endDateKey: string;
   totalCalendarDays: number;
   countedLeaveDays: number;
-  excludedWeekendDays: number;
+  excludedOffDays: number;
   excludedHolidayDays: number;
   sandwichDays: number;
   requestLeadDays: number;
   warnings: string[];
   blocks: string[];
   approvalFlow: string;
+  calculationTimezone: string;
+  usesMultipleTimezones: boolean;
+  workScheduleName: string | null;
+  workScheduleSourceLabel: string | null;
+  workScheduleSource: 'employee' | 'department' | 'office' | 'tenant';
+  resolutionChain: Array<{
+    source: 'department' | 'office' | 'tenant';
+    label: string;
+    workScheduleName: string | null;
+    timezone: string | null;
+    selected: boolean;
+  }>;
   holidayNames: string[];
   dayBreakdown: Array<{
     dateKey: string;
-    isWeekend: boolean;
+    isOffDay: boolean;
     isHoliday: boolean;
     holidayName: string | null;
-    isExcludedWeekend: boolean;
+    isExcludedOffDay: boolean;
     isExcludedHoliday: boolean;
     isCountedStandard: boolean;
     isSandwichCounted: boolean;
@@ -587,7 +599,7 @@ function LeaveRequestForm({
                         H
                       </span>
                     ) : null}
-                    {isInRange && dayPreview?.isWeekend ? (
+                    {isInRange && dayPreview?.isOffDay ? (
                       <span className="pointer-events-none absolute bottom-1 left-1 rounded-full bg-slate-700/90 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-white">
                         O
                       </span>
@@ -722,8 +734,30 @@ function LeaveSidebar({
               will be counted from <strong className="text-slate-900">{preview.startDateKey}</strong>{' '}
               to <strong className="text-slate-900">{preview.endDateKey}</strong>.
             </p>
+            <p>
+              Work schedule:{' '}
+              <strong className="text-slate-900">
+                {preview.workScheduleName ?? 'Not resolved yet'}
+              </strong>
+            </p>
+            <p>Schedule source: {preview.workScheduleSourceLabel ?? preview.workScheduleSource}</p>
+            <div className="space-y-1 rounded-2xl border border-[color:var(--border)] bg-white p-3 text-sm text-[color:var(--text-muted)]">
+              {preview.resolutionChain.map((item) => (
+                <div key={item.source} className={item.selected ? 'font-semibold text-slate-900' : ''}>
+                  <p>
+                    {item.label}: {item.workScheduleName ?? 'No direct assignment'}
+                    {item.selected ? ' [selected]' : ''}
+                  </p>
+                  {item.timezone ? <p className="text-xs text-[color:var(--text-soft)]">Timezone: {item.timezone}</p> : null}
+                </div>
+              ))}
+            </div>
             <p>Calendar span: {preview.totalCalendarDays} day(s)</p>
-            <p>Weekend exclusions: {preview.excludedWeekendDays}</p>
+            <p>
+              Timezone used: {preview.calculationTimezone}
+              {preview.usesMultipleTimezones ? ' (multiple schedule timezones in this range)' : ''}
+            </p>
+            <p>Off-day exclusions: {preview.excludedOffDays}</p>
             <p>Holiday exclusions: {preview.excludedHolidayDays}</p>
             <p>Sandwich-counted days: {preview.sandwichDays}</p>
             <p>Applied in advance: {preview.requestLeadDays} day(s)</p>
@@ -893,6 +927,35 @@ function LeavePolicyModal({
               </div>
             ))}
           </div>
+
+          {preview ? (
+            <div className="mt-6 rounded-3xl border border-[color:var(--border)] bg-white/90 p-5">
+              <p className="text-sm font-semibold text-slate-900">Resolved work schedule</p>
+              <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                {preview.workScheduleName ?? 'Not resolved yet'}
+              </p>
+              <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                Source: {preview.workScheduleSourceLabel ?? preview.workScheduleSource}
+              </p>
+              <div className="mt-3 space-y-1 rounded-2xl border border-[color:var(--border)] bg-white p-3 text-sm text-[color:var(--text-muted)]">
+                {preview.resolutionChain.map((item) => (
+                  <div key={item.source} className={item.selected ? 'font-semibold text-slate-900' : ''}>
+                    <p>
+                      {item.label}: {item.workScheduleName ?? 'No direct assignment'}
+                      {item.selected ? ' [selected]' : ''}
+                    </p>
+                    {item.timezone ? (
+                      <p className="text-xs text-[color:var(--text-soft)]">Timezone: {item.timezone}</p>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+              <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                Timezone used: {preview.calculationTimezone}
+                {preview.usesMultipleTimezones ? ' (multiple schedule timezones across this range)' : ''}
+              </p>
+            </div>
+          ) : null}
 
           {preview?.holidayNames.length ? (
             <div className="mt-6 rounded-3xl border border-[color:var(--border)] bg-white/90 p-5">
