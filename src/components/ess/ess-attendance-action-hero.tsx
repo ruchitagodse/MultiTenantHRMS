@@ -2,9 +2,11 @@
 
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import type { getTodayAttendance } from '@/modules/attendance';
+import { useEssAttendanceStatus } from '@/components/ess/ess-attendance-status-context';
 import { formatDisplayDateTimeInTimeZone } from '@/shared/config/date-display';
 
 type AttendanceEntry = Awaited<ReturnType<typeof getTodayAttendance>>;
+type AttendanceSession = AttendanceEntry['sessions'][number];
 
 type EssAttendanceActionHeroProps = {
   initialToday: AttendanceEntry;
@@ -13,18 +15,19 @@ type EssAttendanceActionHeroProps = {
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const payload = await response.json().catch(() => null);
+  const payload: unknown = await response.json().catch(() => null);
+  const errorPayload = payload as { error?: { message?: string } } | null;
 
   if (!response.ok) {
-    throw new Error(payload?.error?.message ?? 'Request failed');
+    throw new Error(errorPayload?.error?.message ?? 'Request failed');
   }
 
   return payload as T;
@@ -37,7 +40,7 @@ const formatDuration = (totalSeconds: number) => {
   const safeSeconds = Math.max(0, totalSeconds);
   const hours = Math.floor(safeSeconds / 3600);
   const minutes = Math.floor((safeSeconds % 3600) / 60);
-  return `${hours}h ${String(minutes).padStart(2, '0')}m`;
+  return `${String(hours)}h ${String(minutes).padStart(2, '0')}m`;
 };
 
 const calculateSessionBreakSeconds = (
@@ -77,6 +80,7 @@ export function EssAttendanceActionHero({
   initialNowIso,
   employeeDisplayName
 }: EssAttendanceActionHeroProps) {
+  const { attendance: sharedAttendance, setAttendance } = useEssAttendanceStatus();
   const [today, setToday] = useState(initialToday);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -84,17 +88,27 @@ export function EssAttendanceActionHero({
   const [currentTime, setCurrentTime] = useState(() => new Date(initialNowIso));
 
   useEffect(() => {
-    const timer = window.setInterval(() => setCurrentTime(new Date()), 1000);
-    return () => window.clearInterval(timer);
+    setToday(sharedAttendance);
+  }, [sharedAttendance]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setCurrentTime(new Date());
+    }, 1000);
+    return () => {
+      window.clearInterval(timer);
+    };
   }, []);
 
   const todayLive = useMemo(() => {
     const breakSeconds = today.sessions.reduce(
-      (sum, session) => sum + calculateSessionBreakSeconds(session, currentTime),
+      (sum: number, session: AttendanceSession) =>
+        sum + calculateSessionBreakSeconds(session, currentTime),
       0
     );
     const workedSeconds = today.sessions.reduce(
-      (sum, session) => sum + calculateSessionWorkedSeconds(session, currentTime),
+      (sum: number, session: AttendanceSession) =>
+        sum + calculateSessionWorkedSeconds(session, currentTime),
       0
     );
     const activeSession = today.sessions.find((session) => session.active) ?? null;
@@ -106,22 +120,25 @@ export function EssAttendanceActionHero({
     };
   }, [currentTime, today.sessions]);
 
-  const runAction = async (path: string, successMessage: string) => {
+  const runAction = (path: string, successMessage: string) => {
     setError(null);
     setStatusMessage(null);
 
-    startTransition(async () => {
-      try {
-        const response = await requestJson<{ attendance: AttendanceEntry }>(path, {
-          method: 'POST'
-        });
-        setToday(response.attendance);
-        setStatusMessage(successMessage);
-      } catch (actionError) {
-        setError(
-          actionError instanceof Error ? actionError.message : 'Attendance action failed'
-        );
-      }
+    startTransition(() => {
+      void (async () => {
+        try {
+          const response = await requestJson<{ attendance: AttendanceEntry }>(path, {
+            method: 'POST'
+          });
+          setToday(response.attendance);
+          setAttendance(response.attendance);
+          setStatusMessage(successMessage);
+        } catch (actionError) {
+          setError(
+            actionError instanceof Error ? actionError.message : 'Attendance action failed'
+          );
+        }
+      })();
     });
   };
 
@@ -191,9 +208,9 @@ export function EssAttendanceActionHero({
             <div className="flex flex-col gap-2.5 pt-1 xl:self-center">
               <button
                 type="button"
-                onClick={() =>
-                  void runAction('/api/tenant/attendance/login', 'Checked in successfully.')
-                }
+                onClick={() => {
+                  runAction('/api/tenant/attendance/login', 'Checked in successfully.');
+                }}
                 disabled={pending || today.state !== 'not_marked'}
                 className="min-w-[15rem] rounded-2xl border border-emerald-200/55 bg-gradient-to-r from-emerald-400 to-emerald-500 px-5 py-3 text-lg font-semibold text-slate-950 shadow-[0_10px_24px_rgba(16,185,129,0.22)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:border-white/8 disabled:from-white/35 disabled:to-white/35 disabled:text-white/55 disabled:shadow-none"
               >
@@ -206,16 +223,16 @@ export function EssAttendanceActionHero({
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  void runAction(
+                onClick={() => {
+                  runAction(
                     today.state === 'on_break'
                       ? '/api/tenant/attendance/breaks/end'
                       : '/api/tenant/attendance/breaks/start',
                     today.state === 'on_break'
                       ? 'Break ended successfully.'
                       : 'Break started successfully.'
-                  )
-                }
+                  );
+                }}
                 disabled={pending || today.state === 'not_marked' || today.state === 'completed'}
                 className="rounded-2xl border border-white/60 bg-white px-5 py-3 text-lg font-semibold text-slate-900 shadow-[0_8px_22px_rgba(255,255,255,0.16)] transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:bg-white/25 disabled:text-white/55 disabled:shadow-none"
               >
@@ -223,9 +240,9 @@ export function EssAttendanceActionHero({
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  void runAction('/api/tenant/attendance/logout', 'Checked out successfully.')
-                }
+                onClick={() => {
+                  runAction('/api/tenant/attendance/logout', 'Checked out successfully.');
+                }}
                 disabled={pending || today.state === 'not_marked' || today.state === 'completed'}
                 className="rounded-2xl border border-cyan-200/70 bg-transparent px-5 py-3 text-lg font-semibold text-cyan-50 transition hover:bg-cyan-100/10 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-white/35"
               >

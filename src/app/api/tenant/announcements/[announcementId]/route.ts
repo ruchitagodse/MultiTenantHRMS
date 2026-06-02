@@ -1,5 +1,6 @@
-import { AnnouncementType } from '@prisma/client';
+import { AnnouncementAudienceType, AnnouncementType } from '@prisma/client';
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import {
   assertTenantSession,
   getCurrentSessionFromRequest
@@ -27,6 +28,15 @@ const sanitizeFileName = (value: string) =>
     .replace(/\s+/g, '-')
     .replace(/[^a-zA-Z0-9._-]/g, '')
     .toLowerCase();
+
+const audienceInputSchema = z.object({
+  audienceType: z.nativeEnum(AnnouncementAudienceType),
+  departmentId: z.string().min(1).optional().nullable(),
+  jobTitleId: z.string().min(1).optional().nullable(),
+  managerEmployeeId: z.string().min(1).optional().nullable(),
+  officeId: z.string().min(1).optional().nullable(),
+  employeeId: z.string().min(1).optional().nullable()
+});
 
 const getAttachmentFiles = (formData: FormData) =>
   [...formData.entries()]
@@ -127,10 +137,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           throw new ValidationError('Unsupported attachment type');
         }
 
-        const originalName = fileEntry.name || `announcement-attachment-${index + 1}`;
+        const attachmentIndex = String(index + 1);
+        const originalName = fileEntry.name || `announcement-attachment-${attachmentIndex}`;
         const safeName =
-          sanitizeFileName(originalName) || `announcement-attachment-${index + 1}`;
-        const storagePath = `tenants/${tenant.tenantId}/announcements/attachments/${Date.now()}-${index}-${safeName}`;
+          sanitizeFileName(originalName) || `announcement-attachment-${attachmentIndex}`;
+        const storagePath = `tenants/${tenant.tenantId}/announcements/attachments/${String(Date.now())}-${attachmentIndex}-${safeName}`;
         const buffer = Buffer.from(await fileEntry.arrayBuffer());
         const storageFile = bucket.file(storagePath);
 
@@ -178,7 +189,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
       const bucket = getFirebaseAdminStorage().bucket();
       const safeName = sanitizeFileName(bannerFile.name || 'announcement-banner');
-      bannerStoragePath = `tenants/${tenant.tenantId}/announcements/banners/${Date.now()}-${safeName || 'announcement-banner'}`;
+      bannerStoragePath = `tenants/${tenant.tenantId}/announcements/banners/${String(Date.now())}-${safeName || 'announcement-banner'}`;
       const buffer = Buffer.from(await bannerFile.arrayBuffer());
       const storageFile = bucket.file(bannerStoragePath);
 
@@ -198,7 +209,16 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
     const audiences =
       typeof audiencesRaw === 'string' && audiencesRaw.trim().length > 0
-        ? JSON.parse(audiencesRaw)
+        ? (() => {
+            const parsedAudiences = JSON.parse(audiencesRaw) as unknown;
+            const audiencesResult = z.array(audienceInputSchema).safeParse(parsedAudiences);
+
+            if (!audiencesResult.success) {
+              throw new ValidationError('Invalid audiences payload');
+            }
+
+            return audiencesResult.data;
+          })()
         : undefined;
 
     const announcement = await updateAnnouncement(

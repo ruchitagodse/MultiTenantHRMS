@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { PageHeader } from '@/components/ui/workspace-primitives';
 import type { getEssAttendancePageShellData } from '@/modules/attendance';
+import { useEssAttendanceStatus } from '@/components/ess/ess-attendance-status-context';
 import { formatDisplayDate, formatDisplayDateTimeInTimeZone } from '@/shared/config/date-display';
 
 type EssAttendanceWorkspaceProps = {
@@ -270,12 +271,17 @@ function AttendanceHero({
 }
 
 export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWorkspaceProps) {
+  const { attendance: sharedAttendance, setAttendance } = useEssAttendanceStatus();
   const [pending, startTransition] = useTransition();
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expandedSessionBreaks, setExpandedSessionBreaks] = useState<Record<string, boolean>>({});
   const [today, setToday] = useState(data.today);
   const { employee } = data;
+
+  useEffect(() => {
+    setToday(sharedAttendance);
+  }, [sharedAttendance]);
 
   const runAction = async (path: string, successMessage: string) => {
     setError(null);
@@ -287,6 +293,7 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
           method: 'POST'
         });
         setToday(response.attendance);
+        setAttendance(response.attendance);
         setStatusMessage(successMessage);
       } catch (actionError) {
         setError(

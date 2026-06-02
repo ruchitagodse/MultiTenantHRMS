@@ -14,6 +14,7 @@ It owns:
 - role and capability-based ESS navigation
 - post-login destination rules for tenant-scoped employee users
 - ESS dashboard home
+- shared ESS shell status surfaces such as the current attendance/break banner
 
 It does not own:
 - tenant admin workspace behavior
@@ -55,6 +56,7 @@ Live UI surfaces:
 - `/ess/profile`
 - `/ess/team-attendance`
 - `/ess/approvals`
+- shared sticky status/banner region that is visible across authenticated ESS pages
 
 Cross-module ESS surfaces:
 - `/ess/profile` renders employee-owned read views for documents, payslips, and assets
@@ -72,12 +74,14 @@ Cross-module ESS surfaces:
 - manager-only ESS routes must reject employee users without direct reports
 - Scrum project roles do not create manager capability inside ESS
 - Scrum project-member navigation must be derived from `scrum-task-management` project membership, not from HR reporting-manager status
+- the ESS shell may render attendance-derived banners or badges, but the attendance module remains the source of truth for current break/session state
 
 ## 5. Failure Cases
 - tenant-scoped employee user without a linked employee record -> redirected back to tenant login with a recoverable error message
 - employee access to manager-only ESS route without direct reports -> forbidden
 - tenant admin access to `/ess` -> redirected to `/app`
 - unauthenticated ESS access -> redirected to `/`
+- shared ESS shell status region is missing or stale while the employee is on break
 
 ## 6. SSOT Rule
 ESS portal code must preserve one tenant login page, one employee-side workspace, and derived manager capability unless this SSOT is updated first.
