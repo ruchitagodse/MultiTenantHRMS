@@ -200,6 +200,8 @@ type StoryDetail = {
   tasks: StoryDetailTask[];
   attachments: StoryAttachment[];
   comments: StoryComment[];
+  timeLogs: TimeLogEntry[];
+  activity: ActivityEntry[];
   permissions: {
     canEditStory: boolean;
     canMoveStatus: boolean;
@@ -292,10 +294,27 @@ type ScrumProjectsWorkspaceProps = {
   mode?: 'list' | 'new' | 'detail' | 'settings' | 'members' | 'backlog' | 'sprints' | 'board' | 'reports';
 };
 type WorkspaceMode = NonNullable<ScrumProjectsWorkspaceProps['mode']>;
+type SettingsSaveState = 'idle' | 'saving' | 'success' | 'error';
+type BacklogFilters = {
+  search: string;
+  epicId: string;
+  assigneeProjectMemberId: string;
+  status: string;
+};
+type PendingRemoveMemberDialog = {
+  memberId: string;
+  reason: string;
+};
+type PendingTaskBlockDialog = {
+  taskId: string;
+  reason: string;
+  source: 'status' | 'block';
+};
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const response = await fetch(input, {
     ...init,
+    cache: 'no-store',
     credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
@@ -358,27 +377,37 @@ const projectTabs = [
   ['reports', 'Reports', '/reports']
 ] as const;
 
-type StoryBoardColumn = 'to_do' | 'in_progress' | 'done';
+type StoryBoardColumn = 'to_do' | 'in_progress' | 'in_review' | 'done';
 
 const storyBoardColumns: Array<{
   id: StoryBoardColumn;
   title: string;
   description: string;
+  help: string;
 }> = [
   {
     id: 'to_do',
     title: 'To Do',
-    description: 'Ready to be picked in the active sprint'
+    description: 'Ready to be picked in the active sprint',
+    help: 'Approved work not started yet. Pull from here when capacity is available.'
   },
   {
     id: 'in_progress',
     title: 'In Progress',
-    description: 'Stories actively under execution'
+    description: 'Stories actively under execution',
+    help: 'Implementation is underway. Development and task execution are currently in progress.'
+  },
+  {
+    id: 'in_review',
+    title: 'In Review',
+    description: 'Implementation done, awaiting review/validation',
+    help: 'Work is ready for quality checks such as peer review, QA, or product validation before closure.'
   },
   {
     id: 'done',
     title: 'Done',
-    description: 'Stories completed within the sprint'
+    description: 'Stories completed within the sprint',
+    help: 'All acceptance criteria are met and the story is complete for the sprint.'
   }
 ];
 
@@ -413,7 +442,7 @@ const pageCopy: Record<ScrumProjectsWorkspaceProps['mode'] & string, { title: st
   },
   board: {
     title: 'Sprint board',
-    subtitle: 'Track active sprint stories in To Do, In Progress, and Done.'
+    subtitle: 'Track active sprint stories in To Do, In Progress, In Review, and Done.'
   },
   reports: {
     title: 'Project reports',
@@ -449,7 +478,7 @@ const mapStoryStatusToBoardColumn = (status?: string | null): StoryBoardColumn =
 };
 
 const mapBoardColumnToStoryStatus = (column: StoryBoardColumn): 'sprint_ready' | 'in_sprint' | 'done' => {
-  if (column === 'in_progress') {
+  if (column === 'in_progress' || column === 'in_review') {
     return 'in_sprint';
   }
   if (column === 'done') {
@@ -542,7 +571,7 @@ const ACCEPTANCE_HEADING_PATTERN = /^acceptance criteria:?$/i;
 const normalizeStoryLine = (line: string) =>
   line
     .toLowerCase()
-    .replace(/^[\s\-*Ã¢â‚¬Â¢\d.)]+/, '')
+    .replace(/^[\s\-*\d.)]+/, '')
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -737,9 +766,10 @@ export function ScrumProjectsWorkspaceView({
   initialProjectId,
   mode = 'list'
 }: ScrumProjectsWorkspaceProps) {
-  const [activeViewMode, setActiveViewMode] = useState<WorkspaceMode>(mode);
+  const effectiveMode: WorkspaceMode = mode;
   const [projects, setProjects] = useState<ScrumProjectSummary[]>([]);
   const [workspace, setWorkspace] = useState<ProjectWorkspace | null>(null);
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [taskDetail, setTaskDetail] = useState<TaskDetail | null>(null);
   const [storyDetail, setStoryDetail] = useState<StoryDetail | null>(null);
@@ -750,9 +780,15 @@ export function ScrumProjectsWorkspaceView({
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [settingsInlineError, setSettingsInlineError] = useState<string | null>(null);
+  const [settingsSaveState, setSettingsSaveState] = useState<SettingsSaveState>('idle');
   const [storyInlineError, setStoryInlineError] = useState<string | null>(null);
   const [memberFormMessage, setMemberFormMessage] = useState<string | null>(null);
   const [memberFormMessageTone, setMemberFormMessageTone] = useState<'success' | 'warning'>('success');
+  const [archiveReason, setArchiveReason] = useState('');
+  const [isArchiveModalOpen, setIsArchiveModalOpen] = useState(false);
+  const [pendingRemoveMemberDialog, setPendingRemoveMemberDialog] = useState<PendingRemoveMemberDialog | null>(null);
+  const [pendingTaskBlockDialog, setPendingTaskBlockDialog] = useState<PendingTaskBlockDialog | null>(null);
+  const [isComposerDiscardModalOpen, setIsComposerDiscardModalOpen] = useState(false);
   const [activeProjectSettingHelp, setActiveProjectSettingHelp] = useState<keyof typeof projectSettingsHelpCopy | null>(null);
   const [showDefinitionOfDoneHelp, setShowDefinitionOfDoneHelp] = useState(false);
   const [editingStoryId, setEditingStoryId] = useState<string | null>(null);
@@ -803,6 +839,12 @@ export function ScrumProjectsWorkspaceView({
     startDate: '',
     targetDate: ''
   });
+  const [backlogFilters, setBacklogFilters] = useState<BacklogFilters>({
+    search: '',
+    epicId: 'all',
+    assigneeProjectMemberId: 'all',
+    status: 'all'
+  });
   const [storyForm, setStoryForm] = useState({
     epicId: '',
     title: '',
@@ -814,7 +856,6 @@ export function ScrumProjectsWorkspaceView({
     description: '',
     acceptanceCriteria: ''
   });
-  const [backlogQuery, setBacklogQuery] = useState('');
   const [memberSearchQuery, setMemberSearchQuery] = useState('');
   const [isMemberEmployeePickerOpen, setIsMemberEmployeePickerOpen] = useState(false);
   const [sprintForm, setSprintForm] = useState({
@@ -826,6 +867,8 @@ export function ScrumProjectsWorkspaceView({
     incompleteAction: 'move_to_backlog',
     targetSprintId: ''
   });
+  const [isSprintCompletionModalOpen, setIsSprintCompletionModalOpen] = useState(false);
+  const [sprintToCompleteId, setSprintToCompleteId] = useState<string | null>(null);
   const [isMoveStorySprintPickerOpen, setIsMoveStorySprintPickerOpen] = useState(false);
   const [movingStoryId, setMovingStoryId] = useState<string | null>(null);
   const [moveStorySprintId, setMoveStorySprintId] = useState('');
@@ -877,14 +920,9 @@ export function ScrumProjectsWorkspaceView({
     blocked: 'all',
     due: 'all'
   });
+  const [openBoardColumnHelpId, setOpenBoardColumnHelpId] = useState<StoryBoardColumn | null>(null);
   const memberEmployeePickerRef = useRef<HTMLDivElement>(null);
   const storyAttachmentInputRef = useRef<HTMLInputElement>(null);
-
-  const openProjectTab = useCallback((nextMode: Exclude<WorkspaceMode, 'list' | 'new'>) => {
-    setActiveViewMode(nextMode);
-  }, []);
-
-  const effectiveMode: WorkspaceMode = mode === 'list' || mode === 'new' ? mode : activeViewMode;
 
   const activeProjectId =
     effectiveMode === 'list' || effectiveMode === 'new'
@@ -904,21 +942,62 @@ export function ScrumProjectsWorkspaceView({
       ),
     [activeSprintStories]
   );
+  const activeSprintTasksByStoryKey = useMemo(() => {
+    const tasksByStoryKey = new Map<string, Task[]>();
+    const activeSprintStoryKeys = new Set(activeSprintBoardStories.map((story) => story.storyKey));
+
+    for (const task of workspace?.tasks ?? []) {
+      const storyKey = task.story?.storyKey ?? '';
+      if (!storyKey || !activeSprintStoryKeys.has(storyKey)) {
+        continue;
+      }
+      const existing = tasksByStoryKey.get(storyKey);
+      if (existing) {
+        existing.push(task);
+      } else {
+        tasksByStoryKey.set(storyKey, [task]);
+      }
+    }
+
+    return tasksByStoryKey;
+  }, [activeSprintBoardStories, workspace?.tasks]);
+  const resolveStoryBoardColumn = useCallback(
+    (story: Story): StoryBoardColumn => {
+      const mappedColumn = mapStoryStatusToBoardColumn(story.status);
+      if (mappedColumn !== 'in_progress') {
+        return mappedColumn;
+      }
+      const storyTasks = activeSprintTasksByStoryKey.get(story.storyKey) ?? [];
+      if (!storyTasks.length) {
+        return 'in_progress';
+      }
+      const hasInReview = storyTasks.some((task) => task.status === 'in_review');
+      const allReviewOrDone = storyTasks.every(
+        (task) => task.status === 'in_review' || task.status === 'done'
+      );
+      if (hasInReview || allReviewOrDone) {
+        return 'in_review';
+      }
+      return 'in_progress';
+    },
+    [activeSprintTasksByStoryKey]
+  );
   const boardStoriesByColumn = useMemo(
     () =>
       activeSprintBoardStories.reduce<Record<StoryBoardColumn, Story[]>>(
         (result, story) => {
-          const column = mapStoryStatusToBoardColumn(story.status);
+          const column = resolveStoryBoardColumn(story);
           result[column].push(story);
           return result;
         },
         {
           to_do: [],
           in_progress: [],
+          in_review: [],
           done: []
         }
       ),
-    [activeSprintBoardStories]
+    [activeSprintBoardStories, resolveStoryBoardColumn]
   );
   const canMoveBoardStories = Boolean(workspace && (workspace.currentMember || workspace.permissions.canManageSprints));
   const filteredBoardTasks = useMemo(() => {
@@ -926,8 +1005,19 @@ export function ScrumProjectsWorkspaceView({
       return [];
     }
 
+    const activeSprintStoryKeys = new Set(
+      workspace.stories
+        .filter((story) => story.sprintId === workspace.activeSprint?.id)
+        .map((story) => story.storyKey)
+    );
     const query = boardFilters.search.trim().toLowerCase();
     return workspace.tasks.filter((task) => {
+      if (workspace.activeSprint) {
+        const storyKey = task.story?.storyKey ?? '';
+        if (!storyKey || !activeSprintStoryKeys.has(storyKey)) {
+          return false;
+        }
+      }
       if (query) {
         const haystack = [
           task.taskKey,
@@ -993,25 +1083,38 @@ export function ScrumProjectsWorkspaceView({
       return [];
     }
 
-    const query = backlogQuery.trim().toLowerCase();
-    if (!query) {
-      return workspace.stories;
-    }
-
-    return workspace.stories.filter((story) =>
-      [
-        story.storyKey,
-        story.title,
-        story.priority,
-        story.storyType,
-        ...story.labels,
-        story.assignee?.displayName ?? ''
-      ]
-        .join(' ')
-        .toLowerCase()
-        .includes(query)
-    );
-  }, [backlogQuery, workspace]);
+    const query = backlogFilters.search.trim().toLowerCase();
+    return workspace.stories.filter((story) => {
+      if (query) {
+        const haystack = [
+          story.storyKey,
+          story.title,
+          story.priority,
+          story.storyType,
+          ...story.labels,
+          story.assignee?.displayName ?? ''
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(query)) {
+          return false;
+        }
+      }
+      if (backlogFilters.epicId !== 'all' && story.epicId !== backlogFilters.epicId) {
+        return false;
+      }
+      if (
+        backlogFilters.assigneeProjectMemberId !== 'all' &&
+        (story.assignedProjectMemberId ?? '') !== backlogFilters.assigneeProjectMemberId
+      ) {
+        return false;
+      }
+      if (backlogFilters.status !== 'all' && story.status !== backlogFilters.status) {
+        return false;
+      }
+      return true;
+    });
+  }, [backlogFilters, workspace]);
   const filteredEmployees = useMemo(() => {
     const query = memberSearchQuery.trim().toLowerCase();
     if (!query) {
@@ -1022,6 +1125,10 @@ export function ScrumProjectsWorkspaceView({
       [employee.displayName, employee.email].join(' ').toLowerCase().includes(query)
     );
   }, [employees, memberSearchQuery]);
+  const backlogStatusOptions = useMemo(
+    () => Array.from(new Set((workspace?.stories ?? []).map((story) => story.status))).sort(),
+    [workspace]
+  );
   const selectedMemberEmployeeLabel = useMemo(() => {
     const selected = employees.find((employee) => employee.id === memberForm.employeeId);
     return selected ? `${selected.displayName} / ${selected.email}` : 'Choose employee';
@@ -1097,6 +1204,32 @@ export function ScrumProjectsWorkspaceView({
     [composerStoryDetail, editingStoryForComposer, workspace]
   );
   const composerAttachments = composerStoryDetail?.attachments ?? [];
+  const composerActivity = composerStoryDetail?.activity ?? [];
+  const composerTimeLogs = composerStoryDetail?.timeLogs ?? [];
+  const composerWorkLogSummary = useMemo(() => {
+    const entries = composerStoryDetail?.timeLogs ?? [];
+    const contributorMap = new Map<string, { displayName: string; email: string; hours: number }>();
+    const totalHours = entries.reduce((total, entry) => {
+      const key = `${entry.employee.email}:${entry.employee.displayName}`;
+      const existing = contributorMap.get(key);
+      if (existing) {
+        existing.hours += entry.hours;
+      } else {
+        contributorMap.set(key, {
+          displayName: entry.employee.displayName,
+          email: entry.employee.email,
+          hours: entry.hours
+        });
+      }
+      return total + entry.hours;
+    }, 0);
+
+    return {
+      entryCount: entries.length,
+      totalHours,
+      contributors: Array.from(contributorMap.values()).sort((left, right) => right.hours - left.hours)
+    };
+  }, [composerStoryDetail?.timeLogs]);
   const composerCanCreateTasks =
     storyComposerSectionsEnabled &&
     (composerStoryDetail?.permissions.canCreateTask ??
@@ -1110,12 +1243,12 @@ export function ScrumProjectsWorkspaceView({
     editingStoryForComposer?.sprintId
       ? workspace?.sprints.find((sprint) => sprint.id === editingStoryForComposer.sprintId)?.name ?? 'Assigned sprint'
       : 'Backlog';
-  const normalizedMode = mode === 'list' ? 'detail' : mode;
+  const normalizedMode = effectiveMode === 'list' ? 'detail' : effectiveMode;
   const activeTabMode = normalizedMode;
-  const currentPageCopy = pageCopy[mode];
-  const headerLabel = mode === 'list' ? 'Scrum Projects' : 'Scrum';
-  const headerTitle = mode === 'list' ? '' : currentPageCopy.title;
-  const headerSubtitle = mode === 'list' ? '' : currentPageCopy.subtitle;
+  const currentPageCopy = pageCopy[effectiveMode];
+  const headerLabel = effectiveMode === 'list' ? 'Scrum Projects' : 'Scrum';
+  const headerTitle = effectiveMode === 'list' ? '' : currentPageCopy.title;
+  const headerSubtitle = effectiveMode === 'list' ? '' : currentPageCopy.subtitle;
   const settingsDescriptionCount = stripHtml(settingsForm.description).length;
   const storyDescriptionCount = richTextToPlainText(storyForm.description).length;
   const acceptanceCriteriaLines = useMemo(
@@ -1130,11 +1263,15 @@ export function ScrumProjectsWorkspaceView({
         .filter(Boolean).length,
     [storyForm.acceptanceCriteria]
   );
-  const shouldShowCreateForm = mode === 'new' || (!projects.length && canCreateProject);
-  const shouldShowProjectLanding = mode === 'list';
-  const shouldShowProjectWorkspace = mode !== 'list' && mode !== 'new';
+  const shouldShowCreateForm = effectiveMode === 'new' || (!projects.length && canCreateProject);
+  const shouldShowProjectLanding = effectiveMode === 'list';
+  const shouldShowProjectWorkspace = effectiveMode !== 'list' && effectiveMode !== 'new';
+  const showProjectWorkspaceLoading = shouldShowProjectWorkspace && workspaceLoading;
 
   const loadProjects = useCallback(() => {
+    if (effectiveMode !== 'list' && effectiveMode !== 'new') {
+      return;
+    }
     runAsync(async () => {
       setError(null);
       try {
@@ -1154,16 +1291,18 @@ export function ScrumProjectsWorkspaceView({
         setError(loadError instanceof Error ? loadError.message : 'Unable to load Scrum projects');
       }
     });
-  }, [initialProjectId, runAsync, selectedProjectId]);
+  }, [effectiveMode, initialProjectId, runAsync, selectedProjectId]);
 
   const loadWorkspace = useCallback((projectId: string) => {
     if (!projectId) {
       setWorkspace(null);
+      setWorkspaceLoading(false);
       return;
     }
 
     runAsync(async () => {
       setError(null);
+      setWorkspaceLoading(true);
       try {
         const response = await requestJson<ProjectWorkspace>(`/api/v1/scrum/projects/${projectId}`);
         setWorkspace(response);
@@ -1175,6 +1314,8 @@ export function ScrumProjectsWorkspaceView({
         }
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load project workspace');
+      } finally {
+        setWorkspaceLoading(false);
       }
     });
   }, [runAsync]);
@@ -1188,7 +1329,9 @@ export function ScrumProjectsWorkspaceView({
     runAsync(async () => {
       setError(null);
       try {
-        const response = await requestJson<TaskDetail>(`/api/v1/scrum/tasks/${taskId}`);
+        const response = await requestJson<TaskDetail>(
+          `/api/v1/scrum/tasks/${taskId}?refresh=${Date.now()}`
+        );
         setTaskDetail(response);
         setTaskEditForm({
           title: response.task.title,
@@ -1215,7 +1358,9 @@ export function ScrumProjectsWorkspaceView({
     runAsync(async () => {
       setStoryDrawerError(null);
       try {
-        const response = await requestJson<StoryDetail>(`/api/v1/scrum/stories/${storyId}`);
+        const response = await requestJson<StoryDetail>(
+          `/api/v1/scrum/stories/${storyId}?refresh=${Date.now()}`
+        );
         setStoryDetail(response);
         if (!selectedTaskForCommentsId || !response.tasks.some((task) => task.id === selectedTaskForCommentsId)) {
           setSelectedTaskForCommentsId(response.tasks[0]?.id ?? null);
@@ -1289,6 +1434,7 @@ export function ScrumProjectsWorkspaceView({
     }
 
     const timeoutId = window.setTimeout(() => {
+      setSettingsSaveState('idle');
       setSettingsForm({
         name: workspace.project.name,
         description: workspace.project.description ?? '',
@@ -1307,13 +1453,13 @@ export function ScrumProjectsWorkspaceView({
   }, [workspace]);
 
   useEffect(() => {
-    if ((mode === 'reports' || mode === 'sprints') && activeProjectId && workspace) {
+    if ((effectiveMode === 'reports' || effectiveMode === 'sprints') && activeProjectId && workspace) {
       const timeoutId = window.setTimeout(() => {
         loadReports(activeProjectId, workspace.activeSprint?.id ?? planningSprint?.id ?? null);
       }, 0);
       return () => window.clearTimeout(timeoutId);
     }
-  }, [activeProjectId, loadReports, mode, planningSprint?.id, workspace]);
+  }, [activeProjectId, effectiveMode, loadReports, planningSprint?.id, workspace]);
 
   useEffect(() => {
     if (!isMemberEmployeePickerOpen) {
@@ -1370,11 +1516,35 @@ export function ScrumProjectsWorkspaceView({
     if (!activeProjectId) {
       return;
     }
+    if (settingsSaveState === 'saving') {
+      return;
+    }
+    if (!settingsForm.name.trim()) {
+      setSettingsInlineError('Project name is required.');
+      setSettingsSaveState('error');
+      return;
+    }
+    if (stripHtml(settingsForm.description).length > 2000) {
+      setSettingsInlineError('Description must be 2000 characters or fewer.');
+      setSettingsSaveState('error');
+      return;
+    }
+    if (!settingsForm.workingDays.length) {
+      setError('Choose at least one working day.');
+      setSettingsSaveState('error');
+      return;
+    }
+    if (settingsForm.defaultHoursPerDay < 1 || settingsForm.defaultHoursPerDay > 24) {
+      setError('Hours per day must be between 1 and 24.');
+      setSettingsSaveState('error');
+      return;
+    }
 
     runAsync(async () => {
       setError(null);
       setStatusMessage(null);
       setSettingsInlineError(null);
+      setSettingsSaveState('saving');
       try {
         await requestJson(`/api/v1/scrum/projects/${activeProjectId}`, {
           method: 'PATCH',
@@ -1392,6 +1562,7 @@ export function ScrumProjectsWorkspaceView({
           })
         });
         setStatusMessage('Project settings updated.');
+        setSettingsSaveState('success');
         loadWorkspace(activeProjectId);
         loadProjects();
       } catch (submitError) {
@@ -1402,6 +1573,7 @@ export function ScrumProjectsWorkspaceView({
         } else {
           setError(message);
         }
+        setSettingsSaveState('error');
       }
     });
   };
@@ -1410,9 +1582,12 @@ export function ScrumProjectsWorkspaceView({
     if (!activeProjectId) {
       return;
     }
+    setArchiveReason('');
+    setIsArchiveModalOpen(true);
+  };
 
-    const reason = window.prompt('Why are you archiving this project?')?.trim() ?? '';
-    if (!reason) {
+  const confirmArchiveProject = () => {
+    if (!activeProjectId || !archiveReason.trim()) {
       return;
     }
 
@@ -1422,9 +1597,11 @@ export function ScrumProjectsWorkspaceView({
       try {
         await requestJson(`/api/v1/scrum/projects/${activeProjectId}`, {
           method: 'DELETE',
-          body: JSON.stringify({ reason })
+          body: JSON.stringify({ reason: archiveReason.trim() })
         });
         setStatusMessage('Project archived.');
+        setArchiveReason('');
+        setIsArchiveModalOpen(false);
         loadWorkspace(activeProjectId);
         loadProjects();
       } catch (submitError) {
@@ -1466,8 +1643,23 @@ export function ScrumProjectsWorkspaceView({
         setIsMemberEmployeePickerOpen(false);
         loadWorkspace(activeProjectId);
       } catch (submitError) {
+        const message =
+          submitError instanceof Error ? submitError.message : 'Unable to save project member';
+        const normalized = message.toLowerCase();
         setMemberFormMessageTone('warning');
-        setMemberFormMessage(submitError instanceof Error ? submitError.message : 'Unable to save project member');
+        if (normalized.includes('already')) {
+          setMemberFormMessage('This employee is already part of the project.');
+        } else if (normalized.includes('employee') && normalized.includes('not found')) {
+          setMemberFormMessage('Selected employee could not be found. Refresh the list and try again.');
+        } else if (normalized.includes('active employee')) {
+          setMemberFormMessage('Only active employees with login access can be added.');
+        } else if (normalized.includes('role')) {
+          setMemberFormMessage('Choose a valid Scrum role before saving.');
+        } else if (normalized.includes('permission') || normalized.includes('forbidden')) {
+          setMemberFormMessage('You do not have permission to add members to this project.');
+        } else {
+          setMemberFormMessage(message);
+        }
       }
     });
   };
@@ -1518,9 +1710,11 @@ export function ScrumProjectsWorkspaceView({
     if (!activeProjectId) {
       return;
     }
+    setPendingRemoveMemberDialog({ memberId, reason: '' });
+  };
 
-    const reason = window.prompt('Why are you removing this member?')?.trim() ?? '';
-    if (!reason) {
+  const confirmRemoveMember = () => {
+    if (!activeProjectId || !pendingRemoveMemberDialog || !pendingRemoveMemberDialog.reason.trim()) {
       return;
     }
 
@@ -1528,14 +1722,15 @@ export function ScrumProjectsWorkspaceView({
       setError(null);
       setStatusMessage(null);
       try {
-        await requestJson(`/api/v1/scrum/project-members/${memberId}`, {
+        await requestJson(`/api/v1/scrum/project-members/${pendingRemoveMemberDialog.memberId}`, {
           method: 'DELETE',
-          body: JSON.stringify({ reason })
+          body: JSON.stringify({ reason: pendingRemoveMemberDialog.reason.trim() })
         });
         setStatusMessage('Project member removed.');
-        if (editingMemberId === memberId) {
+        if (editingMemberId === pendingRemoveMemberDialog.memberId) {
           cancelEditMember();
         }
+        setPendingRemoveMemberDialog(null);
         loadWorkspace(activeProjectId);
       } catch (submitError) {
         setError(submitError instanceof Error ? submitError.message : 'Unable to remove project member');
@@ -1766,6 +1961,35 @@ export function ScrumProjectsWorkspaceView({
   };
 
   const closeComposerDrawer = () => {
+    const hasNewStoryDraft =
+      isStoryComposerOpen &&
+      !editingStoryId &&
+      [
+        storyForm.title.trim(),
+        storyForm.epicId,
+        storyForm.storyPoints,
+        storyForm.labels.trim(),
+        storyForm.assignedProjectMemberId,
+        stripHtml(storyForm.description),
+        richTextToPlainText(storyForm.acceptanceCriteria)
+      ].some(Boolean);
+    const hasNewEpicDraft =
+      isEpicComposerOpen &&
+      !editingEpicId &&
+      [epicForm.name.trim(), epicForm.description.trim(), epicForm.startDate, epicForm.targetDate].some(Boolean);
+    if (hasNewStoryDraft || hasNewEpicDraft) {
+      setIsComposerDiscardModalOpen(true);
+      return;
+    }
+    if (isStoryComposerOpen) {
+      cancelStoryEdit();
+      return;
+    }
+    cancelEpicEdit();
+  };
+
+  const confirmDiscardComposer = () => {
+    setIsComposerDiscardModalOpen(false);
     if (isStoryComposerOpen) {
       cancelStoryEdit();
       return;
@@ -1994,10 +2218,47 @@ export function ScrumProjectsWorkspaceView({
     if (!sourceStory) {
       return;
     }
-    if (mapStoryStatusToBoardColumn(sourceStory.status) === column) {
+    if (resolveStoryBoardColumn(sourceStory) === column) {
       return;
     }
     updateStoryBoardStatus(droppedStoryId, column);
+  };
+
+  const reorderBacklogStories = (sourceStoryId: string, targetStoryId: string) => {
+    if (!workspace || !activeProjectId || sourceStoryId === targetStoryId) {
+      return;
+    }
+    const orderedStoryIds = workspace.stories.map((story) => story.id);
+    const sourceIndex = orderedStoryIds.indexOf(sourceStoryId);
+    const targetIndex = orderedStoryIds.indexOf(targetStoryId);
+    if (sourceIndex < 0 || targetIndex < 0) {
+      return;
+    }
+    const [movedId] = orderedStoryIds.splice(sourceIndex, 1);
+    orderedStoryIds.splice(targetIndex, 0, movedId);
+    runAsync(async () => {
+      setError(null);
+      try {
+        await requestJson(`/api/v1/scrum/projects/${activeProjectId}/stories/reorder`, {
+          method: 'POST',
+          body: JSON.stringify({ storyIds: orderedStoryIds })
+        });
+        setStatusMessage('Story rank updated.');
+        loadWorkspace(activeProjectId);
+      } catch (submitError) {
+        setError(submitError instanceof Error ? submitError.message : 'Unable to reorder stories');
+      }
+    });
+  };
+
+  const onBacklogStoryDrop = (targetStoryId: string, event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const sourceStoryId = event.dataTransfer.getData('text/plain') || draggingStoryId;
+    setDraggingStoryId(null);
+    if (!sourceStoryId || sourceStoryId === targetStoryId) {
+      return;
+    }
+    reorderBacklogStories(sourceStoryId, targetStoryId);
   };
 
   const submitTaskForActiveStory = () => {
@@ -2265,12 +2526,7 @@ export function ScrumProjectsWorkspaceView({
     });
   };
 
-  const updateTaskStatus = (taskId: string, status: string) => {
-    const blockerDescription =
-      status === 'blocked'
-        ? window.prompt('What is blocking this task?') ?? ''
-        : null;
-
+  const performTaskStatusUpdate = (taskId: string, status: string, blockerDescription: string | null = null) => {
     runAsync(async () => {
       setError(null);
       try {
@@ -2293,6 +2549,44 @@ export function ScrumProjectsWorkspaceView({
         setError(submitError instanceof Error ? submitError.message : 'Unable to update task');
       }
     });
+  };
+
+  const updateTaskStatus = (taskId: string, status: string) => {
+    if (status === 'blocked') {
+      setPendingTaskBlockDialog({ taskId, reason: '', source: 'status' });
+      return;
+    }
+    performTaskStatusUpdate(taskId, status, null);
+  };
+
+  const confirmTaskBlock = () => {
+    if (!pendingTaskBlockDialog || !pendingTaskBlockDialog.reason.trim()) {
+      return;
+    }
+    if (pendingTaskBlockDialog.source === 'status') {
+      performTaskStatusUpdate(pendingTaskBlockDialog.taskId, 'blocked', pendingTaskBlockDialog.reason.trim());
+    } else {
+      runAsync(async () => {
+        setError(null);
+        try {
+          await requestJson(`/api/v1/scrum/tasks/${pendingTaskBlockDialog.taskId}/block`, {
+            method: 'POST',
+            body: JSON.stringify({ blockerDescription: pendingTaskBlockDialog.reason.trim() })
+          });
+          setStatusMessage('Task marked blocked.');
+          loadWorkspace(activeProjectId);
+          if (taskDetail?.task.id === pendingTaskBlockDialog.taskId) {
+            loadTaskDetail(pendingTaskBlockDialog.taskId);
+          }
+          if (activeStoryInteractionId) {
+            loadStoryDetail(activeStoryInteractionId);
+          }
+        } catch (submitError) {
+          setError(submitError instanceof Error ? submitError.message : 'Unable to block task');
+        }
+      });
+    }
+    setPendingTaskBlockDialog(null);
   };
 
   const submitTimeLog = (taskIdOverride?: string) => {
@@ -2374,23 +2668,38 @@ export function ScrumProjectsWorkspaceView({
     });
   };
 
+  const openSprintCompletionModal = (sprintId: string) => {
+    setSprintToCompleteId(sprintId);
+    setSprintCompletionForm({
+      incompleteAction: 'move_to_backlog',
+      targetSprintId: nextPlannedSprint?.id ?? ''
+    });
+    setIsSprintCompletionModalOpen(true);
+  };
+
+  const closeSprintCompletionModal = () => {
+    setIsSprintCompletionModalOpen(false);
+    setSprintToCompleteId(null);
+    setSprintCompletionForm({ incompleteAction: 'move_to_backlog', targetSprintId: '' });
+  };
+
   const completeSprint = (sprintId?: string) => {
     const targetSprintId = sprintId ?? workspace?.activeSprint?.id ?? null;
     if (!targetSprintId) {
-      return;
+      return false;
     }
     if (!workspace) {
       setError('Project workspace is not ready. Please refresh and try again.');
-      return;
+      return false;
     }
     const targetSprint = workspace.sprints.find((sprint) => sprint.id === targetSprintId);
     if (!targetSprint) {
       setError('Sprint not found.');
-      return;
+      return false;
     }
     if (targetSprint.status !== 'active') {
       setError('Only active sprints can be completed.');
-      return;
+      return false;
     }
     const sprintStories = workspace.stories.filter((story) => story.sprintId === targetSprintId);
     const unfinishedStories = sprintStories.filter(
@@ -2402,11 +2711,11 @@ export function ScrumProjectsWorkspaceView({
       !sprintCompletionForm.targetSprintId
     ) {
       setError('Choose a target sprint for unfinished stories before completing this sprint.');
-      return;
+      return false;
     }
     if (sprintCompletionForm.targetSprintId === targetSprintId) {
       setError('Target sprint for unfinished stories cannot be the same sprint.');
-      return;
+      return false;
     }
 
     runAsync(async () => {
@@ -2423,10 +2732,12 @@ export function ScrumProjectsWorkspaceView({
         });
         setStatusMessage('Sprint completed.');
         loadWorkspace(activeProjectId);
+        closeSprintCompletionModal();
       } catch (submitError) {
         setError(submitError instanceof Error ? submitError.message : 'Unable to complete sprint');
       }
     });
+    return true;
   };
 
   const saveTaskDetail = () => {
@@ -2519,30 +2830,7 @@ export function ScrumProjectsWorkspaceView({
   };
 
   const blockTask = (taskId: string) => {
-    const blockerDescription = window.prompt('What is blocking this task?')?.trim() ?? '';
-    if (!blockerDescription) {
-      return;
-    }
-
-    runAsync(async () => {
-      setError(null);
-      try {
-        await requestJson(`/api/v1/scrum/tasks/${taskId}/block`, {
-          method: 'POST',
-          body: JSON.stringify({ blockerDescription })
-        });
-        setStatusMessage('Task marked blocked.');
-        loadWorkspace(activeProjectId);
-        if (taskDetail?.task.id === taskId) {
-          loadTaskDetail(taskId);
-        }
-        if (activeStoryInteractionId) {
-          loadStoryDetail(activeStoryInteractionId);
-        }
-      } catch (submitError) {
-        setError(submitError instanceof Error ? submitError.message : 'Unable to block task');
-      }
-    });
+    setPendingTaskBlockDialog({ taskId, reason: '', source: 'block' });
   };
 
   const unblockTask = (taskId: string) => {
@@ -2568,13 +2856,13 @@ export function ScrumProjectsWorkspaceView({
 
   return (
     <div className="space-y-6">
-      {!shouldShowProjectWorkspace && mode !== 'list' ? (
+      {!shouldShowProjectWorkspace && effectiveMode !== 'list' ? (
         <PageHeader
           label={headerLabel}
           title={headerTitle}
           subtitle={headerSubtitle}
           actions={
-            canCreateProject && mode !== 'new' ? (
+            canCreateProject && effectiveMode !== 'new' ? (
               <Link className="btn-primary" href="/ess/projects/new">
                 New project
               </Link>
@@ -3037,8 +3325,13 @@ export function ScrumProjectsWorkspaceView({
                           Archive project
                         </button>
                       ) : null}
-                      <button className="btn-primary min-w-40" type="button" disabled={pending} onClick={submitProjectSettings}>
-                        {pending ? 'Saving...' : 'Save settings'}
+                      <button
+                        className="btn-primary min-w-40"
+                        type="button"
+                        disabled={pending || settingsSaveState === 'saving'}
+                        onClick={submitProjectSettings}
+                      >
+                        {settingsSaveState === 'saving' ? 'Saving...' : 'Save settings'}
                       </button>
                     </div>
                   </div>
@@ -3078,7 +3371,7 @@ export function ScrumProjectsWorkspaceView({
                     >
                       <span className="truncate">{selectedMemberEmployeeLabel}</span>
                       <span aria-hidden="true" className="ml-3 shrink-0 text-xs text-[color:var(--text-muted)]">
-                        {isMemberEmployeePickerOpen ? 'Ã¢â€“Â²' : 'Ã¢â€“Â¼'}
+                        {isMemberEmployeePickerOpen ? '^' : 'v'}
                       </span>
                     </button>
                     {isMemberEmployeePickerOpen ? (
@@ -3435,8 +3728,8 @@ export function ScrumProjectsWorkspaceView({
                                           </a>
                                           <p className="mt-1 text-xs text-[color:var(--text-muted)]">
                                             {formatFileSize(attachment.fileSizeBytes)}
-                                            {attachment.mimeType ? ` • ${attachment.mimeType}` : ''}
-                                            {` • ${attachment.uploadedBy.displayName} • `}
+                                            {attachment.mimeType ? ` / ${attachment.mimeType}` : ''}
+                                            {` / ${attachment.uploadedBy.displayName} / `}
                                             {new Date(attachment.createdAt).toLocaleString()}
                                           </p>
                                         </div>
@@ -3904,15 +4197,87 @@ export function ScrumProjectsWorkspaceView({
                                 ) : (
                                   <p className="text-sm text-[color:var(--text-muted)]">No story comments yet.</p>
                                 )}
-                                <div className="rounded-2xl border border-dashed border-[color:var(--border)] p-3 text-sm text-[color:var(--text-muted)]">
-                                  Story history and work-log aggregation will appear here after story-level activity APIs are added.
+                                <div className="grid gap-3 md:grid-cols-2">
+                                  <div className="rounded-2xl border border-[color:var(--border)] bg-white p-3 text-sm">
+                                    <p className="text-[color:var(--text-muted)]">History events</p>
+                                    <p className="mt-1 font-semibold text-slate-900">{composerActivity.length}</p>
+                                  </div>
+                                  <div className="rounded-2xl border border-[color:var(--border)] bg-white p-3 text-sm">
+                                    <p className="text-[color:var(--text-muted)]">Logged time</p>
+                                    <p className="mt-1 font-semibold text-slate-900">
+                                      {composerWorkLogSummary.totalHours.toFixed(1)}h across {composerWorkLogSummary.entryCount} entries
+                                    </p>
+                                  </div>
                                 </div>
                               </div>
+                            ) : storyComposerActivityTab === 'history' ? (
+                              <div className="mt-4 space-y-3">
+                                {composerActivity.length ? (
+                                  composerActivity.map((entry) => (
+                                    <div key={entry.id} className="rounded-2xl bg-slate-50 p-3 text-sm">
+                                      <div className="flex items-center justify-between gap-3">
+                                        <p className="font-semibold text-slate-900">{entry.actor.displayName}</p>
+                                        <p className="text-xs text-[color:var(--text-muted)]">
+                                          {new Date(entry.createdAt).toLocaleString()}
+                                        </p>
+                                      </div>
+                                      <p className="mt-2 text-[color:var(--text-muted)]">
+                                        {labelize(entry.eventType.replace('scrum_', ''))}
+                                      </p>
+                                    </div>
+                                  ))
+                                ) : (
+                                  <p className="text-sm text-[color:var(--text-muted)]">No story history recorded yet.</p>
+                                )}
+                              </div>
                             ) : (
-                              <div className="mt-4 rounded-2xl border border-dashed border-[color:var(--border)] p-4 text-sm text-[color:var(--text-muted)]">
-                                {storyComposerActivityTab === 'history'
-                                  ? 'Story history data is not available yet in the current API response.'
-                                  : 'Story work-log summary is not available yet in the current API response.'}
+                              <div className="mt-4 space-y-4">
+                                <div className="grid gap-3 md:grid-cols-3">
+                                  <div className="rounded-2xl bg-slate-50 p-3 text-sm">
+                                    <p className="text-[color:var(--text-muted)]">Total logged</p>
+                                    <p className="mt-1 font-semibold text-slate-900">
+                                      {composerWorkLogSummary.totalHours.toFixed(1)}h
+                                    </p>
+                                  </div>
+                                  <div className="rounded-2xl bg-slate-50 p-3 text-sm">
+                                    <p className="text-[color:var(--text-muted)]">Entries</p>
+                                    <p className="mt-1 font-semibold text-slate-900">{composerWorkLogSummary.entryCount}</p>
+                                  </div>
+                                  <div className="rounded-2xl bg-slate-50 p-3 text-sm">
+                                    <p className="text-[color:var(--text-muted)]">Contributors</p>
+                                    <p className="mt-1 font-semibold text-slate-900">{composerWorkLogSummary.contributors.length}</p>
+                                  </div>
+                                </div>
+                                {composerWorkLogSummary.contributors.length ? (
+                                  <div className="space-y-2">
+                                    {composerWorkLogSummary.contributors.map((contributor) => (
+                                      <div key={`${contributor.email}:${contributor.displayName}`} className="rounded-2xl border border-[color:var(--border)] bg-white p-3 text-sm">
+                                        <div className="flex items-center justify-between gap-3">
+                                          <p className="font-semibold text-slate-900">{contributor.displayName}</p>
+                                          <p className="text-[color:var(--text-muted)]">{contributor.hours.toFixed(1)}h</p>
+                                        </div>
+                                        <p className="mt-1 text-xs text-[color:var(--text-muted)]">{contributor.email}</p>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : null}
+                                {composerTimeLogs.length ? (
+                                  <div className="space-y-2">
+                                    {composerTimeLogs.map((entry) => (
+                                      <div key={entry.id} className="rounded-2xl border border-[color:var(--border)] bg-white p-3 text-sm">
+                                        <div className="flex items-center justify-between gap-3">
+                                          <p className="font-semibold text-slate-900">{entry.employee.displayName}</p>
+                                          <p className="text-[color:var(--text-muted)]">{entry.hours.toFixed(1)}h</p>
+                                        </div>
+                                        <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                                          {new Date(entry.logDate).toLocaleDateString()} / {entry.description || 'No note added.'}
+                                        </p>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <p className="text-sm text-[color:var(--text-muted)]">No work logs recorded for this story yet.</p>
+                                )}
                               </div>
                             )}
                           </section>
@@ -4005,7 +4370,7 @@ export function ScrumProjectsWorkspaceView({
                               </button>
                             ) : null}
                             {workspace.permissions.canManageSprints && sprint.status === 'active' ? (
-                              <button className="btn-secondary" type="button" onClick={() => completeSprint(sprint.id)}>
+                              <button className="btn-secondary" type="button" onClick={() => openSprintCompletionModal(sprint.id)}>
                                 Complete sprint
                               </button>
                             ) : null}
@@ -4336,13 +4701,61 @@ export function ScrumProjectsWorkspaceView({
               }
             >
               {normalizedMode === 'backlog' ? (
-                <div className="mb-4">
+                <div className="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
                   <input
                     className="input-field"
-                    value={backlogQuery}
-                    onChange={(event) => setBacklogQuery(event.target.value)}
-                    placeholder="Search by key, title, type, label, priority, or assignee"
+                    value={backlogFilters.search}
+                    onChange={(event) =>
+                      setBacklogFilters((current) => ({ ...current, search: event.target.value }))
+                    }
+                    placeholder="Search key, title, label, or assignee"
                   />
+                  <select
+                    className="input-field"
+                    value={backlogFilters.epicId}
+                    onChange={(event) =>
+                      setBacklogFilters((current) => ({ ...current, epicId: event.target.value }))
+                    }
+                  >
+                    <option value="all">All epics</option>
+                    {workspace.epics.map((epic) => (
+                      <option key={epic.id} value={epic.id}>
+                        {epic.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    className="input-field"
+                    value={backlogFilters.assigneeProjectMemberId}
+                    onChange={(event) =>
+                      setBacklogFilters((current) => ({
+                        ...current,
+                        assigneeProjectMemberId: event.target.value
+                      }))
+                    }
+                  >
+                    <option value="all">All assignees</option>
+                    <option value="">Unassigned</option>
+                    {workspace.members.map((member) => (
+                      <option key={member.id} value={member.id}>
+                        {member.employee.displayName}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    className="input-field"
+                    value={backlogFilters.status}
+                    onChange={(event) =>
+                      setBacklogFilters((current) => ({ ...current, status: event.target.value }))
+                    }
+                  >
+                    <option value="all">All statuses</option>
+                    {backlogStatusOptions.map((status) => (
+                      <option key={status} value={status}>
+                        {labelize(status)}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               ) : null}
               <div className="space-y-3">
@@ -4350,7 +4763,30 @@ export function ScrumProjectsWorkspaceView({
                   ? (activeSprintStories.length ? activeSprintStories : workspace.stories)
                   : filteredBacklogStories
                 ).map((story) => (
-                  <div key={story.id} className="surface-panel flex flex-wrap items-center justify-between gap-3 p-4">
+                  <div
+                    key={story.id}
+                    className="surface-panel flex flex-wrap items-center justify-between gap-3 p-4"
+                    draggable={normalizedMode === 'backlog' && workspace.permissions.canManageBacklog}
+                    onDragStart={(event) => {
+                      if (!(normalizedMode === 'backlog' && workspace.permissions.canManageBacklog)) {
+                        return;
+                      }
+                      setDraggingStoryId(story.id);
+                      event.dataTransfer.setData('text/plain', story.id);
+                      event.dataTransfer.effectAllowed = 'move';
+                    }}
+                    onDragEnd={() => setDraggingStoryId(null)}
+                    onDragOver={(event) => {
+                      if (normalizedMode === 'backlog' && workspace.permissions.canManageBacklog) {
+                        event.preventDefault();
+                      }
+                    }}
+                    onDrop={(event) => {
+                      if (normalizedMode === 'backlog' && workspace.permissions.canManageBacklog) {
+                        onBacklogStoryDrop(story.id, event);
+                      }
+                    }}
+                  >
                     <div>
                       <div className="mb-1 flex flex-wrap items-center gap-2">
                         <p className="font-semibold text-slate-900">
@@ -4428,7 +4864,81 @@ export function ScrumProjectsWorkspaceView({
                       Drag stories across columns or use the inline status selector. Click a story to open the Edit Story drawer.
                     </p>
                   </div>
-                  <div className="grid gap-4 xl:grid-cols-3">
+                  <div className="surface-panel grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-6">
+                    <input
+                      className="input-field"
+                      value={boardFilters.search}
+                      onChange={(event) =>
+                        setBoardFilters((current) => ({ ...current, search: event.target.value }))
+                      }
+                      placeholder="Search task, story, assignee"
+                    />
+                    <select
+                      className="input-field"
+                      value={boardFilters.ownership}
+                      onChange={(event) =>
+                        setBoardFilters((current) => ({ ...current, ownership: event.target.value }))
+                      }
+                    >
+                      <option value="all">All ownership</option>
+                      <option value="mine">My tasks</option>
+                      <option value="unassigned">Unassigned</option>
+                    </select>
+                    <select
+                      className="input-field"
+                      value={boardFilters.assigneeProjectMemberId}
+                      onChange={(event) =>
+                        setBoardFilters((current) => ({
+                          ...current,
+                          assigneeProjectMemberId: event.target.value
+                        }))
+                      }
+                    >
+                      <option value="">All assignees</option>
+                      {workspace.members.map((member) => (
+                        <option key={member.id} value={member.id}>
+                          {member.employee.displayName}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      className="input-field"
+                      value={boardFilters.priority}
+                      onChange={(event) =>
+                        setBoardFilters((current) => ({ ...current, priority: event.target.value }))
+                      }
+                    >
+                      <option value="all">All priorities</option>
+                      {priorityOptions.map((priority) => (
+                        <option key={priority} value={priority}>
+                          {labelize(priority)}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      className="input-field"
+                      value={boardFilters.blocked}
+                      onChange={(event) =>
+                        setBoardFilters((current) => ({ ...current, blocked: event.target.value }))
+                      }
+                    >
+                      <option value="all">All blockers</option>
+                      <option value="blocked">Blocked only</option>
+                      <option value="unblocked">Unblocked only</option>
+                    </select>
+                    <select
+                      className="input-field"
+                      value={boardFilters.due}
+                      onChange={(event) =>
+                        setBoardFilters((current) => ({ ...current, due: event.target.value }))
+                      }
+                    >
+                      <option value="all">All due dates</option>
+                      <option value="today">Due today</option>
+                      <option value="overdue">Overdue</option>
+                    </select>
+                  </div>
+                  <div className="grid gap-4 xl:grid-cols-4">
                     {storyBoardColumns.map((column) => (
                       <div
                         key={column.id}
@@ -4437,7 +4947,38 @@ export function ScrumProjectsWorkspaceView({
                         onDrop={(event) => onStoryCardDrop(column.id, event)}
                       >
                         <div className="flex items-center justify-between gap-3">
-                          <p className="section-label">{column.title}</p>
+                          <div className="flex items-center gap-2">
+                            <p className="section-label">{column.title}</p>
+                            <div
+                              className="relative"
+                              onMouseEnter={() => setOpenBoardColumnHelpId(column.id)}
+                              onMouseLeave={() =>
+                                setOpenBoardColumnHelpId((current) =>
+                                  current === column.id ? null : current
+                                )
+                              }
+                            >
+                              <button
+                                type="button"
+                                aria-label={`Help for ${column.title}`}
+                                className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[color:var(--border)] text-[10px] font-semibold text-[color:var(--text-muted)] transition hover:border-[color:var(--brand)] hover:text-[color:var(--brand-deep)]"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setOpenBoardColumnHelpId((current) =>
+                                    current === column.id ? null : column.id
+                                  );
+                                }}
+                              >
+                                i
+                              </button>
+                              {openBoardColumnHelpId === column.id ? (
+                                <div className="absolute left-0 top-7 z-20 w-64 rounded-xl border border-[color:var(--border)] bg-white p-3 text-xs leading-5 text-[color:var(--text-muted)] shadow-[0_16px_32px_rgba(15,23,42,0.12)]">
+                                  <p className="font-semibold text-slate-900">{column.title}</p>
+                                  <p className="mt-1">{column.help}</p>
+                                </div>
+                              ) : null}
+                            </div>
+                          </div>
                           <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-600">
                             {boardStoriesByColumn[column.id].length}
                           </span>
@@ -4486,7 +5027,7 @@ export function ScrumProjectsWorkspaceView({
                                 >
                                   <select
                                     className="input-field !py-1.5 !text-xs"
-                                    value={mapStoryStatusToBoardColumn(story.status)}
+                                    value={resolveStoryBoardColumn(story)}
                                     disabled={!canMoveBoardStories}
                                     onChange={(event) =>
                                       updateStoryBoardStatus(story.id, event.target.value as StoryBoardColumn)
@@ -4494,6 +5035,7 @@ export function ScrumProjectsWorkspaceView({
                                   >
                                     <option value="to_do">To Do</option>
                                     <option value="in_progress">In Progress</option>
+                                    <option value="in_review">In Review</option>
                                     <option value="done">Done</option>
                                   </select>
                                 </div>
@@ -4507,6 +5049,45 @@ export function ScrumProjectsWorkspaceView({
                         </div>
                       </div>
                     ))}
+                  </div>
+                  <div className="surface-panel p-4">
+                    <div className="mb-3 flex items-center justify-between gap-3">
+                      <p className="section-label">Active sprint tasks</p>
+                      <p className="text-xs text-[color:var(--text-muted)]">{filteredBoardTasks.length} tasks</p>
+                    </div>
+                    <div className="space-y-3">
+                      {filteredBoardTasks.length ? (
+                        filteredBoardTasks.map((task) => (
+                          <div key={task.id} className="rounded-2xl border border-[color:var(--border)] bg-white p-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="font-semibold text-slate-900">{task.taskKey} / {task.title}</p>
+                              <span className={priorityPillClassName(task.priority)}>{labelize(task.priority)}</span>
+                            </div>
+                            <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                              {labelize(task.status)} / {task.assignee?.displayName ?? 'Unassigned'} / {task.story?.storyKey ?? 'No story'}
+                            </p>
+                            <div className="mt-3 flex flex-wrap gap-2">
+                              <button className="btn-secondary" type="button" onClick={() => openTaskDetailDrawer(task.id)}>
+                                Open
+                              </button>
+                              {task.isBlocked || task.status === 'blocked' ? (
+                                <button className="btn-secondary" type="button" onClick={() => unblockTask(task.id)}>
+                                  Unblock
+                                </button>
+                              ) : (
+                                <button className="btn-secondary" type="button" onClick={() => blockTask(task.id)}>
+                                  Block
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))
+                      ) : (
+                        <p className="text-sm text-[color:var(--text-muted)]">
+                          No tasks match the active board filters.
+                        </p>
+                      )}
+                    </div>
                   </div>
                 </div>
               )}
@@ -4972,13 +5553,196 @@ export function ScrumProjectsWorkspaceView({
             </div>
           </div>
         </div>
+        ) : showProjectWorkspaceLoading ? (
+          <SectionCard title="Loading project workspace" description="Fetching project data and permissions.">
+            <p className="text-sm text-[color:var(--text-muted)]">Please wait while the workspace loads.</p>
+          </SectionCard>
+        ) : activeProjectId ? (
+          <SectionCard title="Project not loaded" description="We could not bootstrap this project workspace.">
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="text-sm text-[color:var(--text-muted)]">
+                Refresh the workspace to retry loading this project.
+              </p>
+              <button className="btn-secondary" type="button" onClick={() => loadWorkspace(activeProjectId)}>
+                Retry load
+              </button>
+            </div>
+          </SectionCard>
         ) : (
           <SectionCard title="Choose a project" description="Select a project to open its backlog, sprint board, and reports.">
-            <p className="text-sm text-[color:var(--text-muted)]">
-              {pending ? 'Loading projects...' : 'No project selected.'}
-            </p>
+            <p className="text-sm text-[color:var(--text-muted)]">No project selected.</p>
           </SectionCard>
         )
+      ) : null}
+      {isArchiveModalOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-sm" role="dialog" aria-modal="true">
+          <div className="w-full max-w-lg rounded-[1.5rem] border bg-white p-6 shadow-[var(--shadow-lg)]" style={{ borderColor: 'var(--border)' }}>
+            <h3 className="text-xl font-semibold text-slate-900">Archive project</h3>
+            <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+              Archiving hides this project from active delivery views. Please provide a reason for audit history.
+            </p>
+            <textarea
+              className="input-field mt-4 min-h-24"
+              value={archiveReason}
+              onChange={(event) => setArchiveReason(event.target.value)}
+              placeholder="Reason for archiving"
+            />
+            <div className="mt-5 flex justify-end gap-3">
+              <button className="btn-secondary" type="button" onClick={() => setIsArchiveModalOpen(false)}>
+                Cancel
+              </button>
+              <button className="btn-primary" type="button" onClick={confirmArchiveProject} disabled={!archiveReason.trim() || pending}>
+                {pending ? 'Archiving...' : 'Archive project'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {pendingRemoveMemberDialog ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-sm" role="dialog" aria-modal="true">
+          <div className="w-full max-w-lg rounded-[1.5rem] border bg-white p-6 shadow-[var(--shadow-lg)]" style={{ borderColor: 'var(--border)' }}>
+            <h3 className="text-xl font-semibold text-slate-900">Remove member</h3>
+            <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+              Removing this member revokes their project access. Provide a reason for audit history.
+            </p>
+            <textarea
+              className="input-field mt-4 min-h-24"
+              value={pendingRemoveMemberDialog.reason}
+              onChange={(event) =>
+                setPendingRemoveMemberDialog((current) =>
+                  current ? { ...current, reason: event.target.value } : current
+                )
+              }
+              placeholder="Reason for removing this member"
+            />
+            <div className="mt-5 flex justify-end gap-3">
+              <button className="btn-secondary" type="button" onClick={() => setPendingRemoveMemberDialog(null)}>
+                Cancel
+              </button>
+              <button
+                className="btn-primary"
+                type="button"
+                onClick={confirmRemoveMember}
+                disabled={!pendingRemoveMemberDialog.reason.trim() || pending}
+              >
+                {pending ? 'Removing...' : 'Remove member'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {pendingTaskBlockDialog ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-sm" role="dialog" aria-modal="true">
+          <div className="w-full max-w-lg rounded-[1.5rem] border bg-white p-6 shadow-[var(--shadow-lg)]" style={{ borderColor: 'var(--border)' }}>
+            <h3 className="text-xl font-semibold text-slate-900">Block task</h3>
+            <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+              Add a blocker reason so assignees and leads can triage quickly.
+            </p>
+            <textarea
+              className="input-field mt-4 min-h-24"
+              value={pendingTaskBlockDialog.reason}
+              onChange={(event) =>
+                setPendingTaskBlockDialog((current) =>
+                  current ? { ...current, reason: event.target.value } : current
+                )
+              }
+              placeholder="What is blocking this task?"
+            />
+            <div className="mt-5 flex justify-end gap-3">
+              <button className="btn-secondary" type="button" onClick={() => setPendingTaskBlockDialog(null)}>
+                Cancel
+              </button>
+              <button className="btn-primary" type="button" onClick={confirmTaskBlock} disabled={!pendingTaskBlockDialog.reason.trim() || pending}>
+                {pending ? 'Saving...' : 'Mark blocked'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {isComposerDiscardModalOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-sm" role="dialog" aria-modal="true">
+          <div className="w-full max-w-md rounded-[1.5rem] border bg-white p-6 shadow-[var(--shadow-lg)]" style={{ borderColor: 'var(--border)' }}>
+            <h3 className="text-xl font-semibold text-slate-900">Discard draft?</h3>
+            <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+              You have unsaved content in this drawer. If you continue, your draft will be lost.
+            </p>
+            <div className="mt-5 flex justify-end gap-3">
+              <button className="btn-secondary" type="button" onClick={() => setIsComposerDiscardModalOpen(false)}>
+                Keep editing
+              </button>
+              <button className="btn-primary" type="button" onClick={confirmDiscardComposer}>
+                Discard draft
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {isSprintCompletionModalOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-sm" role="dialog" aria-modal="true">
+          <div className="w-full max-w-xl rounded-[1.5rem] border bg-white p-6 shadow-[var(--shadow-lg)]" style={{ borderColor: 'var(--border)' }}>
+            <h3 className="text-xl font-semibold text-slate-900">Complete sprint</h3>
+            <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+              Decide what to do with unfinished stories before completing this sprint.
+            </p>
+            <div className="mt-4 space-y-3">
+              <select
+                className="input-field"
+                value={sprintCompletionForm.incompleteAction}
+                onChange={(event) =>
+                  setSprintCompletionForm((current) => ({
+                    ...current,
+                    incompleteAction: event.target.value
+                  }))
+                }
+              >
+                <option value="move_to_backlog">Move unfinished stories to backlog</option>
+                <option value="move_to_sprint">Move unfinished stories to another sprint</option>
+              </select>
+              {sprintCompletionForm.incompleteAction === 'move_to_sprint' ? (
+                <select
+                  className="input-field"
+                  value={sprintCompletionForm.targetSprintId}
+                  onChange={(event) =>
+                    setSprintCompletionForm((current) => ({
+                      ...current,
+                      targetSprintId: event.target.value
+                    }))
+                  }
+                >
+                  <option value="">Choose target sprint</option>
+                  {workspace?.sprints
+                    .filter((sprint) => sprint.id !== sprintToCompleteId && sprint.status !== 'completed')
+                    .map((sprint) => (
+                      <option key={sprint.id} value={sprint.id}>
+                        {sprint.name} / {labelize(sprint.status)}
+                      </option>
+                    ))}
+                </select>
+              ) : null}
+            </div>
+            <div className="mt-5 flex justify-end gap-3">
+              <button className="btn-secondary" type="button" onClick={closeSprintCompletionModal}>
+                Cancel
+              </button>
+              <button
+                className="btn-primary"
+                type="button"
+                disabled={
+                  pending ||
+                  !sprintToCompleteId ||
+                  (sprintCompletionForm.incompleteAction === 'move_to_sprint' && !sprintCompletionForm.targetSprintId)
+                }
+                onClick={() => {
+                  if (sprintToCompleteId) {
+                    completeSprint(sprintToCompleteId);
+                  }
+                }}
+              >
+                {pending ? 'Completing...' : 'Complete sprint'}
+              </button>
+            </div>
+          </div>
+        </div>
       ) : null}
       {showDefinitionOfDoneHelp ? (
         <div
