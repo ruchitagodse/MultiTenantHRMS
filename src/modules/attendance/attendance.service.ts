@@ -1495,6 +1495,15 @@ const getMonthBounds = (monthKey: string) => {
   };
 };
 
+const getMonthQueryBounds = (monthKey: string) => {
+  const { year, month } = parseMonthKey(monthKey);
+
+  return {
+    monthStart: new Date(Date.UTC(year, month - 1, 1)),
+    monthEnd: new Date(Date.UTC(year, month, 0))
+  };
+};
+
 const buildBusinessDateKeysInRange = (start: Date, end: Date) => {
   const keys: string[] = [];
   for (let cursor = start; cursor <= end; cursor = addUtcDays(cursor, 1)) {
@@ -1510,6 +1519,7 @@ const formatMonthData = async (
   referenceNow: Date
 ) => {
   const { monthStart, monthEnd } = getMonthBounds(monthKey);
+  const { monthStart: monthQueryStart, monthEnd: monthQueryEnd } = getMonthQueryBounds(monthKey);
   const monthStartKey = `${monthKey}-01`;
   const monthStartCursor = toBusinessDateReference(monthStartKey);
   const monthEndKey = monthEnd.toISOString().slice(0, 10);
@@ -1534,8 +1544,8 @@ const formatMonthData = async (
               tenantId: employee.tenantId,
               employeeId: employee.id,
               businessDate: {
-                gte: monthStart,
-                lte: monthEnd
+                gte: monthQueryStart,
+                lte: monthQueryEnd
               }
             },
             include: {
@@ -1571,10 +1581,10 @@ const formatMonthData = async (
               employeeId: employee.id,
               status: 'approved',
               startDate: {
-                lte: monthEnd
+                lte: monthQueryEnd
               },
               endDate: {
-                gte: monthStart
+                gte: monthQueryStart
               }
             },
             select: {
@@ -1596,8 +1606,8 @@ const formatMonthData = async (
             employee,
             monthStartCursor,
             monthEndCursor,
-            monthStart,
-            monthEnd
+            monthQueryStart,
+            monthQueryEnd
           ),
         {
           tenantId: employee.tenantId,
@@ -1607,7 +1617,7 @@ const formatMonthData = async (
       ),
       measureAsync(
         'attendance.ess.month.holidayLookup',
-        () => resolveMonthHolidayLookupMap(employee, monthStart, monthEnd),
+        () => resolveMonthHolidayLookupMap(employee, monthQueryStart, monthQueryEnd),
         {
           tenantId: employee.tenantId,
           employeeId: employee.id,
@@ -3424,6 +3434,7 @@ export const attendanceUtils = {
   getBusinessDateKey,
   getWeekdayFromBusinessDateKey,
   getOccurrenceNumberInMonth,
+  getMonthQueryBounds,
   getScheduleDaySnapshot,
   buildHolidayLookupMap,
   resolveScheduleResolutionForDate,

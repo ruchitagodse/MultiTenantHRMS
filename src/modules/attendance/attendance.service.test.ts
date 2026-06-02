@@ -150,6 +150,13 @@ describe('attendanceUtils', () => {
     expect(attendanceUtils.getOccurrenceNumberInMonth('2026-08-29')).toBe(5);
   });
 
+  it('keeps month query bounds on the first and last day at UTC midnight', () => {
+    const bounds = attendanceUtils.getMonthQueryBounds('2026-06');
+
+    expect(bounds.monthStart.toISOString()).toBe('2026-06-01T00:00:00.000Z');
+    expect(bounds.monthEnd.toISOString()).toBe('2026-06-30T00:00:00.000Z');
+  });
+
   it('applies saturday occurrence overrides when deriving the schedule day snapshot', () => {
     const snapshot = attendanceUtils.getScheduleDaySnapshot(
       {
