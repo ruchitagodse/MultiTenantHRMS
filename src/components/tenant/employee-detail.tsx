@@ -871,10 +871,10 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     setDocumentFormMode('create');
     setEditingDocumentId(null);
     setDocumentForm({
-      categoryId: defaultCategory?.id ?? '',
+      categoryId: defaultCategory.id,
       title: '',
       notes: '',
-      visibleToEmployee: defaultCategory?.visibleToEmployeeByDefault ?? true
+      visibleToEmployee: defaultCategory.visibleToEmployeeByDefault
     });
     setDocumentUploadFile(null);
     setShowAddDocumentForm(true);
@@ -928,7 +928,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         const endpoint =
           documentFormMode === 'create'
             ? `/api/tenant/employees/${employeeId}/documents`
-            : `/api/tenant/employees/${employeeId}/documents/${editingDocumentId}`;
+            : `/api/tenant/employees/${employeeId}/documents/${editingDocumentId ?? ''}`;
         const response = await fetch(endpoint, {
           method: documentFormMode === 'create' ? 'POST' : 'PATCH',
           body: formData,
@@ -940,15 +940,13 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           throw new Error(data?.error?.message ?? 'Request failed');
         }
 
-        const defaultCategory = documentCategories.find(
-          (category) => category.id === documentForm.categoryId
-        );
+        const defaultCategory = documentCategories[0];
 
         setDocumentForm({
-          categoryId: defaultCategory?.id ?? documentCategories[0]?.id ?? '',
+          categoryId: defaultCategory.id,
           title: '',
           notes: '',
-          visibleToEmployee: defaultCategory?.visibleToEmployeeByDefault ?? true
+          visibleToEmployee: defaultCategory.visibleToEmployeeByDefault
         });
         setDocumentUploadFile(null);
         setShowAddDocumentForm(false);
