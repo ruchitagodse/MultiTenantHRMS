@@ -279,7 +279,7 @@ export const getEssProfileData = async (
       fileName: document.fileName,
       fileUrl: document.fileUrl,
       notes: document.notes,
-      createdAt: document.createdAt.toISOString(),
+      createdAt: document.createdAt,
       category: {
         id: document.category.id,
         name: document.category.name

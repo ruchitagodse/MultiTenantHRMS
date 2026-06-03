@@ -175,15 +175,20 @@ export function HelpdeskStats({
   );
 }
 
-export function HelpdeskCreateTicketSection({
+export function HelpdeskCreateTicketDrawer({
+  isOpen,
+  onClose,
   categories,
   createForm,
+  error,
   activeAction,
   isBusy,
   onCreateFormChange,
   onCreateFilesChange,
   onCreateTicket
 }: {
+  isOpen: boolean;
+  onClose: () => void;
   categories: HelpdeskCategory[];
   createForm: {
     categoryId: string;
@@ -192,6 +197,7 @@ export function HelpdeskCreateTicketSection({
     message: string;
     notifyLineManager: boolean;
   };
+  error: string | null;
   activeAction: string | null;
   isBusy: boolean;
   onCreateFormChange: (updater: (current: {
@@ -210,113 +216,146 @@ export function HelpdeskCreateTicketSection({
   onCreateFilesChange: (files: FileList | null) => void;
   onCreateTicket: () => void;
 }) {
+  if (!isOpen) {
+    return null;
+  }
+
   return (
-    <SectionCard
-      title="Create ticket"
-      description="Raise a helpdesk ticket with category, priority, message, and optional attachments."
-    >
-      <div className="grid gap-4 lg:grid-cols-2">
-        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-          Category
-          <select
-            value={createForm.categoryId}
-            onChange={(event) => {
-              onCreateFormChange((current) => ({
-                ...current,
-                categoryId: event.target.value
-              }));
-            }}
-            className="control-input"
+    <>
+      <button
+        type="button"
+        className="app-drawer-backdrop"
+        aria-label="Close create ticket drawer"
+        onClick={onClose}
+      />
+      <aside className="app-drawer-panel" role="dialog" aria-modal="true" aria-label="Create ticket">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-2">
+            <p className="section-label">Helpdesk</p>
+            <h2 className="text-2xl font-semibold tracking-tight text-slate-900">Create ticket</h2>
+            <p className="text-sm text-[color:var(--text-muted)]">
+              Raise a helpdesk ticket with category, priority, message, and optional attachments.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-secondary !px-4 !py-2"
             disabled={isBusy}
           >
-            <option value="">Select category</option>
-            {categories
-              .filter((category) => category.isActive)
-              .map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-          </select>
-        </label>
-        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-          Priority
-          <select
-            value={createForm.priority}
-            onChange={(event) => {
-              onCreateFormChange((current) => ({
-                ...current,
-                priority: event.target.value as HelpdeskTicketSummary['priority']
-              }));
-            }}
-            className="control-input"
-            disabled={isBusy}
-          >
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-            <option value="critical">Critical</option>
-          </select>
-        </label>
-        <label className="grid gap-2 text-sm text-[color:var(--text-muted)] lg:col-span-2">
-          Subject
-          <input
-            value={createForm.subject}
-            onChange={(event) => {
-              onCreateFormChange((current) => ({
-                ...current,
-                subject: event.target.value
-              }));
-            }}
-            className="control-input"
-            placeholder="Unable to see April payroll entry"
-            disabled={isBusy}
-          />
-        </label>
-        <label className="grid gap-2 text-sm text-[color:var(--text-muted)] lg:col-span-2">
-          Message
-          <textarea
-            value={createForm.message}
-            onChange={(event) => {
-              onCreateFormChange((current) => ({
-                ...current,
-                message: event.target.value
-              }));
-            }}
-            className="control-textarea"
-            placeholder="Share details about the issue..."
-            disabled={isBusy}
-          />
-        </label>
-        <label className="grid gap-2 text-sm text-[color:var(--text-muted)] lg:col-span-2">
-          Attachments
-          <input
-            type="file"
-            multiple
-            onChange={(event) => {
-              onCreateFilesChange(event.target.files);
-            }}
-            className="control-input"
-            disabled={isBusy}
-          />
-        </label>
-      </div>
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <label className="flex items-center gap-3 text-sm text-slate-900">
-          <input
-            type="checkbox"
-            checked={createForm.notifyLineManager}
-            onChange={(event) => {
-              onCreateFormChange((current) => ({
-                ...current,
-                notifyLineManager: event.target.checked
-              }));
-            }}
-            className="h-4 w-4 rounded border-[color:var(--border-strong)]"
-            disabled={isBusy}
-          />
-          Notify line manager
-        </label>
+            Close
+          </button>
+        </div>
+
+        {error ? (
+          <p className="feedback-error mt-5" role="alert">
+            {error}
+          </p>
+        ) : null}
+
+        <div className="mt-6 grid gap-4 lg:grid-cols-2">
+          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+            Category
+            <select
+              value={createForm.categoryId}
+              onChange={(event) => {
+                onCreateFormChange((current) => ({
+                  ...current,
+                  categoryId: event.target.value
+                }));
+              }}
+              className="control-input"
+              disabled={isBusy}
+            >
+              <option value="">Select category</option>
+              {categories
+                .filter((category) => category.isActive)
+                .map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+            Priority
+            <select
+              value={createForm.priority}
+              onChange={(event) => {
+                onCreateFormChange((current) => ({
+                  ...current,
+                  priority: event.target.value as HelpdeskTicketSummary['priority']
+                }));
+              }}
+              className="control-input"
+              disabled={isBusy}
+            >
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="critical">Critical</option>
+            </select>
+          </label>
+          <label className="grid gap-2 text-sm text-[color:var(--text-muted)] lg:col-span-2">
+            Subject
+            <input
+              value={createForm.subject}
+              onChange={(event) => {
+                onCreateFormChange((current) => ({
+                  ...current,
+                  subject: event.target.value
+                }));
+              }}
+              className="control-input"
+              placeholder="Unable to see April payroll entry"
+              disabled={isBusy}
+            />
+          </label>
+          <label className="grid gap-2 text-sm text-[color:var(--text-muted)] lg:col-span-2">
+            Message
+            <textarea
+              value={createForm.message}
+              onChange={(event) => {
+                onCreateFormChange((current) => ({
+                  ...current,
+                  message: event.target.value
+                }));
+              }}
+              className="control-textarea"
+              placeholder="Share details about the issue..."
+              disabled={isBusy}
+            />
+          </label>
+          <label className="grid gap-2 text-sm text-[color:var(--text-muted)] lg:col-span-2">
+            Attachments
+            <input
+              type="file"
+              multiple
+              onChange={(event) => {
+                onCreateFilesChange(event.target.files);
+              }}
+              className="control-input"
+              disabled={isBusy}
+            />
+          </label>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <label className="flex items-center gap-3 text-sm text-slate-900">
+            <input
+              type="checkbox"
+              checked={createForm.notifyLineManager}
+              onChange={(event) => {
+                onCreateFormChange((current) => ({
+                  ...current,
+                  notifyLineManager: event.target.checked
+                }));
+              }}
+              className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+              disabled={isBusy}
+            />
+            Notify line manager
+          </label>
           <button
             type="button"
             onClick={() => {
@@ -325,10 +364,11 @@ export function HelpdeskCreateTicketSection({
             className="btn-primary"
             disabled={isBusy}
           >
-          {activeAction === 'create' ? 'Creating...' : isBusy ? 'Please wait...' : 'Create ticket'}
-        </button>
-      </div>
-    </SectionCard>
+            {activeAction === 'create' ? 'Creating...' : isBusy ? 'Please wait...' : 'Create ticket'}
+          </button>
+        </div>
+      </aside>
+    </>
   );
 }
 

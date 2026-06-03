@@ -173,6 +173,13 @@ enum EmployeeDocumentCategoryStatus {
   archived
 }
 
+enum EmployeeDocumentEventType {
+  created
+  updated
+  archived
+  replaced
+}
+
 enum AssetStatus {
   in_use
   returned
@@ -414,6 +421,7 @@ model Tenant {
   employeeExitDetails        EmployeeExitDetails[]
   employeeDocumentCategories EmployeeDocumentCategory[]
   employeeDocuments          EmployeeDocument[]
+  employeeDocumentEvents     EmployeeDocumentEvent[]
   employeePayslips           EmployeePayslip[]
   tenantDocuments            TenantDocument[]
   assets                     Asset[]
@@ -540,6 +548,7 @@ model Membership {
   announcementAttachments      AnnouncementAttachment[] @relation("AnnouncementAttachmentUploadedByMembership")
   announcementReadStatuses     AnnouncementReadStatus[]
   announcementActivities       AnnouncementActivity[]   @relation("AnnouncementActivityActorMembership")
+  employeeDocumentEvents       EmployeeDocumentEvent[]
   createdHelpdeskTickets       HelpdeskTicket[]           @relation("HelpdeskTicketCreatedByMembership")
   lineManagedHelpdeskTickets   HelpdeskTicket[]           @relation("HelpdeskTicketLineManagerMembership")
   closedHelpdeskTickets        HelpdeskTicket[]           @relation("HelpdeskTicketClosedByMembership")
@@ -630,6 +639,7 @@ model Employee {
   payslips                 EmployeePayslip[]
   assetAllocations         EmployeeAssetAllocation[]
   assetEvents              EmployeeAssetEvent[]
+  employeeDocumentEvents   EmployeeDocumentEvent[]
   notificationRecipients   NotificationRecipient[]
   announcementAudienceEmployees AnnouncementAudience[] @relation("AnnouncementAudienceEmployee")
   announcementAudienceManagers  AnnouncementAudience[] @relation("AnnouncementAudienceManager")
@@ -1416,11 +1426,34 @@ model EmployeeDocument {
   tenant   Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   employee Employee                 @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   category EmployeeDocumentCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  events   EmployeeDocumentEvent[]
 
   @@index([tenantId])
   @@index([employeeId])
   @@index([categoryId])
   @@map("employee_documents")
+}
+
+model EmployeeDocumentEvent {
+  id                String                  @id @default(cuid())
+  tenantId          String                  @map("tenant_id")
+  employeeId        String                  @map("employee_id")
+  documentId        String                  @map("document_id")
+  eventType         EmployeeDocumentEventType @map("event_type")
+  eventAt           DateTime                @default(now()) @map("event_at")
+  actorMembershipId String                  @map("actor_membership_id")
+  payloadJson       Json?                   @map("payload_json")
+  createdAt         DateTime                @default(now()) @map("created_at")
+
+  tenant          Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee        Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  document        EmployeeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  actorMembership Membership  @relation(fields: [actorMembershipId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, employeeId, eventAt])
+  @@index([tenantId, documentId, eventAt])
+  @@index([actorMembershipId])
+  @@map("employee_document_events")
 }
 
 model EmployeePayslip {

@@ -978,13 +978,14 @@ export function ScrumProjectsWorkspaceView({
       ? initialProjectId ?? ''
       : selectedProjectId || initialProjectId || workspace?.project.id || '';
   const activeSprintId = workspace?.activeSprint?.id ?? null;
-  const workspaceStories = workspace?.stories ?? [];
   const activeSprintStories = useMemo(
-    () =>
-      activeSprintId
+    () => {
+      const workspaceStories = workspace?.stories ?? [];
+      return activeSprintId
         ? workspaceStories.filter((story) => story.sprintId === activeSprintId)
-        : [],
-    [activeSprintId, workspaceStories]
+        : [];
+    },
+    [activeSprintId, workspace?.stories]
   );
   const activeSprintBoardStories = useMemo(
     () =>

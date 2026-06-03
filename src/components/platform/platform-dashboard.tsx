@@ -861,19 +861,14 @@ export function PlatformDashboard({
 
       {drawerVisible ? (
         <>
-          {drawerVisible ? (
-            <button
-              type="button"
-              className="app-drawer-backdrop"
-              aria-label="Close tenant drawer"
-              onClick={resetDrawer}
-              disabled={isLoadingAction('save-tenant')}
-            />
-          ) : null}
-          <aside
-            className={`app-drawer-panel ${drawerVisible ? 'translate-x-0' : 'translate-x-full'}`}
-            aria-hidden={!drawerVisible}
-          >
+          <button
+            type="button"
+            className="app-drawer-backdrop"
+            aria-label="Close tenant drawer"
+            onClick={resetDrawer}
+            disabled={isLoadingAction('save-tenant')}
+          />
+          <aside className="app-drawer-panel translate-x-0" aria-hidden={!drawerVisible}>
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.28em] text-[color:var(--accent-strong)]">

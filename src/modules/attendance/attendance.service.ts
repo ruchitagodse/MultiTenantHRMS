@@ -1534,24 +1534,26 @@ const formatMonthData = async (
 
   const attendanceEntries: Array<ReturnType<typeof formatAttendanceDay>> = await measureAsync(
     'attendance.ess.month.entries',
-    async () =>
-      attendanceDays.map((day) => {
-        const scheduleContext = scheduleContextByDateKey.get(day.businessDateKey);
+    () =>
+      Promise.resolve(
+        attendanceDays.map((day) => {
+          const scheduleContext = scheduleContextByDateKey.get(day.businessDateKey);
 
-        if (!scheduleContext) {
-          throw new ValidationError(
-            'Schedule context could not be resolved for an attendance entry'
+          if (!scheduleContext) {
+            throw new ValidationError(
+              'Schedule context could not be resolved for an attendance entry'
+            );
+          }
+
+          return formatAttendanceDay(
+            day,
+            buildAttendanceResolutionSnapshotFromDay(employee.tenantId, day),
+            buildAttendanceHolidaySnapshotFromDay(employee.tenantId, day),
+            scheduleContext.scheduleDay,
+            referenceNow
           );
-        }
-
-        return formatAttendanceDay(
-          day,
-          buildAttendanceResolutionSnapshotFromDay(employee.tenantId, day),
-          buildAttendanceHolidaySnapshotFromDay(employee.tenantId, day),
-          scheduleContext.scheduleDay,
-          referenceNow
-        );
-      }),
+        })
+      ),
     {
       tenantId: employee.tenantId,
       employeeId: employee.id,
@@ -1562,20 +1564,21 @@ const formatMonthData = async (
 
   await measureAsync(
     'attendance.ess.month.leaveMap',
-    async () => {
-      for (const leaveRequest of approvedLeaveRequests) {
-        const clampedStart =
-          leaveRequest.startDate < monthStart ? monthStart : leaveRequest.startDate;
-        const clampedEnd = leaveRequest.endDate > monthEnd ? monthEnd : leaveRequest.endDate;
-        const leaveKeys = buildBusinessDateKeysInRange(clampedStart, clampedEnd);
+    () =>
+      Promise.resolve().then(() => {
+        for (const leaveRequest of approvedLeaveRequests) {
+          const clampedStart =
+            leaveRequest.startDate < monthStart ? monthStart : leaveRequest.startDate;
+          const clampedEnd = leaveRequest.endDate > monthEnd ? monthEnd : leaveRequest.endDate;
+          const leaveKeys = buildBusinessDateKeysInRange(clampedStart, clampedEnd);
 
-        for (const key of leaveKeys) {
-          if (!leaveByBusinessDateKey.has(key)) {
-            leaveByBusinessDateKey.set(key, { leaveType: leaveRequest.leaveType });
+          for (const key of leaveKeys) {
+            if (!leaveByBusinessDateKey.has(key)) {
+              leaveByBusinessDateKey.set(key, { leaveType: leaveRequest.leaveType });
+            }
           }
         }
-      }
-    },
+      }),
     {
       tenantId: employee.tenantId,
       employeeId: employee.id,
@@ -1601,41 +1604,42 @@ const formatMonthData = async (
 
   await measureAsync(
     'attendance.ess.month.calendarDays',
-    async () => {
-      for (
-        let cursor = monthStartCursor;
-        cursor <= monthEndCursor;
-        cursor = addUtcDays(cursor, 1)
-      ) {
-        const businessDateKey = getBusinessDateKey(cursor, 'UTC');
-        const scheduleContext = scheduleContextByDateKey.get(businessDateKey);
+    () =>
+      Promise.resolve().then(() => {
+        for (
+          let cursor = monthStartCursor;
+          cursor <= monthEndCursor;
+          cursor = addUtcDays(cursor, 1)
+        ) {
+          const businessDateKey = getBusinessDateKey(cursor, 'UTC');
+          const scheduleContext = scheduleContextByDateKey.get(businessDateKey);
 
-        if (!scheduleContext) {
-          throw new ValidationError(
-            'Schedule context could not be resolved for the attendance month'
-          );
-        }
-
-        const holiday = holidayByDateKey.get(scheduleContext.holidayLookupKey) ?? null;
-        const { scheduleDay } = scheduleContext;
-
-        calendarDays.push({
-          businessDateKey,
-          holidayName: holiday?.name ?? null,
-          isHoliday: Boolean(holiday),
-          hasApprovedLeave: leaveByBusinessDateKey.has(businessDateKey),
-          leaveType: leaveByBusinessDateKey.get(businessDateKey)?.leaveType ?? null,
-          isWorkingDay: scheduleDay.enabled,
-          scheduleDay: {
-            weekday: scheduleDay.weekday,
-            label: scheduleDay.label,
-            enabled: scheduleDay.enabled,
-            dailyHoursLabel: scheduleDay.dailyHoursLabel,
-            occurrenceNumber: scheduleDay.occurrenceNumber
+          if (!scheduleContext) {
+            throw new ValidationError(
+              'Schedule context could not be resolved for the attendance month'
+            );
           }
-        });
-      }
-    },
+
+          const holiday = holidayByDateKey.get(scheduleContext.holidayLookupKey) ?? null;
+          const { scheduleDay } = scheduleContext;
+
+          calendarDays.push({
+            businessDateKey,
+            holidayName: holiday?.name ?? null,
+            isHoliday: Boolean(holiday),
+            hasApprovedLeave: leaveByBusinessDateKey.has(businessDateKey),
+            leaveType: leaveByBusinessDateKey.get(businessDateKey)?.leaveType ?? null,
+            isWorkingDay: scheduleDay.enabled,
+            scheduleDay: {
+              weekday: scheduleDay.weekday,
+              label: scheduleDay.label,
+              enabled: scheduleDay.enabled,
+              dailyHoursLabel: scheduleDay.dailyHoursLabel,
+              occurrenceNumber: scheduleDay.occurrenceNumber
+            }
+          });
+        }
+      }),
     {
       tenantId: employee.tenantId,
       employeeId: employee.id,
