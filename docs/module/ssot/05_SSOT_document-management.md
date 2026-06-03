@@ -31,6 +31,7 @@ v1 scope includes:
 - shared metadata for tenant-wide HR documents uploaded from work navigation (`HR Documents`, currently routed through `/app/documents`)
 - employee access to tenant-visible HR documents from `/ess/documents`
 - future-ready attachment support for leave and related workflows
+- additive document lifecycle extensions must remain backward-compatible with existing tenant data and must not require a legacy migration or backfill
 
 ## 3. Data Ownership
 
@@ -70,6 +71,7 @@ Required shared behaviors:
 - storage keys must avoid exposing sensitive information unnecessarily
 - this module must remain reusable by `employees`, `hr-documents`, and workflow modules instead of duplicating file metadata logic
 - this module must not take over business ownership from `employees` or `hr-documents`
+- archival history is the preferred mechanism for document replacement and must preserve prior file versions for read-only access when a business module enables that lifecycle
 
 ## 6. Failure Cases
 - cross-tenant document access -> not found
@@ -82,6 +84,7 @@ Audit events required for:
 - document metadata created
 - document archived/deleted
 - sensitive document access where policy requires it
+- document replacement and edit history where a business module enables those lifecycle events
 
 ## 8. Tests Required
 - tenant-scoped document metadata can be created

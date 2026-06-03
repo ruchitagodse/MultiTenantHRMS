@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import {
-  HelpdeskCreateTicketSection,
+  HelpdeskCreateTicketDrawer,
   HelpdeskStats,
   HelpdeskTicketDetailDrawer,
   HelpdeskTicketsSection,
@@ -26,18 +26,19 @@ type HelpdeskWorkspaceProps = {
 type HelpdeskAction = 'refresh' | 'create' | 'reply' | 'status' | 'priority' | 'close';
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
+  const errorData = data as { error?: { message?: string } } | null;
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? `Request failed (${response.status})`);
+    throw new Error(errorData?.error?.message ?? `Request failed (${String(response.status)})`);
   }
 
   return data as T;
@@ -59,6 +60,8 @@ export function HelpdeskWorkspace({
   const [selectedTicket, setSelectedTicket] = useState<HelpdeskTicketDetail | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [createDrawerOpen, setCreateDrawerOpen] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
   const [detailPending, startDetailTransition] = useTransition();
   const [isDetailDrawerOpen, setIsDetailDrawerOpen] = useState(false);
@@ -87,6 +90,33 @@ export function HelpdeskWorkspace({
   const [replyFilePreviews, setReplyFilePreviews] = useState<ReplyFilePreview[]>([]);
   const [statusDraft, setStatusDraft] = useState<HelpdeskTicketSummary['status']>('open');
   const [priorityDraft, setPriorityDraft] = useState<HelpdeskTicketSummary['priority']>('medium');
+
+  const updateCreateForm = useCallback(
+    (
+      updater: (current: {
+        categoryId: string;
+        priority: HelpdeskTicketSummary['priority'];
+        subject: string;
+        message: string;
+        notifyLineManager: boolean;
+      }) => {
+        categoryId: string;
+        priority: HelpdeskTicketSummary['priority'];
+        subject: string;
+        message: string;
+        notifyLineManager: boolean;
+      }
+    ) => {
+      setCreateError(null);
+      setCreateForm(updater);
+    },
+    []
+  );
+
+  const updateCreateFiles = useCallback((files: FileList | null) => {
+    setCreateError(null);
+    setCreateFiles(files);
+  }, []);
 
   const buildTicketsUrl = useCallback(() => {
     const searchParams = new URLSearchParams();
@@ -119,30 +149,32 @@ export function HelpdeskWorkspace({
         setActiveAction(action);
       }
 
-      startTransition(async () => {
-        setError(null);
-        try {
-          const response = await requestJson<{ tickets: HelpdeskTicketSummary[] }>(
-            buildTicketsUrl()
-          );
-          setTickets(response.tickets);
+      startTransition(() => {
+        void (async () => {
+          setError(null);
+          try {
+            const response = await requestJson<{ tickets: HelpdeskTicketSummary[] }>(
+              buildTicketsUrl()
+            );
+            setTickets(response.tickets);
 
-          if (
-            selectedTicketId &&
-            !response.tickets.some((ticket) => ticket.id === selectedTicketId)
-          ) {
-            setSelectedTicketId(null);
-            setSelectedTicket(null);
-            setIsDetailDrawerOpen(false);
+            if (
+              selectedTicketId &&
+              !response.tickets.some((ticket) => ticket.id === selectedTicketId)
+            ) {
+              setSelectedTicketId(null);
+              setSelectedTicket(null);
+              setIsDetailDrawerOpen(false);
+            }
+          } catch (loadError) {
+            setError(loadError instanceof Error ? loadError.message : 'Unable to load tickets');
+          } finally {
+            setTicketsLoading(false);
+            if (action) {
+              setActiveAction(null);
+            }
           }
-        } catch (loadError) {
-          setError(loadError instanceof Error ? loadError.message : 'Unable to load tickets');
-        } finally {
-          setTicketsLoading(false);
-          if (action) {
-            setActiveAction(null);
-          }
-        }
+        })();
       });
     },
     [buildTicketsUrl, selectedTicketId, startTransition]
@@ -150,20 +182,22 @@ export function HelpdeskWorkspace({
 
   const loadTicketDetail = useCallback(
     (ticketId: string) => {
-      startDetailTransition(async () => {
-        setError(null);
-        try {
-          const response = await requestJson<{ ticket: HelpdeskTicketDetail }>(
-            `/api/tenant/helpdesk/tickets/${ticketId}`
-          );
-          setSelectedTicket(response.ticket);
-          setStatusDraft(response.ticket.status);
-          setPriorityDraft(response.ticket.priority);
-        } catch (loadError) {
-          setError(
-            loadError instanceof Error ? loadError.message : 'Unable to load ticket details'
-          );
-        }
+      startDetailTransition(() => {
+        void (async () => {
+          setError(null);
+          try {
+            const response = await requestJson<{ ticket: HelpdeskTicketDetail }>(
+              `/api/tenant/helpdesk/tickets/${ticketId}`
+            );
+            setSelectedTicket(response.ticket);
+            setStatusDraft(response.ticket.status);
+            setPriorityDraft(response.ticket.priority);
+          } catch (loadError) {
+            setError(
+              loadError instanceof Error ? loadError.message : 'Unable to load ticket details'
+            );
+          }
+        })();
       });
     },
     [startDetailTransition]
@@ -183,7 +217,9 @@ export function HelpdeskWorkspace({
     if (!replyFiles || replyFiles.length === 0) {
       setReplyFilePreviews([]);
       return () => {
-        previewUrlsToRevoke.forEach((url) => URL.revokeObjectURL(url));
+        previewUrlsToRevoke.forEach((url) => {
+          URL.revokeObjectURL(url);
+        });
       };
     }
 
@@ -204,81 +240,93 @@ export function HelpdeskWorkspace({
     setReplyFilePreviews(previews);
 
     return () => {
-      previewUrlsToRevoke.forEach((url) => URL.revokeObjectURL(url));
+      previewUrlsToRevoke.forEach((url) => {
+        URL.revokeObjectURL(url);
+      });
     };
   }, [replyFiles]);
 
   const createTicket = () => {
     if (!canCreate) {
-      setError('Only employees can create tickets from this page.');
+      setCreateError('Only employees can create tickets from this page.');
       return;
     }
 
     if (!createForm.categoryId) {
-      setError('Category is required.');
+      setCreateError('Category is required.');
       return;
     }
 
     if (createForm.subject.trim().length < 3) {
-      setError('Subject must be at least 3 characters.');
+      setCreateError('Subject must be at least 3 characters.');
       return;
     }
 
     if (createForm.message.trim().length < 3) {
-      setError('Message must be at least 3 characters.');
+      setCreateError('Message must be at least 3 characters.');
       return;
     }
 
     setActiveAction('create');
-    startTransition(async () => {
-      setStatusMessage(null);
-      setError(null);
+    startTransition(() => {
+      void (async () => {
+        setStatusMessage(null);
+        setCreateError(null);
 
-      try {
-        const formData = new FormData();
-        formData.set('categoryId', createForm.categoryId);
-        formData.set('priority', createForm.priority);
-        formData.set('subject', createForm.subject);
-        formData.set('message', createForm.message);
-        formData.set('notifyLineManager', String(createForm.notifyLineManager));
+        try {
+          const formData = new FormData();
+          formData.set('categoryId', createForm.categoryId);
+          formData.set('priority', createForm.priority);
+          formData.set('subject', createForm.subject);
+          formData.set('message', createForm.message);
+          formData.set('notifyLineManager', String(createForm.notifyLineManager));
 
-        if (createFiles) {
-          for (const file of Array.from(createFiles)) {
-            formData.append('attachments[]', file);
+          if (createFiles) {
+            for (const file of Array.from(createFiles)) {
+              formData.append('attachments[]', file);
+            }
           }
-        }
 
-        const response = await fetch('/api/tenant/helpdesk/tickets', {
-          method: 'POST',
-          body: formData,
-          credentials: 'include'
-        });
-        const data = await response.json().catch(() => null);
-        if (!response.ok) {
-          throw new Error(data?.error?.message ?? 'Unable to create ticket');
-        }
+          const response = await fetch('/api/tenant/helpdesk/tickets', {
+            method: 'POST',
+            body: formData,
+            credentials: 'include'
+          });
+          const data: unknown = await response.json().catch(() => null);
+          const responseData = data as { error?: { message?: string }; ticket?: HelpdeskTicketDetail } | null;
+          if (!response.ok) {
+            throw new Error(responseData?.error?.message ?? 'Unable to create ticket');
+          }
 
-        const createdTicket = data.ticket as HelpdeskTicketDetail;
-        setStatusMessage(`Ticket ${createdTicket.ticketNumber} created.`);
-        setCreateForm((current) => ({
-          ...current,
-          priority: 'medium',
-          subject: '',
-          message: '',
-          notifyLineManager: false
-        }));
-        setCreateFiles(null);
-        setSelectedTicketId(createdTicket.id);
-        setSelectedTicket(createdTicket);
-        setStatusDraft(createdTicket.status);
-        setPriorityDraft(createdTicket.priority);
-        setIsDetailDrawerOpen(true);
-        loadTickets();
-      } catch (createError) {
-        setError(createError instanceof Error ? createError.message : 'Unable to create ticket');
-      } finally {
-        setActiveAction(null);
-      }
+          const createdTicket = responseData?.ticket;
+          if (!createdTicket) {
+            throw new Error('Unable to create ticket');
+          }
+
+          setStatusMessage(`Ticket ${createdTicket.ticketNumber} created.`);
+          setCreateForm((current) => ({
+            ...current,
+            priority: 'medium',
+            subject: '',
+            message: '',
+            notifyLineManager: false
+          }));
+          setCreateFiles(null);
+          setCreateDrawerOpen(false);
+          setSelectedTicketId(createdTicket.id);
+          setSelectedTicket(createdTicket);
+          setStatusDraft(createdTicket.status);
+          setPriorityDraft(createdTicket.priority);
+          setIsDetailDrawerOpen(true);
+          loadTickets();
+        } catch (createError) {
+          setCreateError(
+            createError instanceof Error ? createError.message : 'Unable to create ticket'
+          );
+        } finally {
+          setActiveAction(null);
+        }
+      })();
     });
   };
 
@@ -294,41 +342,48 @@ export function HelpdeskWorkspace({
     }
 
     setActiveAction('reply');
-    startTransition(async () => {
-      setStatusMessage(null);
-      setError(null);
-      try {
-        const formData = new FormData();
-        formData.set('message', replyMessage);
-        if (replyFiles) {
-          for (const file of Array.from(replyFiles)) {
-            formData.append('attachments[]', file);
+    startTransition(() => {
+      void (async () => {
+        setStatusMessage(null);
+        setError(null);
+        try {
+          const formData = new FormData();
+          formData.set('message', replyMessage);
+          if (replyFiles) {
+            for (const file of Array.from(replyFiles)) {
+              formData.append('attachments[]', file);
+            }
           }
-        }
 
-        const response = await fetch(`/api/tenant/helpdesk/tickets/${selectedTicketId}/replies`, {
-          method: 'POST',
-          body: formData,
-          credentials: 'include'
-        });
-        const data = await response.json().catch(() => null);
-        if (!response.ok) {
-          throw new Error(data?.error?.message ?? 'Unable to add reply');
-        }
+          const response = await fetch(`/api/tenant/helpdesk/tickets/${selectedTicketId}/replies`, {
+            method: 'POST',
+            body: formData,
+            credentials: 'include'
+          });
+          const data: unknown = await response.json().catch(() => null);
+          const responseData = data as { error?: { message?: string }; ticket?: HelpdeskTicketDetail } | null;
+          if (!response.ok) {
+            throw new Error(responseData?.error?.message ?? 'Unable to add reply');
+          }
 
-        const nextTicket = data.ticket as HelpdeskTicketDetail;
-        setReplyMessage('');
-        setReplyFiles(null);
-        setStatusMessage('Reply added.');
-        setSelectedTicket(nextTicket);
-        setStatusDraft(nextTicket.status);
-        setPriorityDraft(nextTicket.priority);
-        loadTickets();
-      } catch (replyError) {
-        setError(replyError instanceof Error ? replyError.message : 'Unable to add reply');
-      } finally {
-        setActiveAction(null);
-      }
+          const nextTicket = responseData?.ticket;
+          if (!nextTicket) {
+            throw new Error('Unable to add reply');
+          }
+
+          setReplyMessage('');
+          setReplyFiles(null);
+          setStatusMessage('Reply added.');
+          setSelectedTicket(nextTicket);
+          setStatusDraft(nextTicket.status);
+          setPriorityDraft(nextTicket.priority);
+          loadTickets();
+        } catch (replyError) {
+          setError(replyError instanceof Error ? replyError.message : 'Unable to add reply');
+        } finally {
+          setActiveAction(null);
+        }
+      })();
     });
   };
 
@@ -349,25 +404,27 @@ export function HelpdeskWorkspace({
     }
 
     setActiveAction('status');
-    startTransition(async () => {
-      try {
-        const response = await requestJson<{ ticket: HelpdeskTicketDetail }>(
-          `/api/tenant/helpdesk/tickets/${selectedTicketId}/status`,
-          {
-            method: 'PATCH',
-            body: JSON.stringify({
-              status: statusDraft
-            })
-          }
-        );
-        setSelectedTicket(response.ticket);
-        setStatusMessage('Ticket status updated.');
-        loadTickets();
-      } catch (statusError) {
-        setError(statusError instanceof Error ? statusError.message : 'Unable to update status');
-      } finally {
-        setActiveAction(null);
-      }
+    startTransition(() => {
+      void (async () => {
+        try {
+          const response = await requestJson<{ ticket: HelpdeskTicketDetail }>(
+            `/api/tenant/helpdesk/tickets/${selectedTicketId}/status`,
+            {
+              method: 'PATCH',
+              body: JSON.stringify({
+                status: statusDraft
+              })
+            }
+          );
+          setSelectedTicket(response.ticket);
+          setStatusMessage('Ticket status updated.');
+          loadTickets();
+        } catch (statusError) {
+          setError(statusError instanceof Error ? statusError.message : 'Unable to update status');
+        } finally {
+          setActiveAction(null);
+        }
+      })();
     });
   };
 
@@ -388,27 +445,29 @@ export function HelpdeskWorkspace({
     }
 
     setActiveAction('priority');
-    startTransition(async () => {
-      try {
-        const response = await requestJson<{ ticket: HelpdeskTicketDetail }>(
-          `/api/tenant/helpdesk/tickets/${selectedTicketId}/priority`,
-          {
-            method: 'PATCH',
-            body: JSON.stringify({
-              priority: priorityDraft
-            })
-          }
-        );
-        setSelectedTicket(response.ticket);
-        setStatusMessage('Ticket priority updated.');
-        loadTickets();
-      } catch (priorityError) {
-        setError(
-          priorityError instanceof Error ? priorityError.message : 'Unable to update priority'
-        );
-      } finally {
-        setActiveAction(null);
-      }
+    startTransition(() => {
+      void (async () => {
+        try {
+          const response = await requestJson<{ ticket: HelpdeskTicketDetail }>(
+            `/api/tenant/helpdesk/tickets/${selectedTicketId}/priority`,
+            {
+              method: 'PATCH',
+              body: JSON.stringify({
+                priority: priorityDraft
+              })
+            }
+          );
+          setSelectedTicket(response.ticket);
+          setStatusMessage('Ticket priority updated.');
+          loadTickets();
+        } catch (priorityError) {
+          setError(
+            priorityError instanceof Error ? priorityError.message : 'Unable to update priority'
+          );
+        } finally {
+          setActiveAction(null);
+        }
+      })();
     });
   };
 
@@ -424,24 +483,26 @@ export function HelpdeskWorkspace({
     }
 
     setActiveAction('close');
-    startTransition(async () => {
-      try {
-        const response = await requestJson<{ ticket: HelpdeskTicketDetail }>(
-          `/api/tenant/helpdesk/tickets/${selectedTicketId}/close`,
-          {
-            method: 'POST'
-          }
-        );
-        setSelectedTicket(response.ticket);
-        setStatusDraft(response.ticket.status);
-        setPriorityDraft(response.ticket.priority);
-        setStatusMessage('Ticket closed.');
-        loadTickets();
-      } catch (closeError) {
-        setError(closeError instanceof Error ? closeError.message : 'Unable to close ticket');
-      } finally {
-        setActiveAction(null);
-      }
+    startTransition(() => {
+      void (async () => {
+        try {
+          const response = await requestJson<{ ticket: HelpdeskTicketDetail }>(
+            `/api/tenant/helpdesk/tickets/${selectedTicketId}/close`,
+            {
+              method: 'POST'
+            }
+          );
+          setSelectedTicket(response.ticket);
+          setStatusDraft(response.ticket.status);
+          setPriorityDraft(response.ticket.priority);
+          setStatusMessage('Ticket closed.');
+          loadTickets();
+        } catch (closeError) {
+          setError(closeError instanceof Error ? closeError.message : 'Unable to close ticket');
+        } finally {
+          setActiveAction(null);
+        }
+      })();
     });
   };
 
@@ -471,6 +532,27 @@ export function HelpdeskWorkspace({
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4 rounded-[2rem] border border-[color:var(--border)] bg-[linear-gradient(135deg,rgba(255,255,255,0.96),rgba(246,248,252,0.92))] px-6 py-6 shadow-sm">
+        <div className="max-w-3xl space-y-2">
+          <p className="section-label">Helpdesk</p>
+          <h1 className="text-3xl font-semibold tracking-tight text-slate-900">{title}</h1>
+          <p className="text-sm leading-7 text-[color:var(--text-muted)]">{description}</p>
+        </div>
+        {canCreate ? (
+          <button
+            type="button"
+            onClick={() => {
+              setCreateError(null);
+              setCreateDrawerOpen(true);
+            }}
+            className="btn-primary"
+            disabled={isBusy}
+          >
+            Create ticket
+          </button>
+        ) : null}
+      </div>
+
       <HelpdeskStats
         total={ticketStats.total}
         open={ticketStats.open}
@@ -479,18 +561,6 @@ export function HelpdeskWorkspace({
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
-
-      {canCreate ? (
-        <HelpdeskCreateTicketSection
-          categories={categories}
-          createForm={createForm}
-          activeAction={activeAction}
-          isBusy={isBusy}
-          onCreateFormChange={setCreateForm}
-          onCreateFilesChange={setCreateFiles}
-          onCreateTicket={createTicket}
-        />
-      ) : null}
 
       <HelpdeskTicketsSection
         title={title}
@@ -504,21 +574,44 @@ export function HelpdeskWorkspace({
         ticketsLoading={ticketsLoading}
         detailPending={detailPending}
         loadingTicketId={loadingTicketId}
-        onRefresh={() => loadTickets('refresh')}
-        onFiltersChange={setFilters}
-        onApplyFilters={() => setAppliedFilters(filters)}
-        onResetFilters={() => {
-          const next = {
-            search: '',
+      onRefresh={() => {
+        loadTickets('refresh');
+      }}
+      onFiltersChange={setFilters}
+      onApplyFilters={() => {
+        setAppliedFilters(filters);
+      }}
+      onResetFilters={() => {
+        const next = {
+          search: '',
             status: '',
             priority: '',
             categoryId: ''
           };
           setFilters(next);
-          setAppliedFilters(next);
-        }}
+        setAppliedFilters(next);
+      }}
         onOpenTicketDetail={openTicketDetail}
       />
+
+      {canCreate ? (
+        <HelpdeskCreateTicketDrawer
+          isOpen={createDrawerOpen}
+          onClose={() => {
+            setCreateDrawerOpen(false);
+            setCreateError(null);
+            setCreateFiles(null);
+          }}
+          categories={categories}
+          createForm={createForm}
+          error={createError}
+          activeAction={activeAction}
+          isBusy={isBusy}
+          onCreateFormChange={updateCreateForm}
+          onCreateFilesChange={updateCreateFiles}
+          onCreateTicket={createTicket}
+        />
+      ) : null}
 
       <HelpdeskTicketDetailDrawer
         canManage={canManage}
@@ -532,7 +625,9 @@ export function HelpdeskWorkspace({
         replyFilePreviews={replyFilePreviews}
         activeAction={activeAction}
         isBusy={isBusy}
-        onClose={() => setIsDetailDrawerOpen(false)}
+        onClose={() => {
+          setIsDetailDrawerOpen(false);
+        }}
         onStatusDraftChange={setStatusDraft}
         onPriorityDraftChange={setPriorityDraft}
         onUpdateStatus={updateStatus}

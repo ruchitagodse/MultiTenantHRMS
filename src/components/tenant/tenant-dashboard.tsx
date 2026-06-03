@@ -19,6 +19,26 @@ const COMPANY_SIZE_OPTIONS = [
   '1000+'
 ] as const;
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const getRequestErrorMessage = (body: unknown): string => {
+  if (!isRecord(body)) {
+    return 'Request failed';
+  }
+
+  const error = body.error;
+  if (isRecord(error) && typeof error.message === 'string') {
+    return error.message;
+  }
+
+  if (typeof body.message === 'string') {
+    return body.message;
+  }
+
+  return 'Request failed';
+};
+
 type TenantSettingsState = {
   tenantId: string;
   legalCompanyName: string | null;
@@ -55,18 +75,18 @@ type SessionState = {
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    throw new Error(getRequestErrorMessage(data));
   }
 
   return data as T;
@@ -113,7 +133,9 @@ export function TenantDashboard() {
       setTimezoneOptions((current) => mergeTimezoneOptions(current, getTimezoneOptions()));
     }, 0);
 
-    return () => window.clearTimeout(timeoutId);
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
   }, []);
 
   const updateField = <K extends keyof TenantSettingsState>(key: K, value: TenantSettingsState[K]) => {
@@ -131,21 +153,21 @@ export function TenantDashboard() {
       try {
         const response = await requestJson<{ settings: TenantSettingsState }>('/api/tenant/settings', {
           method: 'PUT',
-            body: JSON.stringify({
-              legalCompanyName: settings.legalCompanyName,
-              industryType: settings.industryType,
-              companySize: settings.companySize,
-              registeredAddress: settings.registeredAddress,
-              adminMobileNumber: settings.adminMobileNumber,
-              brandingName: settings.brandingName,
-              logoUrl: settings.logoUrl,
-              primaryColor: settings.primaryColor,
-              secondaryColor: settings.secondaryColor,
-              panNumber: settings.panNumber,
-              gstNumber: settings.gstNumber,
-              defaultTimezone: settings.defaultTimezone
-            })
-          });
+          body: JSON.stringify({
+            legalCompanyName: settings.legalCompanyName,
+            industryType: settings.industryType,
+            companySize: settings.companySize,
+            registeredAddress: settings.registeredAddress,
+            adminMobileNumber: settings.adminMobileNumber,
+            brandingName: settings.brandingName,
+            logoUrl: settings.logoUrl,
+            primaryColor: settings.primaryColor,
+            secondaryColor: settings.secondaryColor,
+            panNumber: settings.panNumber,
+            gstNumber: settings.gstNumber,
+            defaultTimezone: settings.defaultTimezone
+          })
+        });
 
         setSettings({
           ...response.settings,
@@ -219,30 +241,34 @@ export function TenantDashboard() {
                 </div>
                 <div className="grid gap-4">
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                <FormLabel required>Legal company name</FormLabel>
+                    <FormLabel required>Legal company name</FormLabel>
                     <input
                       value={settings?.legalCompanyName ?? ''}
-                      onChange={(event) =>
-                        updateField('legalCompanyName', event.target.value)
-                      }
+                      onChange={(event) => {
+                        updateField('legalCompanyName', event.target.value);
+                      }}
                       className="control-input"
                     />
                   </label>
                   <div className="grid gap-4 md:grid-cols-2">
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                <FormLabel required>Industry type</FormLabel>
+                      <FormLabel required>Industry type</FormLabel>
                       <input
                         value={settings?.industryType ?? ''}
-                        onChange={(event) => updateField('industryType', event.target.value)}
+                        onChange={(event) => {
+                          updateField('industryType', event.target.value);
+                        }}
                         className="control-input"
                         placeholder="IT, Manufacturing, Healthcare..."
                       />
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                <FormLabel required>Company size</FormLabel>
+                      <FormLabel required>Company size</FormLabel>
                       <select
                         value={settings?.companySize ?? ''}
-                        onChange={(event) => updateField('companySize', event.target.value)}
+                        onChange={(event) => {
+                          updateField('companySize', event.target.value);
+                        }}
                         className="control-input"
                       >
                         <option value="">Select company size</option>
@@ -255,33 +281,33 @@ export function TenantDashboard() {
                     </label>
                   </div>
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                <FormLabel required>Registered address</FormLabel>
+                    <FormLabel required>Registered address</FormLabel>
                     <textarea
                       value={settings?.registeredAddress ?? ''}
-                      onChange={(event) =>
-                        updateField('registeredAddress', event.target.value)
-                      }
+                      onChange={(event) => {
+                        updateField('registeredAddress', event.target.value);
+                      }}
                       className="control-textarea"
                     />
                   </label>
                   <div className="grid gap-4 md:grid-cols-2">
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                <FormLabel required>Admin mobile number</FormLabel>
+                      <FormLabel required>Admin mobile number</FormLabel>
                       <input
                         value={settings?.adminMobileNumber ?? ''}
-                        onChange={(event) =>
-                          updateField('adminMobileNumber', event.target.value)
-                        }
+                        onChange={(event) => {
+                          updateField('adminMobileNumber', event.target.value);
+                        }}
                         className="control-input"
                       />
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                <FormLabel required>Business timezone</FormLabel>
+                      <FormLabel required>Business timezone</FormLabel>
                       <select
-                value={normalizeTimezone(settings?.defaultTimezone) || DEFAULT_TIMEZONE}
-                        onChange={(event) =>
-                          updateField('defaultTimezone', event.target.value)
-                        }
+                        value={normalizeTimezone(settings?.defaultTimezone) || DEFAULT_TIMEZONE}
+                        onChange={(event) => {
+                          updateField('defaultTimezone', event.target.value);
+                        }}
                         className="control-input"
                       >
                         {timezoneOptions.map((option) => (
@@ -307,20 +333,22 @@ export function TenantDashboard() {
                     Branding name
                     <input
                       value={settings?.brandingName ?? ''}
-                      onChange={(event) => updateField('brandingName', event.target.value)}
+                      onChange={(event) => {
+                        updateField('brandingName', event.target.value);
+                      }}
                       className="control-input"
                     />
                   </label>
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    Logo URL
-                    <input
-                      value={settings?.logoUrl ?? ''}
-                      onChange={(event) =>
-                        updateField('logoUrl', event.target.value || null)
-                      }
-                      className="control-input"
-                      placeholder="https://..."
-                    />
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Logo URL
+                      <input
+                        value={settings?.logoUrl ?? ''}
+                        onChange={(event) => {
+                          updateField('logoUrl', event.target.value || null);
+                        }}
+                        className="control-input"
+                        placeholder="https://..."
+                      />
                   </label>
                   <div className="grid gap-4 md:grid-cols-2">
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -329,7 +357,9 @@ export function TenantDashboard() {
                         <input
                           type="color"
                           value={settings?.primaryColor ?? '#0b6e69'}
-                          onChange={(event) => updateField('primaryColor', event.target.value)}
+                          onChange={(event) => {
+                            updateField('primaryColor', event.target.value);
+                          }}
                           className="h-10 w-14 rounded border-0 bg-transparent p-0"
                         />
                         <span className="text-sm text-slate-900">
@@ -343,9 +373,9 @@ export function TenantDashboard() {
                         <input
                           type="color"
                           value={settings?.secondaryColor ?? '#1f1b16'}
-                          onChange={(event) =>
-                            updateField('secondaryColor', event.target.value)
-                          }
+                          onChange={(event) => {
+                            updateField('secondaryColor', event.target.value);
+                          }}
                           className="h-10 w-14 rounded border-0 bg-transparent p-0"
                         />
                         <span className="text-sm text-slate-900">
@@ -359,9 +389,9 @@ export function TenantDashboard() {
                       PAN
                       <input
                         value={settings?.panNumber ?? ''}
-                        onChange={(event) =>
-                          updateField('panNumber', event.target.value || null)
-                        }
+                        onChange={(event) => {
+                          updateField('panNumber', event.target.value || null);
+                        }}
                         className="control-input"
                       />
                     </label>
@@ -369,9 +399,9 @@ export function TenantDashboard() {
                       GST
                       <input
                         value={settings?.gstNumber ?? ''}
-                        onChange={(event) =>
-                          updateField('gstNumber', event.target.value || null)
-                        }
+                        onChange={(event) => {
+                          updateField('gstNumber', event.target.value || null);
+                        }}
                         className="control-input"
                       />
                     </label>

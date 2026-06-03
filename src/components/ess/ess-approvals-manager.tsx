@@ -70,18 +70,18 @@ const DEFAULT_FILTERS: FiltersState = {
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
+  const errorData = data as { error?: { message?: string } } | null;
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    throw new Error(errorData?.error?.message ?? 'Request failed');
   }
 
   return data as T;
@@ -122,15 +122,17 @@ export function EssApprovalsManager() {
   const [pending, startTransition] = useTransition();
 
   const loadWorkspace = () => {
-    startTransition(async () => {
-      setError(null);
+    startTransition(() => {
+      void (async () => {
+        setError(null);
 
-      try {
-        const nextWorkspace = await requestJson<ApprovalWorkspace>('/api/ess/approvals');
-        setWorkspace(nextWorkspace);
-      } catch (loadError) {
-        setError(loadError instanceof Error ? loadError.message : 'Unable to load approvals');
-      }
+        try {
+          const nextWorkspace = await requestJson<ApprovalWorkspace>('/api/ess/approvals');
+          setWorkspace(nextWorkspace);
+        } catch (loadError) {
+          setError(loadError instanceof Error ? loadError.message : 'Unable to load approvals');
+        }
+      })();
     });
   };
 
@@ -183,25 +185,27 @@ export function EssApprovalsManager() {
     setStatusMessage(null);
     setError(null);
 
-    startTransition(async () => {
-      try {
-        await requestJson(`/api/ess/approvals/${requestId}`, {
-          method: 'PATCH',
-          body: JSON.stringify({
-            action,
-            reviewReason: reviewNotes[requestId] || null
-          })
-        });
+    startTransition(() => {
+      void (async () => {
+        try {
+          await requestJson(`/api/ess/approvals/${requestId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              action,
+              reviewReason: reviewNotes[requestId] || null
+            })
+          });
 
-        setStatusMessage(
-          action === 'approve' ? 'Leave request approved.' : 'Leave request declined.'
-        );
-        loadWorkspace();
-      } catch (reviewError) {
-        setError(
-          reviewError instanceof Error ? reviewError.message : 'Unable to review leave request'
-        );
-      }
+          setStatusMessage(
+            action === 'approve' ? 'Leave request approved.' : 'Leave request declined.'
+          );
+          loadWorkspace();
+        } catch (reviewError) {
+          setError(
+            reviewError instanceof Error ? reviewError.message : 'Unable to review leave request'
+          );
+        }
+      })();
     });
   };
 
@@ -215,39 +219,41 @@ export function EssApprovalsManager() {
     setStatusMessage(null);
     setError(null);
 
-    startTransition(async () => {
-      try {
-        await requestJson(`/api/ess/approvals/${requestId}`, {
-          method: 'DELETE',
-          body: JSON.stringify({ reason: reason.trim() })
-        });
+    startTransition(() => {
+      void (async () => {
+        try {
+          await requestJson(`/api/ess/approvals/${requestId}`, {
+            method: 'DELETE',
+            body: JSON.stringify({ reason: reason.trim() })
+          });
 
-        setStatusMessage('Leave request cancelled.');
-        loadWorkspace();
-      } catch (cancelError) {
-        setError(
-          cancelError instanceof Error ? cancelError.message : 'Unable to cancel leave request'
-        );
-      }
+          setStatusMessage('Leave request cancelled.');
+          loadWorkspace();
+        } catch (cancelError) {
+          setError(
+            cancelError instanceof Error ? cancelError.message : 'Unable to cancel leave request'
+          );
+        }
+      })();
     });
   };
 
   const downloadCsv = () => {
     const rows = [
       ['Employee', 'Email', 'Leave Type', 'Start Date', 'End Date', 'Status', 'Reason', 'Review Note'].join(','),
-      ...filteredRequests.map((request) =>
-        [
-          toCsvValue(request.employee?.displayName),
-          toCsvValue(request.employee?.email),
+        ...filteredRequests.map((request) =>
+          [
+            toCsvValue(request.employee?.displayName),
+            toCsvValue(request.employee?.email),
           toCsvValue(request.leaveType),
           toCsvValue(request.startDateKey),
           toCsvValue(request.endDateKey),
           toCsvValue(request.status),
           toCsvValue(request.reason),
-          toCsvValue(request.reviewReason)
-        ].join(',')
-      )
-    ];
+            toCsvValue(request.reviewReason)
+          ].join(',')
+        )
+      ];
 
     const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -306,10 +312,22 @@ export function EssApprovalsManager() {
         title="Manager approvals"
         actions={
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" onClick={downloadCsv} className="btn-secondary">
+            <button
+              type="button"
+              onClick={() => {
+                downloadCsv();
+              }}
+              className="btn-secondary"
+            >
               Export
             </button>
-            <button type="button" onClick={loadWorkspace} className="btn-secondary">
+            <button
+              type="button"
+              onClick={() => {
+                loadWorkspace();
+              }}
+              className="btn-secondary"
+            >
               Refresh
             </button>
           </div>
@@ -319,20 +337,20 @@ export function EssApprovalsManager() {
           <div className="grid gap-3 xl:grid-cols-[minmax(0,1.2fr)_minmax(12rem,0.8fr)_minmax(12rem,0.8fr)_minmax(12rem,0.8fr)_minmax(12rem,0.8fr)]">
             <input
               value={filters.search}
-              onChange={(event) =>
-                setFilters((current) => ({ ...current, search: event.target.value }))
-              }
+              onChange={(event) => {
+                setFilters((current) => ({ ...current, search: event.target.value }));
+              }}
               className="control-input"
               placeholder="Search employee, email, leave type"
             />
             <select
               value={filters.status}
-              onChange={(event) =>
+              onChange={(event) => {
                 setFilters((current) => ({
                   ...current,
                   status: event.target.value as FiltersState['status']
-                }))
-              }
+                }));
+              }}
               className="control-input"
             >
               <option value="">All Status</option>
@@ -343,9 +361,9 @@ export function EssApprovalsManager() {
             </select>
             <select
               value={filters.leaveType}
-              onChange={(event) =>
-                setFilters((current) => ({ ...current, leaveType: event.target.value }))
-              }
+              onChange={(event) => {
+                setFilters((current) => ({ ...current, leaveType: event.target.value }));
+              }}
               className="control-input"
             >
               <option value="">All Leave Types</option>
@@ -358,18 +376,18 @@ export function EssApprovalsManager() {
             <input
               type="date"
               value={filters.fromDate}
-              onChange={(event) =>
-                setFilters((current) => ({ ...current, fromDate: event.target.value }))
-              }
+              onChange={(event) => {
+                setFilters((current) => ({ ...current, fromDate: event.target.value }));
+              }}
               className="control-input"
               aria-label="From date"
             />
             <input
               type="date"
               value={filters.toDate}
-              onChange={(event) =>
-                setFilters((current) => ({ ...current, toDate: event.target.value }))
-              }
+              onChange={(event) => {
+                setFilters((current) => ({ ...current, toDate: event.target.value }));
+              }}
               className="control-input"
               aria-label="To date"
             />
@@ -463,26 +481,28 @@ export function EssApprovalsManager() {
                     ) : null}
                   </div>
                   <div>
-                    <span className={getStatusClassName(request.status)}>{request.status}</span>
+              <span className={getStatusClassName(request.status)}>{request.status}</span>
                   </div>
 
                   {request.approvals.manager.status === 'pending' ? (
                     <div className="w-full max-w-md space-y-3">
                       <input
                         value={reviewNotes[request.id] ?? ''}
-                        onChange={(event) =>
+                        onChange={(event) => {
                           setReviewNotes((current) => ({
                             ...current,
                             [request.id]: event.target.value
-                          }))
-                        }
+                          }));
+                        }}
                         className="control-input"
                         placeholder="Optional review note"
                       />
                       <div className="flex flex-wrap gap-3">
                         <button
                           type="button"
-                          onClick={() => reviewRequest(request.id, 'approve')}
+                          onClick={() => {
+                            reviewRequest(request.id, 'approve');
+                          }}
                           disabled={pending}
                           className="btn-primary"
                         >
@@ -490,7 +510,9 @@ export function EssApprovalsManager() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => reviewRequest(request.id, 'decline')}
+                          onClick={() => {
+                            reviewRequest(request.id, 'decline');
+                          }}
                           disabled={pending}
                           className="btn-accent"
                         >
@@ -498,7 +520,9 @@ export function EssApprovalsManager() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => cancelRequest(request.id)}
+                          onClick={() => {
+                            cancelRequest(request.id);
+                          }}
                           disabled={pending}
                           className="btn-secondary"
                         >
@@ -510,7 +534,9 @@ export function EssApprovalsManager() {
                     <div className="w-full max-w-md space-y-3">
                       <button
                         type="button"
-                        onClick={() => cancelRequest(request.id)}
+                        onClick={() => {
+                          cancelRequest(request.id);
+                        }}
                         disabled={pending}
                         className="btn-secondary"
                       >

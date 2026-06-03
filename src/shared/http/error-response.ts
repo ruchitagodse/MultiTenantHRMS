@@ -3,7 +3,44 @@ import { ZodError } from 'zod';
 import { AppError } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
 
+const logResponseError = (error: unknown) => {
+  if (error instanceof AppError) {
+    logger.warn(
+      {
+        service: 'http',
+        errorCode: error.errorCode,
+        statusCode: error.statusCode,
+        message: error.message
+      },
+      'Request failed'
+    );
+    return;
+  }
+
+  if (error instanceof ZodError) {
+    logger.warn(
+      {
+        service: 'http',
+        errorCode: 'VALIDATION_ERROR',
+        issues: error.issues
+      },
+      'Request validation failed'
+    );
+    return;
+  }
+
+  logger.error(
+    {
+      service: 'http',
+      error: error instanceof Error ? { message: error.message, stack: error.stack } : error
+    },
+    'Unexpected request failure'
+  );
+};
+
 export const toErrorResponse = (error: unknown) => {
+  logResponseError(error);
+
   if (error instanceof AppError) {
     return NextResponse.json(
       {
@@ -38,8 +75,6 @@ export const toErrorResponse = (error: unknown) => {
   }
 
   if (error instanceof Error) {
-    logger.error({ err: error }, 'Unhandled route error');
-
     return NextResponse.json(
       {
         error: {

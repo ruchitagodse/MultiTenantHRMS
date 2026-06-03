@@ -117,16 +117,32 @@ type EmployeeOption = {
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  const isFormDataBody = init?.body instanceof FormData;
+
+  if (!isFormDataBody) {
+    headers.set('Content-Type', 'application/json');
+  }
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    const errorMessage =
+      typeof data === 'object' && data !== null
+        ? typeof (data as Record<string, unknown>).error === 'object' &&
+          (data as Record<string, unknown>).error !== null &&
+          typeof ((data as Record<string, unknown>).error as Record<string, unknown>).message ===
+            'string'
+          ? (((data as Record<string, unknown>).error as Record<string, unknown>).message as string)
+          : typeof (data as Record<string, unknown>).message === 'string'
+            ? ((data as Record<string, unknown>).message as string)
+            : 'Request failed'
+        : 'Request failed';
+    throw new Error(errorMessage);
   }
   return data as T;
 };
@@ -186,12 +202,6 @@ const defaultForm = {
   selectedEmployeeIds: [] as string[]
 };
 
-const csvToItems = (value: string) =>
-  value
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean);
-
 const buildAudiences = (form: typeof defaultForm): Audience[] => {
   const audiences: Audience[] = [];
   if (form.audienceAllEmployees) {
@@ -243,12 +253,6 @@ const validateAnnouncementForm = (form: typeof defaultForm): FormValidationError
   }
   if (!stripHtml(form.contentHtml)) {
     errors.contentHtml = 'Description/content is required.';
-  }
-  if (!form.announcementType) {
-    errors.announcementType = 'Announcement type is required.';
-  }
-  if (!form.status) {
-    errors.status = 'Status is required.';
   }
   if (form.announcementType === 'custom' && !form.customTypeLabel.trim()) {
     errors.customTypeLabel = 'Custom type label is required when type is custom.';
@@ -338,12 +342,10 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
     status: '',
     announcementType: ''
   });
-  const [page, setPage] = useState(initialData.pagination.page ?? 1);
-  const [pageSize, setPageSize] = useState(initialData.pagination.pageSize ?? 25);
+  const [page, setPage] = useState(initialData.pagination.page);
+  const [pageSize, setPageSize] = useState(initialData.pagination.pageSize);
   const [pageSizeMode, setPageSizeMode] = useState<'preset' | 'custom'>('preset');
-  const [customPageSize, setCustomPageSize] = useState(
-    String(initialData.pagination.pageSize ?? 25)
-  );
+  const [customPageSize, setCustomPageSize] = useState(String(initialData.pagination.pageSize));
   const [data, setData] = useState<ListResponse>(initialData);
   const [selectedId, setSelectedId] = useState<string | null>(
     initialData.announcements[0]?.id ?? null
@@ -452,7 +454,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
   };
 
   useEffect(() => {
-    if (initialData && page === initialData.pagination.page && pageSize === initialData.pagination.pageSize) {
+    if (page === initialData.pagination.page && pageSize === initialData.pagination.pageSize) {
       return;
     }
     reloadList(undefined, undefined, page, pageSize);
@@ -876,12 +878,14 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
         title="Announcement List"
         description="Search and filter announcements. Click View to open details in a side drawer."
         actions={
-          <button
-            type="button"
-            className={`btn-primary ${pressableButtonClass}`}
-            onClick={openCreateDrawer}
-            disabled={pending}
-          >
+            <button
+              type="button"
+              className={`btn-primary ${pressableButtonClass}`}
+              onClick={() => {
+                openCreateDrawer();
+              }}
+              disabled={pending}
+            >
             Add Announcement
           </button>
         }
@@ -889,17 +893,17 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
         <div className="grid gap-3 md:grid-cols-3">
           <input
             value={filters.search}
-            onChange={(event) =>
-              setFilters((current) => ({ ...current, search: event.target.value }))
-            }
+            onChange={(event) => {
+              setFilters((current) => ({ ...current, search: event.target.value }));
+            }}
             placeholder="Search title, subject, content"
             className="control-input"
           />
           <select
             value={filters.status}
-            onChange={(event) =>
-              setFilters((current) => ({ ...current, status: event.target.value }))
-            }
+            onChange={(event) => {
+              setFilters((current) => ({ ...current, status: event.target.value }));
+            }}
             className="control-input"
           >
             <option value="">All statuses</option>
@@ -911,9 +915,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
           </select>
           <select
             value={filters.announcementType}
-            onChange={(event) =>
-              setFilters((current) => ({ ...current, announcementType: event.target.value }))
-            }
+            onChange={(event) => {
+              setFilters((current) => ({ ...current, announcementType: event.target.value }));
+            }}
             className="control-input"
           >
             <option value="">All types</option>
@@ -950,8 +954,12 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
               min={1}
               max={1000}
               value={customPageSize}
-              onChange={(event) => setCustomPageSize(event.target.value)}
-              onBlur={() => applyPageSize(Number(customPageSize))}
+              onChange={(event) => {
+                setCustomPageSize(event.target.value);
+              }}
+              onBlur={() => {
+                applyPageSize(Number(customPageSize));
+              }}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') {
                   event.preventDefault();
@@ -1010,7 +1018,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
             {listLoading ? (
               Array.from({ length: 6 }).map((_, rowIndex) => (
                 <div
-                  key={`announcement-skeleton-${rowIndex}`}
+                  key={`announcement-skeleton-${String(rowIndex)}`}
                   className="table-grid-row items-start lg:grid-cols-[1.4fr_0.8fr_0.7fr_0.9fr_0.9fr_0.7fr_0.55fr]"
                 >
                   <div className="space-y-2">
@@ -1052,7 +1060,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                   <div>
                     <button
                       type="button"
-                      onClick={() => openDetail(item.id)}
+                      onClick={() => {
+                        openDetail(item.id);
+                      }}
                       disabled={viewPendingAnnouncementId === item.id}
                       className={[
                         'btn-secondary !rounded-full !px-3 !py-2',
@@ -1072,12 +1082,15 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
         </div>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-[color:var(--text-muted)]">
-            Page {data.pagination.page} of {data.pagination.totalPages} · {data.pagination.total} announcements
+            Page {String(data.pagination.page)} of {String(data.pagination.totalPages)} ·{' '}
+            {String(data.pagination.total)} announcements
           </p>
           <div className="flex gap-3">
             <button
               type="button"
-              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              onClick={() => {
+                setPage((current) => Math.max(1, current - 1));
+              }}
               disabled={pending || data.pagination.page <= 1}
               className={`btn-secondary ${pressableButtonClass}`}
             >
@@ -1085,7 +1098,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
             </button>
             <button
               type="button"
-              onClick={() => setPage((current) => Math.min(data.pagination.totalPages, current + 1))}
+              onClick={() => {
+                setPage((current) => Math.min(data.pagination.totalPages, current + 1));
+              }}
               disabled={pending || data.pagination.page >= data.pagination.totalPages}
               className={`btn-secondary ${pressableButtonClass}`}
             >
@@ -1101,7 +1116,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
             type="button"
             aria-label="Close announcement form drawer"
             className="app-drawer-backdrop"
-            onClick={closeFormDrawer}
+            onClick={() => {
+              closeFormDrawer();
+            }}
           />
           <aside className="app-drawer-panel">
             <div className="flex items-start justify-between gap-4">
@@ -1114,7 +1131,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
               <button
                 type="button"
                 className={`btn-secondary ${pressableButtonClass}`}
-                onClick={closeFormDrawer}
+                onClick={() => {
+                  closeFormDrawer();
+                }}
               >
                 Close
               </button>
@@ -1124,7 +1143,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
               <button
                 type="button"
                 className={`btn-primary ${pressableButtonClass}`}
-                onClick={() => createOrUpdate('create')}
+                onClick={() => {
+                  createOrUpdate('create');
+                }}
                 disabled={pending}
               >
                 Create
@@ -1132,7 +1153,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
               <button
                 type="button"
                 className={`btn-secondary ${pressableButtonClass}`}
-                onClick={() => createOrUpdate('update')}
+                onClick={() => {
+                  createOrUpdate('update');
+                }}
                 disabled={!selectedId || pending}
               >
                 Update Selected
@@ -1140,7 +1163,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
               <button
                 type="button"
                 className={`btn-secondary ${pressableButtonClass}`}
-                onClick={resetForm}
+                onClick={() => {
+                  resetForm();
+                }}
                 disabled={pending}
               >
                 Reset Form
@@ -1156,7 +1181,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
             placeholder="Title"
             value={form.title}
             required
-            onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))}
+            onChange={(event) => {
+              setForm((current) => ({ ...current, title: event.target.value }));
+            }}
           />
           {formErrors.title ? <p className="text-xs text-red-600">{formErrors.title}</p> : null}
           <input
@@ -1164,7 +1191,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
             placeholder="Subject"
             value={form.subject}
             required
-            onChange={(event) => setForm((current) => ({ ...current, subject: event.target.value }))}
+            onChange={(event) => {
+              setForm((current) => ({ ...current, subject: event.target.value }));
+            }}
           />
           {formErrors.subject ? <p className="text-xs text-red-600">{formErrors.subject}</p> : null}
           <textarea
@@ -1172,7 +1201,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
             placeholder="Rich text HTML content (stored as HTML)"
             value={form.contentHtml}
             required
-            onChange={(event) => setForm((current) => ({ ...current, contentHtml: event.target.value }))}
+            onChange={(event) => {
+              setForm((current) => ({ ...current, contentHtml: event.target.value }));
+            }}
           />
           {formErrors.contentHtml ? (
             <p className="text-xs text-red-600">{formErrors.contentHtml}</p>
@@ -1181,12 +1212,12 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
             <select
               className={fieldClass('control-input', Boolean(formErrors.announcementType))}
               value={form.announcementType}
-              onChange={(event) =>
+              onChange={(event) => {
                 setForm((current) => ({
                   ...current,
                   announcementType: event.target.value as AnnouncementType
-                }))
-              }
+                }));
+              }}
             >
               {Object.values(AnnouncementType).map((type) => (
                 <option key={type} value={type}>
@@ -1197,12 +1228,12 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
             <select
               className={fieldClass('control-input', Boolean(formErrors.status))}
               value={form.status}
-              onChange={(event) =>
+              onChange={(event) => {
                 setForm((current) => ({
                   ...current,
                   status: event.target.value as AnnouncementStatus
-                }))
-              }
+                }));
+              }}
             >
               {Object.values(AnnouncementStatus).map((status) => (
                 <option key={status} value={status}>
@@ -1214,9 +1245,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
               <input
                 type="checkbox"
                 checked={form.isActive}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, isActive: event.target.checked }))
-                }
+                onChange={(event) => {
+                  setForm((current) => ({ ...current, isActive: event.target.checked }));
+                }}
               />
               <span className="text-sm text-slate-700">Active</span>
             </label>
@@ -1232,9 +1263,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 className={fieldClass('control-input', Boolean(formErrors.customTypeLabel))}
                 placeholder="Custom type label"
                 value={form.customTypeLabel}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, customTypeLabel: event.target.value }))
-                }
+                onChange={(event) => {
+                  setForm((current) => ({ ...current, customTypeLabel: event.target.value }));
+                }}
               />
               {formErrors.customTypeLabel ? (
                 <p className="text-xs text-red-600">{formErrors.customTypeLabel}</p>
@@ -1249,9 +1280,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 type="datetime-local"
                 className={fieldClass('control-input mt-1', Boolean(formErrors.publishAt))}
                 value={form.publishAt}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, publishAt: event.target.value }))
-                }
+                onChange={(event) => {
+                  setForm((current) => ({ ...current, publishAt: event.target.value }));
+                }}
               />
               {formErrors.publishAt ? <p className="text-xs text-red-600 mt-1">{formErrors.publishAt}</p> : null}
             </label>
@@ -1261,9 +1292,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 type="datetime-local"
                 className={fieldClass('control-input mt-1', Boolean(formErrors.expiresAt))}
                 value={form.expiresAt}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, expiresAt: event.target.value }))
-                }
+                onChange={(event) => {
+                  setForm((current) => ({ ...current, expiresAt: event.target.value }));
+                }}
               />
               {formErrors.expiresAt ? <p className="text-xs text-red-600 mt-1">{formErrors.expiresAt}</p> : null}
             </label>
@@ -1275,12 +1306,12 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
               <input
                 type="checkbox"
                 checked={form.audienceAllEmployees}
-                onChange={(event) =>
+                onChange={(event) => {
                   setForm((current) => ({
                     ...current,
                     audienceAllEmployees: event.target.checked
-                  }))
-                }
+                  }));
+                }}
               />
               All employees/users
               </label>
@@ -1323,12 +1354,12 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                     <button
                       type="button"
                       className="btn-secondary !px-3 !py-2"
-                      onClick={() =>
+                      onClick={() => {
                         setForm((current) => ({
                           ...current,
                           selectedDepartmentIds: []
-                        }))
-                      }
+                        }));
+                      }}
                     >
                       Clear
                     </button>
@@ -1340,14 +1371,14 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                           key={department.id}
                           type="button"
                           className="status-pill-brand"
-                          onClick={() =>
+                          onClick={() => {
                             setForm((current) => ({
                               ...current,
                               selectedDepartmentIds: current.selectedDepartmentIds.filter(
                                 (id) => id !== department.id
                               )
-                            }))
-                          }
+                            }));
+                          }}
                           aria-label={`Remove ${department.name}`}
                         >
                           {department.name} x
@@ -1394,12 +1425,12 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                     <button
                       type="button"
                       className="btn-secondary !px-3 !py-2"
-                      onClick={() =>
+                      onClick={() => {
                         setForm((current) => ({
                           ...current,
                           selectedJobTitleIds: []
-                        }))
-                      }
+                        }));
+                      }}
                     >
                       Clear
                     </button>
@@ -1411,14 +1442,14 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                           key={jobTitle.id}
                           type="button"
                           className="status-pill-brand"
-                          onClick={() =>
+                          onClick={() => {
                             setForm((current) => ({
                               ...current,
                               selectedJobTitleIds: current.selectedJobTitleIds.filter(
                                 (id) => id !== jobTitle.id
                               )
-                            }))
-                          }
+                            }));
+                          }}
                           aria-label={`Remove ${jobTitle.title}`}
                         >
                           {jobTitle.title} x
@@ -1467,12 +1498,12 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                     <button
                       type="button"
                       className="btn-secondary !px-3 !py-2"
-                      onClick={() =>
+                      onClick={() => {
                         setForm((current) => ({
                           ...current,
                           selectedManagerEmployeeIds: []
-                        }))
-                      }
+                        }));
+                      }}
                     >
                       Clear
                     </button>
@@ -1484,14 +1515,14 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                           key={manager.id}
                           type="button"
                           className="status-pill-brand"
-                          onClick={() =>
+                          onClick={() => {
                             setForm((current) => ({
                               ...current,
                               selectedManagerEmployeeIds: current.selectedManagerEmployeeIds.filter(
                                 (id) => id !== manager.id
                               )
-                            }))
-                          }
+                            }));
+                          }}
                           aria-label={`Remove ${manager.displayName}`}
                         >
                           {manager.displayName} x
@@ -1537,12 +1568,12 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                     <button
                       type="button"
                       className="btn-secondary !px-3 !py-2"
-                      onClick={() =>
+                      onClick={() => {
                         setForm((current) => ({
                           ...current,
                           selectedOfficeIds: []
-                        }))
-                      }
+                        }));
+                      }}
                     >
                       Clear
                     </button>
@@ -1554,14 +1585,14 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                           key={office.id}
                           type="button"
                           className="status-pill-brand"
-                          onClick={() =>
+                          onClick={() => {
                             setForm((current) => ({
                               ...current,
                               selectedOfficeIds: current.selectedOfficeIds.filter(
                                 (id) => id !== office.id
                               )
-                            }))
-                          }
+                            }));
+                          }}
                           aria-label={`Remove ${office.name}`}
                         >
                           {office.name} x
@@ -1607,12 +1638,12 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                     <button
                       type="button"
                       className="btn-secondary !px-3 !py-2"
-                      onClick={() =>
+                      onClick={() => {
                         setForm((current) => ({
                           ...current,
                           selectedEmployeeIds: []
-                        }))
-                      }
+                        }));
+                      }}
                     >
                       Clear
                     </button>
@@ -1624,14 +1655,14 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                           key={employee.id}
                           type="button"
                           className="status-pill-brand"
-                          onClick={() =>
+                          onClick={() => {
                             setForm((current) => ({
                               ...current,
                               selectedEmployeeIds: current.selectedEmployeeIds.filter(
                                 (id) => id !== employee.id
                               )
-                            }))
-                          }
+                            }));
+                          }}
                           aria-label={`Remove ${employee.displayName}`}
                         >
                           {employee.displayName} x
@@ -1652,7 +1683,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 type="file"
                 className="control-input mt-1"
                 multiple
-                onChange={(event) => setAttachments(event.target.files)}
+                onChange={(event) => {
+                  setAttachments(event.target.files);
+                }}
               />
             </label>
             <label className="text-sm text-[color:var(--text-muted)]">
@@ -1661,7 +1694,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 type="file"
                 className="control-input mt-1"
                 accept="image/png,image/jpeg,image/webp"
-                onChange={(event) => setBannerImage(event.target.files?.[0] ?? null)}
+                onChange={(event) => {
+                  setBannerImage(event.target.files?.[0] ?? null);
+                }}
               />
             </label>
           </div>
@@ -1670,7 +1705,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
             <input
               type="checkbox"
               checked={replaceAttachments}
-              onChange={(event) => setReplaceAttachments(event.target.checked)}
+              onChange={(event) => {
+                setReplaceAttachments(event.target.checked);
+              }}
             />
             Replace existing attachments on update
           </label>
@@ -1688,7 +1725,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
             type="button"
             aria-label="Close announcement detail drawer"
             className="app-drawer-backdrop"
-            onClick={closeDetail}
+            onClick={() => {
+              closeDetail();
+            }}
           />
           <aside className="app-drawer-panel">
             <div className="flex items-start justify-between gap-4">
@@ -1705,7 +1744,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
               </div>
               <button
                 type="button"
-                onClick={closeDetail}
+                onClick={() => {
+                  closeDetail();
+                }}
                 className={`btn-secondary ${pressableButtonClass}`}
               >
                 Close
@@ -1716,7 +1757,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
               <button
                 type="button"
                 className={`btn-secondary ${pressableButtonClass}`}
-                onClick={loadIntoForm}
+                onClick={() => {
+                  loadIntoForm();
+                }}
                 disabled={!detail || pending}
               >
                 Edit in Form
@@ -1724,7 +1767,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
               <button
                 type="button"
                 className={`${focusedEditAction === 'publish' ? 'btn-primary' : 'btn-secondary'} ${pressableButtonClass}`}
-                onClick={() => runAction('publish')}
+                onClick={() => {
+                  runAction('publish');
+                }}
                 disabled={!selectedId || pending}
               >
                 Publish
@@ -1732,7 +1777,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
               <button
                 type="button"
                 className={`${focusedEditAction === 'schedule' ? 'btn-primary' : 'btn-secondary'} ${pressableButtonClass}`}
-                onClick={() => runAction('schedule')}
+                onClick={() => {
+                  runAction('schedule');
+                }}
                 disabled={!selectedId || pending}
               >
                 Schedule
@@ -1740,7 +1787,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
               <button
                 type="button"
                 className={`${focusedEditAction === 'archive' ? 'btn-primary' : 'btn-secondary'} ${pressableButtonClass}`}
-                onClick={() => runAction('archive')}
+                onClick={() => {
+                  runAction('archive');
+                }}
                 disabled={!selectedId || pending}
               >
                 Archive
@@ -1748,7 +1797,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
               <button
                 type="button"
                 className={`${focusedEditAction === 'activate' ? 'btn-primary' : 'btn-secondary'} ${pressableButtonClass}`}
-                onClick={() => runAction('activate')}
+                onClick={() => {
+                  runAction('activate');
+                }}
                 disabled={!selectedId || pending}
               >
                 Activate
@@ -1756,7 +1807,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
               <button
                 type="button"
                 className={`${focusedEditAction === 'deactivate' ? 'btn-primary' : 'btn-secondary'} ${pressableButtonClass}`}
-                onClick={() => runAction('deactivate')}
+                onClick={() => {
+                  runAction('deactivate');
+                }}
                 disabled={!selectedId || pending}
               >
                 Deactivate
@@ -1764,7 +1817,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
               <button
                 type="button"
                 className={`btn-secondary ${pressableButtonClass}`}
-                onClick={() => runAction('delete')}
+                onClick={() => {
+                  runAction('delete');
+                }}
                 disabled={!selectedId || pending}
               >
                 Delete

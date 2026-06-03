@@ -28,18 +28,25 @@ type NotificationsResponse = {
 type FilterStatus = 'all' | 'unread' | 'read';
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    if (typeof data === 'object' && data !== null) {
+      const maybeError = data as { error?: { message?: unknown } };
+      if (typeof maybeError.error?.message === 'string') {
+        throw new Error(maybeError.error.message);
+      }
+    }
+
+    throw new Error('Request failed');
   }
 
   return data as T;
@@ -71,7 +78,12 @@ export function NotificationsWorkspace({ initialData }: NotificationsWorkspacePr
       try {
         const effectivePageSize = isEssMode ? 10 : nextPageSize;
         const nextResponse = await requestJson<NotificationsResponse>(
-          `/api/tenant/notifications?status=${nextStatus}&page=${nextPage}&pageSize=${effectivePageSize}`
+          '/api/tenant/notifications?status=' +
+            nextStatus +
+            '&page=' +
+            String(nextPage) +
+            '&pageSize=' +
+            String(effectivePageSize)
         );
         setResponse(nextResponse);
       } catch (loadError) {
@@ -179,8 +191,12 @@ export function NotificationsWorkspace({ initialData }: NotificationsWorkspacePr
                   min={1}
                   max={1000}
                   value={customPageSize}
-                  onChange={(event) => setCustomPageSize(event.target.value)}
-                  onBlur={() => applyPageSize(Number(customPageSize))}
+                  onChange={(event) => {
+                    setCustomPageSize(event.target.value);
+                  }}
+                  onBlur={() => {
+                    applyPageSize(Number(customPageSize));
+                  }}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') {
                       event.preventDefault();
@@ -227,7 +243,7 @@ export function NotificationsWorkspace({ initialData }: NotificationsWorkspacePr
                     </p>
                   </div>
                   {!notification.readAt ? (
-                    <button
+                  <button
                       type="button"
                       onClick={(event) => {
                         event.preventDefault();
@@ -245,7 +261,9 @@ export function NotificationsWorkspace({ initialData }: NotificationsWorkspacePr
                 <Link
                   key={notification.id}
                   href={notification.actionUrl}
-                  onClick={() => markRead(notification.id)}
+                  onClick={() => {
+                    markRead(notification.id);
+                  }}
                   className="block w-full no-underline"
                 >
                   {row}
@@ -260,12 +278,14 @@ export function NotificationsWorkspace({ initialData }: NotificationsWorkspacePr
         {pagination ? (
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-[color:var(--text-muted)]">
-              Page {pagination.page} of {pagination.totalPages} · {pagination.total} notifications
+              Page {String(pagination.page)} of {String(pagination.totalPages)} · {String(pagination.total)} notifications
             </p>
             <div className="flex gap-3">
               <button
                 type="button"
-                onClick={() => setPage((current) => Math.max(1, current - 1))}
+                onClick={() => {
+                  setPage((current) => Math.max(1, current - 1));
+                }}
                 disabled={pending || pagination.page <= 1}
                 className="btn-secondary"
               >
@@ -273,9 +293,9 @@ export function NotificationsWorkspace({ initialData }: NotificationsWorkspacePr
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  setPage((current) => Math.min(pagination.totalPages, current + 1))
-                }
+                onClick={() => {
+                  setPage((current) => Math.min(pagination.totalPages, current + 1));
+                }}
                 disabled={pending || pagination.page >= pagination.totalPages}
                 className="btn-secondary"
               >

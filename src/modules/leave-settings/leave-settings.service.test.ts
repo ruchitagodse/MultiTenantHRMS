@@ -21,18 +21,18 @@ describe('leaveSettingsUtils', () => {
   });
 
   it('rejects invalid final approval combinations', () => {
-    expect(() =>
+    expect(() => {
       leaveSettingsUtils.assertApprovalCombination(
         LeaveApprovalMode.manager_only,
         'hr'
-      )
-    ).toThrow();
+      );
+    }).toThrow();
 
-    expect(() =>
+    expect(() => {
       leaveSettingsUtils.assertApprovalCombination(
         LeaveApprovalMode.hr_only,
         'manager'
-      )
-    ).toThrow();
+      );
+    }).toThrow();
   });
 });

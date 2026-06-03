@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getClearedSessionCookie } from '@/modules/auth-session/request';
 import { logger } from '@/shared/logging/logger';
 
-export async function POST() {
+export function POST() {
   const response = NextResponse.json({
     success: true
   });

@@ -48,18 +48,19 @@ type AttendanceOverview = {
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const payload = await response.json().catch(() => null);
+  const payload: unknown = await response.json().catch(() => null);
+  const errorPayload = payload as { error?: { message?: string } } | null;
 
   if (!response.ok) {
-    throw new Error(payload?.error?.message ?? 'Request failed');
+    throw new Error(errorPayload?.error?.message ?? 'Request failed');
   }
 
   return payload as T;
@@ -121,14 +122,14 @@ const formatOccurrenceLabel = (occurrenceNumber: number | null) => {
   const suffix =
     occurrenceNumber === 1 ? 'st' : occurrenceNumber === 2 ? 'nd' : occurrenceNumber === 3 ? 'rd' : 'th';
 
-  return `${occurrenceNumber}${suffix} Saturday`;
+  return `${String(occurrenceNumber)}${suffix} Saturday`;
 };
 
 const startOfMonth = (date: Date) =>
   new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1, 12));
 
 const toMonthKey = (date: Date) =>
-  `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+  `${String(date.getUTCFullYear())}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
 
 const getDayKey = (date: Date) =>
   [
@@ -336,9 +337,9 @@ function AttendanceMonthStats({
       <div
         className="mx-auto mt-4 flex h-36 w-36 items-center justify-center rounded-full"
         style={{
-          background: `conic-gradient(#0f766e 0deg ${attendanceRate * 3.6}deg, #e2e8f0 ${
+          background: `conic-gradient(#0f766e 0deg ${String(attendanceRate * 3.6)}deg, #e2e8f0 ${String(
             attendanceRate * 3.6
-          }deg 360deg)`
+          )}deg 360deg)`
         }}
       >
         <div className="flex h-24 w-24 flex-col items-center justify-center rounded-full bg-white">
@@ -386,7 +387,7 @@ function AttendanceSelectedDayPanel({
 }) {
   const selectedSession = selectedEntry?.sessions[0] ?? null;
   const timezone = selectedEntry?.timezone ?? todayTimezone;
-  const selectedSaturdayPattern = selectedEntry?.schedule?.saturdayPattern ?? null;
+  const selectedSaturdayPattern = selectedEntry ? selectedEntry.schedule.saturdayPattern : null;
   const selectedSaturdayOccurrence =
     selectedEntry?.scheduleDay.weekday === 'saturday'
       ? selectedEntry.scheduleDay.occurrenceNumber
@@ -587,7 +588,7 @@ export function EssAttendanceMonthSection({
 
       if (!inMonth) {
         days.push({
-          key: `empty-${index}`,
+      key: `empty-${String(index)}`,
           label: '',
           status: 'empty',
           entry: null,
@@ -657,7 +658,7 @@ export function EssAttendanceMonthSection({
       selectedDateKey &&
       attendanceOverview.days.some((day) => day.key === selectedDateKey && day.status !== 'empty');
 
-    if (selectedExists) {
+    if (selectedExists === true) {
       return;
     }
 
@@ -692,16 +693,20 @@ export function EssAttendanceMonthSection({
           !calendarRefreshing && toMonthKey(selectedMonth) < toMonthKey(currentMonthCap)
         }
         onPrevious={() =>
-          setSelectedMonth(
-            (current) =>
-              new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth() - 1, 1, 12))
-          )
+          {
+            setSelectedMonth(
+              (current) =>
+                new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth() - 1, 1, 12))
+            );
+          }
         }
         onNext={() =>
-          setSelectedMonth(
-            (current) =>
-              new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth() + 1, 1, 12))
-          )
+          {
+            setSelectedMonth(
+              (current) =>
+                new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth() + 1, 1, 12))
+            );
+          }
         }
       />
 

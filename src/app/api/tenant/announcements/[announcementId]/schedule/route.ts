@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import {
   assertTenantSession,
   getCurrentSessionFromRequest
@@ -14,6 +15,11 @@ type RouteParams = {
   }>;
 };
 
+const scheduleBodySchema = z.object({
+  publishAt: z.string().datetime(),
+  expiresAt: z.string().datetime().nullable().optional()
+});
+
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const session = assertTenantSession(await getCurrentSessionFromRequest(request));
@@ -21,14 +27,15 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     if (!tenant) {
       throw new ValidationError('Tenant context is required');
     }
-    const body = await request.json().catch(() => ({}));
+    const body: unknown = await request.json().catch(() => null);
+    const parsedBody = scheduleBodySchema.parse(body);
     const { announcementId } = await params;
     const announcement = await scheduleAnnouncement(
       {
         tenantId: tenant.tenantId,
         announcementId,
-        publishAt: typeof body.publishAt === 'string' ? body.publishAt : '',
-        expiresAt: typeof body.expiresAt === 'string' ? body.expiresAt : null
+        publishAt: parsedBody.publishAt,
+        expiresAt: parsedBody.expiresAt ?? null
       },
       session
     );

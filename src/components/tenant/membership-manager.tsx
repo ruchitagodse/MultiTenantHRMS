@@ -30,19 +30,39 @@ type Membership = {
   } | null;
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const getRequestErrorMessage = (body: unknown): string => {
+  if (!isRecord(body)) {
+    return 'Request failed';
+  }
+
+  const error = body.error;
+  if (isRecord(error) && typeof error.message === 'string') {
+    return error.message;
+  }
+
+  if (typeof body.message === 'string') {
+    return body.message;
+  }
+
+  return 'Request failed';
+};
+
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    throw new Error(getRequestErrorMessage(data));
   }
 
   return data as T;
@@ -295,7 +315,9 @@ export function MembershipManager({ initialMemberships }: MembershipManagerProps
                             <>
                               <button
                                 type="button"
-                                onClick={() => changeRole(membership.id, toggleState.nextRole)}
+                                onClick={() => {
+                                  changeRole(membership.id, toggleState.nextRole);
+                                }}
                                 disabled={toggleState.disabled}
                                 className="btn-secondary !rounded-full !px-4 !py-2"
                                 title={
@@ -308,7 +330,9 @@ export function MembershipManager({ initialMemberships }: MembershipManagerProps
                               </button>
                               <button
                                 type="button"
-                                onClick={() => disableAccess(membership.id)}
+                                onClick={() => {
+                                  disableAccess(membership.id);
+                                }}
                                 className="btn-accent !rounded-full !px-4 !py-2"
                               >
                                 Disable
@@ -337,7 +361,9 @@ export function MembershipManager({ initialMemberships }: MembershipManagerProps
                   <FormLabel required>Work email</FormLabel>
                   <input
                     value={email}
-                    onChange={(event) => setEmail(event.target.value)}
+                    onChange={(event) => {
+                      setEmail(event.target.value);
+                    }}
                     className="control-input"
                     placeholder="employee@company.com"
                   />
@@ -346,9 +372,9 @@ export function MembershipManager({ initialMemberships }: MembershipManagerProps
                   <FormLabel required>Tenant role</FormLabel>
                   <select
                     value={role}
-                    onChange={(event) =>
-                      setRole(event.target.value as 'tenant_admin' | 'employee')
-                    }
+                    onChange={(event) => {
+                      setRole(event.target.value as 'tenant_admin' | 'employee');
+                    }}
                     className="control-input"
                   >
                     <option value="employee">Employee</option>

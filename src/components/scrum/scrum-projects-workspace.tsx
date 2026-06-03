@@ -242,13 +242,7 @@ export function ScrumProjectsWorkspaceView({
           label={headerLabel}
           title={headerTitle}
           subtitle={headerSubtitle}
-          actions={
-            canCreateProject && effectiveMode !== 'new' ? (
-              <Link className="btn-primary" href="/ess/projects/new">
-                New project
-              </Link>
-            ) : null
-          }
+          actions={null}
         />
       ) : null}
 
@@ -275,10 +269,10 @@ export function ScrumProjectsWorkspaceView({
                     className="input-field uppercase tracking-[0.16em]"
                     value={projectForm.projectKey}
                     onChange={(event) =>
-                      setProjectForm((current) => ({
+                      { setProjectForm((current) => ({
                         ...current,
                         projectKey: event.target.value.toUpperCase()
-                      }))
+                      })); }
                     }
                     placeholder="HRMS"
                   />
@@ -289,7 +283,7 @@ export function ScrumProjectsWorkspaceView({
                     className="input-field"
                     value={projectForm.name}
                     onChange={(event) =>
-                      setProjectForm((current) => ({ ...current, name: event.target.value }))
+                      { setProjectForm((current) => ({ ...current, name: event.target.value })); }
                     }
                     placeholder="HRMS mobile app"
                   />
@@ -299,7 +293,7 @@ export function ScrumProjectsWorkspaceView({
                 label="Description"
                 value={projectForm.description}
                 onChange={(description) =>
-                  setProjectForm((current) => ({ ...current, description }))
+                  { setProjectForm((current) => ({ ...current, description })); }
                 }
                 placeholder="Example: Build the HRMS mobile experience for attendance, leave, payroll slips, and employee self-service."
               />
@@ -318,10 +312,10 @@ export function ScrumProjectsWorkspaceView({
                   className="input-field"
                   value={projectForm.sprintDurationWeeks}
                   onChange={(event) =>
-                    setProjectForm((current) => ({
+                    { setProjectForm((current) => ({
                       ...current,
                       sprintDurationWeeks: Number(event.target.value)
-                    }))
+                    })); }
                   }
                 >
                   {[1, 2, 3, 4].map((weeks) => (
@@ -337,10 +331,10 @@ export function ScrumProjectsWorkspaceView({
                   className="input-field"
                   value={projectForm.storyPointScale}
                   onChange={(event) =>
-                    setProjectForm((current) => ({
+                    { setProjectForm((current) => ({
                       ...current,
                       storyPointScale: event.target.value
-                    }))
+                    })); }
                   }
                 >
                   <option value="fibonacci">Fibonacci</option>
@@ -356,10 +350,10 @@ export function ScrumProjectsWorkspaceView({
                   type="number"
                   value={projectForm.defaultHoursPerDay}
                   onChange={(event) =>
-                    setProjectForm((current) => ({
+                    { setProjectForm((current) => ({
                       ...current,
                       defaultHoursPerDay: Number(event.target.value)
-                    }))
+                    })); }
                   }
                 />
               </label>
@@ -481,7 +475,12 @@ export function ScrumProjectsWorkspaceView({
                     <StatCard label="Stories" value={workspace.dashboard.totalStories} hint="Total project stories" />
                     <StatCard label="Tasks" value={workspace.dashboard.totalTasks} hint="Total project tasks" />
                     <StatCard label="Blocked" value={workspace.dashboard.blockedTasks} hint="Tasks needing help" tone="warning" />
-                    <StatCard label="Points" value={`${workspace.dashboard.completedPoints}/${workspace.dashboard.committedPoints}`} hint="Completed vs committed" tone="success" />
+                    <StatCard
+                      label="Points"
+                      value={`${String(workspace.dashboard.completedPoints)}/${String(workspace.dashboard.committedPoints)}`}
+                      hint="Completed vs committed"
+                      tone="success"
+                    />
                   </div>
                   <div className="grid gap-6 lg:grid-cols-3">
                     <SectionCard title="Active sprint" description="Current sprint health and commitment.">
@@ -538,7 +537,7 @@ export function ScrumProjectsWorkspaceView({
                         className="input-field"
                         value={settingsForm.name}
                         onChange={(event) =>
-                          setSettingsForm((current) => ({ ...current, name: event.target.value }))
+                          { setSettingsForm((current) => ({ ...current, name: event.target.value })); }
                         }
                         placeholder="Project name"
                       />
@@ -565,7 +564,7 @@ export function ScrumProjectsWorkspaceView({
                           type="button"
                           title="Sprint duration"
                           aria-label="Open Sprint duration help"
-                          onClick={() => setActiveProjectSettingHelp('sprint_duration')}
+                          onClick={() => { setActiveProjectSettingHelp('sprint_duration'); }}
                           className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-sm font-semibold text-[color:var(--brand-deep)] transition hover:border-[color:var(--brand)] hover:bg-[color:var(--brand-soft)] focus:outline-none focus:ring-2 focus:ring-[color:var(--brand)] focus:ring-offset-2"
                         >
                           ?
@@ -575,10 +574,10 @@ export function ScrumProjectsWorkspaceView({
                         className="input-field"
                         value={settingsForm.sprintDurationWeeks}
                         onChange={(event) =>
-                          setSettingsForm((current) => ({
+                          { setSettingsForm((current) => ({
                             ...current,
                             sprintDurationWeeks: Number(event.target.value)
-                          }))
+                          })); }
                         }
                       >
                         {[1, 2, 3, 4].map((weeks) => (
@@ -595,7 +594,7 @@ export function ScrumProjectsWorkspaceView({
                           type="button"
                           title="Story point scale"
                           aria-label="Open Story point scale help"
-                          onClick={() => setActiveProjectSettingHelp('story_point_scale')}
+                          onClick={() => { setActiveProjectSettingHelp('story_point_scale'); }}
                           className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-sm font-semibold text-[color:var(--brand-deep)] transition hover:border-[color:var(--brand)] hover:bg-[color:var(--brand-soft)] focus:outline-none focus:ring-2 focus:ring-[color:var(--brand)] focus:ring-offset-2"
                         >
                           ?
@@ -605,10 +604,10 @@ export function ScrumProjectsWorkspaceView({
                         className="input-field"
                         value={settingsForm.storyPointScale}
                         onChange={(event) =>
-                          setSettingsForm((current) => ({
+                          { setSettingsForm((current) => ({
                             ...current,
                             storyPointScale: event.target.value
-                          }))
+                          })); }
                         }
                       >
                         <option value="fibonacci">Fibonacci</option>
@@ -622,7 +621,7 @@ export function ScrumProjectsWorkspaceView({
                           type="button"
                           title="Hours per day"
                           aria-label="Open Hours per day help"
-                          onClick={() => setActiveProjectSettingHelp('hours_per_day')}
+                          onClick={() => { setActiveProjectSettingHelp('hours_per_day'); }}
                           className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-sm font-semibold text-[color:var(--brand-deep)] transition hover:border-[color:var(--brand)] hover:bg-[color:var(--brand-soft)] focus:outline-none focus:ring-2 focus:ring-[color:var(--brand)] focus:ring-offset-2"
                         >
                           ?
@@ -635,10 +634,10 @@ export function ScrumProjectsWorkspaceView({
                         max={24}
                         value={settingsForm.defaultHoursPerDay}
                         onChange={(event) =>
-                          setSettingsForm((current) => ({
+                          { setSettingsForm((current) => ({
                             ...current,
                             defaultHoursPerDay: Number(event.target.value)
-                          }))
+                          })); }
                         }
                       />
                     </div>
@@ -651,7 +650,7 @@ export function ScrumProjectsWorkspaceView({
                           type="button"
                           title="Definition of done"
                           aria-label="Open Definition of done help"
-                          onClick={() => setShowDefinitionOfDoneHelp(true)}
+                          onClick={() => { setShowDefinitionOfDoneHelp(true); }}
                           className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-sm font-semibold text-[color:var(--brand-deep)] transition hover:border-[color:var(--brand)] hover:bg-[color:var(--brand-soft)] focus:outline-none focus:ring-2 focus:ring-[color:var(--brand)] focus:ring-offset-2"
                         >
                           ?
@@ -662,10 +661,10 @@ export function ScrumProjectsWorkspaceView({
                         className="input-field min-h-40"
                         value={settingsForm.definitionOfDone}
                         onChange={(event) =>
-                          setSettingsForm((current) => ({
+                          { setSettingsForm((current) => ({
                             ...current,
                             definitionOfDone: event.target.value
-                          }))
+                          })); }
                         }
                         placeholder="One item per line"
                       />
@@ -681,12 +680,12 @@ export function ScrumProjectsWorkspaceView({
                                 checked={checked}
                                 type="checkbox"
                                 onChange={(event) =>
-                                  setSettingsForm((current) => ({
+                                  { setSettingsForm((current) => ({
                                     ...current,
                                     workingDays: event.target.checked
                                       ? [...current.workingDays, day]
                                       : current.workingDays.filter((value) => value !== day)
-                                  }))
+                                  })); }
                                 }
                               />
                               <span>{labelize(day)}</span>
@@ -747,7 +746,7 @@ export function ScrumProjectsWorkspaceView({
                       type="button"
                       aria-haspopup="listbox"
                       aria-expanded={isMemberEmployeePickerOpen}
-                      onClick={() => setIsMemberEmployeePickerOpen((current) => !current)}
+                      onClick={() => { setIsMemberEmployeePickerOpen((current) => !current); }}
                       className="input-field flex w-full items-center justify-between text-left"
                     >
                       <span className="truncate">{selectedMemberEmployeeLabel}</span>
@@ -761,7 +760,7 @@ export function ScrumProjectsWorkspaceView({
                           autoFocus
                           className="input-field"
                           value={memberSearchQuery}
-                          onChange={(event) => setMemberSearchQuery(event.target.value)}
+                          onChange={(event) => { setMemberSearchQuery(event.target.value); }}
                           placeholder="Search employee by name or email"
                           aria-label="Search employee in dropdown"
                         />
@@ -823,7 +822,7 @@ export function ScrumProjectsWorkspaceView({
                             className="input-field"
                             value={memberEditForm.role}
                             onChange={(event) =>
-                              setMemberEditForm((current) => ({ ...current, role: event.target.value }))
+                              { setMemberEditForm((current) => ({ ...current, role: event.target.value })); }
                             }
                           >
                             {roleOptions.map((role) => (
@@ -840,10 +839,10 @@ export function ScrumProjectsWorkspaceView({
                               max={100}
                               value={memberEditForm.allocationPercent}
                               onChange={(event) =>
-                                setMemberEditForm((current) => ({
+                                { setMemberEditForm((current) => ({
                                   ...current,
                                   allocationPercent: Number(event.target.value)
-                                }))
+                                })); }
                               }
                             />
                             <input
@@ -853,10 +852,10 @@ export function ScrumProjectsWorkspaceView({
                               max={24}
                               value={memberEditForm.hoursPerDay}
                               onChange={(event) =>
-                                setMemberEditForm((current) => ({
+                                { setMemberEditForm((current) => ({
                                   ...current,
                                   hoursPerDay: Number(event.target.value)
-                                }))
+                                })); }
                               }
                             />
                           </div>
@@ -878,10 +877,10 @@ export function ScrumProjectsWorkspaceView({
                             </p>
                           </div>
                           <div className="flex flex-wrap gap-2">
-                            <button className="btn-secondary" type="button" onClick={() => startEditMember(member)}>
+                            <button className="btn-secondary" type="button" onClick={() => { startEditMember(member); }}>
                               Edit
                             </button>
-                            <button className="btn-secondary" type="button" onClick={() => removeMember(member.id)}>
+                            <button className="btn-secondary" type="button" onClick={() => { removeMember(member.id); }}>
                               Remove
                             </button>
                           </div>
@@ -974,7 +973,7 @@ export function ScrumProjectsWorkspaceView({
                               className="input-field"
                               value={epicForm.name}
                               onChange={(event) =>
-                                setEpicForm((current) => ({ ...current, name: event.target.value }))
+                                { setEpicForm((current) => ({ ...current, name: event.target.value })); }
                               }
                               placeholder="Epic name"
                             />
@@ -982,7 +981,7 @@ export function ScrumProjectsWorkspaceView({
                               className="input-field"
                               value={epicForm.description}
                               onChange={(event) =>
-                                setEpicForm((current) => ({ ...current, description: event.target.value }))
+                                { setEpicForm((current) => ({ ...current, description: event.target.value })); }
                               }
                               placeholder="Epic description"
                             />
@@ -991,7 +990,7 @@ export function ScrumProjectsWorkspaceView({
                               type="date"
                               value={epicForm.startDate}
                               onChange={(event) =>
-                                setEpicForm((current) => ({ ...current, startDate: event.target.value }))
+                                { setEpicForm((current) => ({ ...current, startDate: event.target.value })); }
                               }
                             />
                             <input
@@ -999,7 +998,7 @@ export function ScrumProjectsWorkspaceView({
                               type="date"
                               value={epicForm.targetDate}
                               onChange={(event) =>
-                                setEpicForm((current) => ({ ...current, targetDate: event.target.value }))
+                                { setEpicForm((current) => ({ ...current, targetDate: event.target.value })); }
                               }
                             />
                           </div>
@@ -1015,7 +1014,7 @@ export function ScrumProjectsWorkspaceView({
                               className="input-field"
                               value={storyForm.title}
                               onChange={(event) =>
-                                setStoryForm((current) => ({ ...current, title: event.target.value }))
+                                { setStoryForm((current) => ({ ...current, title: event.target.value })); }
                               }
                               placeholder="As an employee, I can apply for leave from mobile"
                             />
@@ -1048,7 +1047,7 @@ export function ScrumProjectsWorkspaceView({
                                     label=""
                                     value={storyForm.acceptanceCriteria}
                                     onChange={(acceptanceCriteria) =>
-                                      setStoryForm((current) => ({ ...current, acceptanceCriteria }))
+                                      { setStoryForm((current) => ({ ...current, acceptanceCriteria })); }
                                     }
                                     placeholder="Candidate can upload resume and enter profile details."
                                     helperText="Use bullets or numbered points. The first 10 clear lines are saved as acceptance criteria."
@@ -1118,7 +1117,7 @@ export function ScrumProjectsWorkspaceView({
                                           <button
                                             className="btn-secondary !py-2 !px-3 !text-xs"
                                             type="button"
-                                            onClick={() => removeStoryAttachment(attachment.id)}
+                                            onClick={() => { removeStoryAttachment(attachment.id); }}
                                             disabled={storyAttachmentRemovingId === attachment.id}
                                           >
                                             {storyAttachmentRemovingId === attachment.id ? 'Removing...' : 'Remove'}
@@ -1148,10 +1147,10 @@ export function ScrumProjectsWorkspaceView({
                                     className="input-field"
                                     value={storyForm.assignedProjectMemberId}
                                     onChange={(event) =>
-                                      setStoryForm((current) => ({
+                                      { setStoryForm((current) => ({
                                         ...current,
                                         assignedProjectMemberId: event.target.value
-                                      }))
+                                      })); }
                                     }
                                   >
                                     <option value="">Unassigned</option>
@@ -1168,7 +1167,7 @@ export function ScrumProjectsWorkspaceView({
                                     className="input-field"
                                     value={storyForm.priority}
                                     onChange={(event) =>
-                                      setStoryForm((current) => ({ ...current, priority: event.target.value }))
+                                      { setStoryForm((current) => ({ ...current, priority: event.target.value })); }
                                     }
                                   >
                                     {priorityOptions.map((priority) => (
@@ -1184,7 +1183,7 @@ export function ScrumProjectsWorkspaceView({
                                     className="input-field"
                                     value={storyForm.storyPoints}
                                     onChange={(event) =>
-                                      setStoryForm((current) => ({ ...current, storyPoints: event.target.value }))
+                                      { setStoryForm((current) => ({ ...current, storyPoints: event.target.value })); }
                                     }
                                     placeholder="5"
                                   />
@@ -1195,7 +1194,7 @@ export function ScrumProjectsWorkspaceView({
                                     className="input-field"
                                     value={storyForm.epicId}
                                     onChange={(event) =>
-                                      setStoryForm((current) => ({ ...current, epicId: event.target.value }))
+                                      { setStoryForm((current) => ({ ...current, epicId: event.target.value })); }
                                     }
                                   >
                                     <option value="">No epic</option>
@@ -1212,7 +1211,7 @@ export function ScrumProjectsWorkspaceView({
                                     className="input-field"
                                     value={storyForm.storyType}
                                     onChange={(event) =>
-                                      setStoryForm((current) => ({ ...current, storyType: event.target.value }))
+                                      { setStoryForm((current) => ({ ...current, storyType: event.target.value })); }
                                     }
                                   >
                                     {storyTypeOptions.map((storyType) => (
@@ -1236,7 +1235,7 @@ export function ScrumProjectsWorkspaceView({
                                     className="input-field"
                                     value={storyForm.labels}
                                     onChange={(event) =>
-                                      setStoryForm((current) => ({ ...current, labels: event.target.value }))
+                                      { setStoryForm((current) => ({ ...current, labels: event.target.value })); }
                                     }
                                     placeholder="mobile, leave, approval"
                                   />
@@ -1278,7 +1277,7 @@ export function ScrumProjectsWorkspaceView({
                                         className="input-field"
                                         value={taskForm.title}
                                         onChange={(event) =>
-                                          setTaskForm((current) => ({ ...current, title: event.target.value, storyId: editingStoryId }))
+                                          { setTaskForm((current) => ({ ...current, title: event.target.value, storyId: editingStoryId })); }
                                         }
                                         placeholder="Task title"
                                         disabled={!composerCanCreateTasks}
@@ -1287,11 +1286,11 @@ export function ScrumProjectsWorkspaceView({
                                         className="input-field"
                                         value={taskForm.assigneeProjectMemberId}
                                         onChange={(event) =>
-                                          setTaskForm((current) => ({
+                                          { setTaskForm((current) => ({
                                             ...current,
                                             storyId: editingStoryId,
                                             assigneeProjectMemberId: event.target.value
-                                          }))
+                                          })); }
                                         }
                                         disabled={!composerCanCreateTasks}
                                       >
@@ -1306,11 +1305,11 @@ export function ScrumProjectsWorkspaceView({
                                         className="input-field"
                                         value={taskForm.originalEstimateHours}
                                         onChange={(event) =>
-                                          setTaskForm((current) => ({
+                                          { setTaskForm((current) => ({
                                             ...current,
                                             storyId: editingStoryId,
                                             originalEstimateHours: event.target.value
-                                          }))
+                                          })); }
                                         }
                                         placeholder="Estimate (h)"
                                         disabled={!composerCanCreateTasks}
@@ -1320,11 +1319,11 @@ export function ScrumProjectsWorkspaceView({
                                         type="date"
                                         value={taskForm.dueDate}
                                         onChange={(event) =>
-                                          setTaskForm((current) => ({
+                                          { setTaskForm((current) => ({
                                             ...current,
                                             storyId: editingStoryId,
                                             dueDate: event.target.value
-                                          }))
+                                          })); }
                                         }
                                         disabled={!composerCanCreateTasks}
                                       />
@@ -1332,11 +1331,11 @@ export function ScrumProjectsWorkspaceView({
                                         className="input-field"
                                         value={taskForm.priority}
                                         onChange={(event) =>
-                                          setTaskForm((current) => ({
+                                          { setTaskForm((current) => ({
                                             ...current,
                                             storyId: editingStoryId,
                                             priority: event.target.value
-                                          }))
+                                          })); }
                                         }
                                         disabled={!composerCanCreateTasks}
                                       >
@@ -1351,11 +1350,11 @@ export function ScrumProjectsWorkspaceView({
                                       className="input-field min-h-24"
                                       value={taskForm.description}
                                       onChange={(event) =>
-                                        setTaskForm((current) => ({
+                                        { setTaskForm((current) => ({
                                           ...current,
                                           storyId: editingStoryId,
                                           description: event.target.value
-                                        }))
+                                        })); }
                                       }
                                       placeholder="Task description"
                                       disabled={!composerCanCreateTasks}
@@ -1388,7 +1387,7 @@ export function ScrumProjectsWorkspaceView({
                                         <button
                                           type="button"
                                           className="px-3 py-3 text-left hover:bg-slate-50"
-                                          onClick={() => openTaskDetailDrawer(task.id)}
+                                          onClick={() => { openTaskDetailDrawer(task.id); }}
                                         >
                                           <p className="text-xs font-medium text-[color:var(--text-muted)]">{task.taskKey}</p>
                                           <p className="text-sm font-semibold text-slate-900">{task.title}</p>
@@ -1397,7 +1396,7 @@ export function ScrumProjectsWorkspaceView({
                                           <select
                                             className="input-field !h-9 !py-1 !text-xs"
                                             value={task.priority}
-                                            onChange={(event) => updateTaskPriority(task, event.target.value)}
+                                            onChange={(event) => { updateTaskPriority(task, event.target.value); }}
                                           >
                                             {priorityOptions.map((priority) => (
                                               <option key={priority} value={priority}>
@@ -1410,7 +1409,7 @@ export function ScrumProjectsWorkspaceView({
                                           <select
                                             className="input-field !h-9 !py-1 !text-xs"
                                             value={task.assigneeProjectMemberId ?? ''}
-                                            onChange={(event) => assignTask(task.id, event.target.value)}
+                                            onChange={(event) => { assignTask(task.id, event.target.value); }}
                                           >
                                             <option value="">Unassigned</option>
                                             {workspace.members.map((member) => (
@@ -1424,7 +1423,7 @@ export function ScrumProjectsWorkspaceView({
                                           <select
                                             className="input-field !h-9 !py-1 !text-xs"
                                             value={task.status}
-                                            onChange={(event) => updateTaskStatus(task.id, event.target.value)}
+                                            onChange={(event) => { updateTaskStatus(task.id, event.target.value); }}
                                           >
                                             {taskStatusOptions.map((status) => (
                                               <option key={status} value={status}>
@@ -1452,7 +1451,7 @@ export function ScrumProjectsWorkspaceView({
                                 <button
                                   type="button"
                                   className={storyComposerActivityTab === 'all' ? 'btn-primary !py-2 !px-4 !text-xs' : 'btn-secondary !py-2 !px-4 !text-xs'}
-                                  onClick={() => setStoryComposerActivityTab('all')}
+                                  onClick={() => { setStoryComposerActivityTab('all'); }}
                                   disabled={!storyComposerSectionsEnabled}
                                 >
                                   All
@@ -1460,7 +1459,7 @@ export function ScrumProjectsWorkspaceView({
                                 <button
                                   type="button"
                                   className={storyComposerActivityTab === 'comments' ? 'btn-primary !py-2 !px-4 !text-xs' : 'btn-secondary !py-2 !px-4 !text-xs'}
-                                  onClick={() => setStoryComposerActivityTab('comments')}
+                                  onClick={() => { setStoryComposerActivityTab('comments'); }}
                                   disabled={!storyComposerSectionsEnabled}
                                 >
                                   Comments
@@ -1468,7 +1467,7 @@ export function ScrumProjectsWorkspaceView({
                                 <button
                                   type="button"
                                   className={storyComposerActivityTab === 'history' ? 'btn-primary !py-2 !px-4 !text-xs' : 'btn-secondary !py-2 !px-4 !text-xs'}
-                                  onClick={() => setStoryComposerActivityTab('history')}
+                                  onClick={() => { setStoryComposerActivityTab('history'); }}
                                   disabled={!storyComposerSectionsEnabled}
                                 >
                                   History
@@ -1476,7 +1475,7 @@ export function ScrumProjectsWorkspaceView({
                                 <button
                                   type="button"
                                   className={storyComposerActivityTab === 'work_log' ? 'btn-primary !py-2 !px-4 !text-xs' : 'btn-secondary !py-2 !px-4 !text-xs'}
-                                  onClick={() => setStoryComposerActivityTab('work_log')}
+                                  onClick={() => { setStoryComposerActivityTab('work_log'); }}
                                   disabled={!storyComposerSectionsEnabled}
                                 >
                                   Work Log
@@ -1503,7 +1502,7 @@ export function ScrumProjectsWorkspaceView({
                                           <textarea
                                             className="input-field min-h-24"
                                             value={editingStoryCommentBody}
-                                            onChange={(event) => setEditingStoryCommentBody(event.target.value)}
+                                            onChange={(event) => { setEditingStoryCommentBody(event.target.value); }}
                                           />
                                           <div className="flex gap-2">
                                             <button className="btn-primary !text-xs" type="button" onClick={saveStoryCommentEdit}>
@@ -1546,7 +1545,7 @@ export function ScrumProjectsWorkspaceView({
                                 <textarea
                                   className="input-field mt-3 min-h-24"
                                   value={storyCommentDraft}
-                                  onChange={(event) => setStoryCommentDraft(event.target.value)}
+                                  onChange={(event) => { setStoryCommentDraft(event.target.value); }}
                                   placeholder="Add a comment..."
                                   disabled={!composerStoryDetail?.permissions.canComment}
                                 />
@@ -1729,7 +1728,7 @@ export function ScrumProjectsWorkspaceView({
                                 {sprint.name} ({stories.length} work items)
                               </p>
                               {workspace.permissions.canManageSprints && sprint.status !== 'completed' ? (
-                                <button className="btn-secondary" type="button" onClick={() => startEditSprint(sprint)}>
+                                <button className="btn-secondary" type="button" onClick={() => { startEditSprint(sprint); }}>
                                   Edit
                                 </button>
                               ) : null}
@@ -1746,12 +1745,12 @@ export function ScrumProjectsWorkspaceView({
                             <span className="status-pill-brand !rounded-md !px-2 !py-1 !tracking-[0.08em]">In progress {inProgressCount}</span>
                             <span className="status-pill-success !rounded-md !px-2 !py-1 !tracking-[0.08em]">Done {doneCount}</span>
                             {workspace.permissions.canManageSprints && sprint.status === 'planned' ? (
-                              <button className="btn-secondary" type="button" onClick={() => startSprint(sprint.id)}>
+                              <button className="btn-secondary" type="button" onClick={() => { startSprint(sprint.id); }}>
                                 Start sprint
                               </button>
                             ) : null}
                             {workspace.permissions.canManageSprints && sprint.status === 'active' ? (
-                              <button className="btn-secondary" type="button" onClick={() => openSprintCompletionModal(sprint.id)}>
+                              <button className="btn-secondary" type="button" onClick={() => { openSprintCompletionModal(sprint.id); }}>
                                 Complete sprint
                               </button>
                             ) : null}
@@ -1779,17 +1778,17 @@ export function ScrumProjectsWorkspaceView({
                                 </div>
                                 <div className="flex flex-wrap justify-start gap-2 lg:justify-end">
                                   {workspace.permissions.canManageBacklog ? (
-                                    <button className="btn-secondary" type="button" onClick={() => editStory(story)}>
+                                    <button className="btn-secondary" type="button" onClick={() => { editStory(story); }}>
                                       Edit
                                     </button>
                                   ) : null}
                                   {workspace.permissions.canManageBacklog ? (
-                                    <button className="btn-secondary" type="button" onClick={() => estimateStory(story)}>
+                                    <button className="btn-secondary" type="button" onClick={() => { estimateStory(story); }}>
                                       Estimate
                                     </button>
                                   ) : null}
                                   {workspace.permissions.canManageBacklog && story.sprintId ? (
-                                    <button className="btn-secondary" type="button" onClick={() => removeStoryFromSprintAction(story.id)}>
+                                    <button className="btn-secondary" type="button" onClick={() => { removeStoryFromSprintAction(story.id); }}>
                                       Remove
                                     </button>
                                   ) : null}
@@ -1851,7 +1850,7 @@ export function ScrumProjectsWorkspaceView({
                           type="date"
                           value={sprintForm.startDate}
                           onChange={(event) =>
-                            setSprintForm((current) => ({ ...current, startDate: event.target.value }))
+                            { setSprintForm((current) => ({ ...current, startDate: event.target.value })); }
                           }
                         />
                       </label>
@@ -1862,7 +1861,7 @@ export function ScrumProjectsWorkspaceView({
                           type="date"
                           value={sprintForm.endDate}
                           onChange={(event) =>
-                            setSprintForm((current) => ({ ...current, endDate: event.target.value }))
+                            { setSprintForm((current) => ({ ...current, endDate: event.target.value })); }
                           }
                         />
                       </label>
@@ -1871,7 +1870,7 @@ export function ScrumProjectsWorkspaceView({
                       label="Sprint goal / planning notes"
                       value={sprintForm.goal}
                       onChange={(goal) =>
-                        setSprintForm((current) => ({ ...current, goal }))
+                        { setSprintForm((current) => ({ ...current, goal })); }
                       }
                       placeholder="Example: Complete leave request workflow, manager approval, notifications, and acceptance testing."
                       helperText="Use this to capture the sprint goal, scope notes, risks, or planning decisions."
@@ -1931,7 +1930,7 @@ export function ScrumProjectsWorkspaceView({
                       <select
                         className="input-field"
                         value={moveStorySprintId}
-                        onChange={(event) => setMoveStorySprintId(event.target.value)}
+                        onChange={(event) => { setMoveStorySprintId(event.target.value); }}
                       >
                         <option value="">Choose sprint</option>
                         {moveToSprintCandidates.map((sprint) => (
@@ -2020,7 +2019,7 @@ export function ScrumProjectsWorkspaceView({
                         <p className="text-xs text-[color:var(--text-muted)]">{epic.description || 'No description'}</p>
                       </div>
                       {workspace.permissions.canManageBacklog ? (
-                        <button className="btn-secondary" type="button" onClick={() => editEpic(epic)}>
+                        <button className="btn-secondary" type="button" onClick={() => { editEpic(epic); }}>
                           Edit
                         </button>
                       ) : null}
@@ -2087,7 +2086,7 @@ export function ScrumProjectsWorkspaceView({
                     className="input-field"
                     value={backlogFilters.search}
                     onChange={(event) =>
-                      setBacklogFilters((current) => ({ ...current, search: event.target.value }))
+                      { setBacklogFilters((current) => ({ ...current, search: event.target.value })); }
                     }
                     placeholder="Search key, title, label, or assignee"
                   />
@@ -2095,7 +2094,7 @@ export function ScrumProjectsWorkspaceView({
                     className="input-field"
                     value={backlogFilters.epicId}
                     onChange={(event) =>
-                      setBacklogFilters((current) => ({ ...current, epicId: event.target.value }))
+                      { setBacklogFilters((current) => ({ ...current, epicId: event.target.value })); }
                     }
                   >
                     <option value="all">All epics</option>
@@ -2109,10 +2108,10 @@ export function ScrumProjectsWorkspaceView({
                     className="input-field"
                     value={backlogFilters.assigneeProjectMemberId}
                     onChange={(event) =>
-                      setBacklogFilters((current) => ({
+                      { setBacklogFilters((current) => ({
                         ...current,
                         assigneeProjectMemberId: event.target.value
-                      }))
+                      })); }
                     }
                   >
                     <option value="all">All assignees</option>
@@ -2127,7 +2126,7 @@ export function ScrumProjectsWorkspaceView({
                     className="input-field"
                     value={backlogFilters.status}
                     onChange={(event) =>
-                      setBacklogFilters((current) => ({ ...current, status: event.target.value }))
+                      { setBacklogFilters((current) => ({ ...current, status: event.target.value })); }
                     }
                   >
                     <option value="all">All statuses</option>
@@ -2156,7 +2155,7 @@ export function ScrumProjectsWorkspaceView({
                       event.dataTransfer.setData('text/plain', story.id);
                       event.dataTransfer.effectAllowed = 'move';
                     }}
-                    onDragEnd={() => setDraggingStoryId(null)}
+                    onDragEnd={() => { setDraggingStoryId(null); }}
                     onDragOver={(event) => {
                       if (normalizedMode === 'backlog' && workspace.permissions.canManageBacklog) {
                         event.preventDefault();
@@ -2187,29 +2186,29 @@ export function ScrumProjectsWorkspaceView({
                     {workspace.permissions.canManageSprints && !story.sprintId ? (
                       <div className="flex flex-wrap gap-2">
                         {normalizedMode === 'backlog' && workspace.permissions.canManageBacklog ? (
-                          <button className="btn-secondary" type="button" onClick={() => editStory(story)}>
+                          <button className="btn-secondary" type="button" onClick={() => { editStory(story); }}>
                             Edit
                           </button>
                         ) : null}
                         {normalizedMode === 'backlog' && workspace.permissions.canManageBacklog ? (
-                          <button className="btn-secondary" type="button" onClick={() => estimateStory(story)}>
+                          <button className="btn-secondary" type="button" onClick={() => { estimateStory(story); }}>
                             Estimate
                           </button>
                         ) : null}
-                        <button className="btn-secondary" type="button" onClick={() => moveStoryToSprint(story.id)}>
+                        <button className="btn-secondary" type="button" onClick={() => { moveStoryToSprint(story.id); }}>
                           Move to sprint
                         </button>
                       </div>
                     ) : normalizedMode === 'backlog' && workspace.permissions.canManageBacklog ? (
                       <div className="flex flex-wrap gap-2">
-                        <button className="btn-secondary" type="button" onClick={() => editStory(story)}>
+                        <button className="btn-secondary" type="button" onClick={() => { editStory(story); }}>
                           Edit
                         </button>
-                        <button className="btn-secondary" type="button" onClick={() => estimateStory(story)}>
+                        <button className="btn-secondary" type="button" onClick={() => { estimateStory(story); }}>
                           Estimate
                         </button>
                         {story.sprintId ? (
-                          <button className="btn-secondary" type="button" onClick={() => removeStoryFromSprintAction(story.id)}>
+                          <button className="btn-secondary" type="button" onClick={() => { removeStoryFromSprintAction(story.id); }}>
                             Remove from sprint
                           </button>
                         ) : null}
@@ -2250,7 +2249,7 @@ export function ScrumProjectsWorkspaceView({
                       className="input-field"
                       value={boardFilters.search}
                       onChange={(event) =>
-                        setBoardFilters((current) => ({ ...current, search: event.target.value }))
+                        { setBoardFilters((current) => ({ ...current, search: event.target.value })); }
                       }
                       placeholder="Search task, story, assignee"
                     />
@@ -2258,7 +2257,7 @@ export function ScrumProjectsWorkspaceView({
                       className="input-field"
                       value={boardFilters.ownership}
                       onChange={(event) =>
-                        setBoardFilters((current) => ({ ...current, ownership: event.target.value }))
+                        { setBoardFilters((current) => ({ ...current, ownership: event.target.value })); }
                       }
                     >
                       <option value="all">All ownership</option>
@@ -2269,10 +2268,10 @@ export function ScrumProjectsWorkspaceView({
                       className="input-field"
                       value={boardFilters.assigneeProjectMemberId}
                       onChange={(event) =>
-                        setBoardFilters((current) => ({
+                        { setBoardFilters((current) => ({
                           ...current,
                           assigneeProjectMemberId: event.target.value
-                        }))
+                        })); }
                       }
                     >
                       <option value="">All assignees</option>
@@ -2286,7 +2285,7 @@ export function ScrumProjectsWorkspaceView({
                       className="input-field"
                       value={boardFilters.priority}
                       onChange={(event) =>
-                        setBoardFilters((current) => ({ ...current, priority: event.target.value }))
+                        { setBoardFilters((current) => ({ ...current, priority: event.target.value })); }
                       }
                     >
                       <option value="all">All priorities</option>
@@ -2300,7 +2299,7 @@ export function ScrumProjectsWorkspaceView({
                       className="input-field"
                       value={boardFilters.blocked}
                       onChange={(event) =>
-                        setBoardFilters((current) => ({ ...current, blocked: event.target.value }))
+                        { setBoardFilters((current) => ({ ...current, blocked: event.target.value })); }
                       }
                     >
                       <option value="all">All blockers</option>
@@ -2311,7 +2310,7 @@ export function ScrumProjectsWorkspaceView({
                       className="input-field"
                       value={boardFilters.due}
                       onChange={(event) =>
-                        setBoardFilters((current) => ({ ...current, due: event.target.value }))
+                        { setBoardFilters((current) => ({ ...current, due: event.target.value })); }
                       }
                     >
                       <option value="all">All due dates</option>
@@ -2324,19 +2323,19 @@ export function ScrumProjectsWorkspaceView({
                       <div
                         key={column.id}
                         className="surface-panel min-h-40 p-4"
-                        onDragOver={(event) => event.preventDefault()}
-                        onDrop={(event) => onStoryCardDrop(column.id, event)}
+                        onDragOver={(event) => { event.preventDefault(); }}
+                        onDrop={(event) => { onStoryCardDrop(column.id, event); }}
                       >
                         <div className="flex items-center justify-between gap-3">
                           <div className="flex items-center gap-2">
                             <p className="section-label">{column.title}</p>
                             <div
                               className="relative"
-                              onMouseEnter={() => setOpenBoardColumnHelpId(column.id)}
+                              onMouseEnter={() => { setOpenBoardColumnHelpId(column.id); }}
                               onMouseLeave={() =>
-                                setOpenBoardColumnHelpId((current) =>
+                                { setOpenBoardColumnHelpId((current) =>
                                   current === column.id ? null : current
-                                )
+                                ); }
                               }
                             >
                               <button
@@ -2380,8 +2379,8 @@ export function ScrumProjectsWorkspaceView({
                                   event.dataTransfer.setData('text/plain', story.id);
                                   event.dataTransfer.effectAllowed = 'move';
                                 }}
-                                onDragEnd={() => setDraggingStoryId(null)}
-                                onClick={() => editStory(story)}
+                                onDragEnd={() => { setDraggingStoryId(null); }}
+                                onClick={() => { editStory(story); }}
                                 onKeyDown={(event) => {
                                   if (event.key === 'Enter' || event.key === ' ') {
                                     event.preventDefault();
@@ -2403,15 +2402,15 @@ export function ScrumProjectsWorkspaceView({
                                 </p>
                                 <div
                                   className="mt-3"
-                                  onClick={(event) => event.stopPropagation()}
-                                  onKeyDown={(event) => event.stopPropagation()}
+                                  onClick={(event) => { event.stopPropagation(); }}
+                                  onKeyDown={(event) => { event.stopPropagation(); }}
                                 >
                                   <select
                                     className="input-field !py-1.5 !text-xs"
                                     value={resolveStoryBoardColumn(story)}
                                     disabled={!canMoveBoardStories}
                                     onChange={(event) =>
-                                      updateStoryBoardStatus(story.id, event.target.value as StoryBoardColumn)
+                                      { updateStoryBoardStatus(story.id, event.target.value as StoryBoardColumn); }
                                     }
                                   >
                                     <option value="to_do">To Do</option>
@@ -2448,15 +2447,15 @@ export function ScrumProjectsWorkspaceView({
                               {labelize(task.status)} / {task.assignee?.displayName ?? 'Unassigned'} / {task.story?.storyKey ?? 'No story'}
                             </p>
                             <div className="mt-3 flex flex-wrap gap-2">
-                              <button className="btn-secondary" type="button" onClick={() => openTaskDetailDrawer(task.id)}>
+                              <button className="btn-secondary" type="button" onClick={() => { openTaskDetailDrawer(task.id); }}>
                                 Open
                               </button>
                               {task.isBlocked || task.status === 'blocked' ? (
-                                <button className="btn-secondary" type="button" onClick={() => unblockTask(task.id)}>
+                                <button className="btn-secondary" type="button" onClick={() => { unblockTask(task.id); }}>
                                   Unblock
                                 </button>
                               ) : (
-                                <button className="btn-secondary" type="button" onClick={() => blockTask(task.id)}>
+                                <button className="btn-secondary" type="button" onClick={() => { blockTask(task.id); }}>
                                   Block
                                 </button>
                               )}
@@ -2510,7 +2509,7 @@ export function ScrumProjectsWorkspaceView({
                               className="input-field"
                               value={taskEditForm.title}
                               onChange={(event) =>
-                                setTaskEditForm((current) => ({ ...current, title: event.target.value }))
+                                { setTaskEditForm((current) => ({ ...current, title: event.target.value })); }
                               }
                               disabled={!taskDetail.permissions.canEdit}
                             />
@@ -2518,7 +2517,7 @@ export function ScrumProjectsWorkspaceView({
                           <RichTextEditor
                             label="Description"
                             value={taskEditForm.description}
-                            onChange={(description) => setTaskEditForm((current) => ({ ...current, description }))}
+                            onChange={(description) => { setTaskEditForm((current) => ({ ...current, description })); }}
                             placeholder="Clarify the task scope, dependencies, and done criteria."
                             helperText="Keep it practical and action-oriented for the assignee."
                             minHeightClassName="min-h-[12rem]"
@@ -2533,7 +2532,7 @@ export function ScrumProjectsWorkspaceView({
                               <select
                                 className="input-field"
                                 value={taskDetail.task.status}
-                                onChange={(event) => updateTaskStatus(taskDetail.task.id, event.target.value)}
+                                onChange={(event) => { updateTaskStatus(taskDetail.task.id, event.target.value); }}
                               >
                                 {taskStatusOptions.map((status) => (
                                   <option key={status} value={status}>
@@ -2572,7 +2571,7 @@ export function ScrumProjectsWorkspaceView({
                                 className="input-field"
                                 value={taskEditForm.priority}
                                 onChange={(event) =>
-                                  setTaskEditForm((current) => ({ ...current, priority: event.target.value }))
+                                  { setTaskEditForm((current) => ({ ...current, priority: event.target.value })); }
                                 }
                                 disabled={!taskDetail.permissions.canEdit}
                               >
@@ -2598,7 +2597,7 @@ export function ScrumProjectsWorkspaceView({
                                 type="date"
                                 value={taskEditForm.dueDate}
                                 onChange={(event) =>
-                                  setTaskEditForm((current) => ({ ...current, dueDate: event.target.value }))
+                                  { setTaskEditForm((current) => ({ ...current, dueDate: event.target.value })); }
                                 }
                                 disabled={!taskDetail.permissions.canEdit}
                               />
@@ -2609,10 +2608,10 @@ export function ScrumProjectsWorkspaceView({
                                 className="input-field"
                                 value={taskEditForm.originalEstimateHours}
                                 onChange={(event) =>
-                                  setTaskEditForm((current) => ({
+                                  { setTaskEditForm((current) => ({
                                     ...current,
                                     originalEstimateHours: event.target.value
-                                  }))
+                                  })); }
                                 }
                                 disabled={!taskDetail.permissions.canEdit}
                               />
@@ -2623,10 +2622,10 @@ export function ScrumProjectsWorkspaceView({
                                 className="input-field"
                                 value={taskEditForm.remainingEstimateHours}
                                 onChange={(event) =>
-                                  setTaskEditForm((current) => ({
+                                  { setTaskEditForm((current) => ({
                                     ...current,
                                     remainingEstimateHours: event.target.value
-                                  }))
+                                  })); }
                                 }
                                 disabled={!taskDetail.permissions.canEdit}
                               />
@@ -2640,11 +2639,11 @@ export function ScrumProjectsWorkspaceView({
                           </div>
                           <div className="mt-5 flex flex-wrap gap-3">
                             {taskDetail.task.isBlocked || taskDetail.task.status === 'blocked' ? (
-                              <button className="btn-secondary" type="button" onClick={() => unblockTask(taskDetail.task.id)}>
+                              <button className="btn-secondary" type="button" onClick={() => { unblockTask(taskDetail.task.id); }}>
                                 Unblock task
                               </button>
                             ) : (
-                              <button className="btn-secondary" type="button" onClick={() => blockTask(taskDetail.task.id)}>
+                              <button className="btn-secondary" type="button" onClick={() => { blockTask(taskDetail.task.id); }}>
                                 Mark blocked
                               </button>
                             )}
@@ -2667,21 +2666,21 @@ export function ScrumProjectsWorkspaceView({
                             <button
                               type="button"
                               className={taskDrawerActivityTab === 'comments' ? 'btn-primary !py-2 !px-4' : 'btn-secondary !py-2 !px-4'}
-                              onClick={() => setTaskDrawerActivityTab('comments')}
+                              onClick={() => { setTaskDrawerActivityTab('comments'); }}
                             >
                               Comments
                             </button>
                             <button
                               type="button"
                               className={taskDrawerActivityTab === 'history' ? 'btn-primary !py-2 !px-4' : 'btn-secondary !py-2 !px-4'}
-                              onClick={() => setTaskDrawerActivityTab('history')}
+                              onClick={() => { setTaskDrawerActivityTab('history'); }}
                             >
                               History
                             </button>
                             <button
                               type="button"
                               className={taskDrawerActivityTab === 'work_log' ? 'btn-primary !py-2 !px-4' : 'btn-secondary !py-2 !px-4'}
-                              onClick={() => setTaskDrawerActivityTab('work_log')}
+                              onClick={() => { setTaskDrawerActivityTab('work_log'); }}
                             >
                               Work log
                             </button>
@@ -2704,7 +2703,7 @@ export function ScrumProjectsWorkspaceView({
                                       <textarea
                                         className="input-field min-h-24"
                                         value={editingTaskCommentBody}
-                                        onChange={(event) => setEditingTaskCommentBody(event.target.value)}
+                                        onChange={(event) => { setEditingTaskCommentBody(event.target.value); }}
                                       />
                                       <div className="flex gap-2">
                                         <button className="btn-primary !text-xs" type="button" onClick={saveTaskCommentEdit}>
@@ -2747,7 +2746,7 @@ export function ScrumProjectsWorkspaceView({
                             <textarea
                               className="input-field mt-4 min-h-24"
                               value={taskCommentDraft}
-                              onChange={(event) => setTaskCommentDraft(event.target.value)}
+                              onChange={(event) => { setTaskCommentDraft(event.target.value); }}
                               placeholder="Add task comment"
                             />
                             <div className="mt-2 flex justify-end">
@@ -2802,11 +2801,11 @@ export function ScrumProjectsWorkspaceView({
                                 className="input-field"
                                 value={timeLogForm.hours}
                                 onChange={(event) =>
-                                  setTimeLogForm((current) => ({
+                                  { setTimeLogForm((current) => ({
                                     ...current,
                                     taskId: taskDetail.task.id,
                                     hours: event.target.value
-                                  }))
+                                  })); }
                                 }
                                 placeholder="Hours"
                               />
@@ -2814,15 +2813,15 @@ export function ScrumProjectsWorkspaceView({
                                 className="input-field"
                                 value={timeLogForm.description}
                                 onChange={(event) =>
-                                  setTimeLogForm((current) => ({
+                                  { setTimeLogForm((current) => ({
                                     ...current,
                                     taskId: taskDetail.task.id,
                                     description: event.target.value
-                                  }))
+                                  })); }
                                 }
                                 placeholder="What did you work on?"
                               />
-                              <button className="btn-primary" type="button" onClick={() => submitTimeLog(taskDetail.task.id)}>
+                              <button className="btn-primary" type="button" onClick={() => { submitTimeLog(taskDetail.task.id); }}>
                                 Log work
                               </button>
                             </div>
@@ -2861,7 +2860,7 @@ export function ScrumProjectsWorkspaceView({
                     <StatCard label="Blocked tasks" value={workspace.dashboard.blockedTasks} hint="Current blocker count" tone="warning" />
                     <StatCard
                       label="Predictability"
-                      value={velocityReport ? `${velocityReport.velocity.predictability}%` : '0%'}
+                      value={velocityReport ? `${String(velocityReport.velocity.predictability)}%` : '0%'}
                       hint="Completed points vs committed points"
                       tone="brand"
                     />
@@ -2944,7 +2943,7 @@ export function ScrumProjectsWorkspaceView({
               <p className="text-sm text-[color:var(--text-muted)]">
                 Refresh the workspace to retry loading this project.
               </p>
-              <button className="btn-secondary" type="button" onClick={() => loadWorkspace(activeProjectId)}>
+              <button className="btn-secondary" type="button" onClick={() => { loadWorkspace(activeProjectId); }}>
                 Retry load
               </button>
             </div>
@@ -2965,11 +2964,11 @@ export function ScrumProjectsWorkspaceView({
             <textarea
               className="input-field mt-4 min-h-24"
               value={archiveReason}
-              onChange={(event) => setArchiveReason(event.target.value)}
+              onChange={(event) => { setArchiveReason(event.target.value); }}
               placeholder="Reason for archiving"
             />
             <div className="mt-5 flex justify-end gap-3">
-              <button className="btn-secondary" type="button" onClick={() => setIsArchiveModalOpen(false)}>
+              <button className="btn-secondary" type="button" onClick={() => { setIsArchiveModalOpen(false); }}>
                 Cancel
               </button>
               <button className="btn-primary" type="button" onClick={confirmArchiveProject} disabled={!archiveReason.trim() || pending}>
@@ -2990,14 +2989,14 @@ export function ScrumProjectsWorkspaceView({
               className="input-field mt-4 min-h-24"
               value={pendingRemoveMemberDialog.reason}
               onChange={(event) =>
-                setPendingRemoveMemberDialog((current) =>
+                { setPendingRemoveMemberDialog((current) =>
                   current ? { ...current, reason: event.target.value } : current
-                )
+                ); }
               }
               placeholder="Reason for removing this member"
             />
             <div className="mt-5 flex justify-end gap-3">
-              <button className="btn-secondary" type="button" onClick={() => setPendingRemoveMemberDialog(null)}>
+              <button className="btn-secondary" type="button" onClick={() => { setPendingRemoveMemberDialog(null); }}>
                 Cancel
               </button>
               <button
@@ -3023,14 +3022,14 @@ export function ScrumProjectsWorkspaceView({
               className="input-field mt-4 min-h-24"
               value={pendingTaskBlockDialog.reason}
               onChange={(event) =>
-                setPendingTaskBlockDialog((current) =>
+                { setPendingTaskBlockDialog((current) =>
                   current ? { ...current, reason: event.target.value } : current
-                )
+                ); }
               }
               placeholder="What is blocking this task?"
             />
             <div className="mt-5 flex justify-end gap-3">
-              <button className="btn-secondary" type="button" onClick={() => setPendingTaskBlockDialog(null)}>
+              <button className="btn-secondary" type="button" onClick={() => { setPendingTaskBlockDialog(null); }}>
                 Cancel
               </button>
               <button className="btn-primary" type="button" onClick={confirmTaskBlock} disabled={!pendingTaskBlockDialog.reason.trim() || pending}>
@@ -3048,7 +3047,7 @@ export function ScrumProjectsWorkspaceView({
               You have unsaved content in this drawer. If you continue, your draft will be lost.
             </p>
             <div className="mt-5 flex justify-end gap-3">
-              <button className="btn-secondary" type="button" onClick={() => setIsComposerDiscardModalOpen(false)}>
+              <button className="btn-secondary" type="button" onClick={() => { setIsComposerDiscardModalOpen(false); }}>
                 Keep editing
               </button>
               <button className="btn-primary" type="button" onClick={confirmDiscardComposer}>
@@ -3070,10 +3069,10 @@ export function ScrumProjectsWorkspaceView({
                 className="input-field"
                 value={sprintCompletionForm.incompleteAction}
                 onChange={(event) =>
-                  setSprintCompletionForm((current) => ({
+                  { setSprintCompletionForm((current) => ({
                     ...current,
                     incompleteAction: event.target.value
-                  }))
+                  })); }
                 }
               >
                 <option value="move_to_backlog">Move unfinished stories to backlog</option>
@@ -3084,10 +3083,10 @@ export function ScrumProjectsWorkspaceView({
                   className="input-field"
                   value={sprintCompletionForm.targetSprintId}
                   onChange={(event) =>
-                    setSprintCompletionForm((current) => ({
+                    { setSprintCompletionForm((current) => ({
                       ...current,
                       targetSprintId: event.target.value
-                    }))
+                    })); }
                   }
                 >
                   <option value="">Choose target sprint</option>
@@ -3145,7 +3144,7 @@ export function ScrumProjectsWorkspaceView({
                 <button
                   type="button"
                   aria-label="Close Definition of done help"
-                  onClick={() => setShowDefinitionOfDoneHelp(false)}
+                  onClick={() => { setShowDefinitionOfDoneHelp(false); }}
                   className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-slate-500 transition hover:border-[color:var(--brand)] hover:text-[color:var(--brand-deep)]"
                 >
                   <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 stroke-current">
@@ -3172,7 +3171,7 @@ export function ScrumProjectsWorkspaceView({
           <button
             type="button"
             aria-label="Close Definition of done help"
-            onClick={() => setShowDefinitionOfDoneHelp(false)}
+            onClick={() => { setShowDefinitionOfDoneHelp(false); }}
             className="absolute inset-0 -z-10"
           />
         </div>
@@ -3197,7 +3196,7 @@ export function ScrumProjectsWorkspaceView({
                 <button
                   type="button"
                   aria-label="Close project setting help"
-                  onClick={() => setActiveProjectSettingHelp(null)}
+                  onClick={() => { setActiveProjectSettingHelp(null); }}
                   className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-slate-500 transition hover:border-[color:var(--brand)] hover:text-[color:var(--brand-deep)]"
                 >
                   <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 stroke-current">
@@ -3229,7 +3228,7 @@ export function ScrumProjectsWorkspaceView({
           <button
             type="button"
             aria-label="Close project setting help"
-            onClick={() => setActiveProjectSettingHelp(null)}
+            onClick={() => { setActiveProjectSettingHelp(null); }}
             className="absolute inset-0 -z-10"
           />
         </div>

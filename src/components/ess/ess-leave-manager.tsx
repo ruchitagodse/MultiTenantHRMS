@@ -85,14 +85,37 @@ export type LeavePreview = {
   endDateKey: string;
   totalCalendarDays: number;
   countedLeaveDays: number;
-  excludedWeekendDays: number;
+  excludedOffDays: number;
   excludedHolidayDays: number;
   sandwichDays: number;
   requestLeadDays: number;
   warnings: string[];
   blocks: string[];
   approvalFlow: string;
+  calculationTimezone: string;
+  usesMultipleTimezones: boolean;
+  workScheduleName: string | null;
+  workScheduleSourceLabel: string | null;
+  workScheduleSource: 'employee' | 'department' | 'office' | 'tenant';
+  resolutionChain: Array<{
+    source: 'department' | 'office' | 'tenant';
+    label: string;
+    workScheduleName: string | null;
+    timezone: string | null;
+    selected: boolean;
+  }>;
   holidayNames: string[];
+  dayBreakdown: Array<{
+    dateKey: string;
+    isOffDay: boolean;
+    isHoliday: boolean;
+    holidayName: string | null;
+    isExcludedOffDay: boolean;
+    isExcludedHoliday: boolean;
+    isCountedStandard: boolean;
+    isSandwichCounted: boolean;
+    isCountedLeave: boolean;
+  }>;
   leaveType: LeaveTypeOption;
 };
 
@@ -122,9 +145,9 @@ const PREVIEW_DEBOUNCE_MS = 350;
 const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 const toDateKey = (date: Date) => {
-  const year = date.getFullYear();
-  const month = `${date.getMonth() + 1}`.padStart(2, '0');
-  const day = `${date.getDate()}`.padStart(2, '0');
+  const year = String(date.getFullYear());
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 };
 
@@ -178,18 +201,26 @@ const getMonthGrid = (visibleMonth: Date) => {
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    const message =
+      typeof data === 'object' &&
+      data !== null &&
+      'error' in data &&
+      typeof (data as { error?: { message?: unknown } }).error?.message === 'string'
+        ? (data as { error: { message: string } }).error.message
+        : 'Request failed';
+
+    throw new Error(message);
   }
 
   return data as T;
@@ -212,10 +243,12 @@ const getPolicySummaryLines = (policy: LeavePolicy) => [
     ? 'Holidays are excluded from normal day count.'
     : 'Holidays count in the normal day count.',
   policy.sandwichRuleEnabled
-    ? `Sandwich rule is enabled with a ${policy.sandwichAdvanceNoticeExemptionDays}-day advance exemption.`
+    ? `Sandwich rule is enabled with a ${String(
+        policy.sandwichAdvanceNoticeExemptionDays
+      )}-day advance exemption.`
     : 'Sandwich rule is disabled.',
   policy.minimumServiceDaysBeforeLeave > 0
-    ? `Minimum service before leave: ${policy.minimumServiceDaysBeforeLeave} days.`
+    ? `Minimum service before leave: ${String(policy.minimumServiceDaysBeforeLeave)} days.`
     : 'No minimum service rule is set for leave requests.'
 ];
 
@@ -223,7 +256,7 @@ function LeaveStats({ leaveRequests }: { leaveRequests: LeaveRequest[] }) {
   const stats = useMemo(() => {
     const pendingCount = leaveRequests.filter((request) => request.status === 'pending').length;
     const approvedCount = leaveRequests.filter((request) => request.status === 'approved').length;
-    const latestRequest = leaveRequests[0] ?? null;
+    const latestRequest = leaveRequests.length > 0 ? leaveRequests[0] : null;
 
     return {
       pendingCount,
@@ -248,11 +281,11 @@ function LeaveStats({ leaveRequests }: { leaveRequests: LeaveRequest[] }) {
       />
       <StatCard
         label="Latest"
-        value={stats.latestRequest ? stats.latestRequest.leaveType : 'No requests'}
+        value={stats.latestRequest === null ? 'No requests' : stats.latestRequest.leaveType}
         hint={
-          stats.latestRequest
-            ? `${formatDisplayDate(stats.latestRequest.startDateKey)} to ${formatDisplayDate(stats.latestRequest.endDateKey)}`
-            : 'Your first leave request will appear here.'
+          stats.latestRequest === null
+            ? 'Your first leave request will appear here.'
+            : `${formatDisplayDate(stats.latestRequest.startDateKey)} to ${formatDisplayDate(stats.latestRequest.endDateKey)}`
         }
         tone="neutral"
       />
@@ -330,6 +363,10 @@ function LeaveRequestForm({
     selectedStartKey && selectedEndKey
       ? enumerateDateKeys(selectedStartKey, selectedEndKey).length
       : 0;
+  const previewDayLookup = useMemo(
+    () => new Map((preview?.dayBreakdown ?? []).map((day) => [day.dateKey, day])),
+    [preview]
+  );
 
   const applyRange = (startKey: string, endKey: string) => {
     onChange('startDate', startKey);
@@ -372,7 +409,6 @@ function LeaveRequestForm({
     setHoverRangeKey(null);
     setPointerHintPosition(null);
     setRangePickerError(null);
-    setIsRangePickerOpen(false);
   };
 
   return (
@@ -406,7 +442,9 @@ function LeaveRequestForm({
           <FormLabel required>Leave type</FormLabel>
           <select
             value={formState.leaveType}
-            onChange={(event) => onChange('leaveType', event.target.value)}
+            onChange={(event) => {
+              onChange('leaveType', event.target.value);
+            }}
             className="control-input"
           >
             {workspace.leaveTypes.length === 0 ? (
@@ -424,7 +462,9 @@ function LeaveRequestForm({
           Reason
           <input
             value={formState.reason}
-            onChange={(event) => onChange('reason', event.target.value)}
+            onChange={(event) => {
+              onChange('reason', event.target.value);
+            }}
             className="control-input"
             placeholder="Family event or medical visit"
           />
@@ -450,13 +490,16 @@ function LeaveRequestForm({
         </button>
 
         {isRangePickerOpen ? (
-          <div className="rounded-3xl border border-[color:var(--border)] bg-white p-4 shadow-sm">
+          <div className="relative rounded-3xl border border-[color:var(--border)] bg-white p-4 shadow-sm">
+            <div className={previewPending ? 'pointer-events-none opacity-60 transition' : 'transition'}>
             <div className="flex items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={() =>
-                  setVisibleMonth((current) => new Date(current.getFullYear(), current.getMonth() - 1, 1))
-                }
+                onClick={() => {
+                  setVisibleMonth(
+                    (current) => new Date(current.getFullYear(), current.getMonth() - 1, 1)
+                  );
+                }}
                 className="btn-secondary !rounded-full !px-3 !py-1.5"
               >
                 Prev
@@ -464,9 +507,11 @@ function LeaveRequestForm({
               <p className="text-sm font-semibold tracking-[0.08em] text-slate-900">{monthLabel}</p>
               <button
                 type="button"
-                onClick={() =>
-                  setVisibleMonth((current) => new Date(current.getFullYear(), current.getMonth() + 1, 1))
-                }
+                onClick={() => {
+                  setVisibleMonth(
+                    (current) => new Date(current.getFullYear(), current.getMonth() + 1, 1)
+                  );
+                }}
                 className="btn-secondary !rounded-full !px-3 !py-1.5"
               >
                 Next
@@ -505,9 +550,6 @@ function LeaveRequestForm({
                 setPointerHintPosition(null);
               }}
               onMouseMove={(event) => {
-                if (!isRangePickerOpen) {
-                  return;
-                }
                 const rect = event.currentTarget.getBoundingClientRect();
                 setPointerHintPosition({
                   x: event.clientX - rect.left + 14,
@@ -519,6 +561,7 @@ function LeaveRequestForm({
                 const isPast = day.key < todayKey;
                 const isBlocked = blockedDateKeys.has(day.key);
                 const isInRange = day.key >= selectedStartKey && day.key <= selectedEndKey;
+                const dayPreview = previewDayLookup.get(day.key);
                 const isInPreviewRange =
                   Boolean(previewRangeStartKey && previewRangeEndKey) &&
                   day.key >= (previewRangeStartKey ?? '') &&
@@ -537,7 +580,7 @@ function LeaveRequestForm({
                     : '';
 
                 const baseClass =
-                  'h-10 rounded-xl text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand)] focus-visible:ring-offset-2';
+                  'relative h-10 rounded-xl text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand)] focus-visible:ring-offset-2';
                 const toneClass = !day.isCurrentMonth
                   ? 'text-slate-300'
                   : isStart || isEnd
@@ -556,7 +599,9 @@ function LeaveRequestForm({
                   <button
                     key={day.key}
                     type="button"
-                    onClick={() => selectDateKey(day.key)}
+                    onClick={() => {
+                      selectDateKey(day.key);
+                    }}
                     onMouseEnter={() => {
                       if (!isDisabled && isSelectingEndDate) {
                         setHoverRangeKey(day.key);
@@ -566,6 +611,16 @@ function LeaveRequestForm({
                     className={`${baseClass} ${toneClass} ${fadeClass}`}
                   >
                     {day.dayOfMonth}
+                    {isInRange && dayPreview?.isHoliday ? (
+                      <span className="pointer-events-none absolute bottom-1 right-1 rounded-full bg-rose-500/90 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-white">
+                        H
+                      </span>
+                    ) : null}
+                    {isInRange && dayPreview?.isOffDay ? (
+                      <span className="pointer-events-none absolute bottom-1 left-1 rounded-full bg-slate-700/90 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-white">
+                        O
+                      </span>
+                    ) : null}
                   </button>
                 );
               })}
@@ -595,9 +650,29 @@ function LeaveRequestForm({
                 <span className="h-3 w-3 rounded-full bg-rose-100" />
                 Already applied
               </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-semibold text-white">
+                  H
+                </span>
+                Holiday
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-slate-700 px-1 text-[9px] font-semibold text-white">
+                  O
+                </span>
+                Off day
+              </span>
             </div>
 
             {rangePickerError ? <p className="mt-3 text-sm text-rose-700">{rangePickerError}</p> : null}
+            </div>
+            {previewPending ? (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-3xl bg-white/55">
+                <span className="inline-flex items-center rounded-full border border-[color:var(--border)] bg-white px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                  Calculating preview...
+                </span>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -676,8 +751,30 @@ function LeaveSidebar({
               will be counted from <strong className="text-slate-900">{preview.startDateKey}</strong>{' '}
               to <strong className="text-slate-900">{preview.endDateKey}</strong>.
             </p>
+            <p>
+              Work schedule:{' '}
+              <strong className="text-slate-900">
+                {preview.workScheduleName ?? 'Not resolved yet'}
+              </strong>
+            </p>
+            <p>Schedule source: {preview.workScheduleSourceLabel ?? preview.workScheduleSource}</p>
+            <div className="space-y-1 rounded-2xl border border-[color:var(--border)] bg-white p-3 text-sm text-[color:var(--text-muted)]">
+              {preview.resolutionChain.map((item) => (
+                <div key={item.source} className={item.selected ? 'font-semibold text-slate-900' : ''}>
+                  <p>
+                    {item.label}: {item.workScheduleName ?? 'No direct assignment'}
+                    {item.selected ? ' [selected]' : ''}
+                  </p>
+                  {item.timezone ? <p className="text-xs text-[color:var(--text-soft)]">Timezone: {item.timezone}</p> : null}
+                </div>
+              ))}
+            </div>
             <p>Calendar span: {preview.totalCalendarDays} day(s)</p>
-            <p>Weekend exclusions: {preview.excludedWeekendDays}</p>
+            <p>
+              Timezone used: {preview.calculationTimezone}
+              {preview.usesMultipleTimezones ? ' (multiple schedule timezones in this range)' : ''}
+            </p>
+            <p>Off-day exclusions: {preview.excludedOffDays}</p>
             <p>Holiday exclusions: {preview.excludedHolidayDays}</p>
             <p>Sandwich-counted days: {preview.sandwichDays}</p>
             <p>Applied in advance: {preview.requestLeadDays} day(s)</p>
@@ -772,12 +869,14 @@ function LeaveHistory({
                   </div>
                   <div>
                     {canCancel ? (
-                      <button
-                        type="button"
-                        onClick={() => onCancel(request.id)}
-                        disabled={pending}
-                        className="btn-secondary !rounded-full !px-4 !py-2"
-                      >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onCancel(request.id);
+                      }}
+                      disabled={pending}
+                      className="btn-secondary !rounded-full !px-4 !py-2"
+                    >
                         Cancel
                       </button>
                     ) : (
@@ -847,6 +946,35 @@ function LeavePolicyModal({
               </div>
             ))}
           </div>
+
+          {preview ? (
+            <div className="mt-6 rounded-3xl border border-[color:var(--border)] bg-white/90 p-5">
+              <p className="text-sm font-semibold text-slate-900">Resolved work schedule</p>
+              <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                {preview.workScheduleName ?? 'Not resolved yet'}
+              </p>
+              <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                Source: {preview.workScheduleSourceLabel ?? preview.workScheduleSource}
+              </p>
+              <div className="mt-3 space-y-1 rounded-2xl border border-[color:var(--border)] bg-white p-3 text-sm text-[color:var(--text-muted)]">
+                {preview.resolutionChain.map((item) => (
+                  <div key={item.source} className={item.selected ? 'font-semibold text-slate-900' : ''}>
+                    <p>
+                      {item.label}: {item.workScheduleName ?? 'No direct assignment'}
+                      {item.selected ? ' [selected]' : ''}
+                    </p>
+                    {item.timezone ? (
+                      <p className="text-xs text-[color:var(--text-soft)]">Timezone: {item.timezone}</p>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+              <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                Timezone used: {preview.calculationTimezone}
+                {preview.usesMultipleTimezones ? ' (multiple schedule timezones across this range)' : ''}
+              </p>
+            </div>
+          ) : null}
 
           {preview?.holidayNames.length ? (
             <div className="mt-6 rounded-3xl border border-[color:var(--border)] bg-white/90 p-5">
@@ -941,7 +1069,7 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
   };
 
   useEffect(() => {
-    if (!workspace || !formState.leaveType || !formState.startDate || !formState.endDate) {
+    if (!formState.leaveType || !formState.startDate || !formState.endDate) {
       return;
     }
 
@@ -987,7 +1115,7 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
     return () => {
       window.clearTimeout(timeoutId);
     };
-  }, [formState.endDate, formState.leaveType, formState.reason, formState.startDate, workspace]);
+  }, [formState, workspace]);
 
   useEffect(() => {
     if (!errorRef.current) {
@@ -997,9 +1125,7 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
     errorRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }, [error]);
 
-  const canShowPreview = Boolean(
-    workspace && formState.leaveType && formState.startDate && formState.endDate
-  );
+  const canShowPreview = Boolean(formState.leaveType && formState.startDate && formState.endDate);
   const effectivePreview = canShowPreview ? preview : null;
 
   const submitLeaveRequest = () => {
@@ -1078,7 +1204,9 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
             previewPending={previewPending}
             onChange={updateForm}
             onSubmit={submitLeaveRequest}
-            onOpenPolicySignals={() => setShowPolicySignals(true)}
+            onOpenPolicySignals={() => {
+              setShowPolicySignals(true);
+            }}
           />
         }
         aside={<LeaveSidebar workspace={workspace} preview={effectivePreview} />}
@@ -1094,7 +1222,9 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
         open={showPolicySignals}
         workspace={workspace}
         preview={effectivePreview}
-        onClose={() => setShowPolicySignals(false)}
+        onClose={() => {
+          setShowPolicySignals(false);
+        }}
       />
     </div>
   );

@@ -20,19 +20,39 @@ type NotificationPreferencesManagerProps = {
   initialPreferences?: NotificationPreferencesResponse['preferences'] | null;
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const getRequestErrorMessage = (body: unknown): string => {
+  if (!isRecord(body)) {
+    return 'Request failed';
+  }
+
+  const error: unknown = body.error;
+  if (isRecord(error) && typeof error.message === 'string') {
+    return error.message;
+  }
+
+  if (typeof body.message === 'string') {
+    return body.message;
+  }
+
+  return 'Request failed';
+};
+
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    throw new Error(getRequestErrorMessage(data));
   }
 
   return data as T;
@@ -143,15 +163,15 @@ export function NotificationPreferencesManager({
                         <input
                           type="checkbox"
                           checked={preference.inAppEnabled}
-                          onChange={(event) =>
-                            setPreferences((current) =>
-                              current.map((item) =>
+                          onChange={(event) => {
+                            setPreferences((current) => {
+                              return current.map((item) =>
                                 item.category === preference.category
                                   ? { ...item, inAppEnabled: event.target.checked }
                                   : item
-                              )
-                            )
-                          }
+                              );
+                            });
+                          }}
                           className="h-5 w-5 rounded border-[color:var(--border-strong)]"
                         />
                       </td>
@@ -164,9 +184,9 @@ export function NotificationPreferencesManager({
                               : preference.emailEnabled
                           }
                           disabled={pending || preference.emailSupported === false}
-                          onChange={(event) =>
-                            setPreferences((current) =>
-                              current.map((item) =>
+                          onChange={(event) => {
+                            setPreferences((current) => {
+                              return current.map((item) =>
                                 item.category === preference.category
                                   ? {
                                       ...item,
@@ -176,9 +196,9 @@ export function NotificationPreferencesManager({
                                           : event.target.checked
                                     }
                                   : item
-                              )
-                            )
-                          }
+                              );
+                            });
+                          }}
                           className="h-5 w-5 rounded border-[color:var(--border-strong)]"
                         />
                       </td>

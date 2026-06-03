@@ -13,6 +13,7 @@ import type {
 } from '@/modules/auth-session/types';
 import { resolveHolidayForDepartment } from '@/modules/holidays';
 import { leaveSettingsUtils } from '@/modules/leave-settings/leave-settings.service';
+import { resolveWorkScheduleForEmployee } from '@/modules/work-schedules';
 import {
   notifyLeaveCancelled,
   notifyLeaveReviewed,
@@ -571,7 +572,7 @@ const formatLeavePolicySummary = (
   sandwichMode: policy?.sandwichMode ?? leaveSettingsUtils.leavePolicyDefaults.sandwichMode,
   approvalMode: policy?.approvalMode ?? leaveSettingsUtils.leavePolicyDefaults.approvalMode,
   finalApprovalAuthority:
-    (policy?.finalApprovalAuthority as LeavePolicySummary['finalApprovalAuthority']) ??
+    (policy?.finalApprovalAuthority as LeavePolicySummary['finalApprovalAuthority'] | undefined) ??
     leaveSettingsUtils.leavePolicyDefaults.finalApprovalAuthority
 });
 
@@ -664,9 +665,188 @@ const getServiceDays = (joinDate: Date | null, startDate: Date) => {
   return Math.floor(diffMs / 86_400_000);
 };
 
-const isWeekendDate = (date: Date) => {
+const isOffDayDate = (date: Date) => {
   const day = date.getUTCDay();
   return day === 0 || day === 6;
+};
+
+const getOccurrenceNumberInMonthFromDate = (date: Date) =>
+  Math.floor((date.getUTCDate() - 1) / 7) + 1;
+
+const isOffDayByResolvedWorkSchedule = (
+  workSchedule: {
+    saturdayPattern: string;
+    days: Array<{
+      dayOfWeek: string;
+      enabled: boolean;
+    }>;
+    occurrenceRules: Array<{
+      dayOfWeek: string;
+      occurrenceNumber: number;
+      enabled: boolean;
+    }>;
+  },
+  date: Date
+) => {
+  const weekdayIndex = date.getUTCDay();
+  const weekdayName = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][
+    weekdayIndex
+  ];
+  const weekdayConfig = workSchedule.days.find((day) => day.dayOfWeek === weekdayName);
+
+  if (!weekdayConfig) {
+    return isOffDayDate(date);
+  }
+
+  if (weekdayName !== 'saturday') {
+    return !weekdayConfig.enabled;
+  }
+
+  const occurrenceNumber = getOccurrenceNumberInMonthFromDate(date);
+  const occurrenceRule = workSchedule.occurrenceRules.find(
+    (rule) => rule.dayOfWeek === 'saturday' && rule.occurrenceNumber === occurrenceNumber
+  );
+
+  const saturdayEnabled =
+    workSchedule.saturdayPattern === 'second_fourth'
+      ? occurrenceNumber === 2 || occurrenceNumber === 4
+      : workSchedule.saturdayPattern === 'second_fourth_fifth'
+        ? occurrenceNumber === 2 || occurrenceNumber === 4 || occurrenceNumber === 5
+        : occurrenceRule
+          ? occurrenceRule.enabled
+          : weekdayConfig.enabled;
+
+  return !saturdayEnabled;
+};
+
+const resolveOffDayFlagForDate = async ({
+  employeeId,
+  date,
+  session,
+  fallbackTimezone
+}: {
+  employeeId: string;
+  date: Date;
+  session: TenantScopedSession;
+  fallbackTimezone: string;
+}) => {
+  try {
+    const resolution = await resolveWorkScheduleForEmployee(employeeId, date, session);
+    return {
+      isOffDay: isOffDayByResolvedWorkSchedule(resolution.workSchedule, date),
+      timezone: resolution.workSchedule.timezone,
+      workScheduleName: resolution.workSchedule.name,
+      sourceLabel: resolution.sourceLabel,
+      source: resolution.source
+    };
+  } catch (error) {
+    if (
+      error instanceof ValidationError &&
+      error.message === 'No resolved work schedule is available for this employee and date'
+    ) {
+      return {
+        isOffDay: isOffDayDate(date),
+        timezone: fallbackTimezone,
+        workScheduleName: null,
+        sourceLabel: 'Tenant default schedule',
+        source: 'tenant' as const
+      };
+    }
+
+    throw error;
+  }
+};
+
+const resolveWorkScheduleSummaryForSource = async ({
+  tenantId,
+  source,
+  assigneeId,
+  targetDate,
+  officeTimezone
+}: {
+  tenantId: string;
+  source: 'department' | 'office' | 'tenant';
+  assigneeId: string | null;
+  targetDate: Date;
+  officeTimezone: string | null;
+}) => {
+  if (source === 'tenant') {
+    const defaultSchedule = await prisma.workSchedule.findFirst({
+      where: {
+        tenantId,
+        isDefault: true,
+        status: 'active'
+      },
+      select: {
+        name: true,
+        timezone: true
+      }
+    });
+
+    return defaultSchedule
+      ? {
+          source,
+          label: 'Tenant default work schedule',
+          workScheduleName: defaultSchedule.name,
+          timezone: defaultSchedule.timezone
+        }
+      : {
+          source,
+          label: 'Tenant default work schedule',
+          workScheduleName: null,
+          timezone: null
+        };
+  }
+
+  if (!assigneeId) {
+    return {
+      source,
+      label: source === 'department' ? 'Department direct work schedule' : 'Office direct work schedule',
+      workScheduleName: null,
+      timezone: null
+    };
+  }
+
+  const assignment = await prisma.workScheduleAssignment.findFirst({
+    where: {
+      tenantId,
+      assigneeType: source,
+      assigneeId,
+      effectiveFrom: { lte: targetDate },
+      OR: [{ effectiveTo: null }, { effectiveTo: { gte: targetDate } }],
+      workSchedule: {
+        status: 'active'
+      }
+    },
+    orderBy: {
+      effectiveFrom: 'desc'
+    },
+    include: {
+      workSchedule: {
+        select: {
+          name: true,
+          timezone: true
+        }
+      }
+    }
+  });
+
+  if (!assignment) {
+    return {
+      source,
+      label: source === 'department' ? 'Department direct work schedule' : 'Office direct work schedule',
+      workScheduleName: null,
+      timezone: null
+    };
+  }
+
+  return {
+    source,
+    label: source === 'department' ? 'Department direct work schedule' : 'Office direct work schedule',
+    workScheduleName: assignment.workSchedule.name,
+    timezone:
+      source === 'office' && officeTimezone ? officeTimezone : assignment.workSchedule.timezone
+  };
 };
 
 const findMatchingLeaveType = (
@@ -749,7 +929,8 @@ const evaluateLeaveRequest = async (
       employmentStatus: true,
       employeeStatus: true,
       joinDate: true,
-      departmentId: true
+      departmentId: true,
+      office: true
     }
   });
 
@@ -767,6 +948,22 @@ const evaluateLeaveRequest = async (
     getTenantDefaultTimezone(parsedInput.tenantId)
   ]);
 
+  const office = employee.office
+    ? await prisma.office.findFirst({
+        where: {
+          tenantId: parsedInput.tenantId,
+          name: {
+            equals: employee.office,
+            mode: 'insensitive'
+          }
+        },
+        select: {
+          id: true,
+          timezone: true
+        }
+      })
+    : null;
+
   const leaveType = findMatchingLeaveType(leaveTypes, parsedInput.leaveType);
 
   if (!leaveType) {
@@ -776,6 +973,47 @@ const evaluateLeaveRequest = async (
   const { date: startDate, key: startDateKey } = normalizeBusinessDateInput(parsedInput.startDate);
   const { date: endDate, key: endDateKey } = normalizeBusinessDateInput(parsedInput.endDate);
 
+  const resolutionTargetDate = startDate;
+  const departmentResolution = await resolveWorkScheduleSummaryForSource({
+    tenantId: parsedInput.tenantId,
+    source: 'department',
+    assigneeId: employee.departmentId,
+    targetDate: resolutionTargetDate,
+    officeTimezone: office?.timezone ?? null
+  });
+  const officeResolution = await resolveWorkScheduleSummaryForSource({
+    tenantId: parsedInput.tenantId,
+    source: 'office',
+    assigneeId: office?.id ?? null,
+    targetDate: resolutionTargetDate,
+    officeTimezone: office?.timezone ?? null
+  });
+  const tenantResolution = await resolveWorkScheduleSummaryForSource({
+    tenantId: parsedInput.tenantId,
+    source: 'tenant',
+    assigneeId: null,
+    targetDate: resolutionTargetDate,
+    officeTimezone: office?.timezone ?? null
+  });
+
+  const resolutionChain = [
+    {
+      ...departmentResolution,
+      selected: Boolean(departmentResolution.workScheduleName)
+    },
+    {
+      ...officeResolution,
+      selected: !departmentResolution.workScheduleName && Boolean(officeResolution.workScheduleName)
+    },
+    {
+      ...tenantResolution,
+      selected:
+        !departmentResolution.workScheduleName &&
+        !officeResolution.workScheduleName &&
+        Boolean(tenantResolution.workScheduleName)
+    }
+  ];
+
   if (startDateKey > endDateKey) {
     throw new ValidationError('Start date must be on or before end date');
   }
@@ -783,17 +1021,39 @@ const evaluateLeaveRequest = async (
   const dateRange = getDateKeysBetween(startDate, endDate);
   const holidayEntries = await Promise.all(
     dateRange.map(async ({ date, key }) => {
-      const holiday = await resolveHolidayForDepartment(employee.departmentId, date, {
-        tenantId: parsedInput.tenantId,
-        timeZone: tenantTimezone
-      });
+      const [holiday, weekendEvaluation] = await Promise.all([
+        resolveHolidayForDepartment(employee.departmentId, date, {
+          tenantId: parsedInput.tenantId,
+          timeZone: tenantTimezone
+        }),
+        resolveOffDayFlagForDate({
+          employeeId: employee.id,
+          date,
+          session,
+          fallbackTimezone: tenantTimezone
+        })
+      ]);
       return {
         key,
         date,
-        holiday
+        holiday,
+        isOffDay: weekendEvaluation.isOffDay,
+        timezone: weekendEvaluation.timezone,
+        workScheduleName: weekendEvaluation.workScheduleName,
+        sourceLabel: weekendEvaluation.sourceLabel,
+        source: weekendEvaluation.source
       };
     })
   );
+  const previewTimezones = Array.from(new Set(holidayEntries.map((entry) => entry.timezone)));
+  const calculationTimezone = previewTimezones[0] ?? tenantTimezone;
+  const selectedResolution =
+    resolutionChain.find((entry) => entry.selected) ??
+    resolutionChain.find((entry) => entry.workScheduleName) ??
+    resolutionChain[0];
+  const resolvedWorkScheduleName = selectedResolution.workScheduleName;
+  const resolvedWorkScheduleSourceLabel = selectedResolution.label;
+  const resolvedWorkScheduleSource = selectedResolution.source;
 
   const serviceDays = getServiceDays(employee.joinDate, startDate);
   const isOnProbation = employee.employeeStatus === 'probation';
@@ -802,14 +1062,14 @@ const evaluateLeaveRequest = async (
     Math.floor((startDate.getTime() - Date.now()) / 86_400_000)
   );
 
-  const weekendExcludedDays = holidayEntries.filter(
-    ({ date }) => policy.excludeWeekends && isWeekendDate(date)
+  const offDayExcludedDays = holidayEntries.filter(
+    ({ isOffDay }) => policy.excludeWeekends && isOffDay
   );
   const holidayExcludedDays = holidayEntries.filter(
     ({ holiday }) => policy.excludeHolidays && Boolean(holiday)
   );
-  const standardIncludedDays = holidayEntries.filter(({ date, holiday }) => {
-    if (policy.excludeWeekends && isWeekendDate(date)) {
+  const standardIncludedDays = holidayEntries.filter(({ isOffDay, holiday }) => {
+    if (policy.excludeWeekends && isOffDay) {
       return false;
     }
 
@@ -821,6 +1081,7 @@ const evaluateLeaveRequest = async (
   });
 
   let sandwichDays = 0;
+  let sandwichDayKeys: string[] = [];
   let sandwichWarning = false;
   if (
     policy.sandwichRuleEnabled &&
@@ -830,21 +1091,24 @@ const evaluateLeaveRequest = async (
     const firstIncludedKey = standardIncludedDays[0]?.key ?? null;
     const lastIncludedKey = standardIncludedDays[standardIncludedDays.length - 1]?.key ?? null;
 
-    sandwichDays = holidayEntries.filter(({ key, date, holiday }) => {
-      if (!firstIncludedKey || !lastIncludedKey || key <= firstIncludedKey || key >= lastIncludedKey) {
+    sandwichDayKeys = holidayEntries
+      .filter(({ key, isOffDay, holiday }) => {
+        if (!firstIncludedKey || !lastIncludedKey || key <= firstIncludedKey || key >= lastIncludedKey) {
+          return false;
+        }
+
+        if (policy.sandwichAppliesToWeekends && isOffDay) {
+          return true;
+        }
+
+        if (policy.sandwichAppliesToHolidays && holiday) {
+          return true;
+        }
+
         return false;
-      }
-
-      if (policy.sandwichAppliesToWeekends && isWeekendDate(date)) {
-        return true;
-      }
-
-      if (policy.sandwichAppliesToHolidays && holiday) {
-        return true;
-      }
-
-      return false;
-    }).length;
+      })
+      .map(({ key }) => key);
+    sandwichDays = sandwichDayKeys.length;
 
     sandwichWarning = sandwichDays > 0;
   }
@@ -869,7 +1133,7 @@ const evaluateLeaveRequest = async (
     serviceDays < policy.minimumServiceDaysBeforeLeave
   ) {
     blocks.push(
-      `Leave can be requested only after ${policy.minimumServiceDaysBeforeLeave} service days.`
+      `Leave can be requested only after ${String(policy.minimumServiceDaysBeforeLeave)} service days.`
     );
   }
 
@@ -879,13 +1143,13 @@ const evaluateLeaveRequest = async (
     sandwichDays > 0
   ) {
     warnings.push(
-      `Sandwich rule is skipped because this request is being applied ${policy.sandwichAdvanceNoticeExemptionDays} or more days in advance.`
+      `Sandwich rule is skipped because this request is being applied ${String(policy.sandwichAdvanceNoticeExemptionDays)} or more days in advance.`
     );
   } else if (sandwichWarning) {
     warnings.push(
       policy.sandwichMode === 'count_as_leave'
-        ? `${sandwichDays} non-working day${sandwichDays === 1 ? '' : 's'} will also count because of the sandwich rule.`
-        : `${sandwichDays} non-working day${sandwichDays === 1 ? '' : 's'} fall inside a sandwich pattern.`
+        ? `${String(sandwichDays)} non-working day${sandwichDays === 1 ? '' : 's'} will also count because of the sandwich rule.`
+        : `${String(sandwichDays)} non-working day${sandwichDays === 1 ? '' : 's'} fall inside a sandwich pattern.`
     );
   }
 
@@ -900,6 +1164,7 @@ const evaluateLeaveRequest = async (
   const countedLeaveDays =
     standardIncludedDays.length +
     (policy.sandwichMode === 'count_as_leave' ? sandwichDays : 0);
+  const sandwichDayKeySet = new Set(sandwichDayKeys);
 
   return {
     employee,
@@ -911,7 +1176,7 @@ const evaluateLeaveRequest = async (
       endDateKey,
       totalCalendarDays: holidayEntries.length,
       countedLeaveDays,
-      excludedWeekendDays: weekendExcludedDays.length,
+      excludedOffDays: offDayExcludedDays.length,
       excludedHolidayDays: holidayExcludedDays.length,
       sandwichDays:
         policy.sandwichMode === 'count_as_leave' && sandwichWarning ? sandwichDays : 0,
@@ -919,9 +1184,37 @@ const evaluateLeaveRequest = async (
       warnings,
       blocks,
       approvalFlow: getApprovalFlowLabel(policy),
+      calculationTimezone,
+      usesMultipleTimezones: previewTimezones.length > 1,
+      workScheduleName: resolvedWorkScheduleName,
+      workScheduleSourceLabel: resolvedWorkScheduleSourceLabel,
+      workScheduleSource: resolvedWorkScheduleSource,
+      resolutionChain,
       holidayNames: holidayEntries
         .filter(({ holiday }) => Boolean(holiday))
-        .map(({ holiday, key }) => `${key} - ${holiday?.name}`),
+        .map(({ holiday, key }) => (holiday ? `${key} - ${holiday.name}` : key)),
+      dayBreakdown: holidayEntries.map(({ key, holiday, isOffDay }) => {
+        const isHoliday = Boolean(holiday);
+        const isExcludedOffDay = policy.excludeWeekends && isOffDay;
+        const isExcludedHoliday = policy.excludeHolidays && isHoliday;
+        const isCountedStandard = !isExcludedOffDay && !isExcludedHoliday;
+        const isSandwichCounted =
+          sandwichDayKeySet.has(key) &&
+          policy.sandwichMode === 'count_as_leave' &&
+          sandwichWarning;
+
+        return {
+          dateKey: key,
+          isOffDay,
+          isHoliday,
+          holidayName: holiday?.name ?? null,
+          isExcludedOffDay,
+          isExcludedHoliday,
+          isCountedStandard,
+          isSandwichCounted,
+          isCountedLeave: isCountedStandard || isSandwichCounted
+        };
+      }),
       leaveType
     }
   };
@@ -1037,18 +1330,19 @@ export const submitLeaveRequest = async (
     })
   ]);
 
-  if (managerRecipient?.manager?.email) {
+  const managerRecipientUser = managerRecipient?.manager ?? null;
+  if (managerRecipientUser?.email) {
     const templateData = buildLeaveEmailTemplateData({
       request,
-      recipientName: managerRecipient.manager.displayName ?? 'Manager',
-      managerName: managerRecipient.manager.displayName ?? 'Manager'
+      recipientName: managerRecipientUser.displayName,
+      managerName: managerRecipientUser.displayName
     });
     await sendLeaveWorkflowEmail({
       tenantId: parsedInput.tenantId,
       variant: EmailTemplateVariant.manager,
-      toEmail: managerRecipient.manager.email,
+      toEmail: managerRecipientUser.email,
       subjectFallback: 'Leave request submitted',
-      body: `${request.employee?.displayName ?? 'Employee'} submitted a ${request.leaveType} leave request (${request.startDate.toISOString().slice(0, 10)} to ${request.endDate.toISOString().slice(0, 10)}).`,
+      body: `${request.employee.displayName} submitted a ${request.leaveType} leave request (${request.startDate.toISOString().slice(0, 10)} to ${request.endDate.toISOString().slice(0, 10)}).`,
       templateData
     });
   }
@@ -1060,25 +1354,21 @@ export const submitLeaveRequest = async (
         displayName: membership.user.displayName
       }))
       .filter((item) => Boolean(item.email))
-      .map((item) =>
-        {
-          const templateData = buildLeaveEmailTemplateData({
-            request,
-            recipientName: item.displayName ?? 'HR Team',
-            managerName: managerRecipient?.manager?.displayName ?? ''
-          });
-          return (
-        sendLeaveWorkflowEmail({
+      .map((item) => {
+        const templateData = buildLeaveEmailTemplateData({
+          request,
+          recipientName: item.displayName,
+          managerName: managerRecipientUser?.displayName ?? null
+        });
+        return sendLeaveWorkflowEmail({
           tenantId: parsedInput.tenantId,
           variant: EmailTemplateVariant.hr,
           toEmail: item.email,
           subjectFallback: 'Leave request submitted',
-          body: `${request.employee?.displayName ?? 'Employee'} submitted a ${request.leaveType} leave request (${request.startDate.toISOString().slice(0, 10)} to ${request.endDate.toISOString().slice(0, 10)}).`,
+          body: `${request.employee.displayName} submitted a ${request.leaveType} leave request (${request.startDate.toISOString().slice(0, 10)} to ${request.endDate.toISOString().slice(0, 10)}).`,
           templateData
-        })
-          );
-        }
-      )
+        });
+      })
   );
 
   return formatLeaveRequest(request);
@@ -1386,14 +1676,14 @@ export const reviewManagerApprovalRequest = async (
     reviewerRole: 'manager'
   });
 
-  if (updatedRequest.employee?.email) {
+  if (updatedRequest.employee.email) {
     const templateData = buildLeaveEmailTemplateData({
       request: updatedRequest,
       recipientName: updatedRequest.employee.displayName,
-      remarks: updatedRequest.reviewReason ?? '',
-      managerName: session.displayName ?? 'Manager',
-      managerRemarks: updatedRequest.managerReviewReason ?? '',
-      hrRemarks: updatedRequest.hrReviewReason ?? ''
+      remarks: updatedRequest.reviewReason,
+      managerName: session.displayName,
+      managerRemarks: updatedRequest.managerReviewReason,
+      hrRemarks: updatedRequest.hrReviewReason
     });
     await sendLeaveWorkflowEmail({
       tenantId: parsedInput.tenantId,
@@ -1482,16 +1772,14 @@ export const reviewLeaveRequest = async (
     reviewerRole: 'tenant_admin'
   });
 
-  if (updatedRequest.employee?.email) {
+  if (updatedRequest.employee.email) {
     const templateData = buildLeaveEmailTemplateData({
       request: updatedRequest,
       recipientName: updatedRequest.employee.displayName,
-      remarks: updatedRequest.reviewReason ?? '',
-      managerName:
-        updatedRequest.managerReviewedByMembership?.user.displayName ??
-        (ctx.scope === 'platform' ? 'HR/Admin' : ctx.displayName ?? 'HR/Admin'),
-      managerRemarks: updatedRequest.managerReviewReason ?? '',
-      hrRemarks: updatedRequest.hrReviewReason ?? ''
+      remarks: updatedRequest.reviewReason,
+      managerName: updatedRequest.managerReviewedByMembership?.user.displayName ?? null,
+      managerRemarks: updatedRequest.managerReviewReason,
+      hrRemarks: updatedRequest.hrReviewReason
     });
     await sendLeaveWorkflowEmail({
       tenantId: parsedInput.tenantId,
@@ -1535,7 +1823,7 @@ export const cancelLeaveRequest = async (
   let cancelSource: LeaveCancellationSource;
 
   if (session.role === 'employee') {
-    if (request.employee?.membershipId !== session.membershipId) {
+    if (request.employee.membershipId !== session.membershipId) {
       throw new ForbiddenError('Employees can cancel only their own leave requests');
     }
     if (isStarted) {
@@ -1649,21 +1937,22 @@ export const cancelLeaveRequest = async (
       })
     ]);
 
-    if (managerRecipient?.manager?.email) {
+    const managerRecipientUser = managerRecipient?.manager ?? null;
+    if (managerRecipientUser?.email) {
       const templateData = buildLeaveEmailTemplateData({
         request: cancelledRequest,
-        recipientName: managerRecipient.manager.displayName ?? 'Manager',
-        managerName: managerRecipient.manager.displayName ?? 'Manager',
-        cancelledBy: session.displayName ?? '',
+        recipientName: managerRecipientUser.displayName,
+        managerName: managerRecipientUser.displayName,
+        cancelledBy: session.displayName,
         cancelledDate: cancelledRequest.cancelledAt,
         cancellationReason: cancelledRequest.cancelReason
       });
       await sendLeaveWorkflowEmail({
         tenantId: parsedInput.tenantId,
         variant: EmailTemplateVariant.cancelled,
-        toEmail: managerRecipient.manager.email,
+        toEmail: managerRecipientUser.email,
         subjectFallback: 'Leave request cancelled',
-        body: `${cancelledRequest.employee?.displayName ?? 'Employee'} cancelled a ${cancelledRequest.leaveType} leave request.`,
+        body: `${cancelledRequest.employee.displayName} cancelled a ${cancelledRequest.leaveType} leave request.`,
         templateData
       });
     }
@@ -1675,32 +1964,30 @@ export const cancelLeaveRequest = async (
           displayName: membership.user.displayName
         }))
         .filter((item) => Boolean(item.email))
-        .map((item) =>
-          {
-            const templateData = buildLeaveEmailTemplateData({
-              request: cancelledRequest,
-              recipientName: item.displayName ?? 'HR Team',
-              managerName: managerRecipient?.manager?.displayName ?? '',
-              cancelledBy: session.displayName ?? '',
-              cancelledDate: cancelledRequest.cancelledAt,
-              cancellationReason: cancelledRequest.cancelReason
-            });
-            return sendLeaveWorkflowEmail({
-              tenantId: parsedInput.tenantId,
-              variant: EmailTemplateVariant.cancelled,
-              toEmail: item.email,
-              subjectFallback: 'Leave request cancelled',
-              body: `${cancelledRequest.employee?.displayName ?? 'Employee'} cancelled a ${cancelledRequest.leaveType} leave request.`,
-              templateData
-            });
-          }
-        )
+        .map((item) => {
+          const templateData = buildLeaveEmailTemplateData({
+            request: cancelledRequest,
+            recipientName: item.displayName,
+            managerName: managerRecipientUser?.displayName ?? null,
+            cancelledBy: session.displayName,
+            cancelledDate: cancelledRequest.cancelledAt,
+            cancellationReason: cancelledRequest.cancelReason
+          });
+          return sendLeaveWorkflowEmail({
+            tenantId: parsedInput.tenantId,
+            variant: EmailTemplateVariant.cancelled,
+            toEmail: item.email,
+            subjectFallback: 'Leave request cancelled',
+            body: `${cancelledRequest.employee.displayName} cancelled a ${cancelledRequest.leaveType} leave request.`,
+            templateData
+          });
+        })
     );
-  } else if (cancelledRequest.employee?.email) {
+  } else if (cancelledRequest.employee.email) {
     const templateData = buildLeaveEmailTemplateData({
       request: cancelledRequest,
       recipientName: cancelledRequest.employee.displayName,
-      cancelledBy: session.displayName ?? '',
+      cancelledBy: session.displayName,
       cancelledDate: cancelledRequest.cancelledAt,
       cancellationReason: cancelledRequest.cancelReason
     });
@@ -1742,4 +2029,10 @@ export const getEmployeePendingLeaveCount = async (
       status: 'pending'
     }
   });
+};
+
+export const leaveUtils = {
+  isOffDayDate,
+  getOccurrenceNumberInMonthFromDate,
+  isOffDayByResolvedWorkSchedule
 };

@@ -1,5 +1,6 @@
-import { HelpdeskPriority } from '@prisma/client';
+import { HelpdeskPriority, HelpdeskStatus } from '@prisma/client';
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import {
   assertTenantSession,
   getCurrentSessionFromRequest
@@ -46,6 +47,9 @@ const getAttachmentFiles = (formData: FormData) =>
     )
     .map(([, value]) => value as File);
 
+const helpdeskStatusSchema = z.nativeEnum(HelpdeskStatus);
+const helpdeskPrioritySchema = z.nativeEnum(HelpdeskPriority);
+
 export async function GET(request: NextRequest) {
   try {
     const session = assertTenantSession(await getCurrentSessionFromRequest(request));
@@ -62,14 +66,18 @@ export async function GET(request: NextRequest) {
         : session.role === 'tenant_admin'
           ? 'all'
           : 'own';
+    const statusParam = request.nextUrl.searchParams.get('status');
+    const priorityParam = request.nextUrl.searchParams.get('priority');
+    const parsedStatus = helpdeskStatusSchema.safeParse(statusParam);
+    const parsedPriority = helpdeskPrioritySchema.safeParse(priorityParam);
 
     const payload = await listHelpdeskTickets(
       {
         tenantId: tenant.tenantId,
         view,
         search: request.nextUrl.searchParams.get('search') ?? undefined,
-        status: (request.nextUrl.searchParams.get('status') as never) ?? undefined,
-        priority: (request.nextUrl.searchParams.get('priority') as never) ?? undefined,
+        status: parsedStatus.success ? parsedStatus.data : undefined,
+        priority: parsedPriority.success ? parsedPriority.data : undefined,
         categoryId: request.nextUrl.searchParams.get('categoryId') ?? undefined,
         dateFrom: request.nextUrl.searchParams.get('dateFrom') ?? undefined,
         dateTo: request.nextUrl.searchParams.get('dateTo') ?? undefined
@@ -134,9 +142,10 @@ export async function POST(request: NextRequest) {
         throw new ValidationError('Unsupported attachment type');
       }
 
-      const originalName = fileEntry.name || `attachment-${index + 1}`;
-      const safeName = sanitizeFileName(originalName) || `attachment-${index + 1}`;
-      const storagePath = `tenants/${tenant.tenantId}/helpdesk/${Date.now()}-${index}-${safeName}`;
+      const attachmentIndex = String(index + 1);
+      const originalName = fileEntry.name || `attachment-${attachmentIndex}`;
+      const safeName = sanitizeFileName(originalName) || `attachment-${attachmentIndex}`;
+      const storagePath = `tenants/${tenant.tenantId}/helpdesk/${String(Date.now())}-${attachmentIndex}-${safeName}`;
       const buffer = Buffer.from(await fileEntry.arrayBuffer());
       const storageFile = bucket.file(storagePath);
 

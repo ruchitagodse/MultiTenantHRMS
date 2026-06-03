@@ -35,19 +35,30 @@ const DEFAULT_ASSET_FILTERS: EssAssetFilterState = {
   status: 'all'
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const getErrorMessage = (data: unknown) => {
+  if (isRecord(data) && isRecord(data.error) && typeof data.error.message === 'string') {
+    return data.error.message;
+  }
+
+  return 'Request failed';
+};
+
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    throw new Error(getErrorMessage(data));
   }
 
   return data as T;
@@ -203,7 +214,9 @@ export function EssProfileManager({ initialData }: EssProfileManagerProps) {
             <button
               key={tab.value}
               type="button"
-              onClick={() => setActiveTab(tab.value)}
+              onClick={() => {
+                setActiveTab(tab.value);
+              }}
               className={
                 activeTab === tab.value
                   ? 'btn-primary !rounded-full !px-5 !py-2'
@@ -240,20 +253,20 @@ export function EssProfileManager({ initialData }: EssProfileManagerProps) {
           filteredAssetHistory={filteredAssetHistory}
           assetDraftFilters={assetDraftFilters}
           historyDraftFilters={historyDraftFilters}
-          onAssetSearchChange={(value) =>
-            setAssetDraftFilters((current) => ({ ...current, search: value }))
-          }
-          onAssetStatusChange={(value) =>
-            setAssetDraftFilters((current) => ({ ...current, status: value }))
-          }
+          onAssetSearchChange={(value) => {
+            setAssetDraftFilters((current) => ({ ...current, search: value }));
+          }}
+          onAssetStatusChange={(value) => {
+            setAssetDraftFilters((current) => ({ ...current, status: value }));
+          }}
           onAssetApply={applyAssetFilters}
           onAssetReset={resetAssetFilters}
-          onHistorySearchChange={(value) =>
-            setHistoryDraftFilters((current) => ({ ...current, search: value }))
-          }
-          onHistoryStatusChange={(value) =>
-            setHistoryDraftFilters((current) => ({ ...current, status: value }))
-          }
+          onHistorySearchChange={(value) => {
+            setHistoryDraftFilters((current) => ({ ...current, search: value }));
+          }}
+          onHistoryStatusChange={(value) => {
+            setHistoryDraftFilters((current) => ({ ...current, status: value }));
+          }}
           onHistoryApply={applyHistoryFilters}
           onHistoryReset={resetHistoryFilters}
           onOpenImages={setImageViewer}
@@ -262,7 +275,12 @@ export function EssProfileManager({ initialData }: EssProfileManagerProps) {
 
       {activeTab === 'payslips' ? <PayslipsTab payslips={payslips} /> : null}
 
-      <AssetImageViewer imageViewer={imageViewer} onClose={() => setImageViewer(null)} />
+      <AssetImageViewer
+        imageViewer={imageViewer}
+        onClose={() => {
+          setImageViewer(null);
+        }}
+      />
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}

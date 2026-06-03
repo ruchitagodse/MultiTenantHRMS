@@ -17,6 +17,14 @@ import {
 } from './work-schedule.service';
 
 type WorkScheduleContext = TenantScopedSession | PlatformAdminSession;
+type ResolvedWorkSchedule = {
+  source: WorkScheduleAssigneeType;
+  sourceLabel: string;
+  assignmentId: string | null;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  workSchedule: ReturnType<typeof formatWorkSchedule>;
+};
 
 const assigneeTypeSchema = z.enum(['employee', 'department', 'office', 'tenant']);
 const listAssignmentsSchema = z.object({
@@ -183,6 +191,26 @@ const ensureScheduleResolutionAuthority = async (
   if (employee.managerEmployeeId !== actorEmployee.id) {
     throw new ForbiddenError('Employees can only resolve their own schedule or a direct report schedule');
   }
+};
+
+const applyOfficeTimezoneWhenDepartmentMissing = ({
+  resolution,
+  officeTimezone
+}: {
+  resolution: ResolvedWorkSchedule;
+  officeTimezone: string | null | undefined;
+}) => {
+  if (!officeTimezone || resolution.source !== 'office') {
+    return resolution;
+  }
+
+  return {
+    ...resolution,
+    workSchedule: {
+      ...resolution.workSchedule,
+      timezone: officeTimezone
+    }
+  };
 };
 
 const ensureAssignmentAuthority = async (
@@ -607,7 +635,8 @@ export const resolveWorkScheduleForEmployee = async (
           }
         },
         select: {
-          id: true
+          id: true,
+          timezone: true
         }
       })
     : null;
@@ -645,7 +674,7 @@ export const resolveWorkScheduleForEmployee = async (
     });
 
     if (assignment) {
-      return {
+      const resolution: ResolvedWorkSchedule = {
         source: layer.assigneeType,
         sourceLabel: layer.label,
         assignmentId: assignment.id,
@@ -653,6 +682,11 @@ export const resolveWorkScheduleForEmployee = async (
         effectiveTo: assignment.effectiveTo?.toISOString() ?? null,
         workSchedule: await getFormattedSchedule(employee.tenantId, assignment.workScheduleId)
       };
+
+      return applyOfficeTimezoneWhenDepartmentMissing({
+        resolution,
+        officeTimezone: office?.timezone
+      });
     }
   }
 
@@ -672,7 +706,7 @@ export const resolveWorkScheduleForEmployee = async (
   });
 
   if (defaultSchedule) {
-    return {
+    const resolution: ResolvedWorkSchedule = {
       source: 'tenant' as const,
       sourceLabel: 'Tenant default schedule',
       assignmentId: null,
@@ -680,6 +714,7 @@ export const resolveWorkScheduleForEmployee = async (
       effectiveTo: null,
       workSchedule: formatWorkSchedule(defaultSchedule)
     };
+    return resolution;
   }
 
   throw new ValidationError('No resolved work schedule is available for this employee and date');

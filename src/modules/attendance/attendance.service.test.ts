@@ -51,9 +51,9 @@ const createResolution = (input: {
     saturdayPattern: input.saturdayRules?.length ? 'custom' : 'all_off',
     occurrenceRules:
       input.saturdayRules?.map((rule) => ({
-        id: `rule-${rule.occurrenceNumber}`,
+        id: 'rule-' + String(rule.occurrenceNumber),
         dayOfWeek: 'saturday',
-        label: `Saturday ${rule.occurrenceNumber}`,
+        label: 'Saturday ' + String(rule.occurrenceNumber),
         occurrenceNumber: rule.occurrenceNumber,
         enabled: rule.enabled
       })) ?? [],
@@ -148,6 +148,13 @@ describe('attendanceUtils', () => {
     expect(attendanceUtils.getOccurrenceNumberInMonth('2026-08-01')).toBe(1);
     expect(attendanceUtils.getOccurrenceNumberInMonth('2026-08-22')).toBe(4);
     expect(attendanceUtils.getOccurrenceNumberInMonth('2026-08-29')).toBe(5);
+  });
+
+  it('keeps month query bounds on the first and last day at UTC midnight', () => {
+    const bounds = attendanceUtils.getMonthQueryBounds('2026-06');
+
+    expect(bounds.monthStart.toISOString()).toBe('2026-06-01T00:00:00.000Z');
+    expect(bounds.monthEnd.toISOString()).toBe('2026-06-30T00:00:00.000Z');
   });
 
   it('applies saturday occurrence overrides when deriving the schedule day snapshot', () => {

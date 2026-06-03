@@ -50,17 +50,17 @@ type EssAnnouncementsWorkspaceProps = {
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
+  const errorData = data as { error?: { message?: string } } | null;
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    throw new Error(errorData?.error?.message ?? 'Request failed');
   }
   return data as T;
 };
@@ -82,21 +82,24 @@ export function EssAnnouncementsWorkspace({
   initialAnnouncementId
 }: EssAnnouncementsWorkspaceProps) {
   const PAGE_SIZE_OPTIONS = [10, 30, 50] as const;
+  const initialPageSize = initialData.pagination.pageSize;
+  const initialPage = initialData.pagination.page;
+  const firstAnnouncementId = initialData.announcements[0]?.id ?? null;
+  const initialSelectedId =
+    initialAnnouncementId !== undefined && initialAnnouncementId !== null
+      ? initialAnnouncementId
+      : firstAnnouncementId;
   const [filters, setFilters] = useState({
     search: '',
     announcementType: '',
     unreadOnly: false
   });
-  const [pageSize, setPageSize] = useState(initialData.pagination.pageSize ?? 25);
+  const [pageSize, setPageSize] = useState(initialPageSize);
   const [pageSizeMode, setPageSizeMode] = useState<'preset' | 'custom'>('preset');
-  const [customPageSize, setCustomPageSize] = useState(
-    String(initialData.pagination.pageSize ?? 25)
-  );
-  const [page, setPage] = useState(initialData.pagination.page ?? 1);
+  const [customPageSize, setCustomPageSize] = useState(String(initialPageSize));
+  const [page, setPage] = useState(initialPage);
   const [data, setData] = useState<ListResponse>(initialData);
-  const [selectedId, setSelectedId] = useState<string | null>(
-    initialAnnouncementId ?? initialData.announcements[0]?.id ?? null
-  );
+  const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId);
   const [drawerOpen, setDrawerOpen] = useState(Boolean(initialAnnouncementId));
   const [detail, setDetail] = useState<DetailResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -109,10 +112,11 @@ export function EssAnnouncementsWorkspace({
   const activeDetail = selectedId ? detail : null;
 
   const loadList = (targetId?: string | null, nextPage = page, nextPageSize = pageSize) => {
-    startTransition(async () => {
-      try {
-        setError(null);
-        const query = new URLSearchParams();
+    startTransition(() => {
+      void (async () => {
+        try {
+          setError(null);
+          const query = new URLSearchParams();
         if (filters.search.trim()) {
           query.set('search', filters.search.trim());
         }
@@ -139,14 +143,16 @@ export function EssAnnouncementsWorkspace({
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load announcements');
       }
+      })();
     });
   };
 
   const loadDetail = (announcementId: string) => {
-    startTransition(async () => {
-      try {
-        setError(null);
-        const response = await requestJson<DetailResponse>(
+    startTransition(() => {
+      void (async () => {
+        try {
+          setError(null);
+          const response = await requestJson<DetailResponse>(
           `/api/ess/announcements/${announcementId}`
         );
         setDetail(response);
@@ -156,19 +162,22 @@ export function EssAnnouncementsWorkspace({
           detailError instanceof Error ? detailError.message : 'Unable to load announcement detail'
         );
       }
+      })();
     });
   };
 
   const markRead = (announcementId: string) => {
-    startTransition(async () => {
-      try {
-        await requestJson(`/api/ess/announcements/${announcementId}/read`, {
-          method: 'PATCH'
-        });
-        loadList(announcementId);
-      } catch (readError) {
-        setError(readError instanceof Error ? readError.message : 'Unable to mark as read');
-      }
+    startTransition(() => {
+      void (async () => {
+        try {
+          await requestJson(`/api/ess/announcements/${announcementId}/read`, {
+            method: 'PATCH'
+          });
+          loadList(announcementId);
+        } catch (readError) {
+          setError(readError instanceof Error ? readError.message : 'Unable to mark as read');
+        }
+      })();
     });
   };
 
@@ -188,7 +197,7 @@ export function EssAnnouncementsWorkspace({
   }, [selectedId]);
 
   useEffect(() => {
-    if (initialData && page === initialData.pagination.page && pageSize === initialData.pagination.pageSize) {
+    if (page === initialData.pagination.page && pageSize === initialData.pagination.pageSize) {
       return;
     }
     loadList(undefined, page, pageSize);
@@ -217,16 +226,16 @@ export function EssAnnouncementsWorkspace({
             className="control-input"
             placeholder="Search announcements"
             value={filters.search}
-            onChange={(event) =>
-              setFilters((current) => ({ ...current, search: event.target.value }))
-            }
+            onChange={(event) => {
+              setFilters((current) => ({ ...current, search: event.target.value }));
+            }}
           />
           <select
             className="control-input"
             value={filters.announcementType}
-            onChange={(event) =>
-              setFilters((current) => ({ ...current, announcementType: event.target.value }))
-            }
+            onChange={(event) => {
+              setFilters((current) => ({ ...current, announcementType: event.target.value }));
+            }}
           >
             <option value="">All types</option>
             {Object.values(AnnouncementType).map((type) => (
@@ -239,24 +248,26 @@ export function EssAnnouncementsWorkspace({
             <input
               type="checkbox"
               checked={filters.unreadOnly}
-              onChange={(event) =>
+              onChange={(event) => {
                 setFilters((current) => ({
                   ...current,
                   unreadOnly: event.target.checked
-                }))
-              }
+                }));
+              }}
             />
             <span className="text-sm text-slate-700">Unread only</span>
           </label>
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => loadList(undefined, 1, pageSize)}
-            disabled={pending}
-          >
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                loadList(undefined, 1, pageSize);
+              }}
+              disabled={pending}
+            >
             Search
           </button>
           <p className="text-sm text-[color:var(--text-muted)]">Unread: {data.unreadCount}</p>
@@ -282,18 +293,22 @@ export function EssAnnouncementsWorkspace({
             <option value="custom">Custom</option>
           </select>
           {pageSizeMode === 'custom' ? (
-            <input
-              type="number"
-              min={1}
-              max={1000}
-              value={customPageSize}
-              onChange={(event) => setCustomPageSize(event.target.value)}
-              onBlur={() => applyPageSize(Number(customPageSize))}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
+              <input
+                type="number"
+                min={1}
+                max={1000}
+                value={customPageSize}
+                onChange={(event) => {
+                  setCustomPageSize(event.target.value);
+                }}
+                onBlur={() => {
                   applyPageSize(Number(customPageSize));
-                }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    applyPageSize(Number(customPageSize));
+                  }
               }}
               className="control-input w-28"
               placeholder="1-1000"
@@ -331,7 +346,9 @@ export function EssAnnouncementsWorkspace({
                       selectedId === item.id ? 'bg-[color:var(--brand-soft)]' : ''
                     ].join(' ')}
                   >
-                    <td className="px-4 py-4">{(data.pagination.page - 1) * data.pagination.pageSize + index + 1}</td>
+                  <td className="px-4 py-4">
+                    {String((data.pagination.page - 1) * data.pagination.pageSize + index + 1)}
+                  </td>
                     <td className="px-4 py-4">
                       <p className="font-medium text-slate-900">{item.title}</p>
                       <p className="text-xs text-[color:var(--text-muted)]">{item.subject}</p>
@@ -351,7 +368,9 @@ export function EssAnnouncementsWorkspace({
                     <td className="px-4 py-4">
                       <button
                         type="button"
-                        onClick={() => openAnnouncement(item)}
+                        onClick={() => {
+                          openAnnouncement(item);
+                        }}
                         className="btn-secondary !rounded-full !px-4 !py-2"
                       >
                         View
@@ -369,20 +388,24 @@ export function EssAnnouncementsWorkspace({
             Page {data.pagination.page} of {data.pagination.totalPages} · {data.pagination.total} announcements
           </p>
           <div className="flex gap-3">
-            <button
-              type="button"
-              className="btn-secondary"
-              disabled={pending || data.pagination.page <= 1}
-              onClick={() => setPage((current) => Math.max(1, current - 1))}
-            >
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={pending || data.pagination.page <= 1}
+                onClick={() => {
+                  setPage((current) => Math.max(1, current - 1));
+                }}
+              >
               Previous
             </button>
-            <button
-              type="button"
-              className="btn-secondary"
-              disabled={pending || data.pagination.page >= data.pagination.totalPages}
-              onClick={() => setPage((current) => Math.min(data.pagination.totalPages, current + 1))}
-            >
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={pending || data.pagination.page >= data.pagination.totalPages}
+                onClick={() => {
+                  setPage((current) => Math.min(data.pagination.totalPages, current + 1));
+                }}
+              >
               Next
             </button>
           </div>
@@ -397,7 +420,9 @@ export function EssAnnouncementsWorkspace({
             type="button"
             aria-label="Close announcement drawer"
             className="app-drawer-backdrop"
-            onClick={() => setDrawerOpen(false)}
+            onClick={() => {
+              setDrawerOpen(false);
+            }}
           />
           <aside className="app-drawer-panel">
             <div className="flex items-start justify-between gap-4">
@@ -412,7 +437,9 @@ export function EssAnnouncementsWorkspace({
               </div>
               <button
                 type="button"
-                onClick={() => setDrawerOpen(false)}
+                onClick={() => {
+                  setDrawerOpen(false);
+                }}
                 className="btn-secondary !px-4 !py-2"
               >
                 Close
@@ -427,7 +454,9 @@ export function EssAnnouncementsWorkspace({
                 <button
                   type="button"
                   className="btn-primary"
-                  onClick={() => markRead(activeDetail.announcement.id)}
+                  onClick={() => {
+                    markRead(activeDetail.announcement.id);
+                  }}
                   disabled={pending}
                 >
                   Mark as read
@@ -447,7 +476,9 @@ export function EssAnnouncementsWorkspace({
                   <span className="status-pill-brand">
                     {typeLabels[activeDetail.announcement.announcementType]}
                   </span>
-                  {!activeDetail.announcement.readAt ? <span className="status-pill-warning">Unread</span> : null}
+                  {!activeDetail.announcement.readAt ? (
+                    <span className="status-pill-warning">Unread</span>
+                  ) : null}
                 </div>
                 <p className="mt-2 text-sm text-[color:var(--text-muted)]">
                   {activeDetail.announcement.subject}
@@ -463,12 +494,12 @@ export function EssAnnouncementsWorkspace({
                 {activeDetail.announcement.attachments.length > 0 ? (
                   <div className="mt-5 space-y-2">
                     <p className="text-sm font-semibold text-slate-900">Attachments</p>
-                    {activeDetail.announcement.attachments.map((attachment) => (
-                      <a
-                        key={attachment.id}
-                        href={attachment.fileUrl}
-                        target="_blank"
-                        rel="noreferrer"
+                      {activeDetail.announcement.attachments.map((attachment) => (
+                        <a
+                          key={attachment.id}
+                          href={attachment.fileUrl}
+                          target="_blank"
+                          rel="noreferrer"
                         className="block text-sm text-[color:var(--brand)]"
                       >
                         {attachment.fileName}

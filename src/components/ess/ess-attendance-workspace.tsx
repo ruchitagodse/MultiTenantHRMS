@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { PageHeader } from '@/components/ui/workspace-primitives';
 import type { getEssAttendancePageShellData } from '@/modules/attendance';
+import { useEssAttendanceStatus } from '@/components/ess/ess-attendance-status-context';
 import { formatDisplayDate, formatDisplayDateTimeInTimeZone } from '@/shared/config/date-display';
 
 type EssAttendanceWorkspaceProps = {
@@ -13,18 +14,37 @@ type EssAttendanceWorkspaceProps = {
 type AttendanceEntry = EssAttendanceWorkspaceProps['data']['today'];
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const payload = await response.json().catch(() => null);
+  const parseJson = (text: string): unknown => {
+    if (!text) {
+      return null;
+    }
+
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      return null;
+    }
+  };
+
+  const payload = parseJson(await response.text());
 
   if (!response.ok) {
-    throw new Error(payload?.error?.message ?? 'Request failed');
+    if (typeof payload === 'object' && payload !== null) {
+      const maybeError = payload as { error?: { message?: unknown } };
+      if (typeof maybeError.error?.message === 'string') {
+        throw new Error(maybeError.error.message);
+      }
+    }
+
+    throw new Error('Request failed');
   }
 
   return payload as T;
@@ -54,7 +74,7 @@ const formatDuration = (totalSeconds: number) => {
   const safeSeconds = Math.max(0, totalSeconds);
   const hours = Math.floor(safeSeconds / 3600);
   const minutes = Math.floor((safeSeconds % 3600) / 60);
-  return `${hours}h ${String(minutes).padStart(2, '0')}m`;
+  return String(hours) + 'h ' + String(minutes).padStart(2, '0') + 'm';
 };
 
 const formatSaturdayPatternLabel = (pattern: string) => {
@@ -128,8 +148,12 @@ function AttendanceHero({
   const [currentTime, setCurrentTime] = useState(() => new Date(initialNowIso));
 
   useEffect(() => {
-    const timer = window.setInterval(() => setCurrentTime(new Date()), 1000);
-    return () => window.clearInterval(timer);
+    const timer = window.setInterval(() => {
+      setCurrentTime(new Date());
+    }, 1000);
+    return () => {
+      window.clearInterval(timer);
+    };
   }, []);
 
   const todayLive = useMemo(() => {
@@ -270,6 +294,7 @@ function AttendanceHero({
 }
 
 export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWorkspaceProps) {
+  const { attendance: sharedAttendance, setAttendance } = useEssAttendanceStatus();
   const [pending, startTransition] = useTransition();
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -277,7 +302,30 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
   const [today, setToday] = useState(data.today);
   const { employee } = data;
 
-  const runAction = async (path: string, successMessage: string) => {
+  useEffect(() => {
+    setToday(sharedAttendance);
+  }, [sharedAttendance]);
+
+  const handleCheckIn = () => {
+    runAction('/api/tenant/attendance/login', 'Checked in successfully.');
+  };
+
+  const handleToggleBreak = () => {
+    runAction(
+      today.state === 'on_break'
+        ? '/api/tenant/attendance/breaks/end'
+        : '/api/tenant/attendance/breaks/start',
+      today.state === 'on_break'
+        ? 'Break ended successfully.'
+        : 'Break started successfully.'
+    );
+  };
+
+  const handleCheckOut = () => {
+    runAction('/api/tenant/attendance/logout', 'Checked out successfully.');
+  };
+
+  const runAction = (path: string, successMessage: string) => {
     setError(null);
     setStatusMessage(null);
 
@@ -287,6 +335,7 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
           method: 'POST'
         });
         setToday(response.attendance);
+        setAttendance(response.attendance);
         setStatusMessage(successMessage);
       } catch (actionError) {
         setError(
@@ -308,22 +357,9 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
             .filter(Boolean)
             .join(' | ') || 'Employee workspace'
         }
-        onCheckIn={() =>
-          void runAction('/api/tenant/attendance/login', 'Checked in successfully.')
-        }
-        onToggleBreak={() =>
-          void runAction(
-            today.state === 'on_break'
-              ? '/api/tenant/attendance/breaks/end'
-              : '/api/tenant/attendance/breaks/start',
-            today.state === 'on_break'
-              ? 'Break ended successfully.'
-              : 'Break started successfully.'
-          )
-        }
-        onCheckOut={() =>
-          void runAction('/api/tenant/attendance/logout', 'Checked out successfully.')
-        }
+        onCheckIn={handleCheckIn}
+        onToggleBreak={handleToggleBreak}
+        onCheckOut={handleCheckOut}
       />
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
@@ -369,7 +405,15 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
                   <span>Saturday occurrence</span>
                   <strong className="text-right text-slate-900">
                     {today.scheduleDay.occurrenceNumber
-                      ? `${today.scheduleDay.occurrenceNumber}${today.scheduleDay.occurrenceNumber === 1 ? 'st' : today.scheduleDay.occurrenceNumber === 2 ? 'nd' : today.scheduleDay.occurrenceNumber === 3 ? 'rd' : 'th'} Saturday`
+                      ? String(today.scheduleDay.occurrenceNumber) +
+                        (today.scheduleDay.occurrenceNumber === 1
+                          ? 'st'
+                          : today.scheduleDay.occurrenceNumber === 2
+                            ? 'nd'
+                            : today.scheduleDay.occurrenceNumber === 3
+                              ? 'rd'
+                              : 'th') +
+                        ' Saturday'
                       : 'Saturday'}
                   </strong>
                 </div>
@@ -418,12 +462,12 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
                         <div>
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
                               setExpandedSessionBreaks((current) => ({
                                 ...current,
                                 [session.id]: !current[session.id]
-                              }))
-                            }
+                              }));
+                            }}
                             className="text-sm font-semibold text-[color:var(--brand-strong)] transition hover:text-slate-900"
                           >
                             {expandedSessionBreaks[session.id]

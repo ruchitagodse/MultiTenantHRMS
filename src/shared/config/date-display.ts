@@ -72,7 +72,7 @@ export const formatDisplayDateTime = (
   const year = parts.find((part) => part.type === 'year')?.value;
   const hour = parts.find((part) => part.type === 'hour')?.value;
   const minute = parts.find((part) => part.type === 'minute')?.value;
-  const dayPeriod = parts.find((part) => part.type === 'dayPeriod')?.value?.toUpperCase();
+  const dayPeriod = parts.find((part) => part.type === 'dayPeriod')?.value.toUpperCase();
 
   if (!day || !month || !year || !hour || !minute || !dayPeriod) {
     return fallback;
@@ -110,7 +110,7 @@ export const formatDisplayDateTimeInTimeZone = (
   const year = parts.find((part) => part.type === 'year')?.value;
   const hour = parts.find((part) => part.type === 'hour')?.value;
   const minute = parts.find((part) => part.type === 'minute')?.value;
-  const dayPeriod = parts.find((part) => part.type === 'dayPeriod')?.value?.toUpperCase();
+  const dayPeriod = parts.find((part) => part.type === 'dayPeriod')?.value.toUpperCase();
 
   if (!day || !month || !year || !hour || !minute || !dayPeriod) {
     return fallback;

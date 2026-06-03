@@ -1,6 +1,5 @@
 import {
   EmployeeProfileStatus,
-  EmploymentStatus,
   MembershipRole,
   MembershipStatus,
   Prisma
@@ -23,7 +22,6 @@ import { logger } from '@/shared/logging/logger';
 
 type EmployeeContext = TenantScopedSession | PlatformAdminSession;
 
-const accountStateSchema = z.enum(['activated', 'need_invitation', 'disabled']);
 const employeeStatusSchema = z.enum([
   'active',
   'onboarding',
@@ -401,7 +399,9 @@ const resolveAccountState = ({
   return 'activated' as const;
 };
 
-const formatAccountStateLabel = (value: z.infer<typeof accountStateSchema>) =>
+type AccountState = ReturnType<typeof resolveAccountState>;
+
+const formatAccountStateLabel = (value: AccountState) =>
   value === 'need_invitation'
     ? 'No Login Access'
     : value === 'activated'
@@ -435,10 +435,12 @@ const calculateTenure = (joinDate: Date | null) => {
   }
 
   if (years <= 0) {
-    return `${months || 1} month${months === 1 ? '' : 's'}`;
+    return `${String(months || 1)} month${months === 1 ? '' : 's'}`;
   }
 
-  return `${years} year${years === 1 ? '' : 's'}${months ? ` ${months} month${months === 1 ? '' : 's'}` : ''}`;
+  return `${String(years)} year${years === 1 ? '' : 's'}${
+    months ? ` ${String(months)} month${months === 1 ? '' : 's'}` : ''
+  }`;
 };
 
 const employeeInclude = {
@@ -1890,7 +1892,7 @@ export const updateEmployee = async (
     nextMembershipId = null;
   }
 
-  const employee = await prisma.employee.update({
+  await prisma.employee.update({
     where: {
       id: existingEmployee.id
     },

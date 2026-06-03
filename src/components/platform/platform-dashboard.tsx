@@ -59,19 +59,39 @@ type PlatformDashboardProps = {
   view?: 'overview' | 'list' | 'create' | 'onboarding';
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const getRequestErrorMessage = (payload: unknown, fallback: string) => {
+  if (!isRecord(payload)) {
+    return fallback;
+  }
+
+  const error = payload.error;
+  if (isRecord(error) && typeof error.message === 'string' && error.message.trim()) {
+    return error.message;
+  }
+
+  if (typeof payload.message === 'string' && payload.message.trim()) {
+    return payload.message;
+  }
+
+  return fallback;
+};
+
 const fetchJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    throw new Error(getRequestErrorMessage(data, 'Request failed'));
   }
 
   return data as T;
@@ -120,13 +140,6 @@ export function PlatformDashboard({
   const subdomainInputRef = useRef<HTMLInputElement | null>(null);
   const initialAdminNameInputRef = useRef<HTMLInputElement | null>(null);
   const initialAdminEmailInputRef = useRef<HTMLInputElement | null>(null);
-
-  const isTenantFormValid =
-    createState.name.trim().length >= 2 &&
-    createState.slug.trim().length >= 2 &&
-    createState.subdomain.trim().length >= 2 &&
-    createState.initialAdminName.trim().length >= 2 &&
-    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(createState.initialAdminEmail.trim());
 
   const isLoadingAction = (action: string) => loadingAction === action;
   const hasLoadingAction = loadingAction !== null;
@@ -406,7 +419,6 @@ export function PlatformDashboard({
     });
   }, [appliedFilters, tenants]);
 
-  const showCreate = view === 'overview' || view === 'create';
   const showList = view === 'overview' || view === 'list';
   const showOnboarding = view === 'overview' || view === 'onboarding';
   const drawerVisible = drawerOpen || view === 'create';
@@ -447,7 +459,7 @@ export function PlatformDashboard({
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                onClick={() => loadTenants('refresh')}
+                onClick={() => { loadTenants('refresh'); }}
                 disabled={hasLoadingAction}
                 className="btn-secondary"
               >
@@ -541,7 +553,7 @@ export function PlatformDashboard({
                     <div className="flex flex-wrap gap-2 lg:justify-start">
                       <button
                         type="button"
-                        onClick={() => openEditDrawer(tenant.id)}
+                        onClick={() => { openEditDrawer(tenant.id); }}
                         disabled={hasLoadingAction}
                         className="btn-secondary !rounded-full !px-4 !py-2"
                       >
@@ -549,7 +561,7 @@ export function PlatformDashboard({
                       </button>
                       <button
                         type="button"
-                        onClick={() => resendInvite(tenant.id)}
+                        onClick={() => { resendInvite(tenant.id); }}
                         disabled={hasLoadingAction}
                         className="btn-secondary !rounded-full !px-4 !py-2"
                       >
@@ -558,7 +570,7 @@ export function PlatformDashboard({
                       {tenant.status !== 'draft' ? (
                         <button
                           type="button"
-                          onClick={() => updateTenantStatus(tenant.id, 'draft')}
+                          onClick={() => { updateTenantStatus(tenant.id, 'draft'); }}
                           disabled={hasLoadingAction}
                           className="btn-secondary !rounded-full !px-4 !py-2"
                         >
@@ -568,7 +580,7 @@ export function PlatformDashboard({
                       {tenant.status !== 'active' ? (
                         <button
                           type="button"
-                          onClick={() => updateTenantStatus(tenant.id, 'active')}
+                          onClick={() => { updateTenantStatus(tenant.id, 'active'); }}
                           disabled={hasLoadingAction}
                           className="btn-primary !rounded-full !px-4 !py-2"
                         >
@@ -578,7 +590,7 @@ export function PlatformDashboard({
                       {tenant.status !== 'suspended' ? (
                         <button
                           type="button"
-                          onClick={() => updateTenantStatus(tenant.id, 'suspended')}
+                          onClick={() => { updateTenantStatus(tenant.id, 'suspended'); }}
                           disabled={hasLoadingAction}
                           className="btn-accent !rounded-full !px-4 !py-2"
                         >
@@ -605,7 +617,7 @@ export function PlatformDashboard({
               Tenant
               <select
                 value={selectedTenantId}
-                onChange={(event) => setSelectedTenantId(event.target.value)}
+                onChange={(event) => { setSelectedTenantId(event.target.value); }}
                 className="control-input"
               >
                 <option value="">Select a tenant</option>
@@ -635,7 +647,7 @@ export function PlatformDashboard({
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                onClick={() => loadTenants('refresh')}
+                onClick={() => { loadTenants('refresh'); }}
                 disabled={hasLoadingAction}
                 className="btn-secondary"
               >
@@ -656,7 +668,7 @@ export function PlatformDashboard({
             <input
               value={filters.search}
               onChange={(event) =>
-                setFilters((current) => ({ ...current, search: event.target.value }))
+                { setFilters((current) => ({ ...current, search: event.target.value })); }
               }
               className="control-input"
               placeholder="Search tenants"
@@ -664,7 +676,7 @@ export function PlatformDashboard({
             <select
               value={filters.status}
               onChange={(event) =>
-                setFilters((current) => ({ ...current, status: event.target.value }))
+                { setFilters((current) => ({ ...current, status: event.target.value })); }
               }
               className="control-input"
             >
@@ -676,10 +688,10 @@ export function PlatformDashboard({
             <select
               value={filters.onboardingStatus}
               onChange={(event) =>
-                setFilters((current) => ({
+                { setFilters((current) => ({
                   ...current,
                   onboardingStatus: event.target.value
-                }))
+                })); }
               }
               className="control-input"
             >
@@ -693,10 +705,10 @@ export function PlatformDashboard({
             <select
               value={filters.deliveryStatus}
               onChange={(event) =>
-                setFilters((current) => ({
+                { setFilters((current) => ({
                   ...current,
                   deliveryStatus: event.target.value
-                }))
+                })); }
               }
               className="control-input"
             >
@@ -712,7 +724,7 @@ export function PlatformDashboard({
           <div className="mt-6 flex flex-wrap gap-3">
             <button
               type="button"
-              onClick={() => setAppliedFilters(filters)}
+              onClick={() => { setAppliedFilters(filters); }}
               className="btn-primary"
             >
               Apply filters
@@ -792,7 +804,7 @@ export function PlatformDashboard({
                   <div className="flex flex-wrap gap-2 lg:justify-start">
                     <button
                       type="button"
-                      onClick={() => openEditDrawer(tenant.id)}
+                      onClick={() => { openEditDrawer(tenant.id); }}
                       disabled={hasLoadingAction}
                       className="btn-secondary !rounded-full !px-4 !py-2"
                     >
@@ -800,7 +812,7 @@ export function PlatformDashboard({
                     </button>
                     <button
                       type="button"
-                      onClick={() => resendInvite(tenant.id)}
+                      onClick={() => { resendInvite(tenant.id); }}
                       disabled={hasLoadingAction}
                       className="btn-secondary !rounded-full !px-4 !py-2"
                     >
@@ -809,7 +821,7 @@ export function PlatformDashboard({
                     {tenant.status !== 'draft' ? (
                       <button
                         type="button"
-                        onClick={() => updateTenantStatus(tenant.id, 'draft')}
+                        onClick={() => { updateTenantStatus(tenant.id, 'draft'); }}
                         disabled={hasLoadingAction}
                         className="btn-secondary !rounded-full !px-4 !py-2"
                       >
@@ -819,7 +831,7 @@ export function PlatformDashboard({
                     {tenant.status !== 'active' ? (
                       <button
                         type="button"
-                        onClick={() => updateTenantStatus(tenant.id, 'active')}
+                        onClick={() => { updateTenantStatus(tenant.id, 'active'); }}
                         disabled={hasLoadingAction}
                         className="btn-primary !rounded-full !px-4 !py-2"
                       >
@@ -829,7 +841,7 @@ export function PlatformDashboard({
                     {tenant.status !== 'suspended' ? (
                       <button
                         type="button"
-                        onClick={() => updateTenantStatus(tenant.id, 'suspended')}
+                        onClick={() => { updateTenantStatus(tenant.id, 'suspended'); }}
                         disabled={hasLoadingAction}
                         className="btn-accent !rounded-full !px-4 !py-2"
                       >
@@ -847,21 +859,16 @@ export function PlatformDashboard({
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
 
-      {(drawerVisible || (showCreate && view !== 'overview')) ? (
+      {drawerVisible ? (
         <>
-          {drawerVisible ? (
-            <button
-              type="button"
-              className="app-drawer-backdrop"
-              aria-label="Close tenant drawer"
-              onClick={resetDrawer}
-              disabled={isLoadingAction('save-tenant')}
-            />
-          ) : null}
-          <aside
-            className={`app-drawer-panel ${drawerVisible ? 'translate-x-0' : 'translate-x-full'}`}
-            aria-hidden={!drawerVisible}
-          >
+          <button
+            type="button"
+            className="app-drawer-backdrop"
+            aria-label="Close tenant drawer"
+            onClick={resetDrawer}
+            disabled={isLoadingAction('save-tenant')}
+          />
+          <aside className="app-drawer-panel translate-x-0" aria-hidden={!drawerVisible}>
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.28em] text-[color:var(--accent-strong)]">

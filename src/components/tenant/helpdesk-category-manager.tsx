@@ -15,18 +15,25 @@ type HelpdeskCategory = {
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    if (typeof data === 'object' && data !== null) {
+      const maybeError = data as { error?: { message?: unknown } };
+      if (typeof maybeError.error?.message === 'string') {
+        throw new Error(maybeError.error.message);
+      }
+    }
+
+    throw new Error('Request failed');
   }
 
   return data as T;
@@ -107,8 +114,9 @@ export function HelpdeskCategoryManager({
       nextErrors.code = 'Category code must be between 2 and 50 characters.';
     }
 
-    if (form.description.length > DESCRIPTION_MAX_LENGTH) {
-      nextErrors.description = `Description must be ${DESCRIPTION_MAX_LENGTH} characters or fewer.`;
+  if (form.description.length > DESCRIPTION_MAX_LENGTH) {
+      nextErrors.description =
+        'Description must be ' + String(DESCRIPTION_MAX_LENGTH) + ' characters or fewer.';
     }
 
     setFormErrors(nextErrors);
@@ -231,14 +239,18 @@ export function HelpdeskCategoryManager({
                   </span>
                   <button
                     type="button"
-                    onClick={() => startEdit(category)}
+                    onClick={() => {
+                      startEdit(category);
+                    }}
                     className="btn-secondary"
                   >
                     Edit
                   </button>
                   <button
                     type="button"
-                    onClick={() => toggleActiveState(category)}
+                    onClick={() => {
+                      toggleActiveState(category);
+                    }}
                     className="btn-secondary"
                   >
                     {category.isActive ? 'Deactivate' : 'Activate'}
@@ -288,12 +300,12 @@ export function HelpdeskCategoryManager({
                   Category name
                   <input
                     value={form.name}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setForm((current) => ({
                         ...current,
                         name: event.target.value
-                      }))
-                    }
+                      }));
+                    }}
                     className="control-input"
                     placeholder="Payroll"
                   />
@@ -303,12 +315,12 @@ export function HelpdeskCategoryManager({
                   Category code
                   <input
                     value={form.code}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setForm((current) => ({
                         ...current,
                         code: event.target.value
-                      }))
-                    }
+                      }));
+                    }}
                     className="control-input"
                     placeholder="payroll"
                   />
@@ -319,12 +331,12 @@ export function HelpdeskCategoryManager({
                 Description
                 <textarea
                   value={form.description}
-                  onChange={(event) =>
+                  onChange={(event) => {
                     setForm((current) => ({
                       ...current,
                       description: event.target.value
-                    }))
-                  }
+                    }));
+                  }}
                   className="control-textarea"
                   maxLength={DESCRIPTION_MAX_LENGTH}
                 />
@@ -334,7 +346,13 @@ export function HelpdeskCategoryManager({
                 {formErrors.description ? <p className="feedback-error">{formErrors.description}</p> : null}
               </label>
               <div className="flex flex-wrap gap-3">
-                <button type="button" onClick={saveCategory} className="btn-primary">
+                <button
+                  type="button"
+                  onClick={() => {
+                    saveCategory();
+                  }}
+                  className="btn-primary"
+                >
                   {editingId ? 'Update category' : 'Save category'}
                 </button>
                 <button type="button" onClick={resetForm} className="btn-secondary">

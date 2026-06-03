@@ -55,19 +55,39 @@ type DepartmentManagerInitialData = {
   assignments: WorkScheduleAssignment[];
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const getRequestErrorMessage = (body: unknown): string => {
+  if (!isRecord(body)) {
+    return 'Request failed';
+  }
+
+  const error = body.error;
+  if (isRecord(error) && typeof error.message === 'string') {
+    return error.message;
+  }
+
+  if (typeof body.message === 'string') {
+    return body.message;
+  }
+
+  return 'Request failed';
+};
+
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    throw new Error(getRequestErrorMessage(data));
   }
 
   return data as T;
@@ -165,7 +185,9 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
       setTimezoneOptions((current) => mergeTimezoneOptions(current, getTimezoneOptions()));
     }, 0);
 
-    return () => window.clearTimeout(timeoutId);
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
   }, []);
 
   const findAssignment = (departmentId: string) =>
@@ -452,7 +474,9 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
       <div className="flex flex-wrap justify-end gap-3">
         <button
           type="button"
-          onClick={() => loadData(true)}
+          onClick={() => {
+            loadData(true);
+          }}
           disabled={Boolean(loadingState)}
           className="btn-secondary inline-flex items-center gap-2"
         >
@@ -461,7 +485,9 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
         </button>
         <button
           type="button"
-          onClick={openCreateDrawer}
+          onClick={() => {
+            openCreateDrawer();
+          }}
           disabled={Boolean(loadingState)}
           className="btn-primary"
         >
@@ -478,7 +504,9 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
             <div className="control-input min-w-[16rem]">
               <input
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                }}
                 className="w-full bg-transparent text-sm text-[color:var(--text)] outline-none"
                 placeholder="Search departments"
               />
@@ -551,7 +579,9 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={() => startEdit(department)}
+                    onClick={() => {
+                      startEdit(department);
+                    }}
                       disabled={Boolean(loadingState)}
                       className="btn-secondary !rounded-full !px-4 !py-2"
                     >
@@ -560,7 +590,9 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
                     {department.status === 'active' ? (
                       <button
                         type="button"
-                        onClick={() => openStatusModal(department, 'archive')}
+                        onClick={() => {
+                          openStatusModal(department, 'archive');
+                        }}
                         disabled={Boolean(loadingState)}
                         className="btn-accent !rounded-full !px-4 !py-2"
                       >
@@ -569,7 +601,9 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
                     ) : (
                       <button
                         type="button"
-                        onClick={() => openStatusModal(department, 'restore')}
+                        onClick={() => {
+                          openStatusModal(department, 'restore');
+                        }}
                         disabled={Boolean(loadingState)}
                         className="btn-secondary !rounded-full !px-4 !py-2"
                       >
@@ -632,7 +666,9 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
             type="button"
             aria-label="Close department drawer"
             className="app-drawer-backdrop"
-            onClick={resetForm}
+            onClick={() => {
+              resetForm();
+            }}
           />
           <aside className="app-drawer-panel">
             <div className="flex items-start justify-between gap-4">
@@ -645,7 +681,13 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
                   Add the department name, optional code, timezone, and work schedule details.
                 </p>
               </div>
-              <button type="button" onClick={resetForm} className="btn-secondary !px-4 !py-2">
+              <button
+                type="button"
+                onClick={() => {
+                  resetForm();
+                }}
+                className="btn-secondary !px-4 !py-2"
+              >
                 Close
               </button>
             </div>
@@ -655,7 +697,9 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
                 <FormLabel required>Department name</FormLabel>
                 <input
                   value={name}
-                  onChange={(event) => setName(event.target.value)}
+                  onChange={(event) => {
+                    setName(event.target.value);
+                  }}
                   className="control-input"
                   placeholder="Human Resources"
                 />
@@ -664,7 +708,9 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
                 Department code
                 <input
                   value={code}
-                  onChange={(event) => setCode(event.target.value)}
+                  onChange={(event) => {
+                    setCode(event.target.value);
+                  }}
                   className="control-input"
                   placeholder="HR"
                 />
@@ -673,7 +719,9 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
                 <FormLabel required>Timezone</FormLabel>
                 <select
                   value={timezone}
-                  onChange={(event) => setTimezone(event.target.value)}
+                  onChange={(event) => {
+                    setTimezone(event.target.value);
+                  }}
                   className="control-input"
                 >
                   {timezoneOptions.map((option) => (
@@ -695,7 +743,9 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
                   Work schedule
                   <select
                     value={workScheduleId}
-                    onChange={(event) => setWorkScheduleId(event.target.value)}
+                    onChange={(event) => {
+                      setWorkScheduleId(event.target.value);
+                    }}
                     className="control-input"
                   >
                     <option value="">No direct assignment</option>
@@ -711,14 +761,18 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
                   <input
                     type="date"
                     value={workScheduleEffectiveFrom}
-                    onChange={(event) => setWorkScheduleEffectiveFrom(event.target.value)}
+                    onChange={(event) => {
+                      setWorkScheduleEffectiveFrom(event.target.value);
+                    }}
                     className="control-input"
                   />
                 </label>
                 {editingId && workScheduleId ? (
                   <button
                     type="button"
-                    onClick={() => removeAssignment(editingId)}
+                    onClick={() => {
+                      removeAssignment(editingId);
+                    }}
                     disabled={Boolean(loadingState)}
                     className="btn-secondary inline-flex items-center gap-2"
                   >
@@ -735,7 +789,9 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
               <div className="flex flex-wrap gap-3">
                 <button
                   type="button"
-                  onClick={submitDepartment}
+                  onClick={() => {
+                    submitDepartment();
+                  }}
                   disabled={Boolean(loadingState)}
                   className="btn-primary inline-flex items-center gap-2"
                 >
@@ -748,7 +804,9 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
                 </button>
                 <button
                   type="button"
-                  onClick={resetForm}
+                  onClick={() => {
+                    resetForm();
+                  }}
                   disabled={Boolean(loadingState)}
                   className="btn-secondary"
                 >

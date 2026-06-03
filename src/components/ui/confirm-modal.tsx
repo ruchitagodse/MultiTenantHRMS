@@ -42,7 +42,9 @@ export function ConfirmModal({
     };
 
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [open, closeOnEsc, pending, onCancel]);
 
   useEffect(() => {
@@ -50,7 +52,9 @@ export function ConfirmModal({
       return;
     }
 
-    cancelButtonRef.current?.focus();
+    if (cancelButtonRef.current) {
+      cancelButtonRef.current.focus();
+    }
   }, [open, pending]);
 
   if (!open) {
