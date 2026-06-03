@@ -164,6 +164,9 @@ export const formatFileSize = (bytes: number) => {
 };
 
 export const mapStoryStatusToBoardColumn = (status?: string | null): StoryBoardColumn => {
+  if (status === 'in_review') {
+    return 'in_review';
+  }
   if (status === 'in_sprint') {
     return 'in_progress';
   }

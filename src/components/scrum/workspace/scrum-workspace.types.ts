@@ -61,6 +61,7 @@ export type Story = {
     displayName: string;
     email: string;
   } | null;
+  boardColumnHint?: string | null;
   taskCount: number;
 };
 

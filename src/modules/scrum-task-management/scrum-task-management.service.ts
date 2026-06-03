@@ -162,7 +162,8 @@ const statusSchema = z.object({
 });
 
 const storyBoardStatusSchema = z.object({
-  status: z.enum(['sprint_ready', 'in_sprint', 'done'])
+  status: z.enum(['sprint_ready', 'in_sprint', 'done']),
+  boardColumn: z.enum(['to_do', 'in_progress', 'in_review', 'done']).optional().nullable()
 });
 
 const timeLogSchema = z.object({
@@ -524,6 +525,7 @@ const formatStory = (story: {
       email: string;
     };
   } | null;
+  boardColumnHint?: string | null;
   createdAt: Date;
   updatedAt: Date;
   _count?: {
@@ -534,6 +536,7 @@ const formatStory = (story: {
   acceptanceCriteria: Array.isArray(story.acceptanceCriteria) ? story.acceptanceCriteria : [],
   labels: Array.isArray(story.labels) ? story.labels : [],
   assignee: story.assignedProjectMember?.employee ?? null,
+  boardColumnHint: story.boardColumnHint ?? null,
   taskCount: story._count?.tasks ?? 0,
   createdAt: story.createdAt.toISOString(),
   updatedAt: story.updatedAt.toISOString()
@@ -1351,15 +1354,54 @@ export const getScrumProjectWorkspace = async (projectId: string, ctx: ScrumCont
       orderBy: [{ updatedAt: 'desc' }]
     })
   ]);
+  const storyBoardColumnHints = new Map<string, string>();
+  if (stories.length) {
+    const recentStoryStatusActivity = await prisma.scrumActivityEvent.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        projectId,
+        entityType: 'story',
+        entityId: {
+          in: stories.map((story) => story.id)
+        },
+        eventType: 'scrum_story_status_updated'
+      },
+      select: {
+        entityId: true,
+        metadata: true,
+        createdAt: true
+      },
+      orderBy: [{ createdAt: 'desc' }]
+    });
+
+    for (const activity of recentStoryStatusActivity) {
+      if (storyBoardColumnHints.has(activity.entityId)) {
+        continue;
+      }
+      const metadata =
+        activity.metadata && typeof activity.metadata === 'object' && !Array.isArray(activity.metadata)
+          ? (activity.metadata as Record<string, unknown>)
+          : null;
+      const boardColumn =
+        metadata && typeof metadata.boardColumn === 'string' ? metadata.boardColumn : null;
+      if (boardColumn) {
+        storyBoardColumnHints.set(activity.entityId, boardColumn);
+      }
+    }
+  }
 
   const activeSprint = sprints.find((sprint) => sprint.status === 'active') ?? null;
 
-  const completedPoints = stories
+  const activeSprintStories = activeSprint
+    ? stories.filter((story) => story.sprintId === activeSprint.id)
+    : [];
+  const completedPoints = activeSprintStories
     .filter((story) => story.status === 'done')
     .reduce((total, story) => total + (story.storyPoints ?? 0), 0);
-  const committedPoints = stories
-    .filter((story) => story.sprintId === activeSprint?.id)
-    .reduce((total, story) => total + (story.storyPoints ?? 0), 0);
+  const committedPoints = activeSprintStories.reduce(
+    (total, story) => total + (story.storyPoints ?? 0),
+    0
+  );
 
   return {
     project: formatProject(project),
@@ -1386,7 +1428,12 @@ export const getScrumProjectWorkspace = async (projectId: string, ctx: ScrumCont
           completedPoints: activeSprint.completedPoints
         }
       : null,
-    stories: stories.map(formatStory),
+    stories: stories.map((story) =>
+      formatStory({
+        ...story,
+        boardColumnHint: storyBoardColumnHints.get(story.id) ?? null
+      })
+    ),
     tasks: tasks.map(formatTask),
     dashboard: {
       totalStories: stories.length,
@@ -2595,39 +2642,76 @@ export const updateScrumStoryBoardStatus = async (
     throw new ValidationError('Story must belong to the active sprint for board status updates');
   }
 
-  if (story.status === parsed.status) {
-    return { story: formatStory(story) };
+  let currentBoardColumnHint: string | null = null;
+  if (parsed.boardColumn) {
+    const latestStatusActivity = await prisma.scrumActivityEvent.findFirst({
+      where: {
+        tenantId: ctx.tenantId,
+        projectId: story.projectId,
+        entityType: 'story',
+        entityId: storyId,
+        eventType: 'scrum_story_status_updated'
+      },
+      select: {
+        metadata: true
+      },
+      orderBy: [{ createdAt: 'desc' }]
+    });
+
+    const latestMetadata =
+      latestStatusActivity?.metadata &&
+      typeof latestStatusActivity.metadata === 'object' &&
+      !Array.isArray(latestStatusActivity.metadata)
+        ? (latestStatusActivity.metadata as Record<string, unknown>)
+        : null;
+
+    currentBoardColumnHint =
+      latestMetadata && typeof latestMetadata.boardColumn === 'string'
+        ? latestMetadata.boardColumn
+        : null;
+  }
+
+  if (story.status === parsed.status && currentBoardColumnHint === (parsed.boardColumn ?? null)) {
+    return {
+      story: formatStory({
+        ...story,
+        boardColumnHint: currentBoardColumnHint
+      })
+    };
   }
 
   const updated = await prisma.$transaction(async (tx) => {
-    const next = await tx.scrumStory.update({
-      where: {
-        id: storyId
-      },
-      data: {
-        status: parsed.status,
-        // Track the moment a story reaches done so the burndown can plot true completion timing
-        // instead of updatedAt (which drifts on any later edit). Cleared if it leaves done.
-        completedAt: parsed.status === 'done' ? new Date() : null
-      },
-      include: {
-        assignedProjectMember: {
-          include: {
-            employee: {
-              select: {
-                displayName: true,
-                email: true
+    const next =
+      story.status === parsed.status
+        ? story
+        : await tx.scrumStory.update({
+            where: {
+              id: storyId
+            },
+            data: {
+              status: parsed.status,
+              // Track the moment a story reaches done so the burndown can plot true completion timing
+              // instead of updatedAt (which drifts on any later edit). Cleared if it leaves done.
+              completedAt: parsed.status === 'done' ? new Date() : null
+            },
+            include: {
+              assignedProjectMember: {
+                include: {
+                  employee: {
+                    select: {
+                      displayName: true,
+                      email: true
+                    }
+                  }
+                }
+              },
+              _count: {
+                select: {
+                  tasks: true
+                }
               }
             }
-          }
-        },
-        _count: {
-          select: {
-            tasks: true
-          }
-        }
-      }
-    });
+          });
 
     await createActivity(
       {
@@ -2640,7 +2724,8 @@ export const updateScrumStoryBoardStatus = async (
         metadata: {
           source: 'board',
           fromStatus: story.status,
-          toStatus: parsed.status
+          toStatus: parsed.status,
+          boardColumn: parsed.boardColumn ?? null
         }
       },
       tx

@@ -252,6 +252,12 @@ export function useScrumWorkspace({
       if (mappedColumn !== 'in_progress') {
         return mappedColumn;
       }
+      if (story.boardColumnHint === 'in_review') {
+        return 'in_review';
+      }
+      if (story.boardColumnHint === 'in_progress') {
+        return 'in_progress';
+      }
       const storyTasks = activeSprintTasksByStoryKey.get(story.storyKey) ?? [];
       if (!storyTasks.length) {
         return 'in_progress';
@@ -1472,7 +1478,8 @@ export function useScrumWorkspace({
         await requestJson(`/api/v1/scrum/stories/${storyId}/status`, {
           method: 'POST',
           body: JSON.stringify({
-            status: mapBoardColumnToStoryStatus(column)
+            status: mapBoardColumnToStoryStatus(column),
+            boardColumn: column
           })
         });
         setStatusMessage('Story status updated.');

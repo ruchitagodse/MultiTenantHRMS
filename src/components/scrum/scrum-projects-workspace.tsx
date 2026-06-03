@@ -21,6 +21,7 @@ import {
   workingDayOptions
 } from './workspace/scrum-workspace.utils';
 import type {
+  ActivityEntry,
   Epic,
   ScrumProjectsWorkspaceProps,
   Sprint,
@@ -28,6 +29,82 @@ import type {
   StoryBoardColumn,
   Task
 } from './workspace/scrum-workspace.types';
+
+const readActivityString = (entry: ActivityEntry, key: string) => {
+  const value = entry.metadata[key];
+  return typeof value === 'string' && value.trim().length ? value : null;
+};
+
+const readActivityNumber = (entry: ActivityEntry, key: string) => {
+  const value = entry.metadata[key];
+  return typeof value === 'number' ? value : null;
+};
+
+const formatStoryActivityMessage = (entry: ActivityEntry) => {
+  switch (entry.eventType) {
+    case 'scrum_story_created':
+      return 'Story created';
+    case 'scrum_story_updated':
+      return 'Story details updated';
+    case 'scrum_story_estimated': {
+      const storyPoints = readActivityNumber(entry, 'storyPoints');
+      return storyPoints === null ? 'Story points updated' : `Story points updated to ${storyPoints}`;
+    }
+    case 'scrum_story_status_updated': {
+      const fromStatus = readActivityString(entry, 'fromStatus');
+      const toStatus = readActivityString(entry, 'toStatus');
+      if (fromStatus && toStatus) {
+        return `Story status changed from ${labelize(fromStatus)} to ${labelize(toStatus)}`;
+      }
+      if (toStatus) {
+        return `Story status changed to ${labelize(toStatus)}`;
+      }
+      return 'Story status updated';
+    }
+    case 'scrum_story_reordered':
+      return 'Story moved on the board';
+    case 'scrum_story_removed_from_sprint':
+      return 'Story removed from sprint';
+    case 'scrum_story_comment_added':
+      return 'Comment added to the story';
+    case 'scrum_story_comment_updated':
+      return 'Story comment updated';
+    case 'scrum_story_attachment_added': {
+      const fileName = readActivityString(entry, 'fileName');
+      return fileName ? `Attachment added: ${fileName}` : 'Attachment added to the story';
+    }
+    case 'scrum_story_attachment_removed': {
+      const fileName = readActivityString(entry, 'fileName');
+      return fileName ? `Attachment removed: ${fileName}` : 'Attachment removed from the story';
+    }
+    case 'scrum_task_created':
+      return 'Task created';
+    case 'scrum_task_updated':
+      return 'Task details updated';
+    case 'scrum_task_status_changed': {
+      const status = readActivityString(entry, 'status');
+      return status ? `Task status changed to ${labelize(status)}` : 'Task status changed';
+    }
+    case 'scrum_task_blocked': {
+      const blockerDescription = readActivityString(entry, 'blockerDescription');
+      return blockerDescription ? `Task blocked: ${blockerDescription}` : 'Task marked as blocked';
+    }
+    case 'scrum_task_unblocked':
+      return 'Task unblocked';
+    case 'scrum_task_assignee_changed':
+      return 'Task assignee updated';
+    case 'scrum_task_comment_added':
+      return 'Comment added to a task';
+    case 'scrum_task_comment_updated':
+      return 'Task comment updated';
+    case 'scrum_task_time_logged': {
+      const hours = readActivityNumber(entry, 'hours');
+      return hours === null ? 'Time logged on the task' : `${hours}h logged on the task`;
+    }
+    default:
+      return labelize(entry.eventType.replace('scrum_', ''));
+  }
+};
 
 export function ScrumProjectsWorkspaceView({
   initialProjectId,
@@ -1602,7 +1679,7 @@ export function ScrumProjectsWorkspaceView({
                                         </p>
                                       </div>
                                       <p className="mt-2 text-[color:var(--text-muted)]">
-                                        {labelize(entry.eventType.replace('scrum_', ''))}
+                                        {formatStoryActivityMessage(entry)}
                                       </p>
                                     </div>
                                   ))
