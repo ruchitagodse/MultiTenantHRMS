@@ -37,13 +37,13 @@ const apiRequest = async <T,>(
   input: RequestInfo,
   init?: RequestInit
 ): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
 
   const data = (await response.json().catch(() => null)) as
@@ -117,7 +117,7 @@ export function HomePortal({
   const [pendingProviderLink, setPendingProviderLink] = useState<TenantProvider | null>(null);
   const [platformPending, startPlatformTransition] = useTransition();
   const [tenantPending, startTenantTransition] = useTransition();
-  const [sessionPending, startSessionTransition] = useTransition();
+  const [, startSessionTransition] = useTransition();
   const [sessionResolved, setSessionResolved] = useState(false);
   const [platformManualEntry, setPlatformManualEntry] = useState(false);
   const [tenantManualEntry, setTenantManualEntry] = useState(false);
@@ -162,7 +162,7 @@ export function HomePortal({
     }
 
     if (typeof error === 'object' && error !== null && 'code' in error) {
-      const code = String((error as { code?: string }).code ?? '');
+      const code = (error as { code?: string }).code ?? '';
       if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
         return 'Incorrect email or password.';
       }
@@ -478,8 +478,12 @@ export function HomePortal({
                     Email address
                     <input
                       value={platformEmail}
-                      onChange={(event) => setPlatformEmail(event.target.value)}
-                      onKeyDown={() => setPlatformManualEntry(true)}
+                      onChange={(event) => {
+                        setPlatformEmail(event.target.value);
+                      }}
+                      onKeyDown={() => {
+                        setPlatformManualEntry(true);
+                      }}
                       className="control-input"
                       placeholder="Platform admin email"
                     />
@@ -489,8 +493,12 @@ export function HomePortal({
                     <input
                       type="password"
                       value={platformPassword}
-                      onChange={(event) => setPlatformPassword(event.target.value)}
-                      onKeyDown={() => setPlatformManualEntry(true)}
+                      onChange={(event) => {
+                        setPlatformPassword(event.target.value);
+                      }}
+                      onKeyDown={() => {
+                        setPlatformManualEntry(true);
+                      }}
                       className="control-input"
                       placeholder="Password"
                     />
@@ -516,8 +524,12 @@ export function HomePortal({
                     Work email
                     <input
                       value={tenantEmail}
-                      onChange={(event) => setTenantEmail(event.target.value)}
-                      onKeyDown={() => setTenantManualEntry(true)}
+                      onChange={(event) => {
+                        setTenantEmail(event.target.value);
+                      }}
+                      onKeyDown={() => {
+                        setTenantManualEntry(true);
+                      }}
                       className="control-input"
                       placeholder="Work email"
                     />
@@ -527,8 +539,12 @@ export function HomePortal({
                     <input
                       type="password"
                       value={tenantPassword}
-                      onChange={(event) => setTenantPassword(event.target.value)}
-                      onKeyDown={() => setTenantManualEntry(true)}
+                      onChange={(event) => {
+                        setTenantPassword(event.target.value);
+                      }}
+                      onKeyDown={() => {
+                        setTenantManualEntry(true);
+                      }}
                       className="control-input"
                       placeholder="Password"
                     />
@@ -548,7 +564,9 @@ export function HomePortal({
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleTenantProviderLogin('google')}
+                    onClick={() => {
+                      handleTenantProviderLogin('google');
+                    }}
                     disabled={tenantPending}
                     className="btn-secondary w-full !rounded-xl !py-3.5"
                   >
@@ -556,7 +574,9 @@ export function HomePortal({
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleTenantProviderLogin('microsoft')}
+                    onClick={() => {
+                      handleTenantProviderLogin('microsoft');
+                    }}
                     disabled={tenantPending}
                     className="btn-accent w-full !rounded-xl !py-3.5"
                   >

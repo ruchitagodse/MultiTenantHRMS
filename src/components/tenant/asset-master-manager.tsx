@@ -228,17 +228,24 @@ const normalizeDisplayStatus = (value: AssetStatus): AssetStatus => {
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    if (typeof data === 'object' && data !== null) {
+      const maybeError = data as { error?: { message?: unknown } };
+      if (typeof maybeError.error?.message === 'string') {
+        throw new Error(maybeError.error.message);
+      }
+    }
+
+    throw new Error('Request failed');
   }
   return data as T;
 };
@@ -253,9 +260,16 @@ const requestForm = async <T,>(
     body: formData,
     credentials: 'include'
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    if (typeof data === 'object' && data !== null) {
+      const maybeError = data as { error?: { message?: unknown } };
+      if (typeof maybeError.error?.message === 'string') {
+        throw new Error(maybeError.error.message);
+      }
+    }
+
+    throw new Error('Request failed');
   }
   return data as T;
 };
@@ -266,21 +280,28 @@ const requestUpload = async <T,>(input: RequestInfo, formData: FormData): Promis
     body: formData,
     credentials: 'include'
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    if (typeof data === 'object' && data !== null) {
+      const maybeError = data as { error?: { message?: unknown } };
+      if (typeof maybeError.error?.message === 'string') {
+        throw new Error(maybeError.error.message);
+      }
+    }
+
+    throw new Error('Request failed');
   }
   return data as T;
 };
 
 const formatFileSize = (size: number) => {
   if (size < 1024) {
-    return `${size} B`;
+    return String(size) + ' B';
   }
   if (size < 1024 * 1024) {
-    return `${(size / 1024).toFixed(1)} KB`;
+    return (size / 1024).toFixed(1) + ' KB';
   }
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+  return (size / (1024 * 1024)).toFixed(1) + ' MB';
 };
 
 export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps) {
@@ -369,7 +390,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [assetSpaces, setAssetSpaces] = useState<AssetSpace[]>([]);
   const activeAssetSpaces = assetSpaces.filter((space) => !space.archivedAt && space.isActive);
   const archivedAssetSpacesCount = assetSpaces.filter((space) => Boolean(space.archivedAt)).length;
-  const [selectedSpaceByAsset, setSelectedSpaceByAsset] = useState<Record<string, string>>({});
   const [assetsTableLoading, setAssetsTableLoading] = useState(false);
   const [toolbarActionLoading, setToolbarActionLoading] = useState<
     'refresh' | 'export' | 'import' | null
@@ -394,13 +414,24 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         if (preview.summary.errorCount > 0) {
           const firstIssue = preview.issues[0];
           setError(
-            `Import preview found ${preview.summary.errorCount} issue(s). First: row ${firstIssue?.rowNumber} ${firstIssue?.field} - ${firstIssue?.message}`
+            'Import preview found ' +
+              String(preview.summary.errorCount) +
+              ' issue(s). First: row ' +
+              String(firstIssue.rowNumber) +
+              ' ' +
+              firstIssue.field +
+              ' - ' +
+              firstIssue.message
           );
           return;
         }
 
         const proceed = window.confirm(
-          `Import preview ready: ${preview.summary.createRows} create, ${preview.summary.updateRows} update. Apply now?`
+          'Import preview ready: ' +
+            String(preview.summary.createRows) +
+            ' create, ' +
+            String(preview.summary.updateRows) +
+            ' update. Apply now?'
         );
         if (!proceed) {
           setStatusMessage('Import preview completed. Apply skipped.');
@@ -414,7 +445,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           '/api/tenant/assets/import',
           applyData
         );
-        setStatusMessage(`Import applied for ${result.appliedRows} rows.`);
+        setStatusMessage('Import applied for ' + String(result.appliedRows) + ' rows.');
         setPage(1);
         loadAssets({ page: 1 });
         loadSummary();
@@ -566,7 +597,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
   useEffect(() => {
     const previews = newImages.map((file) => ({
-      id: `${file.name}-${file.lastModified}-${file.size}`,
+      id: file.name + '-' + String(file.lastModified) + '-' + String(file.size),
       url: URL.createObjectURL(file),
       name: file.name,
       size: file.size
@@ -575,7 +606,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setNewImagePreviews(previews);
 
     return () => {
-      previews.forEach((preview) => URL.revokeObjectURL(preview.url));
+      previews.forEach((preview) => {
+        URL.revokeObjectURL(preview.url);
+      });
     };
   }, [newImages]);
 
@@ -661,8 +694,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setOwnerName(asset.ownerName ?? '');
     setManufacturer(asset.manufacturer ?? '');
     setModel(asset.model ?? '');
-    setConditionStatus(asset.conditionStatus ?? 'unknown');
-    setDescription(asset.description ?? '');
+    setConditionStatus(asset.conditionStatus);
+    setDescription(asset.description || '');
     setStatus(asset.status === 'archived' ? 'available' : normalizeDisplayStatus(asset.status));
     setProcuredOn(asset.procuredOn ? asset.procuredOn.slice(0, 10) : '');
     setNewImages([]);
@@ -710,7 +743,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           formData.set('procuredOn', procuredOn);
         }
 
-        newImages.forEach((file) => formData.append('images', file));
+        newImages.forEach((file) => {
+          formData.append('images', file);
+        });
         let persistedAssetId = editingAssetId;
 
         if (editingAssetId) {
@@ -902,7 +937,11 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
     if (space.activeAllocationCount > 0) {
       setError(
-        `Cannot archive "${space.name}" because ${space.activeAllocationCount} asset(s) are still assigned.`
+        'Cannot archive "' +
+          space.name +
+          '" because ' +
+          String(space.activeAllocationCount) +
+          ' asset(s) are still assigned.'
       );
       return;
     }
@@ -936,38 +975,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       } catch (archiveError) {
         setError(
           archiveError instanceof Error ? archiveError.message : 'Unable to archive common space'
-        );
-      }
-    });
-  };
-
-  const allocateToSpace = (asset: Asset) => {
-    const assetSpaceId = selectedSpaceByAsset[asset.id];
-    if (!assetSpaceId) {
-      setError('Choose a common space first.');
-      return;
-    }
-    setStatusMessage(null);
-    setError(null);
-    startTransition(async () => {
-      try {
-        await requestJson<{ allocation: { id: string } }>(
-          `/api/tenant/assets/${asset.id}/space-allocate`,
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              assetSpaceId
-            })
-          }
-        );
-        setStatusMessage('Asset allocated to common space.');
-        loadAssets({ page });
-        loadSummary();
-      } catch (allocationError) {
-        setError(
-          allocationError instanceof Error
-            ? allocationError.message
-            : 'Unable to allocate asset to common space'
         );
       }
     });
@@ -1310,7 +1317,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             </button>
             <button
               type="button"
-              onClick={downloadCsv}
+              onClick={() => {
+                downloadCsv();
+              }}
               className="btn-secondary"
               disabled={toolbarActionLoading !== null || assetsTableLoading}
             >
@@ -1318,16 +1327,30 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             </button>
             <button
               type="button"
-              onClick={() => importInputRef.current?.click()}
+              onClick={() => {
+                importInputRef.current?.click();
+              }}
               className="btn-secondary"
               disabled={toolbarActionLoading !== null || assetsTableLoading}
             >
               {toolbarActionLoading === 'import' ? 'Importing...' : 'Import CSV'}
             </button>
-            <button type="button" onClick={openCommonSpaceDrawer} className="btn-secondary">
+            <button
+              type="button"
+              onClick={() => {
+                openCommonSpaceDrawer();
+              }}
+              className="btn-secondary"
+            >
               common space
             </button>
-            <button type="button" onClick={openCreateDrawer} className="btn-primary">
+            <button
+              type="button"
+              onClick={() => {
+                openCreateDrawer();
+              }}
+              className="btn-primary"
+            >
               Add asset
             </button>
             <input
@@ -1345,7 +1368,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             />
             <button
               type="button"
-              onClick={() => setShowHelp((current) => !current)}
+              onClick={() => {
+                setShowHelp((current) => !current);
+              }}
               className="flex h-11 w-11 items-center justify-center rounded-full border border-[color:var(--border-strong)] bg-white text-lg font-semibold text-slate-700 transition hover:bg-[color:var(--surface-muted)]"
               aria-label="Toggle asset help"
               title="Assets help"
@@ -1417,8 +1442,12 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 min={1}
                 max={1000}
                 value={customPageSize}
-                onChange={(event) => setCustomPageSize(event.target.value)}
-                onBlur={() => applyPageSize(Number(customPageSize))}
+                onChange={(event) => {
+                  setCustomPageSize(event.target.value);
+                }}
+                onBlur={() => {
+                  applyPageSize(Number(customPageSize));
+                }}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') {
                     event.preventDefault();
@@ -1435,13 +1464,21 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           <div className="flex flex-wrap gap-3">
             <button
               type="button"
-              onClick={applyFilters}
+              onClick={() => {
+                applyFilters();
+              }}
               className="btn-primary"
               disabled={assetsTableLoading || filterActionLoading !== null}
             >
               {filterActionLoading === 'apply' ? 'Applying...' : 'Apply filters'}
             </button>
-            <button type="button" onClick={resetFilters} className="btn-secondary">
+            <button
+              type="button"
+              onClick={() => {
+                resetFilters();
+              }}
+              className="btn-secondary"
+            >
               Reset
             </button>
           </div>
@@ -1463,7 +1500,10 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 <tbody>
                   {assetsTableLoading ? (
                     Array.from({ length: 8 }).map((_, index) => (
-                      <tr key={`skeleton-row-${index}`} className="border-t border-[color:var(--border)]">
+                      <tr
+                        key={'skeleton-row-' + String(index)}
+                        className="border-t border-[color:var(--border)]"
+                      >
                         <td className="px-4 py-4">
                           <div className="h-4 w-8 animate-pulse rounded bg-slate-200" />
                         </td>
@@ -1565,17 +1605,21 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       <td className="px-4 py-4">
                         <div className="flex flex-wrap gap-2">
                           {!asset.currentAllocation && asset.currentSpaceAllocation ? (
-                            <button
-                              type="button"
-                              onClick={() => releaseFromSpace(asset)}
-                              className="btn-secondary !rounded-full !px-4 !py-2"
-                            >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              releaseFromSpace(asset);
+                            }}
+                            className="btn-secondary !rounded-full !px-4 !py-2"
+                          >
                               Release space
                             </button>
                           ) : null}
                           <button
                             type="button"
-                            onClick={() => openEditDrawer(asset)}
+                            onClick={() => {
+                              openEditDrawer(asset);
+                            }}
                             className="btn-secondary !rounded-full !px-4 !py-2"
                             disabled={asset.status === 'archived'}
                           >
@@ -1583,14 +1627,18 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                           </button>
                           <button
                             type="button"
-                            onClick={() => openHistoryDrawer(asset)}
+                            onClick={() => {
+                              openHistoryDrawer(asset);
+                            }}
                             className="btn-secondary !rounded-full !px-4 !py-2"
                           >
                             History
                           </button>
                           <button
                             type="button"
-                            onClick={() => openLifecycleSection(asset)}
+                            onClick={() => {
+                              openLifecycleSection(asset);
+                            }}
                             className="btn-secondary !rounded-full !px-4 !py-2"
                             disabled={asset.status === 'archived'}
                           >
@@ -1599,7 +1647,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                           {asset.status === 'archived' ? (
                             <button
                               type="button"
-                              onClick={() => restoreAsset(asset.id)}
+                              onClick={() => {
+                                restoreAsset(asset.id);
+                              }}
                               className="btn-primary !rounded-full !px-4 !py-2"
                             >
                               Restore
@@ -1607,7 +1657,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                           ) : (
                             <button
                               type="button"
-                              onClick={() => archiveAsset(asset.id)}
+                              onClick={() => {
+                                archiveAsset(asset.id);
+                              }}
                               className="btn-accent !rounded-full !px-4 !py-2"
                             >
                               Archive
@@ -1631,7 +1683,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
               <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => setPage((current) => Math.max(1, current - 1))}
+                  onClick={() => {
+                    setPage((current) => Math.max(1, current - 1));
+                  }}
                   disabled={pending || pageInfo.page <= 1}
                   className="btn-secondary"
                 >
@@ -1639,9 +1693,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    setPage((current) => Math.min(pageInfo.totalPages, current + 1))
-                  }
+                onClick={() => {
+                  setPage((current) => Math.min(pageInfo.totalPages, current + 1));
+                }}
                   disabled={pending || pageInfo.page >= pageInfo.totalPages}
                   className="btn-secondary"
                 >
@@ -1659,7 +1713,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             type="button"
             aria-label="Close history drawer"
             className="app-drawer-backdrop"
-            onClick={closeHistoryDrawer}
+            onClick={() => {
+              closeHistoryDrawer();
+            }}
           />
           <aside className="app-drawer-panel">
             <div className="flex items-start justify-between gap-4">
@@ -1672,7 +1728,13 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   Track who held this asset, when it was assigned, and when it was returned.
                 </p>
               </div>
-              <button type="button" onClick={closeHistoryDrawer} className="btn-secondary !px-4 !py-2">
+              <button
+                type="button"
+                onClick={() => {
+                  closeHistoryDrawer();
+                }}
+                className="btn-secondary !px-4 !py-2"
+              >
                 Close
               </button>
             </div>
@@ -1748,7 +1810,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             type="button"
             aria-label="Close lifecycle drawer"
             className="app-drawer-backdrop"
-            onClick={closeLifecycleDrawer}
+            onClick={() => {
+              closeLifecycleDrawer();
+            }}
           />
           <aside className="app-drawer-panel">
             <div className="flex items-start justify-between gap-4">
@@ -1761,7 +1825,13 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   Change status, record maintenance, and capture disposal records for this asset.
                 </p>
               </div>
-              <button type="button" onClick={closeLifecycleDrawer} className="btn-secondary !px-4 !py-2">
+              <button
+                type="button"
+                onClick={() => {
+                  closeLifecycleDrawer();
+                }}
+                className="btn-secondary !px-4 !py-2"
+              >
                 Close
               </button>
             </div>
@@ -1776,7 +1846,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       Next status
                       <select
                         value={lifecycleStatus}
-                        onChange={(event) => setLifecycleStatus(event.target.value as AssetStatus)}
+                        onChange={(event) => {
+                          setLifecycleStatus(event.target.value as AssetStatus);
+                        }}
                         className="control-input"
                       >
                         {STATUS_CHANGE_OPTIONS.map((option) => (
@@ -1790,7 +1862,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       Notes
                       <textarea
                         value={lifecycleStatusNotes}
-                        onChange={(event) => setLifecycleStatusNotes(event.target.value)}
+                        onChange={(event) => {
+                          setLifecycleStatusNotes(event.target.value);
+                        }}
                         className="control-input min-h-20"
                         placeholder="Optional status update notes"
                       />
@@ -1798,7 +1872,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     <div>
                       <button
                         type="button"
-                        onClick={changeLifecycleStatus}
+                        onClick={() => {
+                          changeLifecycleStatus();
+                        }}
                         disabled={pending}
                         className="btn-primary"
                       >
@@ -1826,7 +1902,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     <div className="pt-2">
                       <button
                         type="button"
-                        onClick={() => loadLifecycleData(lifecycleAsset.id)}
+                        onClick={() => {
+                          loadLifecycleData(lifecycleAsset.id);
+                        }}
                         disabled={pending}
                         className="btn-secondary"
                       >
@@ -1846,7 +1924,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       <input
                         type="date"
                         value={maintenanceDate}
-                        onChange={(event) => setMaintenanceDate(event.target.value)}
+                        onChange={(event) => {
+                          setMaintenanceDate(event.target.value);
+                        }}
                         className="control-input"
                       />
                     </label>
@@ -1854,15 +1934,15 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       Event type
                       <select
                         value={maintenanceEventType}
-                        onChange={(event) =>
+                        onChange={(event) => {
                           setMaintenanceEventType(
                             event.target.value as
                               | 'repair'
                               | 'inspection'
                               | 'issue_logged'
                               | 'issue_resolved'
-                          )
-                        }
+                          );
+                        }}
                         className="control-input"
                       >
                         <option value="inspection">Inspection</option>
@@ -1875,7 +1955,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       Vendor details
                       <input
                         value={maintenanceVendor}
-                        onChange={(event) => setMaintenanceVendor(event.target.value)}
+                        onChange={(event) => {
+                          setMaintenanceVendor(event.target.value);
+                        }}
                         className="control-input"
                         placeholder="Optional vendor details"
                       />
@@ -1887,7 +1969,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                         min="0"
                         step="0.01"
                         value={maintenanceCost}
-                        onChange={(event) => setMaintenanceCost(event.target.value)}
+                        onChange={(event) => {
+                          setMaintenanceCost(event.target.value);
+                        }}
                         className="control-input"
                         placeholder="Optional maintenance cost"
                       />
@@ -1896,7 +1980,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       Notes
                       <textarea
                         value={maintenanceNotes}
-                        onChange={(event) => setMaintenanceNotes(event.target.value)}
+                        onChange={(event) => {
+                          setMaintenanceNotes(event.target.value);
+                        }}
                         className="control-input min-h-20"
                         placeholder="Maintenance remarks"
                       />
@@ -1904,7 +1990,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     <div>
                       <button
                         type="button"
-                        onClick={addMaintenanceEvent}
+                        onClick={() => {
+                          addMaintenanceEvent();
+                        }}
                         disabled={pending}
                         className="btn-primary"
                       >
@@ -1922,7 +2010,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       <input
                         type="date"
                         value={disposalDate}
-                        onChange={(event) => setDisposalDate(event.target.value)}
+                        onChange={(event) => {
+                          setDisposalDate(event.target.value);
+                        }}
                         className="control-input"
                       />
                     </label>
@@ -1930,7 +2020,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       Disposal method
                       <input
                         value={disposalMethod}
-                        onChange={(event) => setDisposalMethod(event.target.value)}
+                        onChange={(event) => {
+                          setDisposalMethod(event.target.value);
+                        }}
                         className="control-input"
                         placeholder="Sale, scrap, recycling, etc."
                       />
@@ -1939,7 +2031,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       Disposal reason
                       <input
                         value={disposalReason}
-                        onChange={(event) => setDisposalReason(event.target.value)}
+                        onChange={(event) => {
+                          setDisposalReason(event.target.value);
+                        }}
                         className="control-input"
                         placeholder="Reason for disposal"
                       />
@@ -1948,7 +2042,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       Remarks
                       <textarea
                         value={disposalRemarks}
-                        onChange={(event) => setDisposalRemarks(event.target.value)}
+                        onChange={(event) => {
+                          setDisposalRemarks(event.target.value);
+                        }}
                         className="control-input min-h-20"
                         placeholder="Optional disposal remarks"
                       />
@@ -1956,7 +2052,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     <div>
                       <button
                         type="button"
-                        onClick={addDisposalEvent}
+                        onClick={() => {
+                          addDisposalEvent();
+                        }}
                         disabled={pending || !disposalMethod.trim() || !disposalReason.trim()}
                         className="btn-accent"
                       >
@@ -2072,7 +2170,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             type="button"
             aria-label="Close common space drawer"
             className="app-drawer-backdrop"
-            onClick={resetSpaceDrawer}
+            onClick={() => {
+              resetSpaceDrawer();
+            }}
           />
           <aside className="app-drawer-panel">
             <div className="flex items-start justify-between gap-4">
@@ -2085,7 +2185,13 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   View existing spaces and create new shared locations for assets.
                 </p>
               </div>
-              <button type="button" onClick={resetSpaceDrawer} className="btn-secondary !px-4 !py-2">
+              <button
+                type="button"
+                onClick={() => {
+                  resetSpaceDrawer();
+                }}
+                className="btn-secondary !px-4 !py-2"
+              >
                 Close
               </button>
             </div>
@@ -2144,7 +2250,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                               <div className="flex flex-wrap gap-2">
                                 <button
                                   type="button"
-                                  onClick={() => selectCommonSpaceFromDrawer(space.id)}
+                                  onClick={() => {
+                                    selectCommonSpaceFromDrawer(space.id);
+                                  }}
                                   className="btn-secondary !px-3 !py-1.5"
                                   disabled={Boolean(space.archivedAt) || !space.isActive}
                                 >
@@ -2153,7 +2261,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                                 {!space.archivedAt ? (
                                   <button
                                     type="button"
-                                    onClick={() => openArchiveCommonSpaceModal(space)}
+                                    onClick={() => {
+                                      openArchiveCommonSpaceModal(space);
+                                    }}
                                     className="btn-secondary !px-3 !py-1.5"
                                   >
                                     Archive
@@ -2175,7 +2285,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 <FormLabel required>Space name</FormLabel>
                 <input
                   value={newSpaceName}
-                  onChange={(event) => setNewSpaceName(event.target.value)}
+                  onChange={(event) => {
+                    setNewSpaceName(event.target.value);
+                  }}
                   className="control-input"
                   placeholder="Meeting Room"
                 />
@@ -2184,7 +2296,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 Space code
                 <input
                   value={newSpaceCode}
-                  onChange={(event) => setNewSpaceCode(event.target.value)}
+                  onChange={(event) => {
+                    setNewSpaceCode(event.target.value);
+                  }}
                   className="control-input"
                   placeholder="MEETING_ROOM"
                 />
@@ -2193,7 +2307,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 Description
                 <textarea
                   value={newSpaceDescription}
-                  onChange={(event) => setNewSpaceDescription(event.target.value)}
+                  onChange={(event) => {
+                    setNewSpaceDescription(event.target.value);
+                  }}
                   className="control-input min-h-24"
                   placeholder="Optional notes about this shared space."
                 />
@@ -2201,13 +2317,21 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
               <div className="flex flex-wrap gap-3">
                 <button
                   type="button"
-                  onClick={submitCommonSpace}
+                  onClick={() => {
+                    submitCommonSpace();
+                  }}
                   disabled={pending || !newSpaceName.trim()}
                   className="btn-primary"
                 >
                   {pending ? 'Saving...' : 'Create common space'}
                 </button>
-                <button type="button" onClick={resetSpaceDrawer} className="btn-secondary">
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetSpaceDrawer();
+                  }}
+                  className="btn-secondary"
+                >
                   Cancel
                 </button>
               </div>
@@ -2243,7 +2367,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             type="button"
             aria-label="Close asset drawer"
             className="app-drawer-backdrop"
-            onClick={resetForm}
+            onClick={() => {
+              resetForm();
+            }}
           />
           <aside className="app-drawer-panel">
             <div className="flex items-start justify-between gap-4">
@@ -2256,7 +2382,13 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   Manage asset information and upload one or more images for identification.
                 </p>
               </div>
-              <button type="button" onClick={resetForm} className="btn-secondary !px-4 !py-2">
+              <button
+                type="button"
+                onClick={() => {
+                  resetForm();
+                }}
+                className="btn-secondary !px-4 !py-2"
+              >
                 Close
               </button>
             </div>
@@ -2267,7 +2399,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   <FormLabel required>Asset name</FormLabel>
                   <input
                     value={assetName}
-                    onChange={(event) => setAssetName(event.target.value)}
+                    onChange={(event) => {
+                      setAssetName(event.target.value);
+                    }}
                     className="control-input"
                     placeholder="MacBook Pro 14"
                   />
@@ -2276,7 +2410,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   <FormLabel required>Category</FormLabel>
                   <input
                     value={assetCategory}
-                    onChange={(event) => setAssetCategory(event.target.value)}
+                    onChange={(event) => {
+                      setAssetCategory(event.target.value);
+                    }}
                     className="control-input"
                     placeholder="Laptop"
                   />
@@ -2288,7 +2424,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   Asset tag
                   <input
                     value={assetTag}
-                    onChange={(event) => setAssetTag(event.target.value)}
+                    onChange={(event) => {
+                      setAssetTag(event.target.value);
+                    }}
                     className="control-input"
                     placeholder="UJB/LAP/001"
                   />
@@ -2297,7 +2435,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   Item type
                   <input
                     value={itemType}
-                    onChange={(event) => setItemType(event.target.value)}
+                    onChange={(event) => {
+                      setItemType(event.target.value);
+                    }}
                     className="control-input"
                     placeholder="Electronic Item"
                   />
@@ -2309,7 +2449,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   <FormLabel required>Asset code</FormLabel>
                   <input
                     value={assetCode}
-                    onChange={(event) => setAssetCode(event.target.value)}
+                    onChange={(event) => {
+                      setAssetCode(event.target.value);
+                    }}
                     className="control-input"
                     placeholder="LAP-2026-014"
                   />
@@ -2318,7 +2460,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   Serial number
                   <input
                     value={serialNumber}
-                    onChange={(event) => setSerialNumber(event.target.value)}
+                    onChange={(event) => {
+                      setSerialNumber(event.target.value);
+                    }}
                     className="control-input"
                     placeholder="SN123456789"
                   />
@@ -2330,7 +2474,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   Owner
                   <input
                     value={ownerName}
-                    onChange={(event) => setOwnerName(event.target.value)}
+                    onChange={(event) => {
+                      setOwnerName(event.target.value);
+                    }}
                     className="control-input"
                     placeholder="UJustBe"
                   />
@@ -2339,9 +2485,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   Condition
                   <select
                     value={conditionStatus}
-                    onChange={(event) =>
-                      setConditionStatus(event.target.value as AssetConditionStatus)
-                    }
+                    onChange={(event) => {
+                      setConditionStatus(event.target.value as AssetConditionStatus);
+                    }}
                     className="control-input"
                   >
                     <option value="unknown">Unknown</option>
@@ -2357,7 +2503,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   Manufacturer
                   <input
                     value={manufacturer}
-                    onChange={(event) => setManufacturer(event.target.value)}
+                    onChange={(event) => {
+                      setManufacturer(event.target.value);
+                    }}
                     className="control-input"
                     placeholder="Dell"
                   />
@@ -2366,7 +2514,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   Model
                   <input
                     value={model}
-                    onChange={(event) => setModel(event.target.value)}
+                    onChange={(event) => {
+                      setModel(event.target.value);
+                    }}
                     className="control-input"
                     placeholder="Latitude"
                   />
@@ -2396,7 +2546,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     Common space
                     <select
                       value={selectedDrawerSpaceId}
-                      onChange={(event) => setSelectedDrawerSpaceId(event.target.value)}
+                    onChange={(event) => {
+                      setSelectedDrawerSpaceId(event.target.value);
+                    }}
                       className="control-input"
                     >
                       <option value="">Select common space</option>
@@ -2419,7 +2571,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   Status
                   <select
                     value={status}
-                    onChange={(event) => setStatus(event.target.value as AssetStatus)}
+                    onChange={(event) => {
+                      setStatus(event.target.value as AssetStatus);
+                    }}
                     className="control-input"
                   >
                     <option value="available">Available</option>
@@ -2434,7 +2588,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   <input
                     type="date"
                     value={procuredOn}
-                    onChange={(event) => setProcuredOn(event.target.value)}
+                    onChange={(event) => {
+                      setProcuredOn(event.target.value);
+                    }}
                     className="control-input"
                   />
                 </label>
@@ -2444,7 +2600,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 Description
                 <textarea
                   value={description}
-                  onChange={(event) => setDescription(event.target.value)}
+                  onChange={(event) => {
+                    setDescription(event.target.value);
+                  }}
                   className="control-input min-h-24"
                   placeholder="Optional notes for this asset."
                 />
@@ -2473,7 +2631,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                           </div>
                           <button
                             type="button"
-                            onClick={() => moveImage(index, -1)}
+                            onClick={() => {
+                              moveImage(index, -1);
+                            }}
                             className="btn-secondary !px-3 !py-1.5"
                             disabled={index === 0}
                           >
@@ -2481,7 +2641,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                           </button>
                           <button
                             type="button"
-                            onClick={() => moveImage(index, 1)}
+                            onClick={() => {
+                              moveImage(index, 1);
+                            }}
                             className="btn-secondary !px-3 !py-1.5"
                             disabled={index === existingImages.length - 1}
                           >
@@ -2491,15 +2653,15 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                             <input
                               type="checkbox"
                               checked={image.markedForRemoval}
-                              onChange={(event) =>
+                              onChange={(event) => {
                                 setExistingImages((current) =>
                                   current.map((item) =>
                                     item.id === image.id
                                       ? { ...item, markedForRemoval: event.target.checked }
                                       : item
                                   )
-                                )
-                              }
+                                );
+                              }}
                             />
                             Remove
                           </label>
@@ -2517,7 +2679,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   accept="image/png,image/jpeg,image/webp"
                   multiple
                   className="control-input"
-                  onChange={(event) => setNewImages(Array.from(event.target.files ?? []))}
+                  onChange={(event) => {
+                    setNewImages(Array.from(event.target.files ?? []));
+                  }}
                 />
               </label>
               {newImages.length > 0 ? (
@@ -2549,11 +2713,11 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                         </div>
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
                             setNewImages((current) =>
                               current.filter((_, currentIndex) => currentIndex !== index)
-                            )
-                          }
+                            );
+                          }}
                           className="btn-secondary !px-3 !py-1.5"
                         >
                           Remove
@@ -2565,14 +2729,27 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
               ) : null}
 
               <div className="flex flex-wrap gap-3">
-                <button type="button" onClick={submitAsset} disabled={pending} className="btn-primary">
+                <button
+                  type="button"
+                  onClick={() => {
+                    submitAsset();
+                  }}
+                  disabled={pending}
+                  className="btn-primary"
+                >
                   {pending
                     ? 'Saving...'
                     : editingAssetId
                       ? 'Update asset'
                       : 'Create asset'}
                 </button>
-                <button type="button" onClick={resetForm} className="btn-secondary">
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetForm();
+                  }}
+                  className="btn-secondary"
+                >
                   Cancel
                 </button>
               </div>

@@ -74,8 +74,6 @@ export async function POST(request: NextRequest) {
     }
 
     const startDate = new Date(body.startDate);
-    const endDate = new Date(body.endDate); 
-    
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     if (startDate < today) {

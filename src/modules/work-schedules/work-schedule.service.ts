@@ -132,7 +132,7 @@ const formatMinutesAsHours = (minutes: number | null | undefined) => {
 
   const hours = Math.floor(minutes / 60);
   const remainingMinutes = minutes % 60;
-  return `${hours}h ${remainingMinutes.toString().padStart(2, '0')}m`;
+  return `${String(hours)}h ${String(remainingMinutes).padStart(2, '0')}m`;
 };
 
 const normalizeOccurrenceRules = (
@@ -155,7 +155,7 @@ const normalizeOccurrenceRules = (
         throw new ValidationError('Monthly occurrence rules are limited to Saturday in this pass');
       }
 
-      const key = `${rule.dayOfWeek}:${rule.occurrenceNumber}`;
+      const key = `${rule.dayOfWeek}:${String(rule.occurrenceNumber)}`;
       if (uniqueKeys.has(key)) {
         throw new ValidationError('Occurrence rules must be unique per weekday occurrence');
       }
@@ -370,9 +370,14 @@ export const formatWorkSchedule = (
     }>;
   }
 ) => {
-  const orderedDays = weekdayValues.map((weekday) =>
-    schedule.days.find((day) => day.dayOfWeek === weekday)!
-  );
+  const orderedDays = weekdayValues.map((weekday) => {
+    const day = schedule.days.find((currentDay) => currentDay.dayOfWeek === weekday);
+    if (!day) {
+      throw new ValidationError(`Work schedule is missing ${weekdayLabels[weekday]} configuration`);
+    }
+
+    return day;
+  });
   const saturday = orderedDays.find((day) => day.dayOfWeek === 'saturday');
   const totalWeeklyMinutes = orderedDays.reduce(
     (sum, day) => sum + (day.enabled ? day.dailyMinutes ?? 0 : 0),
@@ -382,7 +387,7 @@ export const formatWorkSchedule = (
     day.occurrences.map((occurrence) => ({
       id: occurrence.id,
       dayOfWeek: day.dayOfWeek,
-      label: `${weekdayLabels[day.dayOfWeek]} ${occurrence.occurrenceNumber}`,
+      label: `${weekdayLabels[day.dayOfWeek]} ${String(occurrence.occurrenceNumber)}`,
       occurrenceNumber: occurrence.occurrenceNumber,
       enabled: occurrence.enabled
     }))
@@ -393,7 +398,7 @@ export const formatWorkSchedule = (
     tenantId: schedule.tenantId,
     name: schedule.name,
     effectiveFrom: schedule.effectiveFrom.toISOString(),
-    timezone: normalizeTimezone(schedule.timezone) ?? schedule.timezone,
+    timezone: normalizeTimezone(schedule.timezone),
     standardHoursPerDayMinutes: schedule.standardHoursPerDayMinutes,
     standardHoursPerDayLabel: formatMinutesAsHours(schedule.standardHoursPerDayMinutes),
     scheduleType: schedule.scheduleType,
@@ -495,7 +500,7 @@ export const createWorkSchedule = async (
     normalizedDays,
     normalizedOccurrenceRules
   });
-  const normalizedTimezone = normalizeTimezone(parsedInput.timezone) ?? parsedInput.timezone;
+  const normalizedTimezone = normalizeTimezone(parsedInput.timezone);
   assertValidTimezone(normalizedTimezone);
   await ensureUniqueScheduleName(parsedInput.tenantId, normalizedName);
 
@@ -606,7 +611,7 @@ export const updateWorkSchedule = async (
   const nextTimezone =
     parsedInput.timezone === undefined
       ? existing.timezone
-      : normalizeTimezone(parsedInput.timezone) ?? parsedInput.timezone;
+      : normalizeTimezone(parsedInput.timezone);
   assertValidTimezone(nextTimezone);
 
   await ensureUniqueScheduleName(parsedInput.tenantId, nextName, existing.id);

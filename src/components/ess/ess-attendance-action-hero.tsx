@@ -124,21 +124,19 @@ export function EssAttendanceActionHero({
     setError(null);
     setStatusMessage(null);
 
+    const executeAction = async () => {
+      const response = await requestJson<{ attendance: AttendanceEntry }>(path, {
+        method: 'POST'
+      });
+      setToday(response.attendance);
+      setAttendance(response.attendance);
+      setStatusMessage(successMessage);
+    };
+
     startTransition(() => {
-      void (async () => {
-        try {
-          const response = await requestJson<{ attendance: AttendanceEntry }>(path, {
-            method: 'POST'
-          });
-          setToday(response.attendance);
-          setAttendance(response.attendance);
-          setStatusMessage(successMessage);
-        } catch (actionError) {
-          setError(
-            actionError instanceof Error ? actionError.message : 'Attendance action failed'
-          );
-        }
-      })();
+      executeAction().catch((actionError: unknown) => {
+        setError(actionError instanceof Error ? actionError.message : 'Attendance action failed');
+      });
     });
   };
 

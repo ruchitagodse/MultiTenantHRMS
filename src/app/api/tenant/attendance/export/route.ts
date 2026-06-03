@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
         (report.employeeCode ?? '').toLowerCase().includes(search) ||
         report.displayName.toLowerCase().includes(search) ||
         (report.phone ?? '').toLowerCase().includes(search) ||
-        (report.email ?? '').toLowerCase().includes(search);
+        report.email.toLowerCase().includes(search);
 
       const matchesDepartment =
         !department || report.departmentName === department;

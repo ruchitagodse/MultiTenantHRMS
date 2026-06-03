@@ -44,12 +44,12 @@ describe('workScheduleUtils', () => {
       { dayOfWeek: 'saturday', occurrenceNumber: 5, enabled: true }
     ]);
 
-    expect(() =>
+    expect(() => {
       workScheduleUtils.assertSaturdayOccurrenceConsistency({
         normalizedDays: days,
         normalizedOccurrenceRules: occurrenceRules
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
   });
 
   it('rejects enabled Saturday occurrences when Saturday day is disabled', () => {
@@ -70,11 +70,11 @@ describe('workScheduleUtils', () => {
       { dayOfWeek: 'saturday', occurrenceNumber: 4, enabled: true }
     ]);
 
-    expect(() =>
+    expect(() => {
       workScheduleUtils.assertSaturdayOccurrenceConsistency({
         normalizedDays: days,
         normalizedOccurrenceRules: occurrenceRules
-      })
-    ).toThrow('Saturday must be enabled when Saturday occurrence rules include working Saturdays');
+      });
+    }).toThrow('Saturday must be enabled when Saturday occurrence rules include working Saturdays');
   });
 });

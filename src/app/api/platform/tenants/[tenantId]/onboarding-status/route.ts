@@ -19,10 +19,7 @@ export async function GET(
       await getCurrentSessionFromRequest(request)
     );
     const params = await context.params;
-    const onboardingStatus = await getTenantOnboardingStatus(
-      params.tenantId,
-      session
-    );
+    const onboardingStatus = await getTenantOnboardingStatus(params.tenantId);
 
     return NextResponse.json({
       onboardingStatus

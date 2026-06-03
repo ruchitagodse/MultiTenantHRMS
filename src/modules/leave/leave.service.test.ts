@@ -37,12 +37,7 @@ describe('leaveUtils.isWeekendByResolvedWorkSchedule', () => {
       ]
     });
 
-    expect(
-      leaveUtils.isWeekendByResolvedWorkSchedule(
-        schedule,
-        new Date('2026-06-06T00:00:00.000Z')
-      )
-    ).toBe(true);
+    expect(leaveUtils.isOffDayByResolvedWorkSchedule(schedule, new Date('2026-06-06T00:00:00.000Z'))).toBe(true);
   });
 
   it('treats second saturday as working for second/fourth/fifth pattern', () => {
@@ -57,12 +52,7 @@ describe('leaveUtils.isWeekendByResolvedWorkSchedule', () => {
       ]
     });
 
-    expect(
-      leaveUtils.isWeekendByResolvedWorkSchedule(
-        schedule,
-        new Date('2026-06-13T00:00:00.000Z')
-      )
-    ).toBe(false);
+    expect(leaveUtils.isOffDayByResolvedWorkSchedule(schedule, new Date('2026-06-13T00:00:00.000Z'))).toBe(false);
   });
 
   it('uses sunday configuration from work schedule', () => {
@@ -72,11 +62,6 @@ describe('leaveUtils.isWeekendByResolvedWorkSchedule', () => {
       sundayEnabled: true
     });
 
-    expect(
-      leaveUtils.isWeekendByResolvedWorkSchedule(
-        schedule,
-        new Date('2026-06-07T00:00:00.000Z')
-      )
-    ).toBe(false);
+    expect(leaveUtils.isOffDayByResolvedWorkSchedule(schedule, new Date('2026-06-07T00:00:00.000Z'))).toBe(false);
   });
 });

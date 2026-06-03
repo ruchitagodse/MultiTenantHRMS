@@ -31,14 +31,13 @@ const preferenceCategories = [
   }
 ] as const;
 
-const channelSchema = z.enum(['in_app', 'email']);
-
 const preferenceCategorySchema = z.enum([
   preferenceCategories[0].category,
   preferenceCategories[1].category,
   preferenceCategories[2].category,
   preferenceCategories[3].category
 ]);
+const channelSchema = z.enum(['in_app', 'email']);
 
 const upsertNotificationPreferencesSchema = z.object({
   tenantId: z.string().min(1),

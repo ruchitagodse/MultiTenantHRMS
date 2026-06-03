@@ -118,7 +118,9 @@ export function ProfileOverviewTab({
               Phone
               <input
                 value={phone}
-                onChange={(event) => onPhoneChange(event.target.value)}
+                onChange={(event) => {
+                  onPhoneChange(event.target.value);
+                }}
                 className="control-input"
                 placeholder="Phone number"
               />
@@ -148,7 +150,9 @@ export function ProfileOverviewTab({
               Address
               <textarea
                 value={address}
-                onChange={(event) => onAddressChange(event.target.value)}
+                onChange={(event) => {
+                  onAddressChange(event.target.value);
+                }}
                 className="control-input min-h-28"
                 placeholder="Address"
               />
@@ -316,13 +320,17 @@ function AssetFilters({
       <div className="filter-bar">
         <input
           value={search}
-          onChange={(event) => onSearchChange(event.target.value)}
+          onChange={(event) => {
+            onSearchChange(event.target.value);
+          }}
           className="control-input"
           placeholder={placeholder}
         />
         <select
           value={status}
-          onChange={(event) => onStatusChange(event.target.value as EssAssetFilterState['status'])}
+          onChange={(event) => {
+            onStatusChange(event.target.value as EssAssetFilterState['status']);
+          }}
           className="control-input"
         >
           <option value="all">All statuses</option>
@@ -396,44 +404,48 @@ export function AssetsTab({
                 <span>Status</span>
                 <span>Images</span>
               </div>
-              {filteredAssets.map((allocation) => (
-                <div
-                  key={allocation.id}
-                  className="table-grid-row lg:grid-cols-[1.25fr_0.8fr_0.8fr_0.7fr_0.7fr]"
-                >
+              {filteredAssets.map((allocation) => {
+                const asset = allocation.asset;
+
+                return (
+                  <div
+                    key={allocation.id}
+                    className="table-grid-row lg:grid-cols-[1.25fr_0.8fr_0.8fr_0.7fr_0.7fr]"
+                  >
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-slate-900">
-                      {allocation.asset?.assetName ?? 'Asset'}
+                      {asset?.assetName ?? 'Asset'}
                     </p>
                     <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                      {allocation.asset?.assetCode ?? 'No code'}
+                      {asset?.assetCode ?? 'No code'}
                     </p>
                   </div>
                   <p className="text-sm text-slate-700">
-                    {allocation.asset?.assetCategory ?? 'N/A'}
+                    {asset?.assetCategory ?? 'N/A'}
                   </p>
                   <p className="text-sm text-slate-700">{formatDisplayDate(allocation.allocationDate)}</p>
                   <span className="status-pill-brand">{allocation.status}</span>
                   <div>
-                    {allocation.asset?.images?.length ? (
+                    {asset && asset.images.length ? (
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
                           onOpenImages({
-                            title: allocation.asset?.assetName ?? 'Asset images',
-                            images: allocation.asset?.images ?? []
-                          })
-                        }
+                            title: asset.assetName,
+                            images: asset.images
+                          });
+                        }}
                         className="btn-secondary !rounded-full !px-4 !py-2"
                       >
-                        View ({allocation.asset.images.length})
+                        View ({asset.images.length})
                       </button>
                     ) : (
                       <span className="text-sm text-[color:var(--text-muted)]">No images</span>
                     )}
                   </div>
-                </div>
-              ))}
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <InfoCard label="No assets">No assets match your current filters.</InfoCard>
@@ -466,17 +478,20 @@ export function AssetsTab({
                 <span>Images</span>
                 <span>Notes</span>
               </div>
-              {filteredAssetHistory.map((allocation) => (
-                <div
-                  key={allocation.id}
-                  className="table-grid-row lg:grid-cols-[1.1fr_0.8fr_0.8fr_0.8fr_0.8fr_1fr]"
-                >
+              {filteredAssetHistory.map((allocation) => {
+                const asset = allocation.asset;
+
+                return (
+                  <div
+                    key={allocation.id}
+                    className="table-grid-row lg:grid-cols-[1.1fr_0.8fr_0.8fr_0.8fr_0.8fr_1fr]"
+                  >
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-slate-900">
-                      {allocation.asset?.assetName ?? 'Asset'}
+                      {asset?.assetName ?? 'Asset'}
                     </p>
                     <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                      {allocation.asset?.assetCode ?? 'No code'}
+                      {asset?.assetCode ?? 'No code'}
                     </p>
                   </div>
                   <p className="text-sm text-slate-700">{formatDisplayDate(allocation.allocationDate)}</p>
@@ -485,26 +500,27 @@ export function AssetsTab({
                   </p>
                   <span className="status-pill-neutral">{allocation.status}</span>
                   <div>
-                    {allocation.asset?.images?.length ? (
+                    {asset && asset.images.length ? (
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
                           onOpenImages({
-                            title: allocation.asset?.assetName ?? 'Asset images',
-                            images: allocation.asset?.images ?? []
-                          })
-                        }
+                            title: asset.assetName,
+                            images: asset.images
+                          });
+                        }}
                         className="btn-secondary !rounded-full !px-4 !py-2"
                       >
-                        View ({allocation.asset.images.length})
+                        View ({asset.images.length})
                       </button>
                     ) : (
                       <span className="text-sm text-[color:var(--text-muted)]">No images</span>
                     )}
                   </div>
                   <p className="text-sm text-slate-700">{allocation.notes ?? '-'}</p>
-                </div>
-              ))}
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <InfoCard label="No history">No asset history matches your current filters.</InfoCard>

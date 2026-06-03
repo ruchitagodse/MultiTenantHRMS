@@ -27,19 +27,39 @@ type EssShellProps = {
 
 type AttendanceEntry = Awaited<ReturnType<typeof getTodayAttendance>>;
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const getRequestErrorMessage = (payload: unknown, fallback: string) => {
+  if (!isRecord(payload)) {
+    return fallback;
+  }
+
+  const error = payload.error;
+  if (isRecord(error) && typeof error.message === 'string' && error.message.trim()) {
+    return error.message;
+  }
+
+  if (typeof payload.message === 'string' && payload.message.trim()) {
+    return payload.message;
+  }
+
+  return fallback;
+};
+
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const payload = await response.json().catch(() => null);
+  const payload: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(payload?.error?.message ?? 'Request failed');
+    throw new Error(getRequestErrorMessage(payload, 'Request failed'));
   }
 
   return payload as T;
@@ -56,10 +76,10 @@ const formatBreakElapsed = (breakStartAt: string | null, now: Date) => {
   const minutes = Math.floor((elapsedSeconds % 3600) / 60);
 
   if (hours > 0) {
-    return `${hours}h ${String(minutes).padStart(2, '0')}m`;
+    return `${String(hours)}h ${String(minutes).padStart(2, '0')}m`;
   }
 
-  return `${minutes}m`;
+  return `${String(minutes)}m`;
 };
 
 const formatBreakTitle = (breakStartAt: string | null, now: Date, baseTitle: string) => {
@@ -75,7 +95,7 @@ const formatBreakTitle = (breakStartAt: string | null, now: Date, baseTitle: str
   const elapsedLabel =
     elapsedMinutes >= 60
       ? formatBreakElapsed(breakStartAt, now)
-      : `${elapsedMinutes}m`;
+      : `${String(elapsedMinutes)}m`;
 
   if (elapsedMinutes >= 30) {
     return `⚠ Break Overdue · ${elapsedLabel} · ${baseTitle}`;
@@ -131,8 +151,12 @@ function EssBreakTitleManager() {
   }, []);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setCurrentTime(new Date()), 60_000);
-    return () => window.clearInterval(timer);
+    const timer = window.setInterval(() => {
+      setCurrentTime(new Date());
+    }, 60_000);
+    return () => {
+      window.clearInterval(timer);
+    };
   }, []);
 
   useEffect(() => {
@@ -165,8 +189,12 @@ function EssFloatingEndBreakButton() {
   const activeBreak = activeSession?.breaks.find((currentBreak) => currentBreak.active) ?? null;
 
   useEffect(() => {
-    const timer = window.setInterval(() => setCurrentTime(new Date()), 1000);
-    return () => window.clearInterval(timer);
+    const timer = window.setInterval(() => {
+      setCurrentTime(new Date());
+    }, 1000);
+    return () => {
+      window.clearInterval(timer);
+    };
   }, []);
 
   if (!activeBreak) {
@@ -258,7 +286,7 @@ export function EssShell({ user, initialAttendance, children }: EssShellProps) {
           displayName: user.displayName,
           email: user.email,
           tertiary: user.isManager
-            ? `${user.designation ?? 'Employee'} / manager of ${user.directReportsCount}`
+            ? `${user.designation ?? 'Employee'} / manager of ${String(user.directReportsCount)}`
             : user.designation ?? 'Employee'
         }}
         navGroups={navigationGroups}

@@ -72,15 +72,16 @@ const DEFAULT_FORM_STATE: OfficeFormState = {
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const text = await response.text();
+  const data = text ? (JSON.parse(text) as { error?: { message?: string } }) : null;
 
   if (!response.ok) {
     throw new Error(data?.error?.message ?? 'Request failed');
@@ -164,7 +165,9 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
       setTimezoneOptions((current) => mergeTimezoneOptions(current, getTimezoneOptions()));
     }, 0);
 
-    return () => window.clearTimeout(timeoutId);
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
   }, []);
 
   const updateForm = <K extends keyof OfficeFormState>(key: K, value: OfficeFormState[K]) => {
@@ -488,7 +491,7 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
         <div className="grid gap-4">
           {listLoading ? (
             Array.from({ length: 3 }).map((_, index) => (
-              <article key={`office-skeleton-${index}`} className="surface-card p-5">
+              <article key={`office-skeleton-${String(index)}`} className="surface-card p-5">
                 <div className="space-y-4 animate-pulse">
                   <div className="h-6 w-40 rounded bg-slate-200" />
                   <div className="h-4 w-28 rounded bg-slate-200" />
@@ -538,7 +541,9 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={() => startEdit(office)}
+                      onClick={() => {
+                        startEdit(office);
+                      }}
                       disabled={pending || actionBusy}
                       className="btn-secondary !rounded-full !px-4 !py-2"
                     >
@@ -547,7 +552,9 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
                     {office.status === 'active' ? (
                       <button
                         type="button"
-                        onClick={() => openArchiveModal(office)}
+                        onClick={() => {
+                          openArchiveModal(office);
+                        }}
                         disabled={pending || actionBusy}
                         className="btn-accent !rounded-full !px-4 !py-2"
                       >
@@ -556,7 +563,9 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
                     ) : (
                       <button
                         type="button"
-                        onClick={() => openRestoreModal(office)}
+                        onClick={() => {
+                          openRestoreModal(office);
+                        }}
                         disabled={pending || actionBusy}
                         className="btn-secondary !rounded-full !px-4 !py-2"
                       >
@@ -689,7 +698,9 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
                 <FormLabel required>Office name</FormLabel>
                 <input
                   value={formState.name}
-                  onChange={(event) => updateForm('name', event.target.value)}
+                  onChange={(event) => {
+                    updateForm('name', event.target.value);
+                  }}
                   className="control-input"
                   placeholder="Jakarta HQ"
                 />
@@ -700,7 +711,9 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
                   <FormLabel required>Country</FormLabel>
                   <input
                     value={formState.country}
-                    onChange={(event) => updateForm('country', event.target.value)}
+                    onChange={(event) => {
+                      updateForm('country', event.target.value);
+                    }}
                     className="control-input"
                     placeholder="India"
                   />
@@ -709,7 +722,9 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
                   <FormLabel required>Timezone</FormLabel>
                   <select
                     value={formState.timezone}
-                    onChange={(event) => updateForm('timezone', event.target.value)}
+                    onChange={(event) => {
+                      updateForm('timezone', event.target.value);
+                    }}
                     className="control-input"
                   >
                     {timezoneOptions.map((option) => (
@@ -726,7 +741,9 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
                   Contact number
                   <input
                     value={formState.contactNumber}
-                    onChange={(event) => updateForm('contactNumber', event.target.value)}
+                    onChange={(event) => {
+                      updateForm('contactNumber', event.target.value);
+                    }}
                     className="control-input"
                     placeholder="+91 99999 99999"
                   />
@@ -735,7 +752,9 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
                   Contact email
                   <input
                     value={formState.contactEmail}
-                    onChange={(event) => updateForm('contactEmail', event.target.value)}
+                    onChange={(event) => {
+                      updateForm('contactEmail', event.target.value);
+                    }}
                     className="control-input"
                     placeholder="office@company.com"
                   />
@@ -746,7 +765,9 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
                 <input
                   type="checkbox"
                   checked={formState.isHq}
-                  onChange={(event) => updateForm('isHq', event.target.checked)}
+                  onChange={(event) => {
+                    updateForm('isHq', event.target.checked);
+                  }}
                   className="h-4 w-4 rounded border-[color:var(--border-strong)]"
                 />
                 Mark as HQ office
@@ -763,13 +784,15 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
                   Work schedule
                   <select
                     value={formState.workScheduleId}
-                    onChange={(event) => updateForm('workScheduleId', event.target.value)}
+                    onChange={(event) => {
+                      updateForm('workScheduleId', event.target.value);
+                    }}
                     className="control-input"
                   >
                     <option value="">No direct assignment</option>
                     {workSchedules.map((schedule) => (
                       <option key={schedule.id} value={schedule.id}>
-                        {schedule.name} - {schedule.totalWeeklyHoursLabel} - {schedule.timezone}
+                          {schedule.name} - {schedule.totalWeeklyHoursLabel} - {schedule.timezone}
                       </option>
                     ))}
                   </select>
@@ -779,16 +802,18 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
                   <input
                     type="date"
                     value={formState.workScheduleEffectiveFrom}
-                    onChange={(event) =>
-                      updateForm('workScheduleEffectiveFrom', event.target.value)
-                    }
+                    onChange={(event) => {
+                      updateForm('workScheduleEffectiveFrom', event.target.value);
+                    }}
                     className="control-input"
                   />
                 </label>
                 {editingOfficeId && formState.workScheduleId ? (
                   <button
                     type="button"
-                    onClick={() => removeAssignment(editingOfficeId)}
+                    onClick={() => {
+                      removeAssignment(editingOfficeId);
+                    }}
                     className="btn-secondary"
                   >
                     Remove direct assignment

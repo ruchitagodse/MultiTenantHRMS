@@ -141,9 +141,10 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         throw new ValidationError('Only JPG, PNG, and WEBP images are allowed');
       }
 
-      const originalName = fileEntry.name || `asset-image-${index + 1}`;
-      const safeName = sanitizeFileName(originalName) || `asset-image-${index + 1}`;
-      const storagePath = `tenants/${tenant.tenantId}/assets/${assetId}/${Date.now()}-${index}-${safeName}`;
+      const imageIndex = String(index + 1);
+      const originalName = fileEntry.name || `asset-image-${imageIndex}`;
+      const safeName = sanitizeFileName(originalName) || `asset-image-${imageIndex}`;
+      const storagePath = `tenants/${tenant.tenantId}/assets/${assetId}/${String(Date.now())}-${imageIndex}-${safeName}`;
       const buffer = Buffer.from(await fileEntry.arrayBuffer());
       const storageFile = bucket.file(storagePath);
 

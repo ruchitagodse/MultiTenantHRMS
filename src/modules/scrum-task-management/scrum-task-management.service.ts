@@ -184,7 +184,7 @@ const storyAttachmentSchema = z.object({
 });
 
 const getTenantScope = (tenantId: string, ctx: ScrumContext) => {
-  if (ctx.scope !== 'tenant' || ctx.tenantId !== tenantId) {
+  if (ctx.tenantId !== tenantId) {
     throw new NotFoundError('Scrum resource');
   }
 };
@@ -215,7 +215,7 @@ const ensureDescriptionTextLength = (
   maxCharacters = 2000
 ) => {
   if (stripRichText(value).length > maxCharacters) {
-    throw new ValidationError(`${fieldLabel} must be ${maxCharacters} characters or fewer.`);
+    throw new ValidationError(`${fieldLabel} must be ${String(maxCharacters)} characters or fewer.`);
   }
 };
 
@@ -621,15 +621,30 @@ const formatActivityEvent = (event: {
   createdAt: event.createdAt.toISOString(),
   actor: {
     membershipId: event.actorMembership.id,
-    displayName:
-      event.actorMembership.employee?.displayName ??
-      event.actorMembership.user.displayName ??
-      event.actorMembership.user.email ??
-      'Unknown user',
-    email:
-      event.actorMembership.employee?.email ??
-      event.actorMembership.user.email ??
-      ''
+    displayName: (() => {
+      const employeeDisplayName = event.actorMembership.employee
+        ? event.actorMembership.employee.displayName
+        : null;
+      if (employeeDisplayName) {
+        return employeeDisplayName;
+      }
+      if (event.actorMembership.user.displayName) {
+        return event.actorMembership.user.displayName;
+      }
+      if (event.actorMembership.user.email) {
+        return event.actorMembership.user.email;
+      }
+      return 'Unknown user';
+    })(),
+    email: (() => {
+      const employeeEmail = event.actorMembership.employee
+        ? event.actorMembership.employee.email
+        : null;
+      if (employeeEmail) {
+        return employeeEmail;
+      }
+      return event.actorMembership.user.email ?? '';
+    })()
   }
 });
 
@@ -645,12 +660,20 @@ const formatMembershipIdentity = (membership: {
   } | null;
 }) => ({
   membershipId: membership.id,
-  displayName:
-    membership.employee?.displayName ??
-    membership.user.displayName ??
-    membership.user.email ??
-    'Unknown user',
-  email: membership.employee?.email ?? membership.user.email ?? ''
+  displayName: (() => {
+    const employeeDisplayName = membership.employee ? membership.employee.displayName : null;
+    if (employeeDisplayName) {
+      return employeeDisplayName;
+    }
+    if (membership.user.displayName) {
+      return membership.user.displayName;
+    }
+    if (membership.user.email) {
+      return membership.user.email;
+    }
+    return 'Unknown user';
+  })(),
+  email: membership.employee ? membership.employee.email : membership.user.email ?? ''
 });
 
 const formatStoryComment = (
@@ -840,7 +863,7 @@ const getNextStoryKey = async (tenantId: string, projectId: string, projectKey: 
     return Number.isInteger(suffix) && suffix > max ? suffix : max;
   }, 0);
 
-  return `${projectKey}-${maxSuffix + 1}`;
+    return `${projectKey}-${String(maxSuffix + 1)}`;
 };
 
 const getNextTaskKey = async (tenantId: string, storyId: string, storyKey: string) => {
@@ -850,7 +873,7 @@ const getNextTaskKey = async (tenantId: string, storyId: string, storyKey: strin
       storyId
     }
   });
-  return `${storyKey}-${count + 1}`;
+  return `${storyKey}-${String(count + 1)}`;
 };
 
 const validateStoryPoints = (scale: ScrumStoryPointScale, points: number | null | undefined) => {
@@ -2020,7 +2043,7 @@ export const createScrumSprint = async (
       tenantId: ctx.tenantId,
       projectId,
       sprintNumber,
-      name: parsed.name ?? `Sprint ${sprintNumber}`,
+      name: parsed.name ?? `Sprint ${String(sprintNumber)}`,
       goal: parsed.goal,
       startDate,
       endDate,
@@ -2152,10 +2175,12 @@ const calculateSprintCapacityHours = async (
     const excludedDateKeys = new Set<string>();
 
     holidayCandidates.forEach((holiday) => {
-      if (
-        holiday.scope === 'tenant' ||
-        (holiday.scope === 'department' && holiday.departmentId === member.employee.departmentId)
-      ) {
+      if (holiday.scope === 'tenant') {
+        excludedDateKeys.add(normalizeDateKey(holiday.holidayDate));
+        return;
+      }
+
+      if (holiday.departmentId === member.employee.departmentId) {
         excludedDateKeys.add(normalizeDateKey(holiday.holidayDate));
       }
     });
@@ -4324,12 +4349,14 @@ export const listScrumGovernanceProjects = async (tenantId: string, ctx: ScrumCo
 
       return {
         project: formatProject(project),
-        activeSprint: project.sprints.find((sprint) => sprint.status === 'active')
-          ? formatSprint(project.sprints.find((sprint) => sprint.status === 'active')!)
-          : null,
-        nextSprint: project.sprints.find((sprint) => sprint.status === 'planned')
-          ? formatSprint(project.sprints.find((sprint) => sprint.status === 'planned')!)
-          : null,
+        activeSprint: (() => {
+          const activeSprint = project.sprints.find((sprint) => sprint.status === 'active');
+          return activeSprint ? formatSprint(activeSprint) : null;
+        })(),
+        nextSprint: (() => {
+          const nextSprint = project.sprints.find((sprint) => sprint.status === 'planned');
+          return nextSprint ? formatSprint(nextSprint) : null;
+        })(),
         blockedTasks: project.tasks.length,
         workloadRisk:
           availableHours > 0 && totalRemainingHours > availableHours * 1.1

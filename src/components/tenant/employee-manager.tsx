@@ -49,18 +49,25 @@ const EMPLOYMENT_STATUS_OPTIONS = [
 ] as const;
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    if (typeof data === 'object' && data !== null) {
+      const maybeError = data as { error?: { message?: unknown } };
+      if (typeof maybeError.error?.message === 'string') {
+        throw new Error(maybeError.error.message);
+      }
+    }
+
+    throw new Error('Request failed');
   }
 
   return data as T;
@@ -291,7 +298,9 @@ export function EmployeeManager() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => startEdit(employee)}
+                      onClick={() => {
+                        startEdit(employee);
+                      }}
                       className="btn-secondary !rounded-full !px-4 !py-2"
                     >
                       Edit
@@ -312,18 +321,22 @@ export function EmployeeManager() {
               <div className="space-y-4">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 <FormLabel required>Display name</FormLabel>
-                  <input
-                    value={displayName}
-                    onChange={(event) => setDisplayName(event.target.value)}
-                    className="control-input"
-                  />
+                <input
+                  value={displayName}
+                  onChange={(event) => {
+                    setDisplayName(event.target.value);
+                  }}
+                  className="control-input"
+                />
                 </label>
                 <div className="grid gap-4 md:grid-cols-2">
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 <FormLabel required>Work email</FormLabel>
                     <input
                       value={email}
-                      onChange={(event) => setEmail(event.target.value)}
+                      onChange={(event) => {
+                        setEmail(event.target.value);
+                      }}
                       className="control-input"
                     />
                   </label>
@@ -331,7 +344,9 @@ export function EmployeeManager() {
                     Employee code
                     <input
                       value={employeeCode}
-                      onChange={(event) => setEmployeeCode(event.target.value)}
+                      onChange={(event) => {
+                        setEmployeeCode(event.target.value);
+                      }}
                       className="control-input"
                       placeholder="EMP-001"
                     />
@@ -342,7 +357,9 @@ export function EmployeeManager() {
                     Designation
                     <input
                       value={designation}
-                      onChange={(event) => setDesignation(event.target.value)}
+                      onChange={(event) => {
+                        setDesignation(event.target.value);
+                      }}
                       className="control-input"
                       placeholder="Software Engineer"
                     />
@@ -351,11 +368,11 @@ export function EmployeeManager() {
                 <FormLabel required>Employment status</FormLabel>
                     <select
                       value={employmentStatus}
-                      onChange={(event) =>
+                      onChange={(event) => {
                         setEmploymentStatus(
                           event.target.value as (typeof EMPLOYMENT_STATUS_OPTIONS)[number]
-                        )
-                      }
+                        );
+                      }}
                       className="control-input"
                     >
                       {EMPLOYMENT_STATUS_OPTIONS.map((option) => (
@@ -370,7 +387,9 @@ export function EmployeeManager() {
                   Department
                   <select
                     value={departmentId}
-                    onChange={(event) => setDepartmentId(event.target.value)}
+                    onChange={(event) => {
+                      setDepartmentId(event.target.value);
+                    }}
                     className="control-input"
                   >
                     <option value="">No department linked</option>
@@ -387,7 +406,9 @@ export function EmployeeManager() {
                     <input
                       type="checkbox"
                       checked={loginAccessEnabled}
-                      onChange={(event) => setLoginAccessEnabled(event.target.checked)}
+                      onChange={(event) => {
+                        setLoginAccessEnabled(event.target.checked);
+                      }}
                       className="h-4 w-4 rounded border-[color:var(--border-strong)]"
                     />
                     Enable login access for this employee
@@ -402,7 +423,9 @@ export function EmployeeManager() {
                   <FormLabel required>Login email</FormLabel>
                       <input
                         value={loginEmail}
-                        onChange={(event) => setLoginEmail(event.target.value)}
+                        onChange={(event) => {
+                          setLoginEmail(event.target.value);
+                        }}
                         className="control-input"
                         placeholder="employee@company.com"
                         disabled={Boolean(
@@ -416,9 +439,9 @@ export function EmployeeManager() {
                   <FormLabel required>App role</FormLabel>
                         <select
                           value={loginRole}
-                          onChange={(event) =>
-                            setLoginRole(event.target.value as 'tenant_admin' | 'employee')
-                          }
+                          onChange={(event) => {
+                            setLoginRole(event.target.value as 'tenant_admin' | 'employee');
+                          }}
                           className="control-input"
                         >
                           <option value="employee">Employee</option>
@@ -430,7 +453,9 @@ export function EmployeeManager() {
                         <input
                           type="password"
                           value={loginPassword}
-                          onChange={(event) => setLoginPassword(event.target.value)}
+                          onChange={(event) => {
+                            setLoginPassword(event.target.value);
+                          }}
                           className="control-input"
                           placeholder="Minimum 8 characters"
                         />
@@ -442,7 +467,9 @@ export function EmployeeManager() {
                 <div className="flex flex-wrap gap-3">
                   <button
                     type="button"
-                    onClick={submitEmployee}
+                    onClick={() => {
+                      submitEmployee();
+                    }}
                     disabled={pending}
                     className="btn-primary"
                   >

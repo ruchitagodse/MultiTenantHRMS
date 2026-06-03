@@ -83,18 +83,40 @@ const DEFAULT_TYPE_FORM_STATE: LeaveTypeFormState = {
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    const errorMessage = (() => {
+      if (typeof data !== 'object' || data === null) {
+        return 'Request failed';
+      }
+
+      const record = data as Record<string, unknown>;
+      const error = record.error;
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        typeof (error as Record<string, unknown>).message === 'string'
+      ) {
+        return (error as Record<string, unknown>).message as string;
+      }
+
+      if (typeof record.message === 'string') {
+        return record.message;
+      }
+
+      return 'Request failed';
+    })();
+
+    throw new Error(errorMessage);
   }
 
   return data as T;
@@ -265,7 +287,9 @@ function PolicyToggleRow({
       <input
         type="checkbox"
         checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
+        onChange={(event) => {
+          onChange(event.target.checked);
+        }}
         className="mt-1 h-4 w-4 rounded border-[color:var(--border-strong)]"
       />
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-[color:var(--surface-muted)] text-xs font-semibold tracking-[0.12em] text-[color:var(--brand-deep)]">
@@ -449,7 +473,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
       <div className="grid gap-4 xl:grid-cols-3">
         <StatCard
           label="Accrual"
-          value={`${policyForm.paidLeavesPerMonth}/month`}
+          value={`${String(policyForm.paidLeavesPerMonth)}/month`}
           hint="Current paid leave accrual rate for this tenant policy."
           tone="brand"
         />
@@ -489,7 +513,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                 min="0"
                 step="0.5"
                 value={policyForm.paidLeavesPerMonth}
-                onChange={(event) =>
+                onChange={(event) => {
                   setPolicyForm((current) =>
                     current
                       ? {
@@ -497,8 +521,8 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                           paidLeavesPerMonth: Number(event.target.value)
                         }
                       : current
-                  )
-                }
+                  );
+                }}
                 className="control-input"
               />
             </label>
@@ -509,7 +533,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                 min="0"
                 step="0.5"
                 value={policyForm.carryForwardLimit ?? ''}
-                onChange={(event) =>
+                onChange={(event) => {
                   setPolicyForm((current) =>
                     current
                       ? {
@@ -519,8 +543,8 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                             : null
                         }
                       : current
-                  )
-                }
+                  );
+                }}
                 className="control-input"
                 disabled={!policyForm.carryForwardEnabled}
               />
@@ -532,7 +556,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                 min="0"
                 step="0.5"
                 value={policyForm.yearlyBalanceCap ?? ''}
-                onChange={(event) =>
+                onChange={(event) => {
                   setPolicyForm((current) =>
                     current
                       ? {
@@ -542,8 +566,8 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                             : null
                         }
                       : current
-                  )
-                }
+                  );
+                }}
                 className="control-input"
               />
             </label>
@@ -557,7 +581,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                     key={config.key}
                     config={config}
                     checked={policyForm[config.key]}
-                    onChange={(checked) =>
+                    onChange={(checked) => {
                       setPolicyForm((current) =>
                         current
                           ? {
@@ -565,8 +589,8 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                               [config.key]: checked
                             }
                           : current
-                      )
-                    }
+                      );
+                    }}
                     onOpenHelp={setActiveHelp}
                   />
                 ))}
@@ -580,7 +604,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                     key={config.key}
                     config={config}
                     checked={policyForm[config.key]}
-                    onChange={(checked) =>
+                    onChange={(checked) => {
                       setPolicyForm((current) =>
                         current
                           ? {
@@ -588,8 +612,8 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                               [config.key]: checked
                             }
                           : current
-                      )
-                    }
+                      );
+                    }}
                     onOpenHelp={setActiveHelp}
                   />
                 ))}
@@ -599,7 +623,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                     type="number"
                     min="0"
                     value={policyForm.minimumServiceDaysBeforeLeave}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setPolicyForm((current) =>
                         current
                           ? {
@@ -607,8 +631,8 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                               minimumServiceDaysBeforeLeave: Number(event.target.value)
                             }
                           : current
-                      )
-                    }
+                      );
+                    }}
                     className="control-input"
                   />
                 </label>
@@ -624,7 +648,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                     key={config.key}
                     config={config}
                     checked={policyForm[config.key]}
-                    onChange={(checked) =>
+                    onChange={(checked) => {
                       setPolicyForm((current) =>
                         current
                           ? {
@@ -632,8 +656,8 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                               [config.key]: checked
                             }
                           : current
-                      )
-                    }
+                      );
+                    }}
                     onOpenHelp={setActiveHelp}
                   />
                 ))}
@@ -647,7 +671,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                     key={config.key}
                     config={config}
                     checked={policyForm[config.key]}
-                    onChange={(checked) =>
+                    onChange={(checked) => {
                       setPolicyForm((current) =>
                         current
                           ? {
@@ -655,8 +679,8 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                               [config.key]: checked
                             }
                           : current
-                      )
-                    }
+                      );
+                    }}
                     onOpenHelp={setActiveHelp}
                   />
                 ))}
@@ -672,7 +696,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                     key={config.key}
                     config={config}
                     checked={policyForm[config.key]}
-                    onChange={(checked) =>
+                    onChange={(checked) => {
                       setPolicyForm((current) =>
                         current
                           ? {
@@ -680,8 +704,8 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                               [config.key]: checked
                             }
                           : current
-                      )
-                    }
+                      );
+                    }}
                     onOpenHelp={setActiveHelp}
                   />
                 ))}
@@ -691,7 +715,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                     type="number"
                     min="0"
                     value={policyForm.sandwichAdvanceNoticeExemptionDays}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setPolicyForm((current) =>
                         current
                           ? {
@@ -699,8 +723,8 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                               sandwichAdvanceNoticeExemptionDays: Number(event.target.value)
                             }
                           : current
-                      )
-                    }
+                      );
+                    }}
                     className="control-input"
                   />
                 </label>
@@ -708,7 +732,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                   Sandwich mode
                   <select
                     value={policyForm.sandwichMode}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setPolicyForm((current) =>
                         current
                           ? {
@@ -716,8 +740,8 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                               sandwichMode: event.target.value as LeavePolicy['sandwichMode']
                             }
                           : current
-                      )
-                    }
+                      );
+                    }}
                     className="control-input"
                   >
                     <option value="warning_only">Warning only</option>
@@ -733,7 +757,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                   Approval mode
                   <select
                     value={policyForm.approvalMode}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setPolicyForm((current) =>
                         current
                           ? {
@@ -741,8 +765,8 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                               approvalMode: event.target.value as LeavePolicy['approvalMode']
                             }
                           : current
-                      )
-                    }
+                      );
+                    }}
                     className="control-input"
                   >
                     <option value="manager_only">Manager only</option>
@@ -755,16 +779,16 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                   Final approval authority
                   <select
                     value={policyForm.finalApprovalAuthority}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setPolicyForm((current) =>
                         current
                           ? {
                               ...current,
-                              finalApprovalAuthority: event.target.value as LeavePolicy['finalApprovalAuthority']
+                              finalApprovalAuthority: event.target.value
                             }
                           : current
-                      )
-                    }
+                      );
+                    }}
                     className="control-input"
                   >
                     <option value="manager">Manager</option>
@@ -795,7 +819,9 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                   <button
                     key={seedType.id}
                     type="button"
-                    onClick={() => applySeedType(seedType)}
+                    onClick={() => {
+                      applySeedType(seedType);
+                    }}
                     className="btn-secondary !rounded-full !px-4 !py-2"
                   >
                     Use {seedType.name}
@@ -842,7 +868,9 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                       </div>
                       <button
                         type="button"
-                        onClick={() => startEditType(leaveType)}
+                        onClick={() => {
+                          startEditType(leaveType);
+                        }}
                         className="btn-secondary !rounded-full !px-4 !py-2"
                       >
                         Edit
@@ -863,9 +891,9 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                   <FormLabel required>Name</FormLabel>
                   <input
                     value={typeForm.name}
-                    onChange={(event) =>
-                      setTypeForm((current) => ({ ...current, name: event.target.value }))
-                    }
+                    onChange={(event) => {
+                      setTypeForm((current) => ({ ...current, name: event.target.value }));
+                    }}
                     className="control-input"
                   />
                 </label>
@@ -873,9 +901,9 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                   <FormLabel required>Code</FormLabel>
                   <input
                     value={typeForm.code}
-                    onChange={(event) =>
-                      setTypeForm((current) => ({ ...current, code: event.target.value }))
-                    }
+                    onChange={(event) => {
+                      setTypeForm((current) => ({ ...current, code: event.target.value }));
+                    }}
                     className="control-input"
                   />
                 </label>
@@ -883,12 +911,12 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                   Description
                   <textarea
                     value={typeForm.description}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setTypeForm((current) => ({
                         ...current,
                         description: event.target.value
-                      }))
-                    }
+                      }));
+                    }}
                     className="control-textarea"
                   />
                 </label>
@@ -896,12 +924,12 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                   Status
                   <select
                     value={typeForm.status}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setTypeForm((current) => ({
                         ...current,
                         status: event.target.value as LeaveTypeFormState['status']
-                      }))
-                    }
+                      }));
+                    }}
                     className="control-input"
                   >
                     <option value="active">Active</option>
@@ -913,12 +941,12 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                   <input
                     type="color"
                     value={typeForm.defaultColor}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setTypeForm((current) => ({
                         ...current,
                         defaultColor: event.target.value
-                      }))
-                    }
+                      }));
+                    }}
                     className="h-11 w-full rounded-2xl border border-[color:var(--border)] bg-white px-3"
                   />
                 </label>
@@ -934,12 +962,12 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                       <input
                         type="checkbox"
                         checked={typeForm[key as keyof LeaveTypeFormState] as boolean}
-                        onChange={(event) =>
+                        onChange={(event) => {
                           setTypeForm((current) => ({
                             ...current,
                             [key]: event.target.checked
-                          }))
-                        }
+                          }));
+                        }}
                         className="h-4 w-4 rounded border-[color:var(--border-strong)]"
                       />
                       {label}
@@ -985,7 +1013,9 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                 <button
                   type="button"
                   aria-label="Close help popup"
-                  onClick={() => setActiveHelp(null)}
+                  onClick={() => {
+                    setActiveHelp(null);
+                  }}
                   className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-slate-500 transition hover:border-[color:var(--brand)] hover:text-[color:var(--brand-deep)]"
                 >
                   <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 stroke-current">
@@ -1016,7 +1046,9 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
           <button
             type="button"
             aria-label="Close help popup"
-            onClick={() => setActiveHelp(null)}
+            onClick={() => {
+              setActiveHelp(null);
+            }}
             className="absolute inset-0 -z-10"
           />
         </div>

@@ -84,7 +84,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     const originalName = fileEntry.name || 'employee-document';
     const safeName = sanitizeFileName(originalName) || 'employee-document';
-    const storagePath = `tenants/${tenant.tenantId}/employees/${employeeId}/documents/${Date.now()}-${safeName}`;
+    const storagePath = `tenants/${tenant.tenantId}/employees/${employeeId}/documents/${String(Date.now())}-${safeName}`;
     const buffer = Buffer.from(await fileEntry.arrayBuffer());
     const bucket = getFirebaseAdminStorage().bucket();
     const storageFile = bucket.file(storagePath);

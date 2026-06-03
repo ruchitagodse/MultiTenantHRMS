@@ -13,7 +13,7 @@ export default function TenantAppLoading() {
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {Array.from({ length: 4 }).map((_, index) => (
           <div
-            key={`tenant-loading-stat-${index}`}
+            key={`tenant-loading-stat-${String(index)}`}
             className="surface-card p-5"
           >
             <div className="animate-pulse space-y-3">
@@ -30,7 +30,7 @@ export default function TenantAppLoading() {
           <div className="grid gap-3 lg:grid-cols-4">
             {Array.from({ length: 4 }).map((_, index) => (
               <div
-                key={`tenant-loading-filter-${index}`}
+                key={`tenant-loading-filter-${String(index)}`}
                 className="h-11 rounded-2xl bg-slate-200"
               />
             ))}
@@ -39,7 +39,7 @@ export default function TenantAppLoading() {
           <div className="space-y-3 pt-1">
             {Array.from({ length: 7 }).map((_, index) => (
               <div
-                key={`tenant-loading-row-${index}`}
+                key={`tenant-loading-row-${String(index)}`}
                 className="h-14 rounded-2xl bg-slate-200/80"
               />
             ))}

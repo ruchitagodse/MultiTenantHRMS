@@ -27,18 +27,37 @@ type NotificationBellProps = {
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const parseJson = (text: string): unknown => {
+    if (!text) {
+      return null;
+    }
+
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      return null;
+    }
+  };
+
+  const data = parseJson(await response.text());
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    if (typeof data === 'object' && data !== null) {
+      const maybeError = data as { error?: { message?: unknown } };
+      if (typeof maybeError.error?.message === 'string') {
+        throw new Error(maybeError.error.message);
+      }
+    }
+
+    throw new Error('Request failed');
   }
 
   return data as T;
@@ -53,15 +72,15 @@ const formatRelativeTime = (value: string) => {
   }
 
   if (minutes < 60) {
-    return `${minutes}m`;
+    return String(minutes) + 'm';
   }
 
   const hours = Math.floor(minutes / 60);
   if (hours < 24) {
-    return `${hours}h`;
+    return String(hours) + 'h';
   }
 
-  return `${Math.floor(hours / 24)}d`;
+  return String(Math.floor(hours / 24)) + 'd';
 };
 
 export function NotificationBell({
@@ -93,7 +112,9 @@ export function NotificationBell({
     const initialLoadId = window.setTimeout(() => {
       void loadNotifications();
     }, 0);
-    const intervalId = window.setInterval(loadNotifications, 60_000);
+    const intervalId = window.setInterval(() => {
+      void loadNotifications();
+    }, 60_000);
 
     return () => {
       window.clearTimeout(initialLoadId);
@@ -125,7 +146,7 @@ export function NotificationBell({
             if (typeof data?.unreadCount === 'number') {
               setUnreadCount(data.unreadCount);
             }
-            loadNotifications();
+            void loadNotifications();
           },
           () => undefined
         );
@@ -150,7 +171,9 @@ export function NotificationBell({
 
     window.addEventListener('mousedown', handlePointerDown);
 
-    return () => window.removeEventListener('mousedown', handlePointerDown);
+    return () => {
+      window.removeEventListener('mousedown', handlePointerDown);
+    };
   }, [open]);
 
   const markRead = async (notification: NotificationItem) => {
@@ -161,7 +184,7 @@ export function NotificationBell({
     await requestJson(`/api/tenant/notifications/${notification.id}/read`, {
       method: 'PATCH'
     }).catch(() => undefined);
-    loadNotifications();
+    void loadNotifications();
   };
 
   return (
@@ -170,7 +193,7 @@ export function NotificationBell({
         type="button"
         onClick={() => {
           setOpen((current) => !current);
-          loadNotifications();
+          void loadNotifications();
         }}
         className="relative flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-[color:var(--sidebar-muted)] transition hover:bg-slate-50"
         aria-label="Notifications"
@@ -195,7 +218,9 @@ export function NotificationBell({
             </div>
             <Link
               href={href}
-              onClick={() => setOpen(false)}
+              onClick={() => {
+                setOpen(false);
+              }}
               className="text-sm font-semibold text-[color:var(--brand)] no-underline"
             >
               View more
@@ -239,7 +264,7 @@ export function NotificationBell({
                     key={notification.id}
                     href={notification.actionUrl}
                     onClick={() => {
-                      markRead(notification);
+                      void markRead(notification);
                       setOpen(false);
                     }}
                     className="block no-underline"
@@ -250,7 +275,9 @@ export function NotificationBell({
                   <button
                     key={notification.id}
                     type="button"
-                    onClick={() => markRead(notification)}
+                    onClick={() => {
+                      void markRead(notification);
+                    }}
                     className="block w-full text-left"
                   >
                     {content}

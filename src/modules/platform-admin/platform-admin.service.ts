@@ -298,8 +298,7 @@ export const updateTenantStatus = async (
 };
 
 export const getTenantById = async (
-  tenantId: string,
-  _ctx: PlatformAdminSession
+  tenantId: string
 ) => {
   const tenant = await prisma.tenant.findUnique({
     where: {
@@ -577,8 +576,7 @@ export const assignInitialTenantAdmin = async (
 };
 
 export const getTenantOnboardingStatus = async (
-  tenantId: string,
-  _ctx: PlatformAdminSession
+  tenantId: string
 ) => {
   const tenant = await prisma.tenant.findUnique({
     where: {

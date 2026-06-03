@@ -841,7 +841,11 @@ export const archiveAssetSpace = async (
 
   if (activeAllocations > 0) {
     throw new ConflictError(
-      `Cannot archive "${assetSpace.name}" because ${activeAllocations} asset(s) are still assigned.`
+      'Cannot archive "' +
+        assetSpace.name +
+        '" because ' +
+        String(activeAllocations) +
+        ' asset(s) are still assigned.'
     );
   }
 
@@ -2416,9 +2420,13 @@ const buildAssetImportPreview = async (
       })
     : [];
   const existingByTag = new Map(
-    existingAssets
-      .filter((asset) => asset.assetTag)
-      .map((asset) => [asset.assetTag!.toLowerCase(), asset.id])
+    existingAssets.flatMap((asset) => {
+      if (!asset.assetTag) {
+        return [];
+      }
+
+      return [[asset.assetTag.toLowerCase(), asset.id] as const];
+    })
   );
 
   const previewRows: AssetImportPreviewRow[] = normalizedRows.map((row) => {

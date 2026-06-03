@@ -10,7 +10,6 @@ type TenantSettingsWorkspaceProps = {
 };
 
 export function TenantSettingsWorkspace({
-  currentKey: _currentKey,
   title,
   subtitle,
   actions,

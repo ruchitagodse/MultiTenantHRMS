@@ -128,7 +128,7 @@ const priorityBadgeClass = (priority: HelpdeskTicketSummary['priority']) => {
 
 const formatFileSize = (bytes: number) => {
   if (bytes < 1024) {
-    return `${bytes} B`;
+    return `${String(bytes)} B`;
   }
   if (bytes < 1024 * 1024) {
     return `${(bytes / 1024).toFixed(1)} KB`;
@@ -220,12 +220,12 @@ export function HelpdeskCreateTicketSection({
           Category
           <select
             value={createForm.categoryId}
-            onChange={(event) =>
+            onChange={(event) => {
               onCreateFormChange((current) => ({
                 ...current,
                 categoryId: event.target.value
-              }))
-            }
+              }));
+            }}
             className="control-input"
             disabled={isBusy}
           >
@@ -243,12 +243,12 @@ export function HelpdeskCreateTicketSection({
           Priority
           <select
             value={createForm.priority}
-            onChange={(event) =>
+            onChange={(event) => {
               onCreateFormChange((current) => ({
                 ...current,
                 priority: event.target.value as HelpdeskTicketSummary['priority']
-              }))
-            }
+              }));
+            }}
             className="control-input"
             disabled={isBusy}
           >
@@ -262,12 +262,12 @@ export function HelpdeskCreateTicketSection({
           Subject
           <input
             value={createForm.subject}
-            onChange={(event) =>
+            onChange={(event) => {
               onCreateFormChange((current) => ({
                 ...current,
                 subject: event.target.value
-              }))
-            }
+              }));
+            }}
             className="control-input"
             placeholder="Unable to see April payroll entry"
             disabled={isBusy}
@@ -277,12 +277,12 @@ export function HelpdeskCreateTicketSection({
           Message
           <textarea
             value={createForm.message}
-            onChange={(event) =>
+            onChange={(event) => {
               onCreateFormChange((current) => ({
                 ...current,
                 message: event.target.value
-              }))
-            }
+              }));
+            }}
             className="control-textarea"
             placeholder="Share details about the issue..."
             disabled={isBusy}
@@ -293,7 +293,9 @@ export function HelpdeskCreateTicketSection({
           <input
             type="file"
             multiple
-            onChange={(event) => onCreateFilesChange(event.target.files)}
+            onChange={(event) => {
+              onCreateFilesChange(event.target.files);
+            }}
             className="control-input"
             disabled={isBusy}
           />
@@ -304,23 +306,25 @@ export function HelpdeskCreateTicketSection({
           <input
             type="checkbox"
             checked={createForm.notifyLineManager}
-            onChange={(event) =>
+            onChange={(event) => {
               onCreateFormChange((current) => ({
                 ...current,
                 notifyLineManager: event.target.checked
-              }))
-            }
+              }));
+            }}
             className="h-4 w-4 rounded border-[color:var(--border-strong)]"
             disabled={isBusy}
           />
           Notify line manager
         </label>
-        <button
-          type="button"
-          onClick={onCreateTicket}
-          className="btn-primary"
-          disabled={isBusy}
-        >
+          <button
+            type="button"
+            onClick={() => {
+              onCreateTicket();
+            }}
+            className="btn-primary"
+            disabled={isBusy}
+          >
           {activeAction === 'create' ? 'Creating...' : isBusy ? 'Please wait...' : 'Create ticket'}
         </button>
       </div>
@@ -397,24 +401,24 @@ export function HelpdeskTicketsSection({
         <div className="filter-bar">
           <input
             value={filters.search}
-            onChange={(event) =>
+            onChange={(event) => {
               onFiltersChange((current) => ({
                 ...current,
                 search: event.target.value
-              }))
-            }
+              }));
+            }}
             className="control-input"
             placeholder="Search ticket number, subject, employee"
             disabled={isBusy}
           />
           <select
             value={filters.status}
-            onChange={(event) =>
+            onChange={(event) => {
               onFiltersChange((current) => ({
                 ...current,
                 status: event.target.value
-              }))
-            }
+              }));
+            }}
             className="control-input"
             disabled={isBusy}
           >
@@ -427,12 +431,12 @@ export function HelpdeskTicketsSection({
           </select>
           <select
             value={filters.priority}
-            onChange={(event) =>
+            onChange={(event) => {
               onFiltersChange((current) => ({
                 ...current,
                 priority: event.target.value
-              }))
-            }
+              }));
+            }}
             className="control-input"
             disabled={isBusy}
           >
@@ -444,12 +448,12 @@ export function HelpdeskTicketsSection({
           </select>
           <select
             value={filters.categoryId}
-            onChange={(event) =>
+            onChange={(event) => {
               onFiltersChange((current) => ({
                 ...current,
                 categoryId: event.target.value
-              }))
-            }
+              }));
+            }}
             className="control-input"
             disabled={isBusy}
           >
@@ -463,10 +467,24 @@ export function HelpdeskTicketsSection({
         </div>
 
         <div className="flex flex-wrap gap-3">
-          <button type="button" onClick={onApplyFilters} className="btn-primary" disabled={isBusy}>
+          <button
+            type="button"
+            onClick={() => {
+              onApplyFilters();
+            }}
+            className="btn-primary"
+            disabled={isBusy}
+          >
             {ticketsLoading ? 'Applying...' : 'Apply filters'}
           </button>
-          <button type="button" onClick={onResetFilters} className="btn-secondary" disabled={isBusy}>
+          <button
+            type="button"
+            onClick={() => {
+              onResetFilters();
+            }}
+            className="btn-secondary"
+            disabled={isBusy}
+          >
             Reset
           </button>
         </div>
@@ -484,7 +502,7 @@ export function HelpdeskTicketsSection({
           {ticketsLoading ? (
             Array.from({ length: 6 }).map((_, index) => (
               <div
-                key={`helpdesk-ticket-skeleton-${index}`}
+                key={`helpdesk-ticket-skeleton-${String(index)}`}
                 className="table-grid-row lg:grid-cols-[0.9fr_1.3fr_0.8fr_0.8fr_0.8fr_0.7fr_0.7fr]"
               >
                 <div className="space-y-2">
@@ -542,7 +560,9 @@ export function HelpdeskTicketsSection({
                 <div>
                   <button
                     type="button"
-                    onClick={() => onOpenTicketDetail(ticket.id)}
+                    onClick={() => {
+                      onOpenTicketDetail(ticket.id);
+                    }}
                     className="btn-secondary !rounded-full !px-4 !py-2"
                     disabled={isBusy}
                   >
@@ -624,7 +644,14 @@ export function HelpdeskTicketDetailDrawer({
               View conversation thread, activity history, and manage actions.
             </p>
           </div>
-          <button type="button" onClick={onClose} className="btn-secondary !px-4 !py-2" disabled={isBusy}>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+            }}
+            className="btn-secondary !px-4 !py-2"
+            disabled={isBusy}
+          >
             Close
           </button>
         </div>
@@ -667,11 +694,11 @@ export function HelpdeskTicketDetailDrawer({
                     Status
                     <select
                       value={statusDraft}
-                      onChange={(event) =>
+                      onChange={(event) => {
                         onStatusDraftChange(
                           event.target.value as HelpdeskTicketSummary['status']
-                        )
-                      }
+                        );
+                      }}
                       className="control-input"
                       disabled={isBusy}
                     >
@@ -683,7 +710,9 @@ export function HelpdeskTicketDetailDrawer({
                     </select>
                     <button
                       type="button"
-                      onClick={onUpdateStatus}
+                      onClick={() => {
+                        onUpdateStatus();
+                      }}
                       className="btn-secondary"
                       disabled={
                         isBusy || statusDraft === selectedTicket.status
@@ -696,11 +725,11 @@ export function HelpdeskTicketDetailDrawer({
                     Priority
                     <select
                       value={priorityDraft}
-                      onChange={(event) =>
+                      onChange={(event) => {
                         onPriorityDraftChange(
                           event.target.value as HelpdeskTicketSummary['priority']
-                        )
-                      }
+                        );
+                      }}
                       className="control-input"
                       disabled={isBusy}
                     >
@@ -711,7 +740,9 @@ export function HelpdeskTicketDetailDrawer({
                     </select>
                     <button
                       type="button"
-                      onClick={onUpdatePriority}
+                      onClick={() => {
+                        onUpdatePriority();
+                      }}
                       className="btn-secondary"
                       disabled={
                         isBusy || priorityDraft === selectedTicket.priority
@@ -727,7 +758,9 @@ export function HelpdeskTicketDetailDrawer({
               (canManage || selectedTicket.status === 'resolved') ? (
                 <button
                   type="button"
-                  onClick={onCloseTicket}
+                  onClick={() => {
+                    onCloseTicket();
+                  }}
                   className="btn-secondary"
                   disabled={isBusy}
                 >
@@ -807,7 +840,9 @@ export function HelpdeskTicketDetailDrawer({
                 </h3>
                 <textarea
                   value={replyMessage}
-                  onChange={(event) => onReplyMessageChange(event.target.value)}
+                  onChange={(event) => {
+                    onReplyMessageChange(event.target.value);
+                  }}
                   className="control-textarea"
                   placeholder="Write your reply..."
                   disabled={isBusy}
@@ -815,7 +850,9 @@ export function HelpdeskTicketDetailDrawer({
                 <input
                   type="file"
                   multiple
-                  onChange={(event) => onReplyFilesChange(event.target.files)}
+                  onChange={(event) => {
+                    onReplyFilesChange(event.target.files);
+                  }}
                   className="control-input"
                   disabled={isBusy}
                 />
@@ -827,7 +864,7 @@ export function HelpdeskTicketDetailDrawer({
                     <div className="space-y-2">
                       {replyFilePreviews.map((filePreview) => (
                         <div
-                          key={`${filePreview.name}-${filePreview.sizeBytes}`}
+                          key={`${filePreview.name}-${String(filePreview.sizeBytes)}`}
                           className="rounded-xl border border-[color:var(--border)] bg-white p-3"
                         >
                           <p className="text-sm font-semibold text-slate-900">
@@ -853,7 +890,9 @@ export function HelpdeskTicketDetailDrawer({
                 ) : null}
                 <button
                   type="button"
-                  onClick={onAddReply}
+                  onClick={() => {
+                    onAddReply();
+                  }}
                   className="btn-primary"
                   disabled={!replyMessage.trim() || isBusy}
                 >

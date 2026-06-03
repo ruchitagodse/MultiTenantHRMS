@@ -191,7 +191,7 @@ export const updateEmployeeDocumentCategory = async (
 
     if (linkedDocumentCount > 0) {
       throw new ConflictError(
-        `Cannot archive "${existingCategory.name}" because it has ${linkedDocumentCount} active document storage record${linkedDocumentCount === 1 ? '' : 's'}. Reassign or remove those documents first.`
+        `Cannot archive "${existingCategory.name}" because it has ${String(linkedDocumentCount)} active document storage record${linkedDocumentCount === 1 ? '' : 's'}. Reassign or remove those documents first.`
       );
     }
   }

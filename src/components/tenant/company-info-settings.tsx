@@ -47,21 +47,39 @@ type CompanyInfoSettingsProps = {
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    if (typeof data === 'object' && data !== null) {
+      const maybeError = data as { error?: { message?: unknown } };
+      if (typeof maybeError.error?.message === 'string') {
+        throw new Error(maybeError.error.message);
+      }
+    }
+
+    throw new Error('Request failed');
   }
 
   return data as T;
+};
+
+const readErrorMessage = (data: unknown, fallback: string) => {
+  if (typeof data !== 'object' || data === null) {
+    return fallback;
+  }
+
+  const response = data as { error?: { message?: unknown } };
+  const message = response.error?.message;
+
+  return typeof message === 'string' ? message : fallback;
 };
 
 export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProps) {
@@ -110,7 +128,9 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
       setTimezoneOptions((current) => mergeTimezoneOptions(current, getTimezoneOptions()));
     }, 0);
 
-    return () => window.clearTimeout(timeoutId);
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
   }, []);
 
   useEffect(() => {
@@ -139,7 +159,9 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
     };
 
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [showLogoPreviewModal]);
 
   const currentLogoSrc = logoPreviewUrl ?? settings?.logoUrl ?? null;
@@ -227,15 +249,27 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
           body: formData,
           credentials: 'include'
         });
-        const data = await response.json().catch(() => null);
+        const data: unknown = await response.json().catch(() => null);
 
         if (!response.ok) {
-          throw new Error(data?.error?.message ?? 'Unable to upload logo');
+          throw new Error(readErrorMessage(data, 'Unable to upload logo'));
         }
 
         setSettings((current) =>
           current
-            ? { ...current, logoUrl: data?.logo?.logoUrl ?? null }
+            ? {
+                ...current,
+                logoUrl: (() => {
+                  if (typeof data !== 'object' || data === null) {
+                    return null;
+                  }
+
+                  const response = data as { logo?: { logoUrl?: unknown } };
+                  return typeof response.logo?.logoUrl === 'string'
+                    ? response.logo.logoUrl
+                    : null;
+                })()
+              }
             : current
         );
         setLogoFile(null);
@@ -256,10 +290,10 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
           method: 'DELETE',
           credentials: 'include'
         });
-        const data = await response.json().catch(() => null);
+        const data: unknown = await response.json().catch(() => null);
 
         if (!response.ok) {
-          throw new Error(data?.error?.message ?? 'Unable to remove logo');
+          throw new Error(readErrorMessage(data, 'Unable to remove logo'));
         }
 
         setSettings((current) =>
@@ -349,7 +383,9 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
         actions={
           <button
             type="button"
-            onClick={() => setShowGuide(true)}
+            onClick={() => {
+              setShowGuide(true);
+            }}
             className="flex h-11 w-11 items-center justify-center rounded-full border border-[color:var(--border-strong)] bg-white text-lg font-semibold text-slate-700 transition hover:bg-[color:var(--surface-muted)]"
             aria-label="Open company info guide"
             title="Help"
@@ -359,20 +395,24 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
         }
       >
         <div className="grid gap-4">
-          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-            <FormLabel required>Legal company name</FormLabel>
-            <input
-              value={settings?.legalCompanyName ?? ''}
-              onChange={(event) => updateField('legalCompanyName', event.target.value)}
-              className="control-input"
-            />
-          </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              <FormLabel required>Legal company name</FormLabel>
+              <input
+                value={settings?.legalCompanyName ?? ''}
+                onChange={(event) => {
+                  updateField('legalCompanyName', event.target.value);
+                }}
+                className="control-input"
+              />
+            </label>
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               <FormLabel required>Industry type</FormLabel>
               <input
                 value={settings?.industryType ?? ''}
-                onChange={(event) => updateField('industryType', event.target.value)}
+                onChange={(event) => {
+                  updateField('industryType', event.target.value);
+                }}
                 className="control-input"
                 placeholder="IT, Manufacturing, Healthcare..."
               />
@@ -381,7 +421,9 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
               <FormLabel required>Company size</FormLabel>
               <select
                 value={settings?.companySize ?? ''}
-                onChange={(event) => updateField('companySize', event.target.value)}
+                onChange={(event) => {
+                  updateField('companySize', event.target.value);
+                }}
                 className="control-input"
               >
                 <option value="">Select company size</option>
@@ -397,7 +439,9 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
             <FormLabel required>Registered address</FormLabel>
             <textarea
               value={settings?.registeredAddress ?? ''}
-              onChange={(event) => updateField('registeredAddress', event.target.value)}
+              onChange={(event) => {
+                updateField('registeredAddress', event.target.value);
+              }}
               className="control-textarea"
             />
           </label>
@@ -406,7 +450,9 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
               <FormLabel required>Primary contact number</FormLabel>
               <input
                 value={settings?.adminMobileNumber ?? ''}
-                onChange={(event) => updateField('adminMobileNumber', event.target.value)}
+                onChange={(event) => {
+                  updateField('adminMobileNumber', event.target.value);
+                }}
                 className="control-input"
               />
             </label>
@@ -414,7 +460,9 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
               <FormLabel required>Business timezone</FormLabel>
               <select
                 value={normalizeTimezone(settings?.defaultTimezone) || DEFAULT_TIMEZONE}
-                onChange={(event) => updateField('defaultTimezone', event.target.value)}
+                onChange={(event) => {
+                  updateField('defaultTimezone', event.target.value);
+                }}
                 className="control-input"
               >
                 {timezoneOptions.map((option) => (
@@ -436,11 +484,13 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
             <div className="mt-5 grid gap-4">
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 Branding name
-                <input
-                  value={settings?.brandingName ?? ''}
-                  onChange={(event) => updateField('brandingName', event.target.value)}
-                  className="control-input"
-                />
+              <input
+                value={settings?.brandingName ?? ''}
+                onChange={(event) => {
+                  updateField('brandingName', event.target.value);
+                }}
+                className="control-input"
+              />
               </label>
               <div className="grid gap-3 text-sm text-[color:var(--text-muted)]">
                 <p className="text-sm font-medium text-slate-900">Company logo</p>
@@ -467,7 +517,9 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
                           type="file"
                           accept="image/png,image/jpeg,image/webp,image/svg+xml"
                           className="control-input"
-                          onChange={(event) => setLogoFile(event.target.files?.[0] ?? null)}
+                          onChange={(event) => {
+                            setLogoFile(event.target.files?.[0] ?? null);
+                          }}
                         />
                       </label>
                       <p className="mt-2 text-xs text-[color:var(--text-soft)]">
@@ -488,7 +540,9 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
                   <div className="mt-4 flex flex-wrap gap-3">
                     <button
                       type="button"
-                      onClick={openLogoPreview}
+                      onClick={() => {
+                        openLogoPreview();
+                      }}
                       disabled={logoPending || !currentLogoSrc}
                       className="btn-secondary"
                     >
@@ -496,7 +550,9 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
                     </button>
                     <button
                       type="button"
-                      onClick={downloadLogo}
+                      onClick={() => {
+                        downloadLogo();
+                      }}
                       disabled={logoPending || !currentLogoSrc}
                       className="btn-secondary"
                     >
@@ -504,7 +560,9 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
                     </button>
                     <button
                       type="button"
-                      onClick={uploadLogo}
+                      onClick={() => {
+                        uploadLogo();
+                      }}
                       disabled={logoPending || !logoFile}
                       className="btn-secondary"
                     >
@@ -512,7 +570,9 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
                     </button>
                     <button
                       type="button"
-                      onClick={() => setShowRemoveLogoModal(true)}
+                      onClick={() => {
+                        setShowRemoveLogoModal(true);
+                      }}
                       disabled={logoPending || !settings?.logoUrl}
                       className="btn-accent"
                     >
@@ -525,12 +585,14 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Primary color
                   <div className="control-input flex items-center gap-3">
-                    <input
-                      type="color"
-                      value={settings?.primaryColor ?? '#0b6e69'}
-                      onChange={(event) => updateField('primaryColor', event.target.value)}
-                      className="h-10 w-14 rounded border-0 bg-transparent p-0"
-                    />
+                      <input
+                        type="color"
+                        value={settings?.primaryColor ?? '#0b6e69'}
+                        onChange={(event) => {
+                          updateField('primaryColor', event.target.value);
+                        }}
+                        className="h-10 w-14 rounded border-0 bg-transparent p-0"
+                      />
                     <span className="text-sm text-slate-900">
                       {settings?.primaryColor ?? '#0b6e69'}
                     </span>
@@ -539,12 +601,14 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Secondary color
                   <div className="control-input flex items-center gap-3">
-                    <input
-                      type="color"
-                      value={settings?.secondaryColor ?? '#f97316'}
-                      onChange={(event) => updateField('secondaryColor', event.target.value)}
-                      className="h-10 w-14 rounded border-0 bg-transparent p-0"
-                    />
+                      <input
+                        type="color"
+                        value={settings?.secondaryColor ?? '#f97316'}
+                        onChange={(event) => {
+                          updateField('secondaryColor', event.target.value);
+                        }}
+                        className="h-10 w-14 rounded border-0 bg-transparent p-0"
+                      />
                     <span className="text-sm text-slate-900">
                       {settings?.secondaryColor ?? '#f97316'}
                     </span>
@@ -554,33 +618,33 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   PAN
-                  <input
-                    value={settings?.panNumber ?? ''}
-                    onChange={(event) =>
-                      updateField(
-                        'panNumber',
-                        event.target.value.toUpperCase().replace(/\s+/g, '') || null
-                      )
-                    }
-                    className="control-input"
-                    placeholder="AAAAA9999A"
-                    maxLength={10}
-                  />
+              <input
+                value={settings?.panNumber ?? ''}
+                onChange={(event) => {
+                  updateField(
+                    'panNumber',
+                    event.target.value.toUpperCase().replace(/\s+/g, '') || null
+                  );
+                }}
+                className="control-input"
+                placeholder="AAAAA9999A"
+                maxLength={10}
+              />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   GST
-                  <input
-                    value={settings?.gstNumber ?? ''}
-                    onChange={(event) =>
-                      updateField(
-                        'gstNumber',
-                        event.target.value.toUpperCase().replace(/\s+/g, '') || null
-                      )
-                    }
-                    className="control-input"
-                    placeholder="22AAAAA0000A1Z5"
-                    maxLength={15}
-                  />
+              <input
+                value={settings?.gstNumber ?? ''}
+                onChange={(event) => {
+                  updateField(
+                    'gstNumber',
+                    event.target.value.toUpperCase().replace(/\s+/g, '') || null
+                  );
+                }}
+                className="control-input"
+                placeholder="22AAAAA0000A1Z5"
+                maxLength={15}
+              />
                 </label>
               </div>
             </div>
@@ -589,7 +653,9 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
           <div className="flex flex-wrap gap-3">
             <button
               type="button"
-              onClick={saveSettings}
+              onClick={() => {
+                saveSettings();
+              }}
               disabled={pending || !settings}
               className="btn-primary"
             >
@@ -597,7 +663,9 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
             </button>
             <button
               type="button"
-              onClick={completeOnboarding}
+              onClick={() => {
+                completeOnboarding();
+              }}
               disabled={pending || !settings || settings.onboardingCompleted}
               className="btn-accent"
             >
@@ -641,7 +709,9 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
             type="button"
             aria-label="Close logo preview"
             className="app-drawer-backdrop"
-            onClick={() => setShowLogoPreviewModal(false)}
+            onClick={() => {
+              setShowLogoPreviewModal(false);
+            }}
           />
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-sm"
@@ -659,7 +729,9 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowLogoPreviewModal(false)}
+                  onClick={() => {
+                    setShowLogoPreviewModal(false);
+                  }}
                   className="btn-secondary !px-4 !py-2"
                 >
                   Close
@@ -690,7 +762,9 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
             type="button"
             aria-label="Close company guide"
             className="app-drawer-backdrop"
-            onClick={() => setShowGuide(false)}
+            onClick={() => {
+              setShowGuide(false);
+            }}
           />
           <aside className="app-drawer-panel">
             <div className="flex items-start justify-between gap-4">
@@ -705,7 +779,9 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
               </div>
               <button
                 type="button"
-                onClick={() => setShowGuide(false)}
+                onClick={() => {
+                  setShowGuide(false);
+                }}
                 className="btn-secondary !px-4 !py-2"
               >
                 Close

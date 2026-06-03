@@ -35,6 +35,7 @@ Employee module supports:
 - provide the employee-side source record used by `/ess` capability checks and dashboard summaries
 - employee document categories configured from Settings
 - employee-profile document upload/list flows for employee-specific files
+- employee-profile document edit, replace, archive, and history-log flows as an additive extension to the existing upload/list experience
 
 Future-ready but deferred:
 - bulk CSV import final design
@@ -129,6 +130,11 @@ Tenant admin UI surfaces implemented:
   - Google
   - Microsoft
   - or any combination of these
+- employee document behavior added later must be backward-compatible and additive, so existing records remain valid without migration or backfill
+- document edits must preserve audit/history logs
+- replacing a document must archive the prior file version rather than hard-delete it
+- archived employee documents must be read-only history and must not be restorable in v1
+- document deletion is not part of the employee document lifecycle in v1
 - office and job-title values in employee create/edit must come from active settings catalogs in this pass
 - manager authority for employee-level shift changes must be based on a real employee-manager relation, not `lineManagerName` text
 - direct reporting managers may create or end employee-level work-schedule assignments for their direct reports in the schedule-assignment slice
@@ -197,5 +203,6 @@ Employee HR record code must follow this contract and remain distinct from ident
   - `Job`
   - `Settings`
   - `Documents`
+- employee `Documents` tab lifecycle extensions added later must preserve the existing records and flows while layering on edit, replace, archive, and history-only access for archived versions
 - visible placeholder tabs in this pass:
   - `Payroll`

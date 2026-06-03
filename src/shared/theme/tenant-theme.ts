@@ -54,7 +54,7 @@ const mixColors = (baseColor: string, targetColor: string, ratio: number) => {
 
 const withAlpha = (value: string, alpha: number) => {
   const { red, green, blue } = hexToRgb(value);
-  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+  return `rgba(${String(red)}, ${String(green)}, ${String(blue)}, ${String(alpha)})`;
 };
 
 export const buildTenantThemeVariables = (branding?: TenantBrandingInput) => {

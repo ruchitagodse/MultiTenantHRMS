@@ -8,6 +8,8 @@ describe('officeUtils', () => {
   });
 
   it('accepts valid timezones', () => {
-    expect(() => officeUtils.assertValidTimezone('Asia/Calcutta')).not.toThrow();
+    expect(() => {
+      officeUtils.assertValidTimezone('Asia/Calcutta');
+    }).not.toThrow();
   });
 });

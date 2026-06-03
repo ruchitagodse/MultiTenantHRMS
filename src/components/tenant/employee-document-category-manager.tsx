@@ -13,19 +13,39 @@ type EmployeeDocumentCategory = {
   status: 'active' | 'archived';
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const getRequestErrorMessage = (body: unknown): string => {
+  if (!isRecord(body)) {
+    return 'Request failed';
+  }
+
+  const error = body.error;
+  if (isRecord(error) && typeof error.message === 'string') {
+    return error.message;
+  }
+
+  if (typeof body.message === 'string') {
+    return body.message;
+  }
+
+  return 'Request failed';
+};
+
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    throw new Error(getRequestErrorMessage(data));
   }
 
   return data as T;
@@ -111,7 +131,9 @@ export function EmployeeDocumentCategoryManager({ initialCategories }: { initial
     }
 
     if (form.description.length > DESCRIPTION_MAX_LENGTH) {
-      nextErrors.description = `Description must be ${DESCRIPTION_MAX_LENGTH} characters or fewer.`;
+      nextErrors.description = `Description must be ${String(
+        DESCRIPTION_MAX_LENGTH
+      )} characters or fewer.`;
     }
 
     if (!Number.isInteger(form.sortOrder) || form.sortOrder < 0 || form.sortOrder > 999) {
@@ -198,9 +220,9 @@ export function EmployeeDocumentCategoryManager({ initialCategories }: { initial
         title="Document categories"
         description="Manage reusable document categories for employee records across the tenant."
         actions={
-          <button
-            type="button"
-            onClick={() => {
+            <button
+              type="button"
+              onClick={() => {
               setStatusMessage(null);
               setError(null);
               setEditingId(null);
@@ -253,14 +275,18 @@ export function EmployeeDocumentCategoryManager({ initialCategories }: { initial
                   </span>
                   <button
                     type="button"
-                    onClick={() => editCategory(category)}
+                    onClick={() => {
+                      editCategory(category);
+                    }}
                     className="btn-secondary"
                   >
                     Edit
                   </button>
                   <button
                     type="button"
-                    onClick={() => deleteCategory(category.id)}
+                    onClick={() => {
+                      deleteCategory(category.id);
+                    }}
                     className="btn-danger"
                   >
                     Delete
@@ -286,7 +312,9 @@ export function EmployeeDocumentCategoryManager({ initialCategories }: { initial
             type="button"
             aria-label="Close document category drawer"
             className="app-drawer-backdrop"
-            onClick={resetForm}
+            onClick={() => {
+              resetForm();
+            }}
           />
           <aside className="app-drawer-panel">
             <div className="flex items-start justify-between gap-4">
@@ -299,9 +327,15 @@ export function EmployeeDocumentCategoryManager({ initialCategories }: { initial
                   Create reusable document categories for employee records across the tenant.
                 </p>
               </div>
-              <button type="button" onClick={resetForm} className="btn-secondary !px-4 !py-2">
-                Close
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetForm();
+                    }}
+                    className="btn-secondary !px-4 !py-2"
+                  >
+                    Close
+                  </button>
             </div>
 
             <div className="mt-8 space-y-4">
@@ -310,12 +344,12 @@ export function EmployeeDocumentCategoryManager({ initialCategories }: { initial
                   Category name
                   <input
                     value={form.name}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setForm((current) => ({
                         ...current,
                         name: event.target.value
-                      }))
-                    }
+                      }));
+                    }}
                     className="control-input"
                   />
                   {formErrors.name ? <p className="feedback-error">{formErrors.name}</p> : null}
@@ -324,12 +358,12 @@ export function EmployeeDocumentCategoryManager({ initialCategories }: { initial
                   Code
                   <input
                     value={form.code}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setForm((current) => ({
                         ...current,
                         code: event.target.value
-                      }))
-                    }
+                      }));
+                    }}
                     className="control-input"
                   />
                   {formErrors.code ? <p className="feedback-error">{formErrors.code}</p> : null}
@@ -340,12 +374,12 @@ export function EmployeeDocumentCategoryManager({ initialCategories }: { initial
                   Description
                   <textarea
                     value={form.description}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setForm((current) => ({
                         ...current,
                         description: event.target.value
-                      }))
-                    }
+                      }));
+                    }}
                     className="control-textarea"
                     maxLength={DESCRIPTION_MAX_LENGTH}
                   />
@@ -362,12 +396,12 @@ export function EmployeeDocumentCategoryManager({ initialCategories }: { initial
                       min="0"
                       max="999"
                       value={form.sortOrder}
-                      onChange={(event) =>
+                      onChange={(event) => {
                         setForm((current) => ({
                           ...current,
                           sortOrder: Number(event.target.value)
-                        }))
-                      }
+                        }));
+                      }}
                       className="control-input"
                     />
                     {formErrors.sortOrder ? <p className="feedback-error">{formErrors.sortOrder}</p> : null}
@@ -376,12 +410,12 @@ export function EmployeeDocumentCategoryManager({ initialCategories }: { initial
                     <input
                       type="checkbox"
                       checked={form.visibleToEmployeeByDefault}
-                      onChange={(event) =>
+                      onChange={(event) => {
                         setForm((current) => ({
                           ...current,
                           visibleToEmployeeByDefault: event.target.checked
-                        }))
-                      }
+                        }));
+                      }}
                       className="h-4 w-4 rounded border-[color:var(--border-strong)]"
                     />
                     Visible to employees by default
@@ -389,10 +423,22 @@ export function EmployeeDocumentCategoryManager({ initialCategories }: { initial
                 </div>
               </div>
               <div className="flex flex-wrap gap-3">
-                <button type="button" onClick={saveCategory} className="btn-primary">
+                <button
+                  type="button"
+                  onClick={() => {
+                    saveCategory();
+                  }}
+                  className="btn-primary"
+                >
                   {editingId ? 'Update category' : 'Save category'}
                 </button>
-                <button type="button" onClick={resetForm} className="btn-secondary">
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetForm();
+                  }}
+                  className="btn-secondary"
+                >
                   Cancel
                 </button>
               </div>

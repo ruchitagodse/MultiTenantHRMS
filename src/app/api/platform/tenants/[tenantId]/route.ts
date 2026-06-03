@@ -26,7 +26,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       await getCurrentSessionFromRequest(_request)
     );
     const { tenantId } = await params;
-    const tenant = await getTenantById(tenantId, session);
+    const tenant = await getTenantById(tenantId);
 
     return NextResponse.json({
       tenant

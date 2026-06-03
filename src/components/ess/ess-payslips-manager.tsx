@@ -19,10 +19,17 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
     ...init,
     credentials: 'include'
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    const message =
+      typeof data === 'object' &&
+      data !== null &&
+      'error' in data &&
+      typeof (data as { error?: { message?: unknown } }).error?.message === 'string'
+        ? (data as { error: { message: string } }).error.message
+        : 'Request failed';
+    throw new Error(message);
   }
 
   return data as T;
@@ -34,10 +41,12 @@ export function EssPayslipsManager() {
 
   useEffect(() => {
     requestJson<{ payslips: EmployeePayslip[] }>('/api/ess/payslips')
-      .then((response) => setPayslips(response.payslips))
-      .catch((loadError) =>
-        setError(loadError instanceof Error ? loadError.message : 'Unable to load payslips')
-      );
+      .then((response) => {
+        setPayslips(response.payslips);
+      })
+      .catch((loadError: unknown) => {
+        setError(loadError instanceof Error ? loadError.message : 'Unable to load payslips');
+      });
   }, []);
 
   return (
@@ -61,7 +70,7 @@ export function EssPayslipsManager() {
                 <div>
                   <p className="text-sm font-semibold text-slate-900">{payslip.title}</p>
                   <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                    Period: {String(payslip.payMonth).padStart(2, '0')}/{payslip.payYear} | Added{' '}
+                    Period: {String(payslip.payMonth).padStart(2, '0')}/{String(payslip.payYear)} | Added{' '}
                     {formatDisplayDate(payslip.createdAt)}
                   </p>
                   <p className="mt-1 text-sm text-[color:var(--text-muted)]">

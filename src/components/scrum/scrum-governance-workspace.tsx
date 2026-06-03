@@ -228,18 +228,37 @@ type Props =
     };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const parseJson = (text: string): unknown => {
+    if (!text) {
+      return null;
+    }
+
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      return null;
+    }
+  };
+
+  const data = parseJson(await response.text());
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    if (typeof data === 'object' && data !== null) {
+      const maybeError = data as { error?: { message?: unknown } };
+      if (typeof maybeError.error?.message === 'string') {
+        throw new Error(maybeError.error.message);
+      }
+    }
+
+    throw new Error('Request failed');
   }
 
   return data as T;
@@ -391,7 +410,12 @@ export function ScrumGovernanceWorkspace(props: Props) {
                   <p className="section-label">Active sprint</p>
                   <p className="mt-3 text-sm text-[color:var(--text-muted)]">
                     {item.activeSprint
-                      ? `${item.activeSprint.name} / ${item.activeSprint.completedPoints}-${item.activeSprint.committedPoints} pts`
+                      ? item.activeSprint.name +
+                        ' / ' +
+                        String(item.activeSprint.completedPoints) +
+                        '-' +
+                        String(item.activeSprint.committedPoints) +
+                        ' pts'
                       : 'No active sprint'}
                   </p>
                 </div>
@@ -515,9 +539,6 @@ export function ScrumGovernanceWorkspace(props: Props) {
 
     const saveMember = (memberId: string) => {
       const next = memberEdits[memberId];
-      if (!next) {
-        return;
-      }
 
       startTransition(async () => {
         setError(null);
@@ -593,7 +614,13 @@ export function ScrumGovernanceWorkspace(props: Props) {
         {statusMessage ? <p className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{statusMessage}</p> : null}
         <SectionCard title="Add or restore member access" description="Bring a tenant employee into this project when ownership or delivery access needs correction.">
           <div className="grid gap-4 md:grid-cols-[1fr_12rem_auto]">
-            <select className="input-field" value={memberForm.employeeId} onChange={(event) => setMemberForm((current) => ({ ...current, employeeId: event.target.value }))}>
+            <select
+              className="input-field"
+              value={memberForm.employeeId}
+              onChange={(event) => {
+                setMemberForm((current) => ({ ...current, employeeId: event.target.value }));
+              }}
+            >
               <option value="">Choose employee</option>
               {employees.map((employee) => (
                 <option key={employee.id} value={employee.id}>
@@ -601,7 +628,13 @@ export function ScrumGovernanceWorkspace(props: Props) {
                 </option>
               ))}
             </select>
-            <select className="input-field" value={memberForm.role} onChange={(event) => setMemberForm((current) => ({ ...current, role: event.target.value }))}>
+            <select
+              className="input-field"
+              value={memberForm.role}
+              onChange={(event) => {
+                setMemberForm((current) => ({ ...current, role: event.target.value }));
+              }}
+            >
               {['product_owner', 'scrum_master', 'developer', 'qa', 'designer'].map((role) => (
                 <option key={role} value={role}>
                   {labelize(role)}
@@ -615,87 +648,84 @@ export function ScrumGovernanceWorkspace(props: Props) {
         </SectionCard>
         <SectionCard title="Current project access" description="Correct roles, rebalance allocation, or remove inactive access with an audited reason.">
           <div className="grid gap-4">
-            {detail.members.map((member) => (
-              <div key={member.id} className="surface-panel p-4">
-                <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_12rem_10rem_10rem_auto_auto]">
-                  <div>
-                    <p className="font-semibold text-slate-900">{member.employee.displayName}</p>
-                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                      {member.employee.email} / {member.employee.designation ?? 'No designation'} / {labelize(member.employee.employmentStatus ?? 'active')}
-                    </p>
+            {detail.members.map((member) => {
+              const currentEdit =
+                memberEdits[member.id] ?? {
+                  role: member.role,
+                  allocationPercent: member.allocationPercent,
+                  hoursPerDay: member.hoursPerDay
+                };
+
+              return (
+                <div key={member.id} className="surface-panel p-4">
+                  <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_12rem_10rem_10rem_auto_auto]">
+                    <div>
+                      <p className="font-semibold text-slate-900">{member.employee.displayName}</p>
+                      <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                        {member.employee.email} / {member.employee.designation ?? 'No designation'} / {labelize(member.employee.employmentStatus ?? 'active')}
+                      </p>
+                    </div>
+                    <select
+                      className="input-field"
+                      value={currentEdit.role}
+                      onChange={(event) => {
+                        setMemberEdits((current) => ({
+                          ...current,
+                          [member.id]: {
+                            ...currentEdit,
+                            role: event.target.value
+                          }
+                        }));
+                      }}
+                    >
+                      {['product_owner', 'scrum_master', 'developer', 'qa', 'designer'].map((role) => (
+                        <option key={role} value={role}>
+                          {labelize(role)}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      className="input-field"
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={currentEdit.allocationPercent}
+                      onChange={(event) => {
+                        setMemberEdits((current) => ({
+                          ...current,
+                          [member.id]: {
+                            ...currentEdit,
+                            allocationPercent: Number(event.target.value)
+                          }
+                        }));
+                      }}
+                    />
+                    <input
+                      className="input-field"
+                      type="number"
+                      min={1}
+                      max={24}
+                      value={currentEdit.hoursPerDay}
+                      onChange={(event) => {
+                        setMemberEdits((current) => ({
+                          ...current,
+                          [member.id]: {
+                            ...currentEdit,
+                            hoursPerDay: Number(event.target.value)
+                          }
+                        }));
+                      }}
+                    />
+                    <button className="btn-secondary" type="button" disabled={pending} onClick={() => { saveMember(member.id); }}>
+                      Save
+                    </button>
+                    <button className="btn-secondary" type="button" disabled={pending} onClick={() => { removeMember(member.id); }}>
+                      Remove
+                    </button>
                   </div>
-                  <select
-                    className="input-field"
-                    value={memberEdits[member.id]?.role ?? member.role}
-                    onChange={(event) =>
-                      setMemberEdits((current) => ({
-                        ...current,
-                        [member.id]: {
-                          ...(current[member.id] ?? {
-                            role: member.role,
-                            allocationPercent: member.allocationPercent,
-                            hoursPerDay: member.hoursPerDay
-                          }),
-                          role: event.target.value
-                        }
-                      }))
-                    }
-                  >
-                    {['product_owner', 'scrum_master', 'developer', 'qa', 'designer'].map((role) => (
-                      <option key={role} value={role}>
-                        {labelize(role)}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    className="input-field"
-                    type="number"
-                    min={1}
-                    max={100}
-                    value={memberEdits[member.id]?.allocationPercent ?? member.allocationPercent}
-                    onChange={(event) =>
-                      setMemberEdits((current) => ({
-                        ...current,
-                        [member.id]: {
-                          ...(current[member.id] ?? {
-                            role: member.role,
-                            allocationPercent: member.allocationPercent,
-                            hoursPerDay: member.hoursPerDay
-                          }),
-                          allocationPercent: Number(event.target.value)
-                        }
-                      }))
-                    }
-                  />
-                  <input
-                    className="input-field"
-                    type="number"
-                    min={1}
-                    max={24}
-                    value={memberEdits[member.id]?.hoursPerDay ?? member.hoursPerDay}
-                    onChange={(event) =>
-                      setMemberEdits((current) => ({
-                        ...current,
-                        [member.id]: {
-                          ...(current[member.id] ?? {
-                            role: member.role,
-                            allocationPercent: member.allocationPercent,
-                            hoursPerDay: member.hoursPerDay
-                          }),
-                          hoursPerDay: Number(event.target.value)
-                        }
-                      }))
-                    }
-                  />
-                  <button className="btn-secondary" type="button" disabled={pending} onClick={() => saveMember(member.id)}>
-                    Save
-                  </button>
-                  <button className="btn-secondary" type="button" disabled={pending} onClick={() => removeMember(member.id)}>
-                    Remove
-                  </button>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </SectionCard>
         <SectionCard title="Admin correction tools" description="Use archive only when the project should no longer be used operationally.">
@@ -790,7 +820,7 @@ export function ScrumGovernanceWorkspace(props: Props) {
           <StatCard label="Projects" value={props.reports.summary.totalProjects} hint="Total Scrum projects" />
           <StatCard label="Blocked" value={props.reports.summary.blockedTasks} hint="Blocked tasks across tenant" tone="warning" />
           <StatCard label="Overloaded" value={props.reports.summary.overloadedMembers} hint="Members above safe weekly capacity" />
-          <StatCard label="Predictability" value={`${props.reports.summary.averagePredictability}%`} hint="Average committed vs completed points" tone="brand" />
+          <StatCard label="Predictability" value={String(props.reports.summary.averagePredictability) + '%'} hint="Average committed vs completed points" tone="brand" />
         </div>
         <SectionCard title="Portfolio view" description="Review which projects need intervention first.">
           <div className="grid gap-3">
@@ -861,7 +891,13 @@ export function ScrumGovernanceWorkspace(props: Props) {
         <div className="space-y-4 rounded-[1.5rem] border bg-slate-50/70 p-5" style={{ borderColor: 'var(--border)' }}>
           <label className="space-y-2 text-sm font-medium">
             <FormLabel>Who may create Scrum projects</FormLabel>
-            <select className="input-field" value={settingsForm} onChange={(event) => setSettingsForm(event.target.value)}>
+            <select
+              className="input-field"
+              value={settingsForm}
+              onChange={(event) => {
+                setSettingsForm(event.target.value);
+              }}
+            >
               <option value="managers_and_tenant_admins">Reporting managers and tenant admins</option>
               <option value="tenant_admin_only">Tenant admins only</option>
               <option value="selected_employees">Selected employees (deferred policy placeholder)</option>
