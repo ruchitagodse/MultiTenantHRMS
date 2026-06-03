@@ -2452,9 +2452,25 @@ export const getScrumStoryDetail = async (storyId: string, ctx: ScrumContext) =>
   const canManageStoryAttachments = isTenantAdmin(ctx) || Boolean(member);
   const canDeleteAnyStoryAttachment =
     isTenantAdmin(ctx) || Boolean(member && PROJECT_LEAD_ROLES.includes(member.role));
+  type StoryTaskRecord = Parameters<typeof formatTask>[0] & {
+    assigneeProjectMember?: {
+      membershipId: string;
+      employee: {
+        displayName: string;
+        email: string;
+      };
+    } | null;
+    story?: {
+      storyKey: string;
+      title: string;
+    } | null;
+  };
+  type StoryAttachmentRecord = Parameters<typeof formatStoryAttachment>[0];
+  type StoryCommentRecord = Parameters<typeof formatStoryComment>[0];
 
-  const [tasks, comments, attachments] = await Promise.all([
-    prisma.scrumTask.findMany({
+  let tasks: StoryTaskRecord[] = [];
+  try {
+    tasks = await prisma.scrumTask.findMany({
       where: {
         tenantId: ctx.tenantId,
         storyId
@@ -2478,8 +2494,29 @@ export const getScrumStoryDetail = async (storyId: string, ctx: ScrumContext) =>
         }
       },
       orderBy: [{ updatedAt: 'desc' }]
-    }),
-    prisma.scrumStoryComment.findMany({
+    });
+  } catch (error) {
+    logger.error(
+      {
+        err: error,
+        tenantId: ctx.tenantId,
+        storyId
+      },
+      'Unable to load story tasks with related data; retrying with base task records.'
+    );
+
+    tasks = await prisma.scrumTask.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        storyId
+      },
+      orderBy: [{ updatedAt: 'desc' }]
+    });
+  }
+
+  let comments: StoryCommentRecord[] = [];
+  try {
+    comments = await prisma.scrumStoryComment.findMany({
       where: {
         tenantId: ctx.tenantId,
         storyId
@@ -2503,8 +2540,21 @@ export const getScrumStoryDetail = async (storyId: string, ctx: ScrumContext) =>
         }
       },
       orderBy: [{ createdAt: 'asc' }]
-    }),
-    prisma.scrumStoryAttachment.findMany({
+    });
+  } catch (error) {
+    logger.error(
+      {
+        err: error,
+        tenantId: ctx.tenantId,
+        storyId
+      },
+      'Unable to load story comments; returning empty list.'
+    );
+  }
+
+  let attachments: StoryAttachmentRecord[] = [];
+  try {
+    attachments = await prisma.scrumStoryAttachment.findMany({
       where: {
         tenantId: ctx.tenantId,
         storyId
@@ -2528,8 +2578,17 @@ export const getScrumStoryDetail = async (storyId: string, ctx: ScrumContext) =>
         }
       },
       orderBy: [{ createdAt: 'desc' }]
-    })
-  ]);
+    });
+  } catch (error) {
+    logger.error(
+      {
+        err: error,
+        tenantId: ctx.tenantId,
+        storyId
+      },
+      'Unable to load story attachments; returning empty list.'
+    );
+  }
 
   const taskIds = tasks.map((task) => task.id);
   let timeLogs: Array<{
