@@ -777,8 +777,8 @@ export const replaceEmployeeDocument = async (
     parsed.visibleToEmployee ?? existingDocument.visibleToEmployee;
   const replacementFileUrl = parsed.fileUrl;
 
-  const { newDocument } = await prisma.$transaction(async (tx) => {
-    await tx.employeeDocumentEvent.create({
+  const { archivedDocument, newDocument } = await prisma.$transaction(async (tx) => {
+    const archivedEvent = await tx.employeeDocumentEvent.create({
       data: {
         tenantId: parsed.tenantId,
         employeeId: parsed.employeeId,
@@ -828,6 +828,7 @@ export const replaceEmployeeDocument = async (
     });
 
     return {
+      archivedDocument: archivedEvent,
       newDocument: created
     };
   });

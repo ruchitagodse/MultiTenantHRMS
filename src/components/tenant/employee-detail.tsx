@@ -867,7 +867,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
   );
 
   const openCreateDocumentForm = useCallback(() => {
-    const defaultCategory = documentCategories.at(0);
+    const defaultCategory = documentCategories[0];
     setDocumentFormMode('create');
     setEditingDocumentId(null);
     setDocumentForm({
@@ -928,7 +928,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         const endpoint =
           documentFormMode === 'create'
             ? `/api/tenant/employees/${employeeId}/documents`
-            : `/api/tenant/employees/${employeeId}/documents/${editingDocumentId ?? ''}`;
+            : `/api/tenant/employees/${employeeId}/documents/${editingDocumentId}`;
         const response = await fetch(endpoint, {
           method: documentFormMode === 'create' ? 'POST' : 'PATCH',
           body: formData,
@@ -945,7 +945,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         );
 
         setDocumentForm({
-          categoryId: defaultCategory?.id ?? documentCategories.at(0)?.id ?? '',
+          categoryId: defaultCategory?.id ?? documentCategories[0]?.id ?? '',
           title: '',
           notes: '',
           visibleToEmployee: defaultCategory?.visibleToEmployeeByDefault ?? true
