@@ -58,6 +58,9 @@ type EmployeeDocumentCategory = {
 
 type EmployeeDocument = {
   id: string;
+  employeeId: string;
+  tenantId: string;
+  categoryId: string;
   title: string;
   fileName: string | null;
   fileUrl: string;
@@ -65,7 +68,29 @@ type EmployeeDocument = {
   notes: string | null;
   visibleToEmployee: boolean;
   createdAt: string | Date;
+  updatedAt: string | Date;
+  archivedAt: string | Date | null;
+  isArchived: boolean;
   category: EmployeeDocumentCategory;
+  events: EmployeeDocumentEvent[];
+};
+
+type EmployeeDocumentEvent = {
+  id: string;
+  eventType: 'created' | 'updated' | 'archived' | 'replaced';
+  eventAt: string | Date;
+  createdAt: string | Date;
+  actorMembershipId: string;
+  actorMembership: {
+    id: string;
+    role: string;
+    status: string;
+    user: {
+      email: string;
+      displayName: string;
+    };
+  };
+  payload: Record<string, unknown> | null;
 };
 
 type EmployeePayslip = {
@@ -269,6 +294,8 @@ type DocumentForm = {
   notes: string;
   visibleToEmployee: boolean;
 };
+
+type DocumentFormMode = 'create' | 'edit';
 
 type PayslipForm = {
   payMonth: number;
@@ -509,7 +536,10 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
   });
   const [documentCategories, setDocumentCategories] = useState<EmployeeDocumentCategory[]>([]);
   const [documents, setDocuments] = useState<EmployeeDocument[]>([]);
+  const [archivedDocuments, setArchivedDocuments] = useState<EmployeeDocument[]>([]);
   const [showAddDocumentForm, setShowAddDocumentForm] = useState(false);
+  const [documentFormMode, setDocumentFormMode] = useState<DocumentFormMode>('create');
+  const [editingDocumentId, setEditingDocumentId] = useState<string | null>(null);
   const [documentForm, setDocumentForm] = useState<DocumentForm>({
     categoryId: '',
     title: '',
@@ -562,16 +592,21 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
             requestJson<{ categories: EmployeeDocumentCategory[] }>(
               '/api/tenant/employee-document-categories'
             ),
-            requestJson<{ documents: EmployeeDocument[] }>(
+            requestJson<{ documents: EmployeeDocument[]; archivedDocuments: EmployeeDocument[] }>(
               `/api/tenant/employees/${employeeId}/documents`
             )
           ]);
 
           setDocumentCategories(categoryResponse.categories);
           setDocuments(documentsResponse.documents);
+          setArchivedDocuments(documentsResponse.archivedDocuments);
           setDocumentForm((current) => ({
             ...current,
-            categoryId: current.categoryId || categoryResponse.categories[0]?.id || ''
+            categoryId: current.categoryId || categoryResponse.categories[0]?.id || '',
+            visibleToEmployee:
+              current.categoryId
+                ? current.visibleToEmployee
+                : categoryResponse.categories[0]?.visibleToEmployeeByDefault ?? true
           }));
         } else if (tab === 'payslips') {
           const response = await requestJson<{ payslips: EmployeePayslip[] }>(
@@ -831,12 +866,49 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     [employeeId, loadTab, resolvedWorkSchedule, scheduleForm.effectiveFrom, scheduleForm.workScheduleId, updateTabState]
   );
 
-  const createDocument = useCallback(() => {
+  const openCreateDocumentForm = useCallback(() => {
+    const defaultCategory = documentCategories[0];
+    setDocumentFormMode('create');
+    setEditingDocumentId(null);
+    setDocumentForm({
+      categoryId: defaultCategory?.id ?? '',
+      title: '',
+      notes: '',
+      visibleToEmployee: defaultCategory?.visibleToEmployeeByDefault ?? true
+    });
+    setDocumentUploadFile(null);
+    setShowAddDocumentForm(true);
+  }, [documentCategories]);
+
+  const openEditDocumentForm = useCallback((document: EmployeeDocument) => {
+    setDocumentFormMode('edit');
+    setEditingDocumentId(document.id);
+    setDocumentForm({
+      categoryId: document.categoryId,
+      title: document.title,
+      notes: document.notes ?? '',
+      visibleToEmployee: document.visibleToEmployee
+    });
+    setDocumentUploadFile(null);
+    setShowAddDocumentForm(true);
+  }, []);
+
+  const saveDocument = useCallback(() => {
     updateTabState('documents', { error: null });
     setStatusMessage(null);
 
-    if (!documentUploadFile) {
+    if (!documentForm.categoryId) {
+      updateTabState('documents', { error: 'Select a document category before saving.' });
+      return;
+    }
+
+    if (documentFormMode === 'create' && !documentUploadFile) {
       updateTabState('documents', { error: 'Select a document file before saving.' });
+      return;
+    }
+
+    if (documentFormMode === 'edit' && !editingDocumentId) {
+      updateTabState('documents', { error: 'Select a document to edit first.' });
       return;
     }
 
@@ -849,10 +921,16 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         formData.set('title', documentForm.title);
         formData.set('notes', documentForm.notes);
         formData.set('visibleToEmployee', String(documentForm.visibleToEmployee));
-        formData.set('file', documentUploadFile);
+        if (documentUploadFile) {
+          formData.set('file', documentUploadFile);
+        }
 
-        const response = await fetch(`/api/tenant/employees/${employeeId}/documents`, {
-          method: 'POST',
+        const endpoint =
+          documentFormMode === 'create'
+            ? `/api/tenant/employees/${employeeId}/documents`
+            : `/api/tenant/employees/${employeeId}/documents/${editingDocumentId}`;
+        const response = await fetch(endpoint, {
+          method: documentFormMode === 'create' ? 'POST' : 'PATCH',
           body: formData,
           credentials: 'include'
         });
@@ -862,15 +940,27 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           throw new Error(data?.error?.message ?? 'Request failed');
         }
 
-        setDocumentForm((current) => ({
-          ...current,
+        const defaultCategory = documentCategories.find(
+          (category) => category.id === documentForm.categoryId
+        );
+
+        setDocumentForm({
+          categoryId: defaultCategory?.id ?? documentCategories[0]?.id ?? '',
           title: '',
           notes: '',
-          visibleToEmployee: true
-        }));
+          visibleToEmployee: defaultCategory?.visibleToEmployeeByDefault ?? true
+        });
         setDocumentUploadFile(null);
         setShowAddDocumentForm(false);
-        setStatusMessage('Employee document saved.');
+        setDocumentFormMode('create');
+        setEditingDocumentId(null);
+        setStatusMessage(
+          documentFormMode === 'create'
+            ? 'Employee document saved.'
+            : documentUploadFile
+              ? 'Employee document replaced.'
+              : 'Employee document updated.'
+        );
         await loadTab('documents', true);
       } catch (error) {
         updateTabState('documents', {
@@ -880,7 +970,51 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         setSavingSection(null);
       }
     });
-  }, [documentForm, documentUploadFile, employeeId, loadTab, updateTabState]);
+  }, [
+    documentCategories,
+    documentForm,
+    documentFormMode,
+    documentUploadFile,
+    editingDocumentId,
+    employeeId,
+    loadTab,
+    updateTabState
+  ]);
+
+  const archiveDocument = useCallback(
+    (documentId: string) => {
+      updateTabState('documents', { error: null });
+      setStatusMessage(null);
+      setSavingSection('documents');
+
+      startTransition(async () => {
+        try {
+          const response = await fetch(
+            `/api/tenant/employees/${employeeId}/documents/${documentId}/archive`,
+            {
+              method: 'POST',
+              credentials: 'include'
+            }
+          );
+
+          const data = await parseApiErrorResponse(response);
+          if (!response.ok) {
+            throw new Error(data?.error?.message ?? 'Request failed');
+          }
+
+          setStatusMessage('Employee document archived.');
+          await loadTab('documents', true);
+        } catch (error) {
+          updateTabState('documents', {
+            error: error instanceof Error ? error.message : 'Unable to archive document'
+          });
+        } finally {
+          setSavingSection(null);
+        }
+      });
+    },
+    [employeeId, loadTab, updateTabState]
+  );
 
   const createPayslip = useCallback(() => {
     updateTabState('payslips', { error: null });
@@ -1084,15 +1218,28 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         <DocumentsTab
           categories={documentCategories}
           documents={documents}
+          archivedDocuments={archivedDocuments}
           error={tabState.documents.error}
           form={documentForm}
+          formMode={documentFormMode}
           saving={savingSection === 'documents'}
           showAddDocumentForm={showAddDocumentForm}
           uploadFile={documentUploadFile}
           onChange={(patch) => { setDocumentForm((current) => ({ ...current, ...patch })); }}
           onFileChange={setDocumentUploadFile}
-          onSave={createDocument}
-          onToggleForm={() => { setShowAddDocumentForm((current) => !current); }}
+          onSave={saveDocument}
+          onToggleForm={() => {
+            if (showAddDocumentForm) {
+              setShowAddDocumentForm(false);
+              setDocumentFormMode('create');
+              setEditingDocumentId(null);
+              return;
+            }
+
+            openCreateDocumentForm();
+          }}
+          onEdit={openEditDocumentForm}
+          onArchive={archiveDocument}
         />
       ) : null}
 
@@ -1644,12 +1791,16 @@ function BankingTab({ error, form, saving, onChange, onSave }: BankingTabProps) 
 type DocumentsTabProps = {
   categories: EmployeeDocumentCategory[];
   documents: EmployeeDocument[];
+  archivedDocuments: EmployeeDocument[];
   error: string | null;
   form: DocumentForm;
+  formMode: DocumentFormMode;
   saving: boolean;
   showAddDocumentForm: boolean;
   uploadFile: File | null;
   onChange: (patch: Partial<DocumentForm>) => void;
+  onEdit: (document: EmployeeDocument) => void;
+  onArchive: (documentId: string) => void;
   onFileChange: (file: File | null) => void;
   onSave: () => void;
   onToggleForm: () => void;
@@ -1658,12 +1809,16 @@ type DocumentsTabProps = {
 function DocumentsTab({
   categories,
   documents,
+  archivedDocuments,
   error,
   form,
+  formMode,
   saving,
   showAddDocumentForm,
   uploadFile,
   onChange,
+  onEdit,
+  onArchive,
   onFileChange,
   onSave,
   onToggleForm
@@ -1671,7 +1826,7 @@ function DocumentsTab({
   return (
     <SectionCard
       title="Employee documents"
-      description="Register employee documents using the category master."
+      description="Register, edit, archive, and review employee-specific documents."
       actions={
         <button type="button" onClick={onToggleForm} className="btn-secondary">
           {showAddDocumentForm ? 'Close document form' : 'Add document'}
@@ -1684,12 +1839,36 @@ function DocumentsTab({
         <div className={getSavingClass(saving)}>
           {showAddDocumentForm ? (
             <div className="mb-6 rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <div>
+                  <p className="section-label">
+                    {formMode === 'edit' ? 'Edit document' : 'Add document'}
+                  </p>
+                  <p className="text-sm text-[color:var(--text-muted)]">
+                    {formMode === 'edit'
+                      ? 'Update metadata now, or attach a new file to archive the prior version.'
+                      : 'Create a new employee document. Category defaults determine the initial visibility.'}
+                  </p>
+                </div>
+                {formMode === 'edit' ? (
+                  <span className="status-pill-brand">Editing existing record</span>
+                ) : null}
+              </div>
+
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Category
                   <select
                     value={form.categoryId}
-                    onChange={(event) => { onChange({ categoryId: event.target.value }); }}
+                    onChange={(event) => {
+                      const categoryId = event.target.value;
+                      const selectedCategory = categories.find((category) => category.id === categoryId);
+                      onChange({
+                        categoryId,
+                        visibleToEmployee:
+                          selectedCategory?.visibleToEmployeeByDefault ?? form.visibleToEmployee
+                      });
+                    }}
                     className="control-input"
                   >
                     <option value="">Select a category</option>
@@ -1715,6 +1894,9 @@ function DocumentsTab({
                     onChange={(event) => { onFileChange(event.target.files?.[0] ?? null); }}
                     className="control-input"
                   />
+                  <span className="text-xs text-[color:var(--text-soft)]">
+                    Leave empty to update metadata only. Select a new file to archive the current version.
+                  </span>
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Visible to employee
@@ -1749,16 +1931,29 @@ function DocumentsTab({
                 <button
                   type="button"
                   onClick={onSave}
-                  disabled={saving || !form.categoryId || !form.title || !uploadFile}
+                  disabled={saving || !form.categoryId || !form.title || (formMode === 'create' && !uploadFile)}
                   className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {saving ? 'Saving...' : 'Save Document'}
+                  {saving
+                    ? 'Saving...'
+                    : formMode === 'edit'
+                      ? uploadFile
+                        ? 'Replace Document'
+                        : 'Save Changes'
+                      : 'Save Document'}
                 </button>
               </div>
             </div>
           ) : null}
 
           <div className="space-y-3">
+            <div>
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <h3 className="text-base font-semibold text-slate-900">Active documents</h3>
+                <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                  {documents.length} active
+                </span>
+              </div>
             {documents.length === 0 ? (
               <p className="text-sm text-[color:var(--text-muted)]">
                 No employee documents have been added yet.
@@ -1775,10 +1970,29 @@ function DocumentsTab({
                       <p className="text-sm text-[color:var(--text-muted)]">
                         {document.category.name}
                       </p>
+                      <p className="mt-1 text-xs text-[color:var(--text-soft)]">
+                        Updated {formatDisplayDate(document.updatedAt)}
+                      </p>
                     </div>
-                    <span className="status-pill-brand">
-                      {document.visibleToEmployee ? 'Visible in ESS' : 'Internal only'}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="status-pill-brand">
+                        {document.visibleToEmployee ? 'Visible in ESS' : 'Internal only'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => { onEdit(document); }}
+                        className="btn-secondary"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { onArchive(document.id); }}
+                        className="btn-secondary"
+                      >
+                        Archive
+                      </button>
+                    </div>
                   </div>
                   <div className="mt-3 space-y-1 text-sm text-[color:var(--text-muted)]">
                     <p>File: {document.fileName ?? 'Linked file'}</p>
@@ -1795,9 +2009,89 @@ function DocumentsTab({
                     </p>
                     {document.notes ? <p>Notes: {document.notes}</p> : null}
                   </div>
+                  <details className="mt-4 rounded-2xl border border-dashed border-[color:var(--border)] px-4 py-3">
+                    <summary className="cursor-pointer text-sm font-medium text-slate-800">
+                      History and logs
+                    </summary>
+                    <div className="mt-3 space-y-2 text-sm text-[color:var(--text-muted)]">
+                      {document.events.length === 0 ? (
+                        <p>No document logs available yet.</p>
+                      ) : (
+                        document.events.map((event) => (
+                          <div
+                            key={event.id}
+                            className="rounded-2xl bg-slate-50 px-3 py-2"
+                          >
+                            <p className="font-medium text-slate-800">
+                              {event.eventType.toUpperCase()}
+                            </p>
+                            <p>
+                              {event.actorMembership.user.displayName} (
+                              {event.actorMembership.user.email})
+                            </p>
+                            <p>{formatDisplayDate(event.eventAt)}</p>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </details>
                 </div>
               ))
             )}
+            </div>
+
+            <div className="mt-6 rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <h3 className="text-base font-semibold text-slate-900">Archived documents</h3>
+                <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                  {archivedDocuments.length} archived
+                </span>
+              </div>
+              {archivedDocuments.length === 0 ? (
+                <p className="text-sm text-[color:var(--text-muted)]">
+                  No archived document versions yet.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {archivedDocuments.map((document) => (
+                    <div
+                      key={document.id}
+                      className="rounded-[var(--radius-lg)] border border-dashed border-[color:var(--border)] bg-slate-50/50 p-4"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <p className="font-semibold text-slate-900">{document.title}</p>
+                          <p className="text-sm text-[color:var(--text-muted)]">
+                            {document.category.name}
+                          </p>
+                          <p className="mt-1 text-xs text-[color:var(--text-soft)]">
+                            Archived {document.archivedAt ? formatDisplayDate(document.archivedAt) : 'recently'}
+                          </p>
+                        </div>
+                        <span className="status-pill-brand">Archived</span>
+                      </div>
+                      <div className="mt-3 space-y-1 text-sm text-[color:var(--text-muted)]">
+                        <p>File: {document.fileName ?? 'Linked file'}</p>
+                        <p>
+                          URL:{' '}
+                          <a
+                            href={document.fileUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[color:var(--brand)] underline"
+                          >
+                            Open document
+                          </a>
+                        </p>
+                      </div>
+                      <p className="mt-3 text-xs text-[color:var(--text-soft)]">
+                        Archived versions are read-only in v1. Delete and restore are disabled.
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>

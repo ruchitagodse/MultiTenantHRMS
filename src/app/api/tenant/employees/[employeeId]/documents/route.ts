@@ -4,7 +4,11 @@ import {
   getCurrentSessionFromRequest
 } from '@/modules/auth-session';
 import { getFirebaseAdminStorage } from '@/modules/auth-session/firebase-admin';
-import { createEmployeeDocument, listEmployeeDocuments } from '@/modules/employees';
+import {
+  createEmployeeDocument,
+  listEmployeeDocumentCollections,
+  resolveEmployeeDocumentCategory
+} from '@/modules/employees';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
 import { toErrorResponse } from '@/shared/http/error-response';
 import { ValidationError } from '@/shared/errors';
@@ -50,8 +54,15 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     }
 
     const { employeeId } = await params;
-    const documents = await listEmployeeDocuments(employeeId, tenant.tenantId, session);
-    return NextResponse.json({ documents });
+    const { activeDocuments, archivedDocuments } = await listEmployeeDocumentCollections(
+      employeeId,
+      tenant.tenantId,
+      session
+    );
+    return NextResponse.json({
+      documents: activeDocuments,
+      archivedDocuments
+    });
   } catch (error) {
     return toErrorResponse(error);
   }
@@ -82,6 +93,18 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       throw new ValidationError('File size exceeds 25 MB limit');
     }
 
+    const categoryIdValue = formData.get('categoryId');
+    const titleValue = formData.get('title');
+    const notesValue = formData.get('notes');
+    const visibleToEmployee = readBoolean(formData.get('visibleToEmployee'), true);
+    const categoryId = typeof categoryIdValue === 'string' ? categoryIdValue : '';
+    const title =
+      typeof titleValue === 'string' && titleValue.trim().length > 0
+        ? titleValue
+        : fileEntry.name || 'employee-document';
+
+    await resolveEmployeeDocumentCategory(tenant.tenantId, categoryId, session);
+
     const originalName = fileEntry.name || 'employee-document';
     const safeName = sanitizeFileName(originalName) || 'employee-document';
     const storagePath = `tenants/${tenant.tenantId}/employees/${employeeId}/documents/${String(Date.now())}-${safeName}`;
@@ -100,16 +123,6 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       action: 'read',
       expires: '03-01-2500'
     });
-
-    const categoryIdValue = formData.get('categoryId');
-    const titleValue = formData.get('title');
-    const notesValue = formData.get('notes');
-    const visibleToEmployee = readBoolean(formData.get('visibleToEmployee'), true);
-    const categoryId = typeof categoryIdValue === 'string' ? categoryIdValue : '';
-    const title =
-      typeof titleValue === 'string' && titleValue.trim().length > 0
-        ? titleValue
-        : originalName;
 
     const document = await createEmployeeDocument(
       {

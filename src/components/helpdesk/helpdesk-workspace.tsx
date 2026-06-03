@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import {
-  HelpdeskCreateTicketSection,
+  HelpdeskCreateTicketDrawer,
   HelpdeskStats,
   HelpdeskTicketDetailDrawer,
   HelpdeskTicketsSection,
@@ -60,6 +60,8 @@ export function HelpdeskWorkspace({
   const [selectedTicket, setSelectedTicket] = useState<HelpdeskTicketDetail | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [createDrawerOpen, setCreateDrawerOpen] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
   const [detailPending, startDetailTransition] = useTransition();
   const [isDetailDrawerOpen, setIsDetailDrawerOpen] = useState(false);
@@ -88,6 +90,33 @@ export function HelpdeskWorkspace({
   const [replyFilePreviews, setReplyFilePreviews] = useState<ReplyFilePreview[]>([]);
   const [statusDraft, setStatusDraft] = useState<HelpdeskTicketSummary['status']>('open');
   const [priorityDraft, setPriorityDraft] = useState<HelpdeskTicketSummary['priority']>('medium');
+
+  const updateCreateForm = useCallback(
+    (
+      updater: (current: {
+        categoryId: string;
+        priority: HelpdeskTicketSummary['priority'];
+        subject: string;
+        message: string;
+        notifyLineManager: boolean;
+      }) => {
+        categoryId: string;
+        priority: HelpdeskTicketSummary['priority'];
+        subject: string;
+        message: string;
+        notifyLineManager: boolean;
+      }
+    ) => {
+      setCreateError(null);
+      setCreateForm(updater);
+    },
+    []
+  );
+
+  const updateCreateFiles = useCallback((files: FileList | null) => {
+    setCreateError(null);
+    setCreateFiles(files);
+  }, []);
 
   const buildTicketsUrl = useCallback(() => {
     const searchParams = new URLSearchParams();
@@ -219,22 +248,22 @@ export function HelpdeskWorkspace({
 
   const createTicket = () => {
     if (!canCreate) {
-      setError('Only employees can create tickets from this page.');
+      setCreateError('Only employees can create tickets from this page.');
       return;
     }
 
     if (!createForm.categoryId) {
-      setError('Category is required.');
+      setCreateError('Category is required.');
       return;
     }
 
     if (createForm.subject.trim().length < 3) {
-      setError('Subject must be at least 3 characters.');
+      setCreateError('Subject must be at least 3 characters.');
       return;
     }
 
     if (createForm.message.trim().length < 3) {
-      setError('Message must be at least 3 characters.');
+      setCreateError('Message must be at least 3 characters.');
       return;
     }
 
@@ -242,7 +271,7 @@ export function HelpdeskWorkspace({
     startTransition(() => {
       void (async () => {
         setStatusMessage(null);
-        setError(null);
+        setCreateError(null);
 
         try {
           const formData = new FormData();
@@ -283,6 +312,7 @@ export function HelpdeskWorkspace({
             notifyLineManager: false
           }));
           setCreateFiles(null);
+          setCreateDrawerOpen(false);
           setSelectedTicketId(createdTicket.id);
           setSelectedTicket(createdTicket);
           setStatusDraft(createdTicket.status);
@@ -290,7 +320,9 @@ export function HelpdeskWorkspace({
           setIsDetailDrawerOpen(true);
           loadTickets();
         } catch (createError) {
-          setError(createError instanceof Error ? createError.message : 'Unable to create ticket');
+          setCreateError(
+            createError instanceof Error ? createError.message : 'Unable to create ticket'
+          );
         } finally {
           setActiveAction(null);
         }
@@ -500,6 +532,27 @@ export function HelpdeskWorkspace({
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4 rounded-[2rem] border border-[color:var(--border)] bg-[linear-gradient(135deg,rgba(255,255,255,0.96),rgba(246,248,252,0.92))] px-6 py-6 shadow-sm">
+        <div className="max-w-3xl space-y-2">
+          <p className="section-label">Helpdesk</p>
+          <h1 className="text-3xl font-semibold tracking-tight text-slate-900">{title}</h1>
+          <p className="text-sm leading-7 text-[color:var(--text-muted)]">{description}</p>
+        </div>
+        {canCreate ? (
+          <button
+            type="button"
+            onClick={() => {
+              setCreateError(null);
+              setCreateDrawerOpen(true);
+            }}
+            className="btn-primary"
+            disabled={isBusy}
+          >
+            Create ticket
+          </button>
+        ) : null}
+      </div>
+
       <HelpdeskStats
         total={ticketStats.total}
         open={ticketStats.open}
@@ -508,18 +561,6 @@ export function HelpdeskWorkspace({
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
-
-      {canCreate ? (
-        <HelpdeskCreateTicketSection
-          categories={categories}
-          createForm={createForm}
-          activeAction={activeAction}
-          isBusy={isBusy}
-          onCreateFormChange={setCreateForm}
-          onCreateFilesChange={setCreateFiles}
-          onCreateTicket={createTicket}
-        />
-      ) : null}
 
       <HelpdeskTicketsSection
         title={title}
@@ -550,8 +591,27 @@ export function HelpdeskWorkspace({
           setFilters(next);
         setAppliedFilters(next);
       }}
-      onOpenTicketDetail={openTicketDetail}
+        onOpenTicketDetail={openTicketDetail}
       />
+
+      {canCreate ? (
+        <HelpdeskCreateTicketDrawer
+          isOpen={createDrawerOpen}
+          onClose={() => {
+            setCreateDrawerOpen(false);
+            setCreateError(null);
+            setCreateFiles(null);
+          }}
+          categories={categories}
+          createForm={createForm}
+          error={createError}
+          activeAction={activeAction}
+          isBusy={isBusy}
+          onCreateFormChange={updateCreateForm}
+          onCreateFilesChange={updateCreateFiles}
+          onCreateTicket={createTicket}
+        />
+      ) : null}
 
       <HelpdeskTicketDetailDrawer
         canManage={canManage}
