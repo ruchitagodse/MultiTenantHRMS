@@ -38,10 +38,10 @@ const PROJECT_LEAD_ROLES: ScrumProjectRole[] = [
   'product_owner',
   'scrum_master'
 ];
-const BROAD_TASK_ROLES: ScrumProjectRole[] = [
-  'product_owner',
-  'scrum_master'
-];
+// Roles allowed to manage any task in a project (assign, status-override, block).
+// Currently identical to the project-lead roles; kept as a distinct named alias so the
+// two concepts can diverge later without silently re-coupling unrelated call sites.
+const BROAD_TASK_ROLES: ScrumProjectRole[] = PROJECT_LEAD_ROLES;
 
 const projectConfigSchema = z.object({
   projectKey: z.string().trim().toUpperCase().regex(PROJECT_KEY_PATTERN),
@@ -219,6 +219,45 @@ const ensureDescriptionTextLength = (
   }
 };
 
+// Rich-text descriptions are persisted as HTML and re-injected into the editor via innerHTML.
+// The client editor only emits these formatting tags, so we allowlist them and strip everything
+// else (including all attributes) server-side to neutralize stored-XSS vectors like
+// `<img onerror=...>` or `<a href="javascript:...">` regardless of how a payload was crafted.
+const RICH_TEXT_ALLOWED_TAGS = new Set([
+  'p',
+  'br',
+  'strong',
+  'em',
+  'b',
+  'i',
+  'u',
+  'ul',
+  'ol',
+  'li'
+]);
+
+const sanitizeRichTextHtml = (value: string | null | undefined): string | null => {
+  if (value == null) {
+    return null;
+  }
+
+  const withoutDangerousBlocks = value
+    .replace(/<\s*(script|style|iframe|object|embed|link|meta)[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+    .replace(/<\s*(script|style|iframe|object|embed|link|meta)\b[^>]*\/?>/gi, '');
+
+  return withoutDangerousBlocks.replace(/<\/?\s*([a-zA-Z0-9]+)\b[^>]*>/g, (match, rawTag) => {
+    const tag = String(rawTag).toLowerCase();
+    if (!RICH_TEXT_ALLOWED_TAGS.has(tag)) {
+      return '';
+    }
+    if (/^<\s*\//.test(match)) {
+      return `</${tag}>`;
+    }
+    // Drop every attribute from allowed tags so no on*-handlers, javascript: URLs, or styles survive.
+    return tag === 'br' ? '<br>' : `<${tag}>`;
+  });
+};
+
 const isTenantAdmin = (ctx: ScrumContext) => ctx.role === 'tenant_admin';
 
 const getCurrentEmployee = async (ctx: ScrumContext) => {
@@ -360,16 +399,22 @@ const ensureProjectRole = async (
   return { project, member };
 };
 
-const createActivity = async (input: {
-  tenantId: string;
-  projectId: string;
-  actorMembershipId: string;
-  entityType: string;
-  entityId: string;
-  eventType: string;
-  metadata?: Prisma.InputJsonValue;
-}) =>
-  prisma.scrumActivityEvent.create({
+type ScrumPrismaClient = typeof prisma | Prisma.TransactionClient;
+
+const createActivity = async (
+  input: {
+    tenantId: string;
+    projectId: string;
+    actorMembershipId: string;
+    entityType: string;
+    entityId: string;
+    eventType: string;
+    metadata?: Prisma.InputJsonValue;
+  },
+  // Pass the active transaction client to write the audit event atomically with its mutation.
+  client: ScrumPrismaClient = prisma
+) =>
+  client.scrumActivityEvent.create({
     data: {
       tenantId: input.tenantId,
       projectId: input.projectId,
@@ -721,16 +766,50 @@ const formatTaskComment = (
   updatedAt: comment.updatedAt.toISOString()
 });
 
+const safeFormatCollection = <T extends { id: string }, U>(
+  items: T[],
+  formatter: (item: T) => U,
+  logContext: {
+    tenantId: string;
+    storyId: string;
+    label: string;
+  }
+) => {
+  const formatted: U[] = [];
+
+  for (const item of items) {
+    try {
+      formatted.push(formatter(item));
+    } catch (error) {
+      logger.error(
+        {
+          err: error,
+          tenantId: logContext.tenantId,
+          storyId: logContext.storyId,
+          itemId: item.id,
+          label: logContext.label
+        },
+        'Unable to format story detail record; dropping row.'
+      );
+    }
+  }
+
+  return formatted;
+};
+
+// All sprint/capacity date math is normalized to UTC so working-day counts and date keys
+// stay stable regardless of the server timezone (previously mixed local getDay/setHours with
+// UTC toISOString, which could shift dates by a day in negative-offset timezones).
 const getSprintDateRange = (startDate: Date, endDate: Date) => {
   const dates: Date[] = [];
   const cursor = new Date(startDate);
-  cursor.setHours(0, 0, 0, 0);
+  cursor.setUTCHours(0, 0, 0, 0);
   const last = new Date(endDate);
-  last.setHours(0, 0, 0, 0);
+  last.setUTCHours(0, 0, 0, 0);
 
   while (cursor <= last) {
     dates.push(new Date(cursor));
-    cursor.setDate(cursor.getDate() + 1);
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
 
   return dates;
@@ -738,7 +817,7 @@ const getSprintDateRange = (startDate: Date, endDate: Date) => {
 
 const normalizeDateKey = (value: Date) => {
   const copy = new Date(value);
-  copy.setHours(0, 0, 0, 0);
+  copy.setUTCHours(0, 0, 0, 0);
   return copy.toISOString().slice(0, 10);
 };
 
@@ -749,7 +828,7 @@ const countWorkingDays = (
   excludedDateKeys: Set<string>
 ) =>
   getSprintDateRange(startDate, endDate).reduce((total, date) => {
-    const weekday = WEEKDAY_ORDER[date.getDay()];
+    const weekday = WEEKDAY_ORDER[date.getUTCDay()];
     const key = normalizeDateKey(date);
     if (!workingDays.includes(weekday) || excludedDateKeys.has(key)) {
       return total;
@@ -772,6 +851,23 @@ const getDueBucket = (dueDate: Date | null | undefined, today = new Date()) => {
   return dueKey < todayKey ? 'overdue' : 'upcoming';
 };
 
+const DEFAULT_WORKING_DAYS_PER_WEEK = 5;
+
+const getProjectWorkingDayCount = (workingDays: Prisma.JsonValue | null | undefined) => {
+  if (Array.isArray(workingDays)) {
+    const count = workingDays.filter((value) => typeof value === 'string').length;
+    return count > 0 ? count : DEFAULT_WORKING_DAYS_PER_WEEK;
+  }
+  return DEFAULT_WORKING_DAYS_PER_WEEK;
+};
+
+// Weekly capacity honoring the project's configured working days, so governance workload risk
+// matches the sprint capacity model (calculateSprintCapacityHours) instead of assuming 5 days.
+const weeklyCapacityHours = (
+  member: { hoursPerDay: number; allocationPercent: number },
+  workingDaysPerWeek: number
+) => member.hoursPerDay * workingDaysPerWeek * (member.allocationPercent / 100);
+
 const buildSprintBurndown = (
   sprint: {
     startDate: Date;
@@ -781,6 +877,7 @@ const buildSprintBurndown = (
   stories: Array<{
     storyPoints: number | null;
     status: ScrumStoryStatus;
+    completedAt: Date | null;
     updatedAt: Date;
   }>
 ) => {
@@ -794,7 +891,9 @@ const buildSprintBurndown = (
   stories
     .filter((story) => story.status === 'done' && story.storyPoints)
     .forEach((story) => {
-      const key = story.updatedAt.toISOString().slice(0, 10);
+      // Prefer the recorded completion timestamp; fall back to updatedAt for legacy rows
+      // completed before completedAt existed.
+      const key = (story.completedAt ?? story.updatedAt).toISOString().slice(0, 10);
       completedByDay.set(key, (completedByDay.get(key) ?? 0) + (story.storyPoints ?? 0));
     });
 
@@ -844,13 +943,28 @@ const getNextStoryKey = async (tenantId: string, projectId: string, projectKey: 
 };
 
 const getNextTaskKey = async (tenantId: string, storyId: string, storyKey: string) => {
-  const count = await prisma.scrumTask.count({
+  // Derive the next suffix from the highest existing key rather than a row count, so deletes
+  // don't cause key reuse. Collisions under concurrency are still possible and handled by the
+  // retry loop in createScrumTask.
+  const tasks = await prisma.scrumTask.findMany({
     where: {
       tenantId,
-      storyId
+      storyId,
+      taskKey: {
+        startsWith: `${storyKey}-`
+      }
+    },
+    select: {
+      taskKey: true
     }
   });
-  return `${storyKey}-${count + 1}`;
+
+  const maxSuffix = tasks.reduce((max, task) => {
+    const suffix = Number(task.taskKey.slice(storyKey.length + 1));
+    return Number.isInteger(suffix) && suffix > max ? suffix : max;
+  }, 0);
+
+  return `${storyKey}-${maxSuffix + 1}`;
 };
 
 const validateStoryPoints = (scale: ScrumStoryPointScale, points: number | null | undefined) => {
@@ -877,7 +991,8 @@ export const scrumTaskManagementUtils = {
     workingDays: string[],
     excludedDateKeys: Set<string>
   ) => countWorkingDays(startDate, endDate, workingDays, excludedDateKeys),
-  getDueBucket: (dueDate: Date | null | undefined, today?: Date) => getDueBucket(dueDate, today)
+  getDueBucket: (dueDate: Date | null | undefined, today?: Date) => getDueBucket(dueDate, today),
+  sanitizeRichTextHtml: (value: string | null | undefined) => sanitizeRichTextHtml(value)
 };
 
 export const listScrumProjects = async (tenantId: string, ctx: ScrumContext) => {
@@ -942,6 +1057,7 @@ export const createScrumProject = async (
 
   const parsed = projectConfigSchema.parse(input);
   ensureDescriptionTextLength(parsed.description);
+  const description = sanitizeRichTextHtml(parsed.description);
   const employee = await getCurrentEmployee(ctx).catch(() => null);
 
   try {
@@ -951,7 +1067,7 @@ export const createScrumProject = async (
           tenantId,
           projectKey: parsed.projectKey,
           name: parsed.name,
-          description: parsed.description ?? null,
+          description,
           sprintDurationWeeks: parsed.sprintDurationWeeks,
           storyPointScale: parsed.storyPointScale,
           definitionOfDone: parsed.definitionOfDone,
@@ -1014,39 +1130,47 @@ export const updateScrumProject = async (
   await ensureProjectRole(projectId, ctx, PROJECT_LEAD_ROLES);
   const parsed = updateProjectSchema.parse(input);
   ensureDescriptionTextLength(parsed.description);
+  const description = sanitizeRichTextHtml(parsed.description);
 
-  const project = await prisma.scrumProject.update({
-    where: {
-      id: projectId
-    },
-    data: {
-      name: parsed.name,
-      description: parsed.description ?? null,
-      sprintDurationWeeks: parsed.sprintDurationWeeks,
-      storyPointScale: parsed.storyPointScale,
-      definitionOfDone: parsed.definitionOfDone,
-      workingDays: parsed.workingDays,
-      defaultHoursPerDay: parsed.defaultHoursPerDay
-    },
-    include: {
-      _count: {
-        select: {
-          members: true,
-          stories: true,
-          tasks: true,
-          sprints: true
+  const project = await prisma.$transaction(async (tx) => {
+    const updated = await tx.scrumProject.update({
+      where: {
+        id: projectId
+      },
+      data: {
+        name: parsed.name,
+        description,
+        sprintDurationWeeks: parsed.sprintDurationWeeks,
+        storyPointScale: parsed.storyPointScale,
+        definitionOfDone: parsed.definitionOfDone,
+        workingDays: parsed.workingDays,
+        defaultHoursPerDay: parsed.defaultHoursPerDay
+      },
+      include: {
+        _count: {
+          select: {
+            members: true,
+            stories: true,
+            tasks: true,
+            sprints: true
+          }
         }
       }
-    }
-  });
+    });
 
-  await createActivity({
-    tenantId: ctx.tenantId,
-    projectId,
-    actorMembershipId: ctx.membershipId,
-    entityType: 'project',
-    entityId: project.id,
-    eventType: 'scrum_project_settings_changed'
+    await createActivity(
+      {
+        tenantId: ctx.tenantId,
+        projectId,
+        actorMembershipId: ctx.membershipId,
+        entityType: 'project',
+        entityId: updated.id,
+        eventType: 'scrum_project_settings_changed'
+      },
+      tx
+    );
+
+    return updated;
   });
 
   return {
@@ -1066,36 +1190,43 @@ export const archiveScrumProject = async (
   const parsed = archiveProjectSchema.parse(input);
   await getProject(projectId, ctx);
 
-  const project = await prisma.scrumProject.update({
-    where: {
-      id: projectId
-    },
-    data: {
-      status: 'archived',
-      archivedAt: new Date()
-    },
-    include: {
-      _count: {
-        select: {
-          members: true,
-          stories: true,
-          tasks: true,
-          sprints: true
+  const project = await prisma.$transaction(async (tx) => {
+    const updated = await tx.scrumProject.update({
+      where: {
+        id: projectId
+      },
+      data: {
+        status: 'archived',
+        archivedAt: new Date()
+      },
+      include: {
+        _count: {
+          select: {
+            members: true,
+            stories: true,
+            tasks: true,
+            sprints: true
+          }
         }
       }
-    }
-  });
+    });
 
-  await createActivity({
-    tenantId: ctx.tenantId,
-    projectId,
-    actorMembershipId: ctx.membershipId,
-    entityType: 'project',
-    entityId: project.id,
-    eventType: 'scrum_project_archived',
-    metadata: {
-      reason: parsed.reason
-    }
+    await createActivity(
+      {
+        tenantId: ctx.tenantId,
+        projectId,
+        actorMembershipId: ctx.membershipId,
+        entityType: 'project',
+        entityId: updated.id,
+        eventType: 'scrum_project_archived',
+        metadata: {
+          reason: parsed.reason
+        }
+      },
+      tx
+    );
+
+    return updated;
   });
 
   return {
@@ -1337,52 +1468,63 @@ export const addScrumProjectMember = async (
     throw new ValidationError('Project member must be an active employee with login access');
   }
 
-  const member = await prisma.scrumProjectMember.upsert({
-    where: {
-      tenantId_projectId_membershipId: {
+  // Capture the narrowed (non-null) membershipId so it stays `string` inside the closure below;
+  // TypeScript does not preserve property narrowing across a nested function boundary.
+  const employeeMembershipId = employee.membershipId;
+
+  const member = await prisma.$transaction(async (tx) => {
+    const upserted = await tx.scrumProjectMember.upsert({
+      where: {
+        tenantId_projectId_membershipId: {
+          tenantId: ctx.tenantId,
+          projectId,
+          membershipId: employeeMembershipId
+        }
+      },
+      create: {
         tenantId: ctx.tenantId,
         projectId,
-        membershipId: employee.membershipId
-      }
-    },
-    create: {
-      tenantId: ctx.tenantId,
-      projectId,
-      membershipId: employee.membershipId,
-      employeeId: employee.id,
-      role: parsed.role,
-      allocationPercent: parsed.allocationPercent,
-      hoursPerDay: parsed.hoursPerDay
-    },
-    update: {
-      role: parsed.role,
-      allocationPercent: parsed.allocationPercent,
-      hoursPerDay: parsed.hoursPerDay,
-      status: 'active',
-      removedAt: null
-    },
-    include: {
-      employee: {
-        select: {
-          id: true,
-          displayName: true,
-          email: true,
-          designation: true
+        membershipId: employeeMembershipId,
+        employeeId: employee.id,
+        role: parsed.role,
+        allocationPercent: parsed.allocationPercent,
+        hoursPerDay: parsed.hoursPerDay
+      },
+      update: {
+        role: parsed.role,
+        allocationPercent: parsed.allocationPercent,
+        hoursPerDay: parsed.hoursPerDay,
+        status: 'active',
+        removedAt: null
+      },
+      include: {
+        employee: {
+          select: {
+            id: true,
+            displayName: true,
+            email: true,
+            designation: true
+          }
         }
       }
-    }
-  });
+    });
 
-  await createActivity({
-    tenantId: ctx.tenantId,
-    projectId,
-    actorMembershipId: ctx.membershipId,
-    entityType: 'project_member',
-    entityId: member.id,
-    eventType: 'scrum_project_member_upserted',
-    metadata: {
-      role: member.role
-    }
+    await createActivity(
+      {
+        tenantId: ctx.tenantId,
+        projectId,
+        actorMembershipId: ctx.membershipId,
+        entityType: 'project_member',
+        entityId: upserted.id,
+        eventType: 'scrum_project_member_upserted',
+        metadata: {
+          role: upserted.role
+        }
+      },
+      tx
+    );
+
+    return upserted;
   });
 
   await notifyScrumEvent({
@@ -1431,37 +1573,44 @@ export const updateScrumProjectMember = async (
 
   await ensureProjectRole(member.projectId, ctx, PROJECT_LEAD_ROLES);
 
-  const updated = await prisma.scrumProjectMember.update({
-    where: {
-      id: memberId
-    },
-    data: {
-      role: parsed.role,
-      allocationPercent: parsed.allocationPercent,
-      hoursPerDay: parsed.hoursPerDay
-    },
-    include: {
-      employee: {
-        select: {
-          id: true,
-          displayName: true,
-          email: true,
-          designation: true
+  const updated = await prisma.$transaction(async (tx) => {
+    const next = await tx.scrumProjectMember.update({
+      where: {
+        id: memberId
+      },
+      data: {
+        role: parsed.role,
+        allocationPercent: parsed.allocationPercent,
+        hoursPerDay: parsed.hoursPerDay
+      },
+      include: {
+        employee: {
+          select: {
+            id: true,
+            displayName: true,
+            email: true,
+            designation: true
+          }
         }
       }
-    }
-  });
+    });
 
-  await createActivity({
-    tenantId: ctx.tenantId,
-    projectId: member.projectId,
-    actorMembershipId: ctx.membershipId,
-    entityType: 'project_member',
-    entityId: updated.id,
-    eventType: 'scrum_project_member_updated',
-    metadata: {
-      role: updated.role
-    }
+    await createActivity(
+      {
+        tenantId: ctx.tenantId,
+        projectId: member.projectId,
+        actorMembershipId: ctx.membershipId,
+        entityType: 'project_member',
+        entityId: next.id,
+        eventType: 'scrum_project_member_updated',
+        metadata: {
+          role: next.role
+        }
+      },
+      tx
+    );
+
+    return next;
   });
 
   return {
@@ -1498,36 +1647,43 @@ export const removeScrumProjectMember = async (
 
   await ensureProjectRole(member.projectId, ctx, PROJECT_LEAD_ROLES);
 
-  const updated = await prisma.scrumProjectMember.update({
-    where: {
-      id: memberId
-    },
-    data: {
-      status: 'removed',
-      removedAt: new Date()
-    },
-    include: {
-      employee: {
-        select: {
-          id: true,
-          displayName: true,
-          email: true,
-          designation: true
+  const updated = await prisma.$transaction(async (tx) => {
+    const next = await tx.scrumProjectMember.update({
+      where: {
+        id: memberId
+      },
+      data: {
+        status: 'removed',
+        removedAt: new Date()
+      },
+      include: {
+        employee: {
+          select: {
+            id: true,
+            displayName: true,
+            email: true,
+            designation: true
+          }
         }
       }
-    }
-  });
+    });
 
-  await createActivity({
-    tenantId: ctx.tenantId,
-    projectId: member.projectId,
-    actorMembershipId: ctx.membershipId,
-    entityType: 'project_member',
-    entityId: updated.id,
-    eventType: 'scrum_project_member_removed',
-    metadata: {
-      reason: parsed.reason
-    }
+    await createActivity(
+      {
+        tenantId: ctx.tenantId,
+        projectId: member.projectId,
+        actorMembershipId: ctx.membershipId,
+        entityType: 'project_member',
+        entityId: next.id,
+        eventType: 'scrum_project_member_removed',
+        metadata: {
+          reason: parsed.reason
+        }
+      },
+      tx
+    );
+
+    return next;
   });
 
   return {
@@ -1667,6 +1823,7 @@ export const createScrumStory = async (
   const { project } = await ensureProjectRole(projectId, ctx, PROJECT_LEAD_ROLES);
   const parsed = storySchema.parse(input);
   ensureDescriptionTextLength(parsed.description, 'Description', 5000);
+  const description = sanitizeRichTextHtml(parsed.description);
   validateStoryPoints(project.storyPointScale, parsed.storyPoints);
 
   if (parsed.epicId) {
@@ -1693,34 +1850,50 @@ export const createScrumStory = async (
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const storyKey = await getNextStoryKey(ctx.tenantId, projectId, project.projectKey);
     try {
-      story = await prisma.scrumStory.create({
-        data: {
-          tenantId: ctx.tenantId,
-          projectId,
-          epicId: parsed.epicId ?? null,
-          storyKey,
-          title: parsed.title,
-          description: parsed.description ?? null,
-          storyType: parsed.storyType,
-          priority: parsed.priority,
-          storyPoints: parsed.storyPoints ?? null,
-          acceptanceCriteria: parsed.acceptanceCriteria,
-          labels: parsed.labels,
-          sortOrder,
-          assignedProjectMemberId: parsed.assignedProjectMemberId ?? null,
-          createdByMembershipId: ctx.membershipId,
-          status:
-            parsed.storyPoints && parsed.acceptanceCriteria.length > 0
-              ? 'sprint_ready'
-              : 'backlog'
-        },
-        include: {
-          _count: {
-            select: {
-              tasks: true
+      story = await prisma.$transaction(async (tx) => {
+        const created = await tx.scrumStory.create({
+          data: {
+            tenantId: ctx.tenantId,
+            projectId,
+            epicId: parsed.epicId ?? null,
+            storyKey,
+            title: parsed.title,
+            description,
+            storyType: parsed.storyType,
+            priority: parsed.priority,
+            storyPoints: parsed.storyPoints ?? null,
+            acceptanceCriteria: parsed.acceptanceCriteria,
+            labels: parsed.labels,
+            sortOrder,
+            assignedProjectMemberId: parsed.assignedProjectMemberId ?? null,
+            createdByMembershipId: ctx.membershipId,
+            status:
+              parsed.storyPoints && parsed.acceptanceCriteria.length > 0
+                ? 'sprint_ready'
+                : 'backlog'
+          },
+          include: {
+            _count: {
+              select: {
+                tasks: true
+              }
             }
           }
-        }
+        });
+
+        await createActivity(
+          {
+            tenantId: ctx.tenantId,
+            projectId,
+            actorMembershipId: ctx.membershipId,
+            entityType: 'story',
+            entityId: created.id,
+            eventType: 'scrum_story_created'
+          },
+          tx
+        );
+
+        return created;
       });
       break;
     } catch (error) {
@@ -1742,15 +1915,6 @@ export const createScrumStory = async (
   if (!story) {
     throw new ConflictError('Story key conflict. Please try again.');
   }
-
-  await createActivity({
-    tenantId: ctx.tenantId,
-    projectId,
-    actorMembershipId: ctx.membershipId,
-    entityType: 'story',
-    entityId: story.id,
-    eventType: 'scrum_story_created'
-  });
 
   return {
     story: formatStory(story)
@@ -1778,6 +1942,7 @@ export const updateScrumStory = async (
   const { project } = await ensureProjectRole(existing.projectId, ctx, PROJECT_LEAD_ROLES);
   const parsed = storySchema.parse(input);
   ensureDescriptionTextLength(parsed.description, 'Description', 5000);
+  const description = sanitizeRichTextHtml(parsed.description);
   validateStoryPoints(project.storyPointScale, parsed.storyPoints);
 
   if (parsed.epicId) {
@@ -1795,34 +1960,50 @@ export const updateScrumStory = async (
 
   let story;
   try {
-    story = await prisma.scrumStory.update({
-      where: {
-        id: storyId
-      },
-      data: {
-        epicId: parsed.epicId ?? null,
-        title: parsed.title,
-        description: parsed.description ?? null,
-        storyType: parsed.storyType,
-        priority: parsed.priority,
-        storyPoints: parsed.storyPoints ?? null,
-        acceptanceCriteria: parsed.acceptanceCriteria,
-        labels: parsed.labels,
-        assignedProjectMemberId: parsed.assignedProjectMemberId ?? null,
-        status:
-          existing.status === 'done' || existing.status === 'in_sprint'
-            ? existing.status
-            : parsed.storyPoints && parsed.acceptanceCriteria.length > 0
-              ? 'sprint_ready'
-              : 'backlog'
-      },
-      include: {
-        _count: {
-          select: {
-            tasks: true
+    story = await prisma.$transaction(async (tx) => {
+      const updated = await tx.scrumStory.update({
+        where: {
+          id: storyId
+        },
+        data: {
+          epicId: parsed.epicId ?? null,
+          title: parsed.title,
+          description,
+          storyType: parsed.storyType,
+          priority: parsed.priority,
+          storyPoints: parsed.storyPoints ?? null,
+          acceptanceCriteria: parsed.acceptanceCriteria,
+          labels: parsed.labels,
+          assignedProjectMemberId: parsed.assignedProjectMemberId ?? null,
+          status:
+            existing.status === 'done' || existing.status === 'in_sprint'
+              ? existing.status
+              : parsed.storyPoints && parsed.acceptanceCriteria.length > 0
+                ? 'sprint_ready'
+                : 'backlog'
+        },
+        include: {
+          _count: {
+            select: {
+              tasks: true
+            }
           }
         }
-      }
+      });
+
+      await createActivity(
+        {
+          tenantId: ctx.tenantId,
+          projectId: existing.projectId,
+          actorMembershipId: ctx.membershipId,
+          entityType: 'story',
+          entityId: updated.id,
+          eventType: 'scrum_story_updated'
+        },
+        tx
+      );
+
+      return updated;
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
@@ -1835,15 +2016,6 @@ export const updateScrumStory = async (
     }
     throw error;
   }
-
-  await createActivity({
-    tenantId: ctx.tenantId,
-    projectId: existing.projectId,
-    actorMembershipId: ctx.membershipId,
-    entityType: 'story',
-    entityId: story.id,
-    eventType: 'scrum_story_updated'
-  });
 
   if (story.sprintId) {
     await refreshSprintPoints(story.sprintId, ctx.tenantId);
@@ -1879,26 +2051,31 @@ export const reorderScrumStories = async (
     throw new ValidationError('All reordered stories must belong to the same project');
   }
 
-  await prisma.$transaction(
-    parsed.storyIds.map((storyId, index) =>
-      prisma.scrumStory.update({
-        where: {
-          id: storyId
-        },
-        data: {
-          sortOrder: index
-        }
-      })
-    )
-  );
+  await prisma.$transaction(async (tx) => {
+    await Promise.all(
+      parsed.storyIds.map((storyId, index) =>
+        tx.scrumStory.update({
+          where: {
+            id: storyId
+          },
+          data: {
+            sortOrder: index
+          }
+        })
+      )
+    );
 
-  await createActivity({
-    tenantId: ctx.tenantId,
-    projectId,
-    actorMembershipId: ctx.membershipId,
-    entityType: 'story',
-    entityId: projectId,
-    eventType: 'scrum_story_reordered'
+    await createActivity(
+      {
+        tenantId: ctx.tenantId,
+        projectId,
+        actorMembershipId: ctx.membershipId,
+        entityType: 'story',
+        entityId: projectId,
+        eventType: 'scrum_story_reordered'
+      },
+      tx
+    );
   });
 
   return listScrumBacklog(projectId, ctx);
@@ -1942,48 +2119,55 @@ export const estimateScrumStory = async (
   await ensureProjectRole(story.projectId, ctx, PROJECT_LEAD_ROLES);
   validateStoryPoints(story.project.storyPointScale, parsed.storyPoints);
 
-  const updated = await prisma.scrumStory.update({
-    where: {
-      id: storyId
-    },
-    data: {
-      storyPoints: parsed.storyPoints,
-      status:
-        story.status === 'done' || story.status === 'in_sprint'
-          ? story.status
-          : (Array.isArray(story.acceptanceCriteria) ? story.acceptanceCriteria.length : 0) > 0
-            ? 'sprint_ready'
-            : 'backlog'
-    },
-    include: {
-      assignedProjectMember: {
-        include: {
-          employee: {
-            select: {
-              displayName: true,
-              email: true
+  const updated = await prisma.$transaction(async (tx) => {
+    const next = await tx.scrumStory.update({
+      where: {
+        id: storyId
+      },
+      data: {
+        storyPoints: parsed.storyPoints,
+        status:
+          story.status === 'done' || story.status === 'in_sprint'
+            ? story.status
+            : (Array.isArray(story.acceptanceCriteria) ? story.acceptanceCriteria.length : 0) > 0
+              ? 'sprint_ready'
+              : 'backlog'
+      },
+      include: {
+        assignedProjectMember: {
+          include: {
+            employee: {
+              select: {
+                displayName: true,
+                email: true
+              }
             }
           }
-        }
-      },
-      _count: {
-        select: {
-          tasks: true
+        },
+        _count: {
+          select: {
+            tasks: true
+          }
         }
       }
-    }
-  });
+    });
 
-  await createActivity({
-    tenantId: ctx.tenantId,
-    projectId: story.projectId,
-    actorMembershipId: ctx.membershipId,
-    entityType: 'story',
-    entityId: updated.id,
-    eventType: 'scrum_story_estimated',
-    metadata: {
-      storyPoints: parsed.storyPoints
-    }
+    await createActivity(
+      {
+        tenantId: ctx.tenantId,
+        projectId: story.projectId,
+        actorMembershipId: ctx.membershipId,
+        entityType: 'story',
+        entityId: next.id,
+        eventType: 'scrum_story_estimated',
+        metadata: {
+          storyPoints: parsed.storyPoints
+        }
+      },
+      tx
+    );
+
+    return next;
   });
 
   if (updated.sprintId) {
@@ -2015,26 +2199,33 @@ export const createScrumSprint = async (
     })) + 1;
 
   const capacityHours = await calculateSprintCapacityHours(projectId, startDate, endDate, ctx);
-  const sprint = await prisma.scrumSprint.create({
-    data: {
-      tenantId: ctx.tenantId,
-      projectId,
-      sprintNumber,
-      name: parsed.name ?? `Sprint ${sprintNumber}`,
-      goal: parsed.goal,
-      startDate,
-      endDate,
-      capacityHours
-    }
-  });
+  const sprint = await prisma.$transaction(async (tx) => {
+    const created = await tx.scrumSprint.create({
+      data: {
+        tenantId: ctx.tenantId,
+        projectId,
+        sprintNumber,
+        name: parsed.name ?? `Sprint ${sprintNumber}`,
+        goal: parsed.goal,
+        startDate,
+        endDate,
+        capacityHours
+      }
+    });
 
-  await createActivity({
-    tenantId: ctx.tenantId,
-    projectId,
-    actorMembershipId: ctx.membershipId,
-    entityType: 'sprint',
-    entityId: sprint.id,
-    eventType: 'scrum_sprint_created'
+    await createActivity(
+      {
+        tenantId: ctx.tenantId,
+        projectId,
+        actorMembershipId: ctx.membershipId,
+        entityType: 'sprint',
+        entityId: created.id,
+        eventType: 'scrum_sprint_created'
+      },
+      tx
+    );
+
+    return created;
   });
 
   return { sprint: formatSprint(sprint) };
@@ -2221,7 +2412,8 @@ export const moveStoryToSprint = async (
     },
     data: {
       sprintId,
-      status: 'sprint_ready'
+      status: 'sprint_ready',
+      completedAt: null
     },
     include: {
       _count: {
@@ -2268,44 +2460,52 @@ export const removeStoryFromSprint = async (storyId: string, ctx: ScrumContext) 
   await ensureProjectRole(story.projectId, ctx, PROJECT_LEAD_ROLES);
 
   const priorSprintId = story.sprintId;
-  const updated = await prisma.scrumStory.update({
-    where: {
-      id: storyId
-    },
-    data: {
-      sprintId: null,
-      status:
-        (Array.isArray(story.acceptanceCriteria) ? story.acceptanceCriteria.length : 0) > 0 &&
-        story.storyPoints
-          ? 'sprint_ready'
-          : 'backlog'
-    },
-    include: {
-      assignedProjectMember: {
-        include: {
-          employee: {
-            select: {
-              displayName: true,
-              email: true
+  const updated = await prisma.$transaction(async (tx) => {
+    const next = await tx.scrumStory.update({
+      where: {
+        id: storyId
+      },
+      data: {
+        sprintId: null,
+        status:
+          (Array.isArray(story.acceptanceCriteria) ? story.acceptanceCriteria.length : 0) > 0 &&
+          story.storyPoints
+            ? 'sprint_ready'
+            : 'backlog',
+        completedAt: null
+      },
+      include: {
+        assignedProjectMember: {
+          include: {
+            employee: {
+              select: {
+                displayName: true,
+                email: true
+              }
             }
           }
-        }
-      },
-      _count: {
-        select: {
-          tasks: true
+        },
+        _count: {
+          select: {
+            tasks: true
+          }
         }
       }
-    }
-  });
+    });
 
-  await createActivity({
-    tenantId: ctx.tenantId,
-    projectId: story.projectId,
-    actorMembershipId: ctx.membershipId,
-    entityType: 'story',
-    entityId: updated.id,
-    eventType: 'scrum_story_removed_from_sprint'
+    await createActivity(
+      {
+        tenantId: ctx.tenantId,
+        projectId: story.projectId,
+        actorMembershipId: ctx.membershipId,
+        entityType: 'story',
+        entityId: next.id,
+        eventType: 'scrum_story_removed_from_sprint'
+      },
+      tx
+    );
+
+    return next;
   });
 
   if (priorSprintId) {
@@ -2374,73 +2574,107 @@ export const updateScrumStoryBoardStatus = async (
     return { story: formatStory(story) };
   }
 
-  const updated = await prisma.scrumStory.update({
-    where: {
-      id: storyId
-    },
-    data: {
-      status: parsed.status
-    },
-    include: {
-      assignedProjectMember: {
-        include: {
-          employee: {
-            select: {
-              displayName: true,
-              email: true
+  const updated = await prisma.$transaction(async (tx) => {
+    const next = await tx.scrumStory.update({
+      where: {
+        id: storyId
+      },
+      data: {
+        status: parsed.status,
+        // Track the moment a story reaches done so the burndown can plot true completion timing
+        // instead of updatedAt (which drifts on any later edit). Cleared if it leaves done.
+        completedAt: parsed.status === 'done' ? new Date() : null
+      },
+      include: {
+        assignedProjectMember: {
+          include: {
+            employee: {
+              select: {
+                displayName: true,
+                email: true
+              }
             }
           }
-        }
-      },
-      _count: {
-        select: {
-          tasks: true
+        },
+        _count: {
+          select: {
+            tasks: true
+          }
         }
       }
-    }
-  });
+    });
 
-  await createActivity({
-    tenantId: ctx.tenantId,
-    projectId: story.projectId,
-    actorMembershipId: ctx.membershipId,
-    entityType: 'story',
-    entityId: storyId,
-    eventType: 'scrum_story_status_updated',
-    metadata: {
-      source: 'board',
-      fromStatus: story.status,
-      toStatus: parsed.status
-    }
+    await createActivity(
+      {
+        tenantId: ctx.tenantId,
+        projectId: story.projectId,
+        actorMembershipId: ctx.membershipId,
+        entityType: 'story',
+        entityId: storyId,
+        eventType: 'scrum_story_status_updated',
+        metadata: {
+          source: 'board',
+          fromStatus: story.status,
+          toStatus: parsed.status
+        }
+      },
+      tx
+    );
+
+    return next;
   });
 
   return { story: formatStory(updated) };
 };
 
 export const getScrumStoryDetail = async (storyId: string, ctx: ScrumContext) => {
-  const story = await prisma.scrumStory.findFirst({
-    where: {
-      id: storyId,
-      tenantId: ctx.tenantId
-    },
-    include: {
-      assignedProjectMember: {
-        include: {
-          employee: {
-            select: {
-              displayName: true,
-              email: true
+  type StoryDetailRecord = Parameters<typeof formatStory>[0] & {
+    tenantId: string;
+    projectId: string;
+  };
+
+  let story: StoryDetailRecord | null = null;
+  try {
+    story = await prisma.scrumStory.findFirst({
+      where: {
+        id: storyId,
+        tenantId: ctx.tenantId
+      },
+      include: {
+        assignedProjectMember: {
+          include: {
+            employee: {
+              select: {
+                displayName: true,
+                email: true
+              }
             }
           }
-        }
-      },
-      _count: {
-        select: {
-          tasks: true
+        },
+        _count: {
+          select: {
+            tasks: true
+          }
         }
       }
-    }
-  });
+    });
+  } catch (error) {
+    logger.error(
+      {
+        err: error,
+        tenantId: ctx.tenantId,
+        storyId
+      },
+      'Unable to load story detail with related data; retrying with base story record.'
+    );
+
+    story = await prisma.scrumStory.findFirst({
+      where: {
+        id: storyId,
+        tenantId: ctx.tenantId
+      }
+    });
+  }
 
   if (!story) {
     throw new NotFoundError('Scrum story', storyId);
@@ -2505,13 +2739,24 @@ export const getScrumStoryDetail = async (storyId: string, ctx: ScrumContext) =>
       'Unable to load story tasks with related data; retrying with base task records.'
     );
 
-    tasks = await prisma.scrumTask.findMany({
-      where: {
-        tenantId: ctx.tenantId,
-        storyId
-      },
-      orderBy: [{ updatedAt: 'desc' }]
-    });
+    try {
+      tasks = await prisma.scrumTask.findMany({
+        where: {
+          tenantId: ctx.tenantId,
+          storyId
+        },
+        orderBy: [{ updatedAt: 'desc' }]
+      });
+    } catch (fallbackError) {
+      logger.error(
+        {
+          err: fallbackError,
+          tenantId: ctx.tenantId,
+          storyId
+        },
+        'Unable to load base story tasks; returning empty task list.'
+      );
+    }
   }
 
   let comments: StoryCommentRecord[] = [];
@@ -2712,9 +2957,10 @@ export const getScrumStoryDetail = async (storyId: string, ctx: ScrumContext) =>
     );
   }
 
-  return {
-    story: formatStory(story),
-    tasks: tasks.map((task) => {
+  const formattedStory = formatStory(story);
+  const formattedTasks = safeFormatCollection(
+    tasks,
+    (task) => {
       const isAssignee = task.assigneeProjectMember?.membershipId === ctx.membershipId;
       return {
         ...formatTask(task),
@@ -2725,13 +2971,57 @@ export const getScrumStoryDetail = async (storyId: string, ctx: ScrumContext) =>
           canLogTime: isTenantAdmin(ctx) || Boolean(member)
         }
       };
-    }),
-    attachments: attachments.map((attachment) =>
-      formatStoryAttachment(attachment, canDeleteAnyStoryAttachment, ctx)
-    ),
-    comments: comments.map((comment) => formatStoryComment(comment, ctx)),
-    timeLogs: timeLogs.map(formatTimeLog),
-    activity: activity.map(formatActivityEvent),
+    },
+    {
+      tenantId: ctx.tenantId,
+      storyId,
+      label: 'task'
+    }
+  );
+  const formattedAttachments = safeFormatCollection(
+    attachments,
+    (attachment) => formatStoryAttachment(attachment, canDeleteAnyStoryAttachment, ctx),
+    {
+      tenantId: ctx.tenantId,
+      storyId,
+      label: 'attachment'
+    }
+  );
+  const formattedComments = safeFormatCollection(
+    comments,
+    (comment) => formatStoryComment(comment, ctx),
+    {
+      tenantId: ctx.tenantId,
+      storyId,
+      label: 'comment'
+    }
+  );
+  const formattedTimeLogs = safeFormatCollection(
+    timeLogs,
+    formatTimeLog,
+    {
+      tenantId: ctx.tenantId,
+      storyId,
+      label: 'time_log'
+    }
+  );
+  const formattedActivity = safeFormatCollection(
+    activity,
+    formatActivityEvent,
+    {
+      tenantId: ctx.tenantId,
+      storyId,
+      label: 'activity'
+    }
+  );
+
+  return {
+    story: formattedStory,
+    tasks: formattedTasks,
+    attachments: formattedAttachments,
+    comments: formattedComments,
+    timeLogs: formattedTimeLogs,
+    activity: formattedActivity,
     permissions: {
       canEditStory: isTenantAdmin(ctx) || Boolean(member && PROJECT_LEAD_ROLES.includes(member.role)),
       canMoveStatus: isTenantAdmin(ctx) || Boolean(member),
@@ -3361,26 +3651,33 @@ export const updateScrumSprint = async (
     ctx
   );
 
-  const updated = await prisma.scrumSprint.update({
-    where: {
-      id: sprintId
-    },
-    data: {
-      name: parsed.name ?? sprint.name,
-      goal: parsed.goal,
-      startDate,
-      endDate,
-      capacityHours
-    }
-  });
+  const updated = await prisma.$transaction(async (tx) => {
+    const next = await tx.scrumSprint.update({
+      where: {
+        id: sprintId
+      },
+      data: {
+        name: parsed.name ?? sprint.name,
+        goal: parsed.goal,
+        startDate,
+        endDate,
+        capacityHours
+      }
+    });
 
-  await createActivity({
-    tenantId: ctx.tenantId,
-    projectId: sprint.projectId,
-    actorMembershipId: ctx.membershipId,
-    entityType: 'sprint',
-    entityId: updated.id,
-    eventType: 'scrum_sprint_updated'
+    await createActivity(
+      {
+        tenantId: ctx.tenantId,
+        projectId: sprint.projectId,
+        actorMembershipId: ctx.membershipId,
+        entityType: 'sprint',
+        entityId: next.id,
+        eventType: 'scrum_sprint_updated'
+      },
+      tx
+    );
+
+    return next;
   });
 
   return { sprint: formatSprint(updated) };
@@ -3535,53 +3832,83 @@ export const createScrumTask = async (
     await ensureMemberInProject(parsed.assigneeProjectMemberId, story.projectId, ctx);
   }
 
-  const taskKey = await getNextTaskKey(ctx.tenantId, storyId, story.storyKey);
-  const task = await prisma.scrumTask.create({
-    data: {
-      tenantId: ctx.tenantId,
-      projectId: story.projectId,
-      storyId,
-      parentTaskId: parsed.parentTaskId ?? null,
-      taskKey,
-      title: parsed.title,
-      description: parsed.description ?? null,
-      taskType: parsed.taskType,
-      assigneeProjectMemberId: parsed.assigneeProjectMemberId ?? null,
-      originalEstimateHours: parsed.originalEstimateHours,
-      remainingEstimateHours:
-        parsed.remainingEstimateHours ?? parsed.originalEstimateHours,
-      priority: parsed.priority,
-      dueDate: parseDate(parsed.dueDate, 'dueDate'),
-      createdByMembershipId: ctx.membershipId
-    },
-    include: {
-      assigneeProjectMember: {
-        include: {
-          employee: {
-            select: {
-              displayName: true,
-              email: true
+  let task;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const taskKey = await getNextTaskKey(ctx.tenantId, storyId, story.storyKey);
+    try {
+      task = await prisma.$transaction(async (tx) => {
+        const created = await tx.scrumTask.create({
+          data: {
+            tenantId: ctx.tenantId,
+            projectId: story.projectId,
+            storyId,
+            parentTaskId: parsed.parentTaskId ?? null,
+            taskKey,
+            title: parsed.title,
+            description: parsed.description ?? null,
+            taskType: parsed.taskType,
+            assigneeProjectMemberId: parsed.assigneeProjectMemberId ?? null,
+            originalEstimateHours: parsed.originalEstimateHours,
+            remainingEstimateHours:
+              parsed.remainingEstimateHours ?? parsed.originalEstimateHours,
+            priority: parsed.priority,
+            dueDate: parseDate(parsed.dueDate, 'dueDate'),
+            createdByMembershipId: ctx.membershipId
+          },
+          include: {
+            assigneeProjectMember: {
+              include: {
+                employee: {
+                  select: {
+                    displayName: true,
+                    email: true
+                  }
+                }
+              }
+            },
+            story: {
+              select: {
+                storyKey: true,
+                title: true
+              }
             }
           }
+        });
+
+        await createActivity(
+          {
+            tenantId: ctx.tenantId,
+            projectId: story.projectId,
+            actorMembershipId: ctx.membershipId,
+            entityType: 'task',
+            entityId: created.id,
+            eventType: 'scrum_task_created'
+          },
+          tx
+        );
+
+        return created;
+      });
+      break;
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2002') {
+          continue;
         }
-      },
-      story: {
-        select: {
-          storyKey: true,
-          title: true
+        if (error.code === 'P2003') {
+          throw new ValidationError('Task references an invalid project relation (story/member/user).');
+        }
+        if (error.code === 'P2025') {
+          throw new NotFoundError('Related Scrum resource');
         }
       }
+      throw error;
     }
-  });
+  }
 
-  await createActivity({
-    tenantId: ctx.tenantId,
-    projectId: story.projectId,
-    actorMembershipId: ctx.membershipId,
-    entityType: 'task',
-    entityId: task.id,
-    eventType: 'scrum_task_created'
-  });
+  if (!task) {
+    throw new ConflictError('Task key conflict. Please try again.');
+  }
   await maybeNotifyTaskAssignment(task.id, ctx);
   return { task: formatTask(task) };
 };
@@ -3635,46 +3962,53 @@ export const updateScrumTaskStatus = async (
     throw new ForbiddenError('Only assignees and project leads can update this task');
   }
 
-  const updated = await prisma.scrumTask.update({
-    where: {
-      id: taskId
-    },
-    data: {
-      status: parsed.status,
-      isBlocked: parsed.status === 'blocked',
-      blockerDescription: parsed.status === 'blocked' ? parsed.blockerDescription : null
-    },
-    include: {
-      assigneeProjectMember: {
-        include: {
-          employee: {
-            select: {
-              displayName: true,
-              email: true
+  const updated = await prisma.$transaction(async (tx) => {
+    const next = await tx.scrumTask.update({
+      where: {
+        id: taskId
+      },
+      data: {
+        status: parsed.status,
+        isBlocked: parsed.status === 'blocked',
+        blockerDescription: parsed.status === 'blocked' ? parsed.blockerDescription : null
+      },
+      include: {
+        assigneeProjectMember: {
+          include: {
+            employee: {
+              select: {
+                displayName: true,
+                email: true
+              }
             }
           }
-        }
-      },
-      story: {
-        select: {
-          storyKey: true,
-          title: true
+        },
+        story: {
+          select: {
+            storyKey: true,
+            title: true
+          }
         }
       }
-    }
-  });
+    });
 
-  await createActivity({
-    tenantId: ctx.tenantId,
-    projectId: task.projectId,
-    actorMembershipId: ctx.membershipId,
-    entityType: 'task',
-    entityId: task.id,
-    eventType: parsed.status === 'blocked' ? 'scrum_task_blocked' : 'scrum_task_status_changed',
-    metadata: {
-      status: parsed.status,
-      blockerDescription: parsed.blockerDescription ?? null
-    }
+    await createActivity(
+      {
+        tenantId: ctx.tenantId,
+        projectId: task.projectId,
+        actorMembershipId: ctx.membershipId,
+        entityType: 'task',
+        entityId: task.id,
+        eventType: parsed.status === 'blocked' ? 'scrum_task_blocked' : 'scrum_task_status_changed',
+        metadata: {
+          status: parsed.status,
+          blockerDescription: parsed.blockerDescription ?? null
+        }
+      },
+      tx
+    );
+
+    return next;
   });
 
   if (parsed.status === 'blocked') {
@@ -3730,49 +4064,56 @@ export const updateScrumTask = async (
     await ensureMemberInProject(parsed.assigneeProjectMemberId, task.projectId, ctx);
   }
 
-  const updated = await prisma.scrumTask.update({
-    where: {
-      id: taskId
-    },
-    data: {
-      title: parsed.title,
-      description: parsed.description ?? null,
-      taskType: parsed.taskType,
-      assigneeProjectMemberId: parsed.assigneeProjectMemberId ?? null,
-      originalEstimateHours: parsed.originalEstimateHours,
-      remainingEstimateHours:
-        parsed.remainingEstimateHours ?? parsed.originalEstimateHours,
-      priority: parsed.priority,
-      dueDate: parseDate(parsed.dueDate, 'dueDate'),
-      parentTaskId: parsed.parentTaskId ?? null
-    },
-    include: {
-      assigneeProjectMember: {
-        include: {
-          employee: {
-            select: {
-              displayName: true,
-              email: true
+  const updated = await prisma.$transaction(async (tx) => {
+    const next = await tx.scrumTask.update({
+      where: {
+        id: taskId
+      },
+      data: {
+        title: parsed.title,
+        description: parsed.description ?? null,
+        taskType: parsed.taskType,
+        assigneeProjectMemberId: parsed.assigneeProjectMemberId ?? null,
+        originalEstimateHours: parsed.originalEstimateHours,
+        remainingEstimateHours:
+          parsed.remainingEstimateHours ?? parsed.originalEstimateHours,
+        priority: parsed.priority,
+        dueDate: parseDate(parsed.dueDate, 'dueDate'),
+        parentTaskId: parsed.parentTaskId ?? null
+      },
+      include: {
+        assigneeProjectMember: {
+          include: {
+            employee: {
+              select: {
+                displayName: true,
+                email: true
+              }
             }
           }
-        }
-      },
-      story: {
-        select: {
-          storyKey: true,
-          title: true
+        },
+        story: {
+          select: {
+            storyKey: true,
+            title: true
+          }
         }
       }
-    }
-  });
+    });
 
-  await createActivity({
-    tenantId: ctx.tenantId,
-    projectId: task.projectId,
-    actorMembershipId: ctx.membershipId,
-    entityType: 'task',
-    entityId: task.id,
-    eventType: 'scrum_task_updated'
+    await createActivity(
+      {
+        tenantId: ctx.tenantId,
+        projectId: task.projectId,
+        actorMembershipId: ctx.membershipId,
+        entityType: 'task',
+        entityId: task.id,
+        eventType: 'scrum_task_updated'
+      },
+      tx
+    );
+
+    return next;
   });
 
   if (parsed.assigneeProjectMemberId !== task.assigneeProjectMemberId) {
@@ -3803,43 +4144,50 @@ export const assignScrumTask = async (
     await ensureMemberInProject(parsed.assigneeProjectMemberId, task.projectId, ctx);
   }
 
-  const updated = await prisma.scrumTask.update({
-    where: {
-      id: taskId
-    },
-    data: {
-      assigneeProjectMemberId: parsed.assigneeProjectMemberId ?? null
-    },
-    include: {
-      assigneeProjectMember: {
-        include: {
-          employee: {
-            select: {
-              displayName: true,
-              email: true
+  const updated = await prisma.$transaction(async (tx) => {
+    const next = await tx.scrumTask.update({
+      where: {
+        id: taskId
+      },
+      data: {
+        assigneeProjectMemberId: parsed.assigneeProjectMemberId ?? null
+      },
+      include: {
+        assigneeProjectMember: {
+          include: {
+            employee: {
+              select: {
+                displayName: true,
+                email: true
+              }
             }
           }
-        }
-      },
-      story: {
-        select: {
-          storyKey: true,
-          title: true
+        },
+        story: {
+          select: {
+            storyKey: true,
+            title: true
+          }
         }
       }
-    }
-  });
+    });
 
-  await createActivity({
-    tenantId: ctx.tenantId,
-    projectId: task.projectId,
-    actorMembershipId: ctx.membershipId,
-    entityType: 'task',
-    entityId: task.id,
-    eventType: 'scrum_task_assignee_changed',
-    metadata: {
-      assigneeProjectMemberId: parsed.assigneeProjectMemberId ?? null
-    }
+    await createActivity(
+      {
+        tenantId: ctx.tenantId,
+        projectId: task.projectId,
+        actorMembershipId: ctx.membershipId,
+        entityType: 'task',
+        entityId: task.id,
+        eventType: 'scrum_task_assignee_changed',
+        metadata: {
+          assigneeProjectMemberId: parsed.assigneeProjectMemberId ?? null
+        }
+      },
+      tx
+    );
+
+    return next;
   });
 
   await maybeNotifyTaskAssignment(task.id, ctx);
@@ -3977,19 +4325,22 @@ export const logScrumTaskTime = async (
       }
     });
 
-    return { timeLog, task: updatedTask };
-  });
+    await createActivity(
+      {
+        tenantId: ctx.tenantId,
+        projectId: task.projectId,
+        actorMembershipId: ctx.membershipId,
+        entityType: 'task',
+        entityId: task.id,
+        eventType: 'scrum_task_time_logged',
+        metadata: {
+          hours: parsed.hours
+        }
+      },
+      tx
+    );
 
-  await createActivity({
-    tenantId: ctx.tenantId,
-    projectId: task.projectId,
-    actorMembershipId: ctx.membershipId,
-    entityType: 'task',
-    entityId: task.id,
-    eventType: 'scrum_task_time_logged',
-    metadata: {
-      hours: parsed.hours
-    }
+    return { timeLog, task: updatedTask };
   });
 
   return {
@@ -4206,6 +4557,7 @@ export const getScrumSprintBurndown = async (sprintId: string, ctx: ScrumContext
     select: {
       storyPoints: true,
       status: true,
+      completedAt: true,
       updatedAt: true
     }
   });
@@ -4376,8 +4728,9 @@ export const listScrumGovernanceProjects = async (tenantId: string, ctx: ScrumCo
         (total, task) => total + task.remainingEstimateHours,
         0
       );
+      const workingDaysPerWeek = getProjectWorkingDayCount(project.workingDays);
       const availableHours = members.reduce(
-        (total, member) => total + member.hoursPerDay * 5 * (member.allocationPercent / 100),
+        (total, member) => total + weeklyCapacityHours(member, workingDaysPerWeek),
         0
       );
 
@@ -4502,6 +4855,7 @@ export const getScrumGovernanceProject = async (projectId: string, ctx: ScrumCon
 
   const activeSprint = sprints.find((sprint) => sprint.status === 'active') ?? null;
   const blockedTasks = tasks.filter((task) => task.isBlocked || task.status === 'blocked');
+  const workingDaysPerWeek = getProjectWorkingDayCount(project.workingDays);
   const workload = members.map((member) => {
     const memberTasks = tasks.filter((task) => task.assigneeProjectMemberId === member.id);
     const remainingHours = memberTasks.reduce(
@@ -4511,7 +4865,7 @@ export const getScrumGovernanceProject = async (projectId: string, ctx: ScrumCon
     const blockedCount = memberTasks.filter(
       (task) => task.isBlocked || task.status === 'blocked'
     ).length;
-    const weeklyCapacity = member.hoursPerDay * 5 * (member.allocationPercent / 100);
+    const weeklyCapacity = weeklyCapacityHours(member, workingDaysPerWeek);
 
     return {
       memberId: member.id,
@@ -4596,7 +4950,8 @@ export const getScrumGovernanceReports = async (tenantId: string, ctx: ScrumCont
         id: true,
         projectKey: true,
         name: true,
-        status: true
+        status: true,
+        workingDays: true
       }
     }),
     prisma.scrumTask.findMany({
@@ -4654,8 +5009,9 @@ export const getScrumGovernanceReports = async (tenantId: string, ctx: ScrumCont
     const blockedTasks = projectTasks.filter(
       (task) => task.isBlocked || task.status === 'blocked'
     ).length;
+    const workingDaysPerWeek = getProjectWorkingDayCount(project.workingDays);
     const capacity = projectMembers.reduce(
-      (total, member) => total + member.hoursPerDay * 5 * (member.allocationPercent / 100),
+      (total, member) => total + weeklyCapacityHours(member, workingDaysPerWeek),
       0
     );
     const committedPoints = projectSprints.reduce(
@@ -4667,8 +5023,10 @@ export const getScrumGovernanceReports = async (tenantId: string, ctx: ScrumCont
       0
     );
 
+    const { workingDays: _workingDays, ...projectSummary } = project;
+
     return {
-      project,
+      project: projectSummary,
       blockedTasks,
       remainingHours,
       weeklyCapacity: capacity,
@@ -4680,7 +5038,7 @@ export const getScrumGovernanceReports = async (tenantId: string, ctx: ScrumCont
         const memberHours = projectTasks
           .filter((task) => task.assigneeProjectMemberId === member.id)
           .reduce((total, task) => total + task.remainingEstimateHours, 0);
-        const memberCapacity = member.hoursPerDay * 5 * (member.allocationPercent / 100);
+        const memberCapacity = weeklyCapacityHours(member, workingDaysPerWeek);
         return memberCapacity > 0 && memberHours > memberCapacity * 1.1;
       }).length
     };
@@ -4739,6 +5097,24 @@ export const exportScrumGovernanceReports = async (tenantId: string, ctx: ScrumC
 };
 
 const refreshSprintPoints = async (sprintId: string, tenantId: string) => {
+  const sprint = await prisma.scrumSprint.findFirst({
+    where: {
+      id: sprintId,
+      tenantId
+    },
+    select: {
+      status: true
+    }
+  });
+
+  // Never recompute points for a frozen sprint. A completed sprint snapshots its committed and
+  // completed totals at completion time; incomplete stories are moved out (their sprintId is
+  // cleared), so recomputing here would collapse committedPoints down to completedPoints and
+  // make velocity/predictability always read ~100%.
+  if (!sprint || sprint.status === 'completed' || sprint.status === 'cancelled') {
+    return;
+  }
+
   const stories = await prisma.scrumStory.findMany({
     where: {
       tenantId,
@@ -4837,26 +5213,21 @@ const notifyScrumEvent = async (input: {
   eventType: string;
 }) => {
   try {
-    await notifyEvent(
-      {
-        tenantId: input.tenantId,
-        eventType: input.eventType,
-        actorMembershipId: input.actorMembershipId,
-        recipientMembershipIds: input.recipientMembershipIds,
-        recipientEmployeeIds: [],
-        entityType: input.entityType,
-        entityId: input.entityId,
-        title: input.title,
-        message: input.message,
-        actionUrl: input.actionUrl,
-        metadata: {}
-      },
-      {
-        scope: 'tenant',
-        tenantId: input.tenantId,
-        membershipId: input.actorMembershipId
-      } as ScrumContext
-    );
+    // notifyEvent's optional context arg is unused by the implementation, so we omit it rather
+    // than fabricate a partial session via an unsafe `as ScrumContext` cast.
+    await notifyEvent({
+      tenantId: input.tenantId,
+      eventType: input.eventType,
+      actorMembershipId: input.actorMembershipId,
+      recipientMembershipIds: input.recipientMembershipIds,
+      recipientEmployeeIds: [],
+      entityType: input.entityType,
+      entityId: input.entityId,
+      title: input.title,
+      message: input.message,
+      actionUrl: input.actionUrl,
+      metadata: {}
+    });
   } catch (error) {
     logger.warn({
       service: 'scrum-task-management',
