@@ -34,7 +34,7 @@ const getProviderForTenant = (provider: TenantProvider) =>
 
 const getErrorCode = (error: unknown) =>
   typeof error === 'object' && error !== null && 'code' in error
-    ? String((error as { code?: string }).code ?? '')
+    ? ((error as { code?: string }).code ?? '')
     : '';
 
 const getErrorEmail = (error: unknown) =>
@@ -69,14 +69,14 @@ const getFirebaseConfig = async (): Promise<FirebaseClientConfig> => {
     throw new Error('Unable to load Firebase client configuration');
   }
 
-  return response.json();
+  return (await response.json()) as FirebaseClientConfig;
 };
 
 export const getFirebaseApp = async () => {
   if (!firebaseAppPromise) {
     firebaseAppPromise = getFirebaseConfig().then((config) => {
       if (getApps().length > 0) {
-        return getApps()[0]!;
+        return getApps()[0];
       }
 
       return initializeApp(config);
@@ -123,7 +123,7 @@ export const signInWithGoogleProvider = async () => {
   try {
     const credentials = await signInWithPopup(auth, getProviderForTenant('google'));
 
-    return credentials.user.getIdToken();
+    return await credentials.user.getIdToken();
   } catch (error) {
     if (getErrorCode(error) !== 'auth/account-exists-with-different-credential') {
       throw error;
@@ -142,7 +142,7 @@ export const signInWithMicrosoftProvider = async () => {
   try {
     const credentials = await signInWithPopup(auth, getProviderForTenant('microsoft'));
 
-    return credentials.user.getIdToken();
+    return await credentials.user.getIdToken();
   } catch (error) {
     if (getErrorCode(error) !== 'auth/account-exists-with-different-credential') {
       throw error;
@@ -167,7 +167,7 @@ export const linkTenantProviderForCurrentUser = async (
   }
 
   await linkWithPopup(currentUser, getProviderForTenant(provider));
-  return currentUser.getIdToken(true);
+  return await currentUser.getIdToken(true);
 };
 
 export const signOutFirebaseClient = async () => {

@@ -71,17 +71,24 @@ const ALLOCATION_READY_STATUSES = new Set([
 ]);
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    if (typeof data === 'object' && data !== null) {
+      const maybeError = data as { error?: { message?: unknown } };
+      if (typeof maybeError.error?.message === 'string') {
+        throw new Error(maybeError.error.message);
+      }
+    }
+
+    throw new Error('Request failed');
   }
   return data as T;
 };
@@ -370,12 +377,20 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
         description="Allocate, replace, and deallocate assets for this employee."
         actions={
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" onClick={loadData} className="btn-secondary">
+            <button
+              type="button"
+              onClick={() => {
+                loadData();
+              }}
+              className="btn-secondary"
+            >
               Refresh
             </button>
             <button
               type="button"
-              onClick={() => setShowAllocateForm((current) => !current)}
+              onClick={() => {
+                setShowAllocateForm((current) => !current);
+              }}
               className="btn-primary"
             >
               {showAllocateForm ? 'Close allocation' : 'Allocate asset'}
@@ -393,7 +408,9 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                   Asset
                   <select
                     value={selectedAssetId}
-                    onChange={(event) => setSelectedAssetId(event.target.value)}
+                    onChange={(event) => {
+                      setSelectedAssetId(event.target.value);
+                    }}
                     className="control-input"
                   >
                     <option value="">Select allocation-ready asset</option>
@@ -406,27 +423,33 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Allocation date
-                  <input
-                    type="date"
-                    value={allocationDate}
-                    onChange={(event) => setAllocationDate(event.target.value)}
-                    className="control-input"
-                  />
+                    <input
+                      type="date"
+                      value={allocationDate}
+                      onChange={(event) => {
+                        setAllocationDate(event.target.value);
+                      }}
+                      className="control-input"
+                    />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Expected return date
-                  <input
-                    type="date"
-                    value={expectedReturnDate}
-                    onChange={(event) => setExpectedReturnDate(event.target.value)}
-                    className="control-input"
-                  />
+                    <input
+                      type="date"
+                      value={expectedReturnDate}
+                      onChange={(event) => {
+                        setExpectedReturnDate(event.target.value);
+                      }}
+                      className="control-input"
+                    />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
                   Notes
                   <textarea
                     value={notes}
-                    onChange={(event) => setNotes(event.target.value)}
+                    onChange={(event) => {
+                      setNotes(event.target.value);
+                    }}
                     className="control-input min-h-20"
                     placeholder="Optional allocation notes"
                   />
@@ -435,7 +458,9 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
               <div className="mt-4">
                 <button
                   type="button"
-                  onClick={allocateAsset}
+                  onClick={() => {
+                    allocateAsset();
+                  }}
                   disabled={pending || !selectedAssetId}
                   className="btn-primary"
                 >
@@ -497,7 +522,9 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                           </button>
                           <button
                             type="button"
-                            onClick={() => deallocateAsset(allocation.id)}
+                            onClick={() => {
+                              deallocateAsset(allocation.id);
+                            }}
                             className="btn-accent !rounded-full !px-4 !py-2"
                           >
                             Deallocate
@@ -527,7 +554,9 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                   Replacement asset
                   <select
                     value={replaceAssetId}
-                    onChange={(event) => setReplaceAssetId(event.target.value)}
+                    onChange={(event) => {
+                      setReplaceAssetId(event.target.value);
+                    }}
                     className="control-input"
                   >
                     <option value="">Select asset</option>
@@ -542,7 +571,9 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                   Notes
                   <textarea
                     value={replaceNotes}
-                    onChange={(event) => setReplaceNotes(event.target.value)}
+                    onChange={(event) => {
+                      setReplaceNotes(event.target.value);
+                    }}
                     className="control-input min-h-20"
                     placeholder="Optional replacement notes"
                   />
@@ -551,7 +582,9 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
               <div className="mt-4 flex flex-wrap gap-3">
                 <button
                   type="button"
-                  onClick={replaceAsset}
+                  onClick={() => {
+                    replaceAsset();
+                  }}
                   disabled={pending || !replaceAssetId}
                   className="btn-primary"
                 >
@@ -559,7 +592,9 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setReplaceAllocationId(null)}
+                  onClick={() => {
+                    setReplaceAllocationId(null);
+                  }}
                   className="btn-secondary"
                 >
                   Cancel

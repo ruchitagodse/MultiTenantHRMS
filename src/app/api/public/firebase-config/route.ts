@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getEnv } from '@/shared/config/env';
 
-export async function GET() {
+export function GET() {
   const env = getEnv();
 
   return NextResponse.json({

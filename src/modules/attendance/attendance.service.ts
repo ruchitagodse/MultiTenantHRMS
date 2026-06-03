@@ -320,26 +320,10 @@ const getOccurrenceNumberInMonth = (businessDateKey: string) => {
 const formatMinutesAsHours = (minutes: number) => {
   const hours = Math.floor(minutes / 60);
   const remainder = minutes % 60;
-  return `${hours}h ${remainder.toString().padStart(2, '0')}m`;
+  return `${String(hours)}h ${remainder.toString().padStart(2, '0')}m`;
 };
 
 const formatTimestamp = (value: Date | null) => (value ? value.toISOString() : null);
-
-const formatTimestampInTimezone = (value: Date | null, timezone: string) => {
-  if (!value) {
-    return '--';
-  }
-
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone: timezone,
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true
-  }).format(value);
-};
 
 const formatTimestampTimeOnlyInTimezone = (value: Date | null, timezone: string) => {
   if (!value) {
@@ -435,15 +419,6 @@ const getScheduleDaySnapshot = (
     occurrenceNumber
   };
 };
-
-const formatAssignmentTypeLabel = (assigneeType: WorkScheduleAssigneeType) =>
-  assigneeType === 'employee'
-    ? 'Employee override'
-    : assigneeType === 'department'
-      ? 'Department assignment'
-      : assigneeType === 'office'
-        ? 'Office assignment'
-        : 'Tenant default schedule';
 
 const getEmployeeOffice = async (employee: EmployeeScheduleResolutionSubject) =>
   employee.office
@@ -874,7 +849,7 @@ const buildAttendanceResolutionSnapshotFromDay = (
   employeeTenantId: string,
   day: AttendanceDayRecord
 ): AttendanceResolutionSnapshot => ({
-  source: (day.workScheduleSource ?? 'tenant') as WorkScheduleAssigneeType,
+  source: day.workScheduleSource ?? 'tenant',
   sourceLabel: day.workScheduleSourceLabel ?? 'Schedule snapshot',
   assignmentId: day.workScheduleAssignmentId,
   effectiveFrom: day.createdAt.toISOString(),
@@ -942,74 +917,6 @@ const formatAttendanceDayFromSnapshot = (
     referenceNow
   );
 
-const listScheduleAssignmentHistory = async (
-  employee: EmployeeAttendanceRecord,
-  targetDate: Date
-) => {
-  const office = await getEmployeeOffice(employee);
-
-  const assignments = await prisma.workScheduleAssignment.findMany({
-    where: {
-      tenantId: employee.tenantId,
-      OR: [
-        {
-          assigneeType: 'employee',
-          assigneeId: employee.id
-        },
-        ...(employee.departmentId
-          ? [
-              {
-                assigneeType: 'department' as const,
-                assigneeId: employee.departmentId
-              }
-            ]
-          : []),
-        ...(office?.id
-          ? [
-              {
-                assigneeType: 'office' as const,
-                assigneeId: office.id
-              }
-            ]
-          : []),
-        {
-          assigneeType: 'tenant',
-          assigneeId: null
-        }
-      ]
-    },
-    include: {
-      workSchedule: {
-        include: {
-          days: {
-            include: {
-              occurrences: true
-            }
-          }
-        }
-      }
-    },
-    orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
-    take: 12
-  });
-
-  return assignments.map((assignment) => ({
-    id: assignment.id,
-    assigneeType: assignment.assigneeType,
-    assigneeLabel: formatAssignmentTypeLabel(assignment.assigneeType),
-    effectiveFrom: assignment.effectiveFrom.toISOString(),
-    effectiveTo: assignment.effectiveTo?.toISOString() ?? null,
-    activeOnTargetDate:
-      assignment.effectiveFrom <= targetDate &&
-      (!assignment.effectiveTo || assignment.effectiveTo >= targetDate),
-    workSchedule: {
-      id: assignment.workSchedule.id,
-      name: assignment.workSchedule.name,
-      timezone: assignment.workSchedule.timezone
-    }
-  }));
-};
-
 const logOperationalEvent = (message: string, payload: Record<string, unknown>) => {
   logger.info({
     service: 'attendance',
@@ -1024,7 +931,7 @@ const resolveMonthScheduleContextMap = async (
   monthCursorEnd: Date,
   monthQueryStart: Date,
   monthQueryEnd: Date
-) => {
+): Promise<Map<string, ResolvedMonthScheduleContext>> => {
   const [office, assignmentRows, defaultSchedule] = await Promise.all([
     measureAsync('attendance.ess.month.office', () => getEmployeeOffice(employee), {
       tenantId: employee.tenantId,
@@ -1252,8 +1159,7 @@ const resolveMonthHolidayLookupMap = async (
 
 const resolveAttendanceContext = async (
   employee: Awaited<ReturnType<typeof getEmployeeBySession>>,
-  targetDate: Date,
-  session: EmployeeEssSession
+  targetDate: Date
 ) => {
   const resolution = await measureAsync(
     'attendance.ess.context.schedule',
@@ -1408,8 +1314,8 @@ const getTodayAttendanceForEmployee = async (
   session: EmployeeEssSession,
   now: Date
 ) => {
-  const employeeSession = ensureEmployeeSession(session);
-  const context = await resolveAttendanceContext(employee, now, employeeSession);
+  ensureEmployeeSession(session);
+  const context = await resolveAttendanceContext(employee, now);
   const day = await measureAsync(
     'attendance.ess.today.dayRecord',
     () => getAttendanceDayRecord(employee.tenantId, employee.id, context.businessDateKey),
@@ -1525,7 +1431,7 @@ const formatMonthData = async (
   const monthEndKey = monthEnd.toISOString().slice(0, 10);
   const monthEndCursor = toBusinessDateReference(monthEndKey);
   const joinMonthKey = employee.joinDate
-    ? `${employee.joinDate.getUTCFullYear()}-${String(employee.joinDate.getUTCMonth() + 1).padStart(2, '0')}`
+    ? `${String(employee.joinDate.getUTCFullYear())}-${String(employee.joinDate.getUTCMonth() + 1).padStart(2, '0')}`
     : monthKey;
   const currentBusinessDateKey = getBusinessDateKey(referenceNow, 'UTC');
   const currentMonthKey = currentBusinessDateKey.slice(0, 7);
@@ -1626,26 +1532,28 @@ const formatMonthData = async (
       )
     ]);
 
-  const attendanceEntries = await measureAsync(
+  const attendanceEntries: Array<ReturnType<typeof formatAttendanceDay>> = await measureAsync(
     'attendance.ess.month.entries',
-    async () =>
-      attendanceDays.map((day) => {
-        const scheduleContext = scheduleContextByDateKey.get(day.businessDateKey);
+    () =>
+      Promise.resolve(
+        attendanceDays.map((day) => {
+          const scheduleContext = scheduleContextByDateKey.get(day.businessDateKey);
 
-        if (!scheduleContext) {
-          throw new ValidationError(
-            'Schedule context could not be resolved for an attendance entry'
+          if (!scheduleContext) {
+            throw new ValidationError(
+              'Schedule context could not be resolved for an attendance entry'
+            );
+          }
+
+          return formatAttendanceDay(
+            day,
+            buildAttendanceResolutionSnapshotFromDay(employee.tenantId, day),
+            buildAttendanceHolidaySnapshotFromDay(employee.tenantId, day),
+            scheduleContext.scheduleDay,
+            referenceNow
           );
-        }
-
-        return formatAttendanceDay(
-          day,
-          buildAttendanceResolutionSnapshotFromDay(employee.tenantId, day),
-          buildAttendanceHolidaySnapshotFromDay(employee.tenantId, day),
-          scheduleContext.scheduleDay,
-          referenceNow
-        );
-      }),
+        })
+      ),
     {
       tenantId: employee.tenantId,
       employeeId: employee.id,
@@ -1656,20 +1564,21 @@ const formatMonthData = async (
 
   await measureAsync(
     'attendance.ess.month.leaveMap',
-    async () => {
-      for (const leaveRequest of approvedLeaveRequests) {
-        const clampedStart =
-          leaveRequest.startDate < monthStart ? monthStart : leaveRequest.startDate;
-        const clampedEnd = leaveRequest.endDate > monthEnd ? monthEnd : leaveRequest.endDate;
-        const leaveKeys = buildBusinessDateKeysInRange(clampedStart, clampedEnd);
+    () =>
+      Promise.resolve().then(() => {
+        for (const leaveRequest of approvedLeaveRequests) {
+          const clampedStart =
+            leaveRequest.startDate < monthStart ? monthStart : leaveRequest.startDate;
+          const clampedEnd = leaveRequest.endDate > monthEnd ? monthEnd : leaveRequest.endDate;
+          const leaveKeys = buildBusinessDateKeysInRange(clampedStart, clampedEnd);
 
-        for (const key of leaveKeys) {
-          if (!leaveByBusinessDateKey.has(key)) {
-            leaveByBusinessDateKey.set(key, { leaveType: leaveRequest.leaveType });
+          for (const key of leaveKeys) {
+            if (!leaveByBusinessDateKey.has(key)) {
+              leaveByBusinessDateKey.set(key, { leaveType: leaveRequest.leaveType });
+            }
           }
         }
-      }
-    },
+      }),
     {
       tenantId: employee.tenantId,
       employeeId: employee.id,
@@ -1695,41 +1604,42 @@ const formatMonthData = async (
 
   await measureAsync(
     'attendance.ess.month.calendarDays',
-    async () => {
-      for (
-        let cursor = monthStartCursor;
-        cursor <= monthEndCursor;
-        cursor = addUtcDays(cursor, 1)
-      ) {
-        const businessDateKey = getBusinessDateKey(cursor, 'UTC');
-        const scheduleContext = scheduleContextByDateKey.get(businessDateKey);
+    () =>
+      Promise.resolve().then(() => {
+        for (
+          let cursor = monthStartCursor;
+          cursor <= monthEndCursor;
+          cursor = addUtcDays(cursor, 1)
+        ) {
+          const businessDateKey = getBusinessDateKey(cursor, 'UTC');
+          const scheduleContext = scheduleContextByDateKey.get(businessDateKey);
 
-        if (!scheduleContext) {
-          throw new ValidationError(
-            'Schedule context could not be resolved for the attendance month'
-          );
-        }
-
-        const holiday = holidayByDateKey.get(scheduleContext.holidayLookupKey) ?? null;
-        const { scheduleDay } = scheduleContext;
-
-        calendarDays.push({
-          businessDateKey,
-          holidayName: holiday?.name ?? null,
-          isHoliday: Boolean(holiday),
-          hasApprovedLeave: leaveByBusinessDateKey.has(businessDateKey),
-          leaveType: leaveByBusinessDateKey.get(businessDateKey)?.leaveType ?? null,
-          isWorkingDay: scheduleDay.enabled,
-          scheduleDay: {
-            weekday: scheduleDay.weekday,
-            label: scheduleDay.label,
-            enabled: scheduleDay.enabled,
-            dailyHoursLabel: scheduleDay.dailyHoursLabel,
-            occurrenceNumber: scheduleDay.occurrenceNumber
+          if (!scheduleContext) {
+            throw new ValidationError(
+              'Schedule context could not be resolved for the attendance month'
+            );
           }
-        });
-      }
-    },
+
+          const holiday = holidayByDateKey.get(scheduleContext.holidayLookupKey) ?? null;
+          const { scheduleDay } = scheduleContext;
+
+          calendarDays.push({
+            businessDateKey,
+            holidayName: holiday?.name ?? null,
+            isHoliday: Boolean(holiday),
+            hasApprovedLeave: leaveByBusinessDateKey.has(businessDateKey),
+            leaveType: leaveByBusinessDateKey.get(businessDateKey)?.leaveType ?? null,
+            isWorkingDay: scheduleDay.enabled,
+            scheduleDay: {
+              weekday: scheduleDay.weekday,
+              label: scheduleDay.label,
+              enabled: scheduleDay.enabled,
+              dailyHoursLabel: scheduleDay.dailyHoursLabel,
+              occurrenceNumber: scheduleDay.occurrenceNumber
+            }
+          });
+        }
+      }),
     {
       tenantId: employee.tenantId,
       employeeId: employee.id,
@@ -1753,7 +1663,7 @@ export const markAttendanceLogin = async (session: TenantScopedSession) => {
   const employeeSession = ensureEmployeeSession(session);
   const employee = await getEmployeeBySession(employeeSession);
   const now = new Date();
-  const context = await resolveAttendanceContext(employee, now, employeeSession);
+  const context = await resolveAttendanceContext(employee, now);
   await closeStaleAttendanceSessions(employee, context.businessDateKey);
   const existingDay = await getAttendanceDayRecord(
     employee.tenantId,
@@ -1851,7 +1761,7 @@ export const markAttendanceLogout = async (session: TenantScopedSession) => {
   const employeeSession = ensureEmployeeSession(session);
   const employee = await getEmployeeBySession(employeeSession);
   const now = new Date();
-  const context = await resolveAttendanceContext(employee, now, employeeSession);
+  const context = await resolveAttendanceContext(employee, now);
   await closeStaleAttendanceSessions(employee, context.businessDateKey);
   const day = await getAttendanceDayRecord(employee.tenantId, employee.id, context.businessDateKey);
   const activeSession = getActiveSession(day);
@@ -1913,7 +1823,7 @@ export const startBreak = async (session: TenantScopedSession) => {
   const employeeSession = ensureEmployeeSession(session);
   const employee = await getEmployeeBySession(employeeSession);
   const now = new Date();
-  const context = await resolveAttendanceContext(employee, now, employeeSession);
+  const context = await resolveAttendanceContext(employee, now);
   await closeStaleAttendanceSessions(employee, context.businessDateKey);
   const day = await getAttendanceDayRecord(employee.tenantId, employee.id, context.businessDateKey);
   const activeSession = getActiveSession(day);
@@ -1973,7 +1883,7 @@ export const endBreak = async (session: TenantScopedSession) => {
   const employeeSession = ensureEmployeeSession(session);
   const employee = await getEmployeeBySession(employeeSession);
   const now = new Date();
-  const context = await resolveAttendanceContext(employee, now, employeeSession);
+  const context = await resolveAttendanceContext(employee, now);
   await closeStaleAttendanceSessions(employee, context.businessDateKey);
   const day = await getAttendanceDayRecord(employee.tenantId, employee.id, context.businessDateKey);
   const activeSession = getActiveSession(day);
@@ -2394,10 +2304,6 @@ export const getTenantAttendanceWorkspaceData = async (
     toDate?: string;
   }
 ) => {
-  if (session.scope !== 'tenant') {
-    throw new ForbiddenError('Tenant session required for tenant attendance workspace');
-  }
-
   const referenceNow = new Date();
   const tenantSettings = await prisma.tenantSettings.findUnique({
     where: {
@@ -2537,28 +2443,32 @@ export const getTenantAttendanceWorkspaceData = async (
         orderBy: [{ holidayDate: 'asc' }, { scope: 'asc' }]
       }),
       Promise.all(
-        employees.map(async (employee) => [
-          employee.id,
-          await resolveMonthScheduleContextMap(
-            {
-              id: employee.id,
-              tenantId: employee.tenantId,
-              departmentId: employee.departmentId,
-              office: employee.office
-            },
-            rangeStartCursor,
-            rangeEndCursor,
-            rangeStart,
-            rangeEnd
-          ).catch(() => new Map<string, ResolvedMonthScheduleContext>())
-        ] as const)
+        employees.map(
+          async (employee): Promise<[string, Map<string, ResolvedMonthScheduleContext>]> => [
+            employee.id,
+            await resolveMonthScheduleContextMap(
+              {
+                id: employee.id,
+                tenantId: employee.tenantId,
+                departmentId: employee.departmentId,
+                office: employee.office
+              },
+              rangeStartCursor,
+              rangeEndCursor,
+              rangeStart,
+              rangeEnd
+            ).catch(() => new Map<string, ResolvedMonthScheduleContext>())
+          ]
+        )
       )
     ]);
 
   const attendanceDaysByEmployeeAndDate = new Map<string, Map<string, AttendanceDayRecord>>();
   for (const day of attendanceDays) {
-    const daysByDate = attendanceDaysByEmployeeAndDate.get(day.employeeId) ?? new Map();
-    daysByDate.set(day.businessDateKey, day as AttendanceDayRecord);
+    const daysByDate =
+      attendanceDaysByEmployeeAndDate.get(day.employeeId) ??
+      new Map<string, AttendanceDayRecord>();
+    daysByDate.set(day.businessDateKey, day);
     attendanceDaysByEmployeeAndDate.set(day.employeeId, daysByDate);
   }
 
@@ -2592,7 +2502,9 @@ export const getTenantAttendanceWorkspaceData = async (
     );
   }
 
-  const scheduleContextByEmployee = new Map(scheduleContextEntries);
+  const scheduleContextByEmployee = new Map<string, Map<string, ResolvedMonthScheduleContext>>(
+    scheduleContextEntries
+  );
   const reports: Array<{
     reportId: string;
     employeeId: string;
@@ -2620,10 +2532,15 @@ export const getTenantAttendanceWorkspaceData = async (
   }> = [];
 
   for (const employee of employees) {
-    const scheduleContextMap = scheduleContextByEmployee.get(employee.id) ?? new Map();
-    const daysByDate = attendanceDaysByEmployeeAndDate.get(employee.id) ?? new Map();
+    const scheduleContextMap =
+      scheduleContextByEmployee.get(employee.id) ??
+      new Map<string, ResolvedMonthScheduleContext>();
+    const daysByDate =
+      attendanceDaysByEmployeeAndDate.get(employee.id) ??
+      new Map<string, AttendanceDayRecord>();
     const holidayLookup =
-      holidayLookupByDepartment.get(employee.department?.id ?? null) ?? new Map();
+      holidayLookupByDepartment.get(employee.department?.id ?? null) ??
+      new Map<string, AttendanceHolidaySnapshot>();
     const targetDates = dateRange.isRange ? rangeDateKeys : [dateRange.toDateKey];
 
     for (const businessDateKey of targetDates) {
@@ -2649,7 +2566,7 @@ export const getTenantAttendanceWorkspaceData = async (
           )
         : null;
       const hasActiveSession = dayState?.state === 'active_session' || dayState?.state === 'on_break';
-      const hasAttendance = Boolean(day && day.sessions.length > 0);
+      const hasAttendance = day !== null && day.sessions.length > 0;
       const leaveKey = `${employee.id}:${businessDateKey}`;
       const leave = approvedLeaveByEmployeeAndDate.get(leaveKey) ?? null;
       const holidayLookupKey =
@@ -2657,9 +2574,9 @@ export const getTenantAttendanceWorkspaceData = async (
       const holiday = holidayLookup.get(holidayLookupKey) ?? null;
       const status = resolveTenantAttendanceStatus({
         hasAttendance,
-        hasActiveSession: Boolean(hasActiveSession),
-        hasApprovedLeave: Boolean(leave),
-        hasHoliday: Boolean(holiday),
+        hasActiveSession,
+        hasApprovedLeave: leave !== null,
+        hasHoliday: holiday !== null,
         isOffDay: scheduleContext ? !scheduleContext.scheduleDay.enabled : false,
         businessDateKey,
         todayKey: todayBusinessDateKey
@@ -2669,7 +2586,7 @@ export const getTenantAttendanceWorkspaceData = async (
       let lastLogoutAt: Date | null = null;
 
       if (day && day.sessions.length > 0) {
-        for (const sessionRecord of day.sessions as AttendanceSessionRecord[]) {
+        for (const sessionRecord of day.sessions) {
           if (!firstLoginAt || sessionRecord.loginAt < firstLoginAt) {
             firstLoginAt = sessionRecord.loginAt;
           }
@@ -2728,7 +2645,7 @@ export const getTenantAttendanceWorkspaceData = async (
         nextAction,
         totalWorkedLabel: formatMinutesAsHours(totalWorkedMinutes),
         totalBreakLabel: formatMinutesAsHours(totalBreakMinutes),
-        active: Boolean(hasActiveSession)
+        active: hasActiveSession
       });
     }
   }

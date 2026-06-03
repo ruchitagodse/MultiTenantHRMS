@@ -27,18 +27,25 @@ const DEFAULT_FORM_STATE: JobTitleFormState = {
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    if (typeof data === 'object' && data !== null) {
+      const maybeError = data as { error?: { message?: unknown } };
+      if (typeof maybeError.error?.message === 'string') {
+        throw new Error(maybeError.error.message);
+      }
+    }
+
+    throw new Error('Request failed');
   }
 
   return data as T;
@@ -230,7 +237,9 @@ export function JobTitleManager({ initialJobTitles }: { initialJobTitles?: JobTi
             <div className="control-input min-w-[16rem]">
               <input
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                }}
                 className="w-full bg-transparent text-sm text-[color:var(--text)] outline-none"
                 placeholder="Search job titles"
               />
@@ -276,7 +285,9 @@ export function JobTitleManager({ initialJobTitles }: { initialJobTitles?: JobTi
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => startEdit(jobTitle)}
+                    onClick={() => {
+                      startEdit(jobTitle);
+                    }}
                     className="btn-secondary !rounded-full !px-4 !py-2"
                   >
                     Edit
@@ -284,7 +295,9 @@ export function JobTitleManager({ initialJobTitles }: { initialJobTitles?: JobTi
                   {jobTitle.status === 'active' ? (
                     <button
                       type="button"
-                      onClick={() => setJobTitleStatus(jobTitle, 'archived')}
+                      onClick={() => {
+                        setJobTitleStatus(jobTitle, 'archived');
+                      }}
                       className="btn-accent !rounded-full !px-4 !py-2"
                     >
                       Archive
@@ -292,7 +305,9 @@ export function JobTitleManager({ initialJobTitles }: { initialJobTitles?: JobTi
                   ) : (
                     <button
                       type="button"
-                      onClick={() => setJobTitleStatus(jobTitle, 'active')}
+                      onClick={() => {
+                        setJobTitleStatus(jobTitle, 'active');
+                      }}
                       className="btn-secondary !rounded-full !px-4 !py-2"
                     >
                       Activate
@@ -335,7 +350,9 @@ export function JobTitleManager({ initialJobTitles }: { initialJobTitles?: JobTi
                 <FormLabel required>Job title</FormLabel>
                 <input
                   value={formState.title}
-                  onChange={(event) => setFormState((current) => ({ ...current, title: event.target.value }))}
+                  onChange={(event) => {
+                    setFormState((current) => ({ ...current, title: event.target.value }));
+                  }}
                   className="control-input"
                   placeholder="Senior UI Designer"
                 />
@@ -344,9 +361,9 @@ export function JobTitleManager({ initialJobTitles }: { initialJobTitles?: JobTi
                 Description
                 <textarea
                   value={formState.description}
-                  onChange={(event) =>
-                    setFormState((current) => ({ ...current, description: event.target.value }))
-                  }
+                  onChange={(event) => {
+                    setFormState((current) => ({ ...current, description: event.target.value }));
+                  }}
                   className="control-textarea"
                   placeholder="Optional description for internal reference"
                 />
@@ -355,12 +372,12 @@ export function JobTitleManager({ initialJobTitles }: { initialJobTitles?: JobTi
                 Status
                 <select
                   value={formState.status}
-                  onChange={(event) =>
+                  onChange={(event) => {
                     setFormState((current) => ({
                       ...current,
                       status: event.target.value as JobTitle['status']
-                    }))
-                  }
+                    }));
+                  }}
                   className="control-input"
                 >
                   <option value="active">Active</option>

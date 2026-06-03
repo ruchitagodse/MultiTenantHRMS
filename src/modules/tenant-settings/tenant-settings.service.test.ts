@@ -3,15 +3,15 @@ import { buildTenantThemeVariables } from '@/shared/theme/tenant-theme';
 
 describe('tenant-settings utilities', () => {
   it('accepts a valid IANA timezone', () => {
-    expect(() =>
-      tenantSettingsUtils.assertValidTimezone('Asia/Calcutta')
-    ).not.toThrow();
+    expect(() => {
+      tenantSettingsUtils.assertValidTimezone('Asia/Calcutta');
+    }).not.toThrow();
   });
 
   it('rejects an invalid timezone', () => {
-    expect(() =>
-      tenantSettingsUtils.assertValidTimezone('Mars/OlympusMons')
-    ).toThrow();
+    expect(() => {
+      tenantSettingsUtils.assertValidTimezone('Mars/OlympusMons');
+    }).toThrow();
   });
 
   it('exposes the default timezone', () => {

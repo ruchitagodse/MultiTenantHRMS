@@ -16,19 +16,36 @@ type TenantDocument = {
   documentKind?: 'policy' | 'handbook' | 'hr_notice';
 };
 
+type ErrorResponse = {
+  error?: {
+    message?: unknown;
+  };
+};
+
+const getErrorMessage = (data: unknown, fallback: string) => {
+  if (typeof data !== 'object' || data === null) {
+    return fallback;
+  }
+
+  const response = data as ErrorResponse;
+  const message = response.error?.message;
+
+  return typeof message === 'string' ? message : fallback;
+};
+
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    throw new Error(getErrorMessage(data, 'Request failed'));
   }
 
   return data as T;
@@ -40,10 +57,10 @@ const requestForm = async <T,>(input: RequestInfo, formData: FormData): Promise<
     body: formData,
     credentials: 'include'
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    throw new Error(getErrorMessage(data, 'Request failed'));
   }
 
   return data as T;
@@ -51,7 +68,7 @@ const requestForm = async <T,>(input: RequestInfo, formData: FormData): Promise<
 
 const formatFileSize = (size: number) => {
   if (size < 1024) {
-    return `${size} B`;
+    return String(size) + ' B';
   }
 
   if (size < 1024 * 1024) {
@@ -290,14 +307,18 @@ export function TenantDocumentsManager() {
                         </a>
                         <button
                           type="button"
-                          onClick={() => openEditDrawer(document)}
+                          onClick={() => {
+                            openEditDrawer(document);
+                          }}
                           className="btn-secondary !rounded-full !px-4 !py-2"
                         >
                           Edit
                         </button>
                         <button
                           type="button"
-                          onClick={() => deleteDocument(document.id)}
+                          onClick={() => {
+                            deleteDocument(document.id);
+                          }}
                           className="btn-accent !rounded-full !px-4 !py-2"
                         >
                           Remove
@@ -340,14 +361,16 @@ export function TenantDocumentsManager() {
 
             <div className="mt-8 space-y-5">
               <div className={`grid gap-4 ${editingDocumentId ? '' : 'md:grid-cols-2'}`}>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  <FormLabel>Document title</FormLabel>
-                  <input
-                    value={title}
-                    onChange={(event) => setTitle(event.target.value)}
-                    className="control-input"
-                    placeholder="Leave policy 2026"
-                  />
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <FormLabel>Document title</FormLabel>
+                    <input
+                      value={title}
+                      onChange={(event) => {
+                        setTitle(event.target.value);
+                      }}
+                      className="control-input"
+                      placeholder="Leave policy 2026"
+                    />
                 </label>
 
                 {editingDocumentId ? null : (
@@ -356,7 +379,9 @@ export function TenantDocumentsManager() {
                     <input
                       type="file"
                       className="control-input"
-                      onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                      onChange={(event) => {
+                        setFile(event.target.files?.[0] ?? null);
+                      }}
                     />
                   </label>
                 )}
@@ -370,7 +395,9 @@ export function TenantDocumentsManager() {
                 <FormLabel>Description</FormLabel>
                 <textarea
                   value={description}
-                  onChange={(event) => setDescription(event.target.value)}
+                  onChange={(event) => {
+                    setDescription(event.target.value);
+                  }}
                   className="control-input min-h-24"
                   placeholder="Optional context shown to employees."
                 />
@@ -380,7 +407,9 @@ export function TenantDocumentsManager() {
                 <input
                   type="checkbox"
                   checked={visibleToEmployee}
-                  onChange={(event) => setVisibleToEmployee(event.target.checked)}
+                  onChange={(event) => {
+                    setVisibleToEmployee(event.target.checked);
+                  }}
                 />
                 Visible on ESS documents
               </label>

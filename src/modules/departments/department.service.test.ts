@@ -13,6 +13,8 @@ describe('departmentUtils', () => {
   });
 
   it('accepts valid department timezones', () => {
-    expect(() => departmentUtils.assertValidTimezone('Asia/Calcutta')).not.toThrow();
+    expect(() => {
+      departmentUtils.assertValidTimezone('Asia/Calcutta');
+    }).not.toThrow();
   });
 });

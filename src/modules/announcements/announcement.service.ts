@@ -126,7 +126,7 @@ const essListSchema = z.object({
 });
 
 const ensureTenantScope = (tenantId: string, ctx: AnnouncementContext) => {
-  if (ctx.scope !== 'tenant' || ctx.tenantId !== tenantId) {
+  if (ctx.tenantId !== tenantId) {
     throw new NotFoundError('Announcement');
   }
 };

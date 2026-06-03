@@ -89,11 +89,11 @@ const formatDurationLabel = (totalMinutes: number) => {
   const safeMinutes = Math.max(0, totalMinutes);
   const hours = Math.floor(safeMinutes / 60);
   const minutes = safeMinutes % 60;
-  return `${hours}h ${minutes.toString().padStart(2, '0')}m`;
+  return String(hours) + 'h ' + minutes.toString().padStart(2, '0') + 'm';
 };
 
 const getBreakDurationBadge = (edit: BreakEditState | undefined) => {
-  if (!edit?.breakStartAt) {
+  if (!edit || !edit.breakStartAt) {
     return {
       label: 'Duration --',
       className: 'status-pill-neutral'
@@ -128,18 +128,25 @@ const toCsvValue = (value: string | null | undefined) =>
   `"${(value ?? '').replaceAll('"', '""')}"`;
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    if (typeof data === 'object' && data !== null) {
+      const maybeError = data as { error?: { message?: unknown } };
+      if (typeof maybeError.error?.message === 'string') {
+        throw new Error(maybeError.error.message);
+      }
+    }
+
+    throw new Error('Request failed');
   }
 
   return data as T;
@@ -202,7 +209,7 @@ const getLastDateKeyOfMonth = (monthKey: string) => {
   }
 
   const lastDate = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  return `${monthKey}-${lastDate.toString().padStart(2, '0')}`;
+  return monthKey + '-' + lastDate.toString().padStart(2, '0');
 };
 
 const getInclusiveDayCount = (fromDateKey: string, toDateKey: string) => {
@@ -333,7 +340,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
         (report.employeeCode ?? '').toLowerCase().includes(searchTerm) ||
         report.displayName.toLowerCase().includes(searchTerm) ||
         (report.phone ?? '').toLowerCase().includes(searchTerm) ||
-        (report.email ?? '').toLowerCase().includes(searchTerm);
+        report.email.toLowerCase().includes(searchTerm);
 
       const matchesDepartment =
         !appliedFilters.department || report.departmentName === appliedFilters.department;
@@ -560,8 +567,12 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
 
       const fileName =
         exportRangeState.fromDateKey === exportRangeState.toDateKey
-          ? `tenant-attendance-${exportRangeState.fromDateKey}.csv`
-          : `tenant-attendance-${exportRangeState.fromDateKey}-to-${exportRangeState.toDateKey}.csv`;
+          ? 'tenant-attendance-' + exportRangeState.fromDateKey + '.csv'
+          : 'tenant-attendance-' +
+            exportRangeState.fromDateKey +
+            '-to-' +
+            exportRangeState.toDateKey +
+            '.csv';
 
       downloadCsv(response.reports, fileName);
       setExportModalOpen(false);
@@ -657,10 +668,11 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
       );
 
       hydrateDetailEditorState(detail);
-      if (options?.cacheKey) {
+      const cacheKey = options?.cacheKey;
+      if (cacheKey) {
         setDetailCache((current) => ({
           ...current,
-          [options.cacheKey as string]: detail
+          [cacheKey]: detail
         }));
       }
     } catch (error) {
@@ -684,13 +696,9 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
     setDetailOpen(true);
     setDetailError(null);
 
-    if (cachedDetail) {
-      hydrateDetailEditorState(cachedDetail);
-      setDetailPending(false);
-      setViewPendingReportId(null);
-      return;
-    }
-
+    hydrateDetailEditorState(cachedDetail);
+    setDetailPending(false);
+    setViewPendingReportId(null);
     setDetailData(null);
     await loadDetail(report.employeeId, report.businessDateKey, report.businessDateKey, {
       cacheKey
@@ -719,7 +727,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
   const saveSession = async (sessionId: string, timeZone: string) => {
     const edit = sessionEdits[sessionId];
 
-    if (!edit?.loginAt) {
+    if (!edit.loginAt) {
       setDetailError('Login time is required before saving a correction.');
       return;
     }
@@ -772,7 +780,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
   ) => {
     const edit = breakEdits[breakId];
 
-    if (!edit?.breakStartAt) {
+    if (!edit.breakStartAt) {
       setBreakEditErrors((current) => ({
         ...current,
         [breakId]: 'Break start time is required before saving break changes.'
@@ -782,8 +790,8 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
 
     setBreakSavePendingId(breakId);
     setBreakEditErrors((current) => {
-      const next = { ...current };
-      delete next[breakId];
+      const { [breakId]: removed, ...next } = current;
+      void removed;
       return next;
     });
 
@@ -825,7 +833,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
   ) => {
     const edit = createBreakEdits[sessionId];
 
-    if (!edit?.breakStartAt) {
+    if (!edit.breakStartAt) {
       setBreakCreateErrors((current) => ({
         ...current,
         [sessionId]: 'Break start time is required before creating a break record.'
@@ -835,8 +843,8 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
 
     setBreakCreatePendingSessionId(sessionId);
     setBreakCreateErrors((current) => {
-      const next = { ...current };
-      delete next[sessionId];
+      const { [sessionId]: removed, ...next } = current;
+      void removed;
       return next;
     });
 
@@ -876,7 +884,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
 
     const edit = createEdits[day.businessDateKey];
 
-    if (!edit?.loginAt) {
+    if (!edit.loginAt) {
       setDetailError('Login time is required before creating a record.');
       return;
     }
@@ -985,7 +993,9 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
               <button
                 type="button"
                 className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-[color:var(--border-subtle)] bg-white text-lg font-semibold text-[color:var(--text-muted)] transition hover:border-[color:var(--brand-primary)] hover:text-[color:var(--brand-primary)]"
-                onClick={() => setShowHelp((current) => !current)}
+                onClick={() => {
+                  setShowHelp((current) => !current);
+                }}
                 aria-label="Toggle attendance help"
                 aria-expanded={showHelp}
               >
@@ -1003,25 +1013,25 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
           ) : null}
 
           <div className="grid gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(13rem,0.7fr)_minmax(13rem,0.7fr)_minmax(14rem,0.55fr)_minmax(14rem,0.55fr)]">
-            <input
-              value={filters.search}
-              onChange={(event) =>
-                setFilters((current) => ({
-                  ...current,
-                  search: event.target.value
-                }))
-              }
-              placeholder="Search employees"
-              className="control-input"
-            />
+              <input
+                value={filters.search}
+                onChange={(event) => {
+                  setFilters((current) => ({
+                    ...current,
+                    search: event.target.value
+                  }));
+                }}
+                placeholder="Search employees"
+                className="control-input"
+              />
             <select
               value={filters.department}
-              onChange={(event) =>
+              onChange={(event) => {
                 setFilters((current) => ({
                   ...current,
                   department: event.target.value
-                }))
-              }
+                }));
+              }}
               className="control-input"
             >
               <option value="">All departments</option>
@@ -1033,12 +1043,12 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
             </select>
             <select
               value={filters.attendanceState}
-              onChange={(event) =>
+              onChange={(event) => {
                 setFilters((current) => ({
                   ...current,
                   attendanceState: event.target.value
-                }))
-              }
+                }));
+              }}
               className="control-input"
             >
               <option value="">All statuses</option>
@@ -1051,24 +1061,24 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
             <input
               type="date"
               value={filters.fromDate}
-              onChange={(event) =>
+              onChange={(event) => {
                 setFilters((current) => ({
                   ...current,
                   fromDate: event.target.value
-                }))
-              }
+                }));
+              }}
               className="control-input min-w-[14rem]"
               aria-label="From date"
             />
             <input
               type="date"
               value={filters.toDate}
-              onChange={(event) =>
+              onChange={(event) => {
                 setFilters((current) => ({
                   ...current,
                   toDate: event.target.value
-                }))
-              }
+                }));
+              }}
               className="control-input min-w-[14rem]"
               aria-label="To date"
             />
@@ -1140,7 +1150,9 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                       {canOpenDetail(report) ? (
                         <button
                           type="button"
-                          onClick={() => openDetail(report)}
+                          onClick={() => {
+                            void openDetail(report);
+                          }}
                           disabled={viewPendingReportId === report.reportId}
                           className="btn-secondary !rounded-full !px-3 !py-2"
                           aria-label={`Open attendance detail for ${report.displayName}`}
@@ -1309,7 +1321,9 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                   type="button"
                   className="btn-primary"
                   disabled={exportPending || Boolean(exportRangeState.error)}
-                  onClick={runExport}
+                  onClick={() => {
+                    void runExport();
+                  }}
                 >
                   {exportPending ? 'Preparing export...' : 'Download CSV'}
                 </button>
@@ -1332,7 +1346,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
               <div>
                 <p className="section-label">Attendance detail</p>
                 <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
-                  {detailData?.employee.displayName ?? 'Loading attendance'}
+                  {detailData ? detailData.employee.displayName : 'Loading attendance'}
                 </h2>
                 {detailData ? (
                   <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
@@ -1359,7 +1373,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                   </div>
                 ) : (
                   detailData.days.map((day) => (
-                    <section key={day.businessDateKey ?? 'empty'} className="surface-card p-5">
+                    <section key={day.businessDateKey} className="surface-card p-5">
                       <div className="flex flex-wrap items-start justify-between gap-4">
                         <div>
                           <p className="section-label">
@@ -1374,6 +1388,10 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
 
                       <div className="mt-5 space-y-4">
                         {day.sessions.length === 0 ? (
+                          (() => {
+                            const dayKey = day.businessDateKey ?? '';
+
+                            return (
                           <div className="rounded-[var(--radius-xl)] border border-dashed border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
                             <p className="text-sm text-[color:var(--text-muted)]">
                               No sessions recorded for this attendance day. Create one using local time in{' '}
@@ -1384,16 +1402,16 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                                 <span className="font-medium text-slate-700">Login time</span>
                                 <input
                                   type="datetime-local"
-                                  value={createEdits[day.businessDateKey ?? '']?.loginAt ?? ''}
-                                  onChange={(event) =>
+                                  value={createEdits[dayKey].loginAt}
+                                  onChange={(event) => {
                                     setCreateEdits((current) => ({
                                       ...current,
-                                      [day.businessDateKey ?? '']: {
+                                      [dayKey]: {
                                         loginAt: event.target.value,
-                                        logoutAt: current[day.businessDateKey ?? '']?.logoutAt ?? ''
+                                        logoutAt: current[dayKey].logoutAt
                                       }
-                                    }))
-                                  }
+                                    }));
+                                  }}
                                   className="control-input"
                                 />
                               </label>
@@ -1401,16 +1419,16 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                                 <span className="font-medium text-slate-700">Logout time (optional)</span>
                                 <input
                                   type="datetime-local"
-                                  value={createEdits[day.businessDateKey ?? '']?.logoutAt ?? ''}
-                                  onChange={(event) =>
+                                  value={createEdits[dayKey].logoutAt}
+                                  onChange={(event) => {
                                     setCreateEdits((current) => ({
                                       ...current,
-                                      [day.businessDateKey ?? '']: {
-                                        loginAt: current[day.businessDateKey ?? '']?.loginAt ?? '',
+                                      [dayKey]: {
+                                        loginAt: current[dayKey].loginAt,
                                         logoutAt: event.target.value
                                       }
-                                    }))
-                                  }
+                                    }));
+                                  }}
                                   className="control-input"
                                 />
                               </label>
@@ -1418,7 +1436,9 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                             <div className="mt-4">
                               <button
                                 type="button"
-                                onClick={() => createSession(day)}
+                                onClick={() => {
+                                  void createSession(day);
+                                }}
                                 disabled={
                                   !day.businessDateKey ||
                                   createPendingDateKey === day.businessDateKey
@@ -1431,6 +1451,8 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                               </button>
                             </div>
                           </div>
+                            );
+                          })()
                         ) : (
                           day.sessions.map((session) => (
                             <div key={session.id} className="rounded-[1.25rem] border border-[color:var(--border)] p-4">
@@ -1454,16 +1476,16 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                                   </p>
                                   <input
                                     type="datetime-local"
-                                    value={sessionEdits[session.id]?.loginAt ?? ''}
-                                    onChange={(event) =>
+                                    value={sessionEdits[session.id].loginAt}
+                                    onChange={(event) => {
                                       setSessionEdits((current) => ({
                                         ...current,
                                         [session.id]: {
                                           loginAt: event.target.value,
-                                          logoutAt: current[session.id]?.logoutAt ?? ''
+                                          logoutAt: current[session.id].logoutAt
                                         }
-                                      }))
-                                    }
+                                      }));
+                                    }}
                                     className="control-input"
                                   />
                                 </label>
@@ -1474,16 +1496,16 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                                   </p>
                                   <input
                                     type="datetime-local"
-                                    value={sessionEdits[session.id]?.logoutAt ?? ''}
-                                    onChange={(event) =>
+                                    value={sessionEdits[session.id].logoutAt}
+                                    onChange={(event) => {
                                       setSessionEdits((current) => ({
                                         ...current,
                                         [session.id]: {
-                                          loginAt: current[session.id]?.loginAt ?? '',
+                                          loginAt: current[session.id].loginAt,
                                           logoutAt: event.target.value
                                         }
-                                      }))
-                                    }
+                                      }));
+                                    }}
                                     className="control-input"
                                   />
                                 </label>
@@ -1492,12 +1514,17 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                                 <div className="text-sm text-[color:var(--text-muted)]">
                                   {session.breaks.length > 0
-                                    ? `${session.breaks.length} break ${session.breaks.length === 1 ? 'entry' : 'entries'} recorded for this session.`
+                                    ? String(session.breaks.length) +
+                                      ' break ' +
+                                      (session.breaks.length === 1 ? 'entry' : 'entries') +
+                                      ' recorded for this session.'
                                     : 'No breaks recorded for this session.'}
                                 </div>
                                 <button
                                   type="button"
-                                  onClick={() => saveSession(session.id, day.timezone)}
+                                  onClick={() => {
+                                    void saveSession(session.id, day.timezone);
+                                  }}
                                   disabled={savePendingId === session.id}
                                   className="btn-primary"
                                 >
@@ -1530,24 +1557,21 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                                           <span className="font-medium text-slate-700">Start</span>
                                           <input
                                             type="datetime-local"
-                                            value={breakEdits[attendanceBreak.id]?.breakStartAt ?? ''}
-                                            onChange={(event) =>
-                                              {
-                                                setBreakEdits((current) => ({
-                                                  ...current,
-                                                  [attendanceBreak.id]: {
-                                                    breakStartAt: event.target.value,
-                                                    breakEndAt:
-                                                      current[attendanceBreak.id]?.breakEndAt ?? ''
-                                                  }
-                                                }));
-                                                setBreakEditErrors((current) => {
-                                                  const next = { ...current };
-                                                  delete next[attendanceBreak.id];
-                                                  return next;
-                                                });
-                                              }
-                                            }
+                                            value={breakEdits[attendanceBreak.id].breakStartAt}
+                                            onChange={(event) => {
+                                              setBreakEdits((current) => ({
+                                                ...current,
+                                                [attendanceBreak.id]: {
+                                                  breakStartAt: event.target.value,
+                                                  breakEndAt: current[attendanceBreak.id].breakEndAt
+                                                }
+                                              }));
+                                              setBreakEditErrors((current) => {
+                                                const { [attendanceBreak.id]: removed, ...next } = current;
+                                                void removed;
+                                                return next;
+                                              });
+                                            }}
                                             className="control-input"
                                           />
                                         </label>
@@ -1555,24 +1579,21 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                                           <span className="font-medium text-slate-700">End</span>
                                           <input
                                             type="datetime-local"
-                                            value={breakEdits[attendanceBreak.id]?.breakEndAt ?? ''}
-                                            onChange={(event) =>
-                                              {
-                                                setBreakEdits((current) => ({
-                                                  ...current,
-                                                  [attendanceBreak.id]: {
-                                                    breakStartAt:
-                                                      current[attendanceBreak.id]?.breakStartAt ?? '',
-                                                    breakEndAt: event.target.value
-                                                  }
-                                                }));
-                                                setBreakEditErrors((current) => {
-                                                  const next = { ...current };
-                                                  delete next[attendanceBreak.id];
-                                                  return next;
-                                                });
-                                              }
-                                            }
+                                            value={breakEdits[attendanceBreak.id].breakEndAt}
+                                            onChange={(event) => {
+                                              setBreakEdits((current) => ({
+                                                ...current,
+                                                [attendanceBreak.id]: {
+                                                  breakStartAt: current[attendanceBreak.id].breakStartAt,
+                                                  breakEndAt: event.target.value
+                                                }
+                                              }));
+                                              setBreakEditErrors((current) => {
+                                                const { [attendanceBreak.id]: removed, ...next } = current;
+                                                void removed;
+                                                return next;
+                                              });
+                                            }}
                                             className="control-input"
                                           />
                                         </label>
@@ -1584,11 +1605,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                                         <button
                                           type="button"
                                           onClick={() => {
-                                            if (!detailData) {
-                                              return;
-                                            }
-
-                                            saveBreak(
+                                            void saveBreak(
                                               attendanceBreak.id,
                                               day.timezone,
                                               detailData.employee.id,
@@ -1624,23 +1641,21 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                                     <span className="font-medium text-slate-700">Start</span>
                                     <input
                                       type="datetime-local"
-                                      value={createBreakEdits[session.id]?.breakStartAt ?? ''}
-                                      onChange={(event) =>
-                                        {
+                                        value={createBreakEdits[session.id].breakStartAt}
+                                        onChange={(event) => {
                                           setCreateBreakEdits((current) => ({
                                             ...current,
                                             [session.id]: {
                                               breakStartAt: event.target.value,
-                                              breakEndAt: current[session.id]?.breakEndAt ?? ''
+                                              breakEndAt: current[session.id].breakEndAt
                                             }
                                           }));
                                           setBreakCreateErrors((current) => {
-                                            const next = { ...current };
-                                            delete next[session.id];
+                                            const { [session.id]: removed, ...next } = current;
+                                            void removed;
                                             return next;
                                           });
-                                        }
-                                      }
+                                        }}
                                       className="control-input"
                                     />
                                   </label>
@@ -1648,23 +1663,21 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                                     <span className="font-medium text-slate-700">End</span>
                                     <input
                                       type="datetime-local"
-                                      value={createBreakEdits[session.id]?.breakEndAt ?? ''}
-                                      onChange={(event) =>
-                                        {
+                                        value={createBreakEdits[session.id].breakEndAt}
+                                        onChange={(event) => {
                                           setCreateBreakEdits((current) => ({
                                             ...current,
                                             [session.id]: {
-                                              breakStartAt: current[session.id]?.breakStartAt ?? '',
+                                              breakStartAt: current[session.id].breakStartAt,
                                               breakEndAt: event.target.value
                                             }
                                           }));
                                           setBreakCreateErrors((current) => {
-                                            const next = { ...current };
-                                            delete next[session.id];
+                                            const { [session.id]: removed, ...next } = current;
+                                            void removed;
                                             return next;
                                           });
-                                        }
-                                      }
+                                        }}
                                       className="control-input"
                                     />
                                   </label>
@@ -1676,11 +1689,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      if (!detailData) {
-                                        return;
-                                      }
-
-                                      createBreak(
+                                      void createBreak(
                                         session.id,
                                         day.timezone,
                                         detailData.employee.id,

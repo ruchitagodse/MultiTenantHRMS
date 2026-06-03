@@ -8,7 +8,7 @@ import type {
 import { getFirebaseAdminFirestore } from '@/modules/auth-session/firebase-admin';
 import { isNotificationChannelEnabled } from '@/modules/notification-preferences';
 import { prisma } from '@/shared/db/prisma';
-import { ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
+import { ForbiddenError, NotFoundError } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
 import { measureAsync } from '@/shared/perf/timing';
 
@@ -330,8 +330,9 @@ export const markAllNotificationsRead = async (
 
 export const notifyEvent = async (
   input: z.input<typeof notifyEventSchema>,
-  _ctx?: NotificationContext
+  ctx?: NotificationContext
 ) => {
+  void ctx;
   const parsedInput = notifyEventSchema.parse(input);
   const preferenceCategory = resolvePreferenceCategoryForEvent(parsedInput.eventType);
   if (

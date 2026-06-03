@@ -20,7 +20,7 @@ export function EssAttendanceMonthSkeleton() {
           <div className="mt-4 grid grid-cols-7 gap-2">
             {Array.from({ length: 42 }, (_, index) => (
               <div
-                key={`skeleton-day-${index}`}
+                key={'skeleton-day-' + index.toString()}
                 className="aspect-square rounded-[1.1rem] border border-[color:var(--border)] bg-white/70"
               />
             ))}
@@ -32,7 +32,7 @@ export function EssAttendanceMonthSkeleton() {
           <div className="mt-5 grid gap-3">
             {Array.from({ length: 3 }, (_, index) => (
               <div
-                key={`skeleton-stat-${index}`}
+                key={'skeleton-stat-' + index.toString()}
                 className="rounded-[1.2rem] bg-[color:var(--surface-muted)] p-4"
               >
                 <div className="h-3 w-24 rounded bg-white/80" />
@@ -51,7 +51,7 @@ export function EssAttendanceMonthSkeleton() {
           <div className="mt-4 grid gap-3">
             {Array.from({ length: 4 }, (_, index) => (
               <div
-                key={`skeleton-detail-${index}`}
+                key={'skeleton-detail-' + index.toString()}
                 className="rounded-[1.2rem] bg-white p-4"
               >
                 <div className="h-3 w-16 rounded bg-[color:var(--surface-muted)]" />

@@ -232,7 +232,18 @@ export const verifyFirebaseIdToken = async (
   idToken: string
 ): Promise<VerifiedIdentity> => {
   try {
-    const decodedToken = await getFirebaseAdminAuth().verifyIdToken(idToken);
+    type FirebaseDecodedToken = {
+      uid: string;
+      email: string;
+      name?: string;
+      firebase?: {
+        sign_in_provider?: string;
+      };
+    };
+
+    const decodedToken = (await getFirebaseAdminAuth().verifyIdToken(
+      idToken
+    )) as FirebaseDecodedToken;
 
     if (!decodedToken.uid || !decodedToken.email) {
       throw new UnauthorizedError('Firebase identity is missing required fields');
@@ -241,8 +252,7 @@ export const verifyFirebaseIdToken = async (
     return {
       firebaseUid: decodedToken.uid,
       email: decodedToken.email,
-      displayName:
-        decodedToken.name ?? decodedToken.email.split('@')[0] ?? 'Unknown user',
+      displayName: decodedToken.name ?? decodedToken.email.split('@')[0],
       provider: getProviderFromClaims(decodedToken.firebase)
     };
   } catch (error) {

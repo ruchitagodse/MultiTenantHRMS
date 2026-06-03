@@ -1,7 +1,9 @@
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import type { TenantScopedSession } from '@/modules/auth-session/types';
 import { prisma } from '@/shared/db/prisma';
-import { ConflictError, ForbiddenError, NotFoundError } from '@/shared/errors';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
+import { logger } from '@/shared/logging/logger';
 
 const createCategorySchema = z.object({
   tenantId: z.string().min(1),
@@ -30,6 +32,19 @@ const createDocumentSchema = z.object({
   title: z.string().trim().min(2).max(120),
   fileName: z.string().trim().max(160).optional().nullable(),
   fileUrl: z.string().url(),
+  mimeType: z.string().trim().max(120).optional().nullable(),
+  notes: z.string().trim().max(400).optional().nullable(),
+  visibleToEmployee: z.boolean().optional()
+});
+
+const updateDocumentSchema = z.object({
+  tenantId: z.string().min(1),
+  employeeId: z.string().min(1),
+  documentId: z.string().min(1),
+  categoryId: z.string().min(1).optional(),
+  title: z.string().trim().min(2).max(120).optional(),
+  fileName: z.string().trim().max(160).optional().nullable(),
+  fileUrl: z.string().url().optional(),
   mimeType: z.string().trim().max(120).optional().nullable(),
   notes: z.string().trim().max(400).optional().nullable(),
   visibleToEmployee: z.boolean().optional()
@@ -104,6 +119,213 @@ const ensureEmployeeInTenant = async (employeeId: string, tenantId: string) => {
   }
 
   return employee;
+};
+
+export const resolveEmployeeDocumentCategory = async (
+  tenantId: string,
+  categoryId: string,
+  session: TenantScopedSession
+) => {
+  ensureTenantAdmin(session);
+
+  if (session.tenantId !== tenantId) {
+    throw new NotFoundError('Tenant');
+  }
+
+  const category = await prisma.employeeDocumentCategory.findFirst({
+    where: {
+      id: categoryId,
+      tenantId,
+      status: 'active'
+    }
+  });
+
+  if (!category) {
+    throw new NotFoundError('Employee document category', categoryId);
+  }
+
+  return category;
+};
+
+const resolveEmployeeDocumentEvents = (events: Array<{
+  id: string;
+  eventType: string;
+  eventAt: Date;
+  createdAt: Date;
+  actorMembershipId: string;
+  payloadJson: unknown;
+  actorMembership: {
+    id: string;
+    role: string;
+    status: string;
+    user: {
+      email: string;
+      displayName: string;
+    };
+  };
+}>) =>
+  events.map((event) => ({
+    id: event.id,
+    eventType: event.eventType,
+    eventAt: event.eventAt.toISOString(),
+    createdAt: event.createdAt.toISOString(),
+    actorMembershipId: event.actorMembershipId,
+    actorMembership: {
+      id: event.actorMembership.id,
+      role: event.actorMembership.role,
+      status: event.actorMembership.status,
+      user: event.actorMembership.user
+    },
+    payload: event.payloadJson as Record<string, unknown> | null
+  }));
+
+const formatEmployeeDocument = (document: {
+  id: string;
+  tenantId: string;
+  employeeId: string;
+  categoryId: string;
+  title: string;
+  fileName: string | null;
+  fileUrl: string;
+  mimeType: string | null;
+  notes: string | null;
+  visibleToEmployee: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+  category: {
+    id: string;
+    name: string;
+    code: string;
+    description: string | null;
+    status: string;
+    visibleToEmployeeByDefault: boolean;
+    sortOrder: number;
+  };
+  events?: Array<{
+    id: string;
+    eventType: string;
+    eventAt: Date;
+    createdAt: Date;
+    actorMembershipId: string;
+    payloadJson: unknown;
+    actorMembership: {
+      id: string;
+      role: string;
+      status: string;
+      user: {
+        email: string;
+        displayName: string;
+      };
+    };
+  }>;
+}) => {
+  const events = document.events ?? [];
+  const archivedEvent = [...events]
+    .reverse()
+    .find((event) => event.eventType === 'archived');
+
+  return {
+    id: document.id,
+    tenantId: document.tenantId,
+    employeeId: document.employeeId,
+    categoryId: document.categoryId,
+    title: document.title,
+    fileName: document.fileName,
+    fileUrl: document.fileUrl,
+    mimeType: document.mimeType,
+    notes: document.notes,
+    visibleToEmployee: document.visibleToEmployee,
+    createdAt: document.createdAt.toISOString(),
+    updatedAt: document.updatedAt.toISOString(),
+    archivedAt: archivedEvent?.eventAt.toISOString() ?? null,
+    isArchived: Boolean(archivedEvent),
+    category: {
+      id: document.category.id,
+      name: document.category.name,
+      code: document.category.code,
+      description: document.category.description,
+      status: document.category.status,
+      visibleToEmployeeByDefault: document.category.visibleToEmployeeByDefault,
+      sortOrder: document.category.sortOrder
+    },
+    events: resolveEmployeeDocumentEvents(events)
+  };
+};
+
+const logAuditEvent = (message: string, payload: Record<string, unknown>) => {
+  logger.info({
+    service: 'employees',
+    auditEvent: true,
+    message,
+    ...payload
+  });
+};
+
+const loadEmployeeDocumentRows = async (employeeId: string, tenantId: string) => {
+  return prisma.employeeDocument.findMany({
+    where: {
+      tenantId,
+      employeeId
+    },
+    include: {
+      category: true,
+      events: {
+        orderBy: [{ eventAt: 'asc' }, { createdAt: 'asc' }],
+        include: {
+          actorMembership: {
+            include: {
+              user: true
+            }
+          }
+        }
+      }
+    },
+    orderBy: [{ createdAt: 'desc' }]
+  });
+};
+
+const splitEmployeeDocumentRows = (
+  documents: Awaited<ReturnType<typeof loadEmployeeDocumentRows>>
+) => {
+  const formatted = documents.map(formatEmployeeDocument);
+
+  return {
+    activeDocuments: formatted.filter((document) => !document.isArchived),
+    archivedDocuments: formatted.filter((document) => document.isArchived)
+  };
+};
+
+export const getEmployeeDocumentById = async (
+  documentId: string,
+  tenantId: string,
+  employeeId: string
+) => {
+  const document = await prisma.employeeDocument.findFirst({
+    where: {
+      id: documentId,
+      tenantId,
+      employeeId
+    },
+    include: {
+      category: true,
+      events: {
+        orderBy: [{ eventAt: 'asc' }, { createdAt: 'asc' }],
+        include: {
+          actorMembership: {
+            include: {
+              user: true
+            }
+          }
+        }
+      }
+    }
+  });
+
+  if (!document) {
+    throw new NotFoundError('Employee document', documentId);
+  }
+
+  return formatEmployeeDocument(document);
 };
 
 const ensureCategoryDefaults = async (tenantId: string) => {
@@ -191,7 +413,7 @@ export const updateEmployeeDocumentCategory = async (
 
     if (linkedDocumentCount > 0) {
       throw new ConflictError(
-        `Cannot archive "${existingCategory.name}" because it has ${linkedDocumentCount} active document storage record${linkedDocumentCount === 1 ? '' : 's'}. Reassign or remove those documents first.`
+        `Cannot archive "${existingCategory.name}" because it has ${String(linkedDocumentCount)} active document storage record${linkedDocumentCount === 1 ? '' : 's'}. Reassign or remove those documents first.`
       );
     }
   }
@@ -271,16 +493,8 @@ export const listEmployeeDocuments = async (
 
   await ensureEmployeeInTenant(employeeId, tenantId);
 
-  return prisma.employeeDocument.findMany({
-    where: {
-      tenantId,
-      employeeId
-    },
-    include: {
-      category: true
-    },
-    orderBy: [{ category: { sortOrder: 'asc' } }, { createdAt: 'desc' }]
-  });
+  const rows = await loadEmployeeDocumentRows(employeeId, tenantId);
+  return splitEmployeeDocumentRows(rows).activeDocuments;
 };
 
 export const createEmployeeDocument = async (
@@ -295,33 +509,434 @@ export const createEmployeeDocument = async (
   }
 
   await ensureEmployeeInTenant(parsed.employeeId, parsed.tenantId);
-  const category = await prisma.employeeDocumentCategory.findFirst({
-    where: {
-      id: parsed.categoryId,
-      tenantId: parsed.tenantId
-    }
+  const category = await resolveEmployeeDocumentCategory(
+    parsed.tenantId,
+    parsed.categoryId,
+    session
+  );
+
+  const document = await prisma.$transaction(async (tx) => {
+    const created = await tx.employeeDocument.create({
+      data: {
+        tenantId: parsed.tenantId,
+        employeeId: parsed.employeeId,
+        categoryId: parsed.categoryId,
+        title: parsed.title.trim(),
+        fileName: normalizeValue(parsed.fileName),
+        fileUrl: parsed.fileUrl,
+        mimeType: normalizeValue(parsed.mimeType),
+        notes: normalizeValue(parsed.notes),
+        visibleToEmployee:
+          parsed.visibleToEmployee ?? category.visibleToEmployeeByDefault
+      },
+      include: {
+        category: true
+      }
+    });
+
+    await tx.employeeDocumentEvent.create({
+      data: {
+        tenantId: parsed.tenantId,
+        employeeId: parsed.employeeId,
+        documentId: created.id,
+        eventType: 'created',
+        actorMembershipId: session.membershipId,
+        payloadJson: {
+          categoryId: parsed.categoryId,
+          fileName: normalizeValue(parsed.fileName),
+          visibleToEmployee:
+            parsed.visibleToEmployee ?? category.visibleToEmployeeByDefault
+        } as Prisma.InputJsonValue
+      }
+    });
+
+    return created;
   });
 
-  if (!category) {
-    throw new NotFoundError('Employee document category');
+  logAuditEvent('Employee document created', {
+    actorUserId: session.userId,
+    tenantId: parsed.tenantId,
+    employeeId: parsed.employeeId,
+    documentId: document.id
+  });
+
+  return getEmployeeDocumentById(document.id, parsed.tenantId, parsed.employeeId);
+};
+
+export const updateEmployeeDocument = async (
+  input: z.input<typeof updateDocumentSchema>,
+  session: TenantScopedSession
+) => {
+  ensureTenantAdmin(session);
+  const parsed = updateDocumentSchema.parse(input);
+
+  if (session.tenantId !== parsed.tenantId) {
+    throw new NotFoundError('Tenant');
   }
 
-  return prisma.employeeDocument.create({
-    data: {
+  await ensureEmployeeInTenant(parsed.employeeId, parsed.tenantId);
+
+  const existingDocument = await prisma.employeeDocument.findFirst({
+    where: {
+      id: parsed.documentId,
       tenantId: parsed.tenantId,
-      employeeId: parsed.employeeId,
-      categoryId: parsed.categoryId,
-      title: parsed.title.trim(),
-      fileName: normalizeValue(parsed.fileName),
-      fileUrl: parsed.fileUrl,
-      mimeType: normalizeValue(parsed.mimeType),
-      notes: normalizeValue(parsed.notes),
-      visibleToEmployee: parsed.visibleToEmployee ?? category.visibleToEmployeeByDefault
+      employeeId: parsed.employeeId
     },
     include: {
-      category: true
+      category: true,
+      events: {
+        orderBy: [{ eventAt: 'asc' }, { createdAt: 'asc' }],
+        include: {
+          actorMembership: {
+            include: {
+              user: true
+            }
+          }
+        }
+      }
     }
   });
+
+  if (!existingDocument) {
+    throw new NotFoundError('Employee document', parsed.documentId);
+  }
+
+  const existingState = formatEmployeeDocument(existingDocument);
+  if (existingState.isArchived) {
+    throw new ConflictError('Archived employee documents cannot be edited');
+  }
+
+  const nextCategory =
+    parsed.categoryId && parsed.categoryId !== existingDocument.categoryId
+      ? await resolveEmployeeDocumentCategory(parsed.tenantId, parsed.categoryId, session)
+      : existingDocument.category;
+
+  const nextTitle = parsed.title?.trim() ?? existingDocument.title;
+  const nextFileName =
+    parsed.fileName === undefined
+      ? existingDocument.fileName
+      : normalizeValue(parsed.fileName);
+  const nextFileUrl = parsed.fileUrl ?? existingDocument.fileUrl;
+  const nextMimeType =
+    parsed.mimeType === undefined
+      ? existingDocument.mimeType
+      : normalizeValue(parsed.mimeType);
+  const nextNotes =
+    parsed.notes === undefined ? existingDocument.notes : normalizeValue(parsed.notes);
+  const nextVisibleToEmployee =
+    parsed.visibleToEmployee ?? existingDocument.visibleToEmployee;
+
+  const changedFields: Record<string, unknown> = {};
+
+  if (nextCategory.id !== existingDocument.categoryId) {
+    changedFields.categoryId = {
+      from: existingDocument.categoryId,
+      to: nextCategory.id
+    };
+  }
+
+  if (nextTitle !== existingDocument.title) {
+    changedFields.title = { from: existingDocument.title, to: nextTitle };
+  }
+
+  if (nextFileName !== existingDocument.fileName) {
+    changedFields.fileName = { from: existingDocument.fileName, to: nextFileName };
+  }
+
+  if (nextFileUrl !== existingDocument.fileUrl) {
+    changedFields.fileUrl = { from: existingDocument.fileUrl, to: nextFileUrl };
+  }
+
+  if (nextMimeType !== existingDocument.mimeType) {
+    changedFields.mimeType = { from: existingDocument.mimeType, to: nextMimeType };
+  }
+
+  if (nextNotes !== existingDocument.notes) {
+    changedFields.notes = { from: existingDocument.notes, to: nextNotes };
+  }
+
+  if (nextVisibleToEmployee !== existingDocument.visibleToEmployee) {
+    changedFields.visibleToEmployee = {
+      from: existingDocument.visibleToEmployee,
+      to: nextVisibleToEmployee
+    };
+  }
+
+  const updatedDocument = await prisma.$transaction(async (tx) => {
+    const updated = await tx.employeeDocument.update({
+      where: {
+        id: existingDocument.id
+      },
+      data: {
+        categoryId: nextCategory.id,
+        title: nextTitle,
+        fileName: nextFileName,
+        fileUrl: nextFileUrl,
+        mimeType: nextMimeType,
+        notes: nextNotes,
+        visibleToEmployee: nextVisibleToEmployee
+      },
+      include: {
+        category: true
+      }
+    });
+
+    if (Object.keys(changedFields).length > 0) {
+      await tx.employeeDocumentEvent.create({
+        data: {
+          tenantId: parsed.tenantId,
+          employeeId: parsed.employeeId,
+          documentId: updated.id,
+          eventType: 'updated',
+          actorMembershipId: session.membershipId,
+          payloadJson: {
+            changedFields
+          } as Prisma.InputJsonValue
+        }
+      });
+    }
+
+    return updated;
+  });
+
+  if (Object.keys(changedFields).length > 0) {
+    logAuditEvent('Employee document updated', {
+      actorUserId: session.userId,
+      tenantId: parsed.tenantId,
+      employeeId: parsed.employeeId,
+      documentId: updatedDocument.id,
+      changedFields: Object.keys(changedFields)
+    });
+  }
+
+  return getEmployeeDocumentById(
+    updatedDocument.id,
+    parsed.tenantId,
+    parsed.employeeId
+  );
+};
+
+export const replaceEmployeeDocument = async (
+  input: z.input<typeof updateDocumentSchema>,
+  session: TenantScopedSession
+) => {
+  ensureTenantAdmin(session);
+  const parsed = updateDocumentSchema.parse(input);
+
+  if (session.tenantId !== parsed.tenantId) {
+    throw new NotFoundError('Tenant');
+  }
+
+  await ensureEmployeeInTenant(parsed.employeeId, parsed.tenantId);
+
+  const existingDocument = await prisma.employeeDocument.findFirst({
+    where: {
+      id: parsed.documentId,
+      tenantId: parsed.tenantId,
+      employeeId: parsed.employeeId
+    },
+    include: {
+      category: true,
+      events: {
+        orderBy: [{ eventAt: 'asc' }, { createdAt: 'asc' }],
+        include: {
+          actorMembership: {
+            include: {
+              user: true
+            }
+          }
+        }
+      }
+    }
+  });
+
+  if (!existingDocument) {
+    throw new NotFoundError('Employee document', parsed.documentId);
+  }
+
+  const existingState = formatEmployeeDocument(existingDocument);
+  if (existingState.isArchived) {
+    throw new ConflictError('Archived employee documents cannot be replaced');
+  }
+
+  if (!parsed.fileUrl) {
+    throw new ValidationError('Replacement file URL is required');
+  }
+
+  const nextCategory =
+    parsed.categoryId && parsed.categoryId !== existingDocument.categoryId
+      ? await resolveEmployeeDocumentCategory(parsed.tenantId, parsed.categoryId, session)
+      : existingDocument.category;
+
+  const nextTitle = parsed.title?.trim() ?? existingDocument.title;
+  const nextFileName = normalizeValue(parsed.fileName);
+  const nextMimeType = normalizeValue(parsed.mimeType);
+  const nextNotes =
+    parsed.notes === undefined ? existingDocument.notes : normalizeValue(parsed.notes);
+  const nextVisibleToEmployee =
+    parsed.visibleToEmployee ?? existingDocument.visibleToEmployee;
+  const replacementFileUrl = parsed.fileUrl;
+
+  const { newDocument } = await prisma.$transaction(async (tx) => {
+    await tx.employeeDocumentEvent.create({
+      data: {
+        tenantId: parsed.tenantId,
+        employeeId: parsed.employeeId,
+        documentId: existingDocument.id,
+        eventType: 'archived',
+        actorMembershipId: session.membershipId,
+        payloadJson: {
+          reason: 'replaced',
+          replacementTitle: nextTitle,
+          replacementFileName: nextFileName
+        } as Prisma.InputJsonValue
+      }
+    });
+
+    const created = await tx.employeeDocument.create({
+      data: {
+        tenantId: parsed.tenantId,
+        employeeId: parsed.employeeId,
+        categoryId: nextCategory.id,
+        title: nextTitle,
+        fileName: nextFileName,
+        fileUrl: replacementFileUrl,
+        mimeType: nextMimeType,
+        notes: nextNotes,
+        visibleToEmployee: nextVisibleToEmployee
+      },
+      include: {
+        category: true
+      }
+    });
+
+    await tx.employeeDocumentEvent.create({
+      data: {
+        tenantId: parsed.tenantId,
+        employeeId: parsed.employeeId,
+        documentId: created.id,
+        eventType: 'created',
+        actorMembershipId: session.membershipId,
+        payloadJson: {
+          sourceDocumentId: existingDocument.id,
+          replacedDocumentId: existingDocument.id,
+          categoryId: nextCategory.id,
+          fileName: nextFileName,
+          visibleToEmployee: nextVisibleToEmployee
+        } as Prisma.InputJsonValue
+      }
+    });
+
+    return {
+      newDocument: created
+    };
+  });
+
+  logAuditEvent('Employee document replaced', {
+    actorUserId: session.userId,
+    tenantId: parsed.tenantId,
+    employeeId: parsed.employeeId,
+    archivedDocumentId: parsed.documentId,
+    documentId: newDocument.id
+  });
+
+  return {
+    archivedDocument: await getEmployeeDocumentById(
+      parsed.documentId,
+      parsed.tenantId,
+      parsed.employeeId
+    ),
+    document: await getEmployeeDocumentById(
+      newDocument.id,
+      parsed.tenantId,
+      parsed.employeeId
+    )
+  };
+};
+
+export const archiveEmployeeDocument = async (
+  documentId: string,
+  tenantId: string,
+  employeeId: string,
+  session: TenantScopedSession
+) => {
+  ensureTenantAdmin(session);
+
+  if (session.tenantId !== tenantId) {
+    throw new NotFoundError('Tenant');
+  }
+
+  await ensureEmployeeInTenant(employeeId, tenantId);
+
+  const existingDocument = await prisma.employeeDocument.findFirst({
+    where: {
+      id: documentId,
+      tenantId,
+      employeeId
+    },
+    include: {
+      category: true,
+      events: {
+        orderBy: [{ eventAt: 'asc' }, { createdAt: 'asc' }],
+        include: {
+          actorMembership: {
+            include: {
+              user: true
+            }
+          }
+        }
+      }
+    }
+  });
+
+  if (!existingDocument) {
+    throw new NotFoundError('Employee document', documentId);
+  }
+
+  const existingState = formatEmployeeDocument(existingDocument);
+  if (existingState.isArchived) {
+    throw new ConflictError('Archived employee documents cannot be archived again');
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.employeeDocumentEvent.create({
+      data: {
+        tenantId,
+        employeeId,
+        documentId: existingDocument.id,
+        eventType: 'archived',
+        actorMembershipId: session.membershipId,
+        payloadJson: {
+          reason: 'manual_archive'
+        } as Prisma.InputJsonValue
+      }
+    });
+  });
+
+  logAuditEvent('Employee document archived', {
+    actorUserId: session.userId,
+    tenantId,
+    employeeId,
+    documentId: existingDocument.id
+  });
+
+  return getEmployeeDocumentById(existingDocument.id, tenantId, employeeId);
+};
+
+export const listEmployeeDocumentCollections = async (
+  employeeId: string,
+  tenantId: string,
+  session: TenantScopedSession
+) => {
+  ensureTenantAdmin(session);
+  if (session.tenantId !== tenantId) {
+    throw new NotFoundError('Tenant');
+  }
+
+  await ensureEmployeeInTenant(employeeId, tenantId);
+
+  const rows = await loadEmployeeDocumentRows(employeeId, tenantId);
+  return splitEmployeeDocumentRows(rows);
 };
 
 export const listEmployeePayslips = async (
@@ -408,17 +1023,34 @@ const getEssEmployee = async (session: TenantScopedSession) => {
 export const listEssEmployeeDocuments = async (session: TenantScopedSession) => {
   const employee = await getEssEmployee(session);
 
-  return prisma.employeeDocument.findMany({
+  const rows = await prisma.employeeDocument.findMany({
     where: {
       tenantId: session.tenantId,
       employeeId: employee.id,
-      visibleToEmployee: true
+      visibleToEmployee: true,
+      events: {
+        none: {
+          eventType: 'archived'
+        }
+      }
     },
     include: {
-      category: true
+      category: true,
+      events: {
+        orderBy: [{ eventAt: 'asc' }, { createdAt: 'asc' }],
+        include: {
+          actorMembership: {
+            include: {
+              user: true
+            }
+          }
+        }
+      }
     },
     orderBy: [{ category: { sortOrder: 'asc' } }, { createdAt: 'desc' }]
   });
+
+  return rows.map(formatEmployeeDocument);
 };
 
 export const listEssEmployeePayslips = async (session: TenantScopedSession) => {

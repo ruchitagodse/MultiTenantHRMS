@@ -39,20 +39,40 @@ type EmailTemplateManagerProps = {
   initialTemplates?: EmailTemplate[];
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const getRequestErrorMessage = (body: unknown): string => {
+  if (!isRecord(body)) {
+    return 'Request failed';
+  }
+
+  const error = body.error;
+  if (isRecord(error) && typeof error.message === 'string') {
+    return error.message;
+  }
+
+  if (typeof body.message === 'string') {
+    return body.message;
+  }
+
+  return 'Request failed';
+};
+
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
 
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    throw new Error(getRequestErrorMessage(data));
   }
 
   return data as T;
@@ -192,13 +212,54 @@ export function EmailTemplateManager({
   const resetTemplate = () => {
     setDrafts((prev) => {
       const next = { ...prev };
-      delete next[templateKey];
+      Reflect.deleteProperty(next, templateKey);
       return next;
     });
   };
 
-  const runCommand = (command: string) => {
-    document.execCommand(command, false);
+  const applyFormatting = (kind: 'bold' | 'italic' | 'list' | 'link') => {
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0) {
+      return;
+    }
+
+    const range = selection.getRangeAt(0);
+    if (range.collapsed) {
+      return;
+    }
+
+    const fragment = range.extractContents();
+
+    if (kind === 'bold') {
+      const wrapper = document.createElement('strong');
+      wrapper.append(fragment);
+      range.insertNode(wrapper);
+    } else if (kind === 'italic') {
+      const wrapper = document.createElement('em');
+      wrapper.append(fragment);
+      range.insertNode(wrapper);
+    } else if (kind === 'list') {
+      const list = document.createElement('ul');
+      const item = document.createElement('li');
+      item.append(fragment);
+      list.append(item);
+      range.insertNode(list);
+    } else {
+      const link = window.prompt('Enter URL');
+      if (!link) {
+        range.insertNode(fragment);
+        return;
+      }
+
+      const anchor = document.createElement('a');
+      anchor.href = link;
+      anchor.rel = 'noreferrer noopener';
+      anchor.target = '_blank';
+      anchor.append(fragment);
+      range.insertNode(anchor);
+    }
+
+    selection.removeAllRanges();
   };
 
   return (
@@ -211,11 +272,11 @@ export function EmailTemplateManager({
           <p className="section-label">Templates</p>
           <div className="mt-4 space-y-3">
             {categories.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => {
-                  setCategory(item.key);
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => {
+                    setCategory(item.key);
                   if (item.key === 'leave_management') {
                     setActiveLeaveTab('manager');
                   } else if (item.key === 'helpdesk') {
@@ -254,7 +315,9 @@ export function EmailTemplateManager({
                 <button
                   key={tab.key}
                   type="button"
-                  onClick={() => setActiveLeaveTab(tab.key)}
+                  onClick={() => {
+                    setActiveLeaveTab(tab.key);
+                  }}
                   className={activeLeaveTab === tab.key ? 'btn-primary' : 'btn-secondary'}
                 >
                   {tab.label}
@@ -269,7 +332,9 @@ export function EmailTemplateManager({
                 <button
                   key={tab.key}
                   type="button"
-                  onClick={() => setActiveLeaveTab(tab.key)}
+                  onClick={() => {
+                    setActiveLeaveTab(tab.key);
+                  }}
                   className={activeLeaveTab === tab.key ? 'btn-primary' : 'btn-secondary'}
                 >
                   {tab.label}
@@ -283,7 +348,9 @@ export function EmailTemplateManager({
               Subject
               <input
                 value={currentDraft.subject}
-                onChange={(event) => setCurrentDraft({ subject: event.target.value })}
+                onChange={(event) => {
+                  setCurrentDraft({ subject: event.target.value });
+                }}
                 className="control-input"
                 placeholder="Email subject"
               />
@@ -292,21 +359,52 @@ export function EmailTemplateManager({
             <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               <span>Body</span>
               <div className="flex flex-wrap gap-2 rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-2">
-                <button type="button" className="btn-secondary !px-3 !py-1.5" onClick={() => runCommand('bold')}>B</button>
-                <button type="button" className="btn-secondary !px-3 !py-1.5" onClick={() => runCommand('italic')}><i>I</i></button>
-                <button type="button" className="btn-secondary !px-3 !py-1.5" onClick={() => runCommand('insertUnorderedList')}>List</button>
-                <button type="button" className="btn-secondary !px-3 !py-1.5" onClick={() => {
-                  const link = window.prompt('Enter URL');
-                  if (link) {
-                    document.execCommand('createLink', false, link);
-                  }
-                }}>Link</button>
+                <button
+                  type="button"
+                  className="btn-secondary !px-3 !py-1.5"
+                  onClick={() => {
+                    applyFormatting('bold');
+                  }}
+                >
+                  B
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary !px-3 !py-1.5"
+                  onClick={() => {
+                    applyFormatting('italic');
+                  }}
+                >
+                  <i>I</i>
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary !px-3 !py-1.5"
+                  onClick={() => {
+                    applyFormatting('list');
+                  }}
+                >
+                  List
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary !px-3 !py-1.5"
+                  onClick={() => {
+                    applyFormatting('link');
+                  }}
+                >
+                  Link
+                </button>
               </div>
               <div
                 contentEditable
                 suppressContentEditableWarning
                 className="min-h-[16rem] rounded-2xl border border-[color:var(--border-strong)] bg-white px-4 py-3 text-sm text-slate-900 outline-none"
-                onInput={(event) => setCurrentDraft({ bodyHtml: (event.target as HTMLDivElement).innerHTML })}
+                onInput={(event) => {
+                  setCurrentDraft({
+                    bodyHtml: (event.target as HTMLDivElement).innerHTML
+                  });
+                }}
                 dangerouslySetInnerHTML={{ __html: currentDraft.bodyHtml }}
               />
             </div>

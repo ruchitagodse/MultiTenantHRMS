@@ -22,11 +22,9 @@ type UpdateTenantBody = {
 
 export async function GET(_request: NextRequest, { params }: RouteParams) {
   try {
-    const session = assertPlatformSession(
-      await getCurrentSessionFromRequest(_request)
-    );
+    void assertPlatformSession(await getCurrentSessionFromRequest(_request));
     const { tenantId } = await params;
-    const tenant = await getTenantById(tenantId, session);
+    const tenant = await getTenantById(tenantId);
 
     return NextResponse.json({
       tenant

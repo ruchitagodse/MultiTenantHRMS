@@ -31,15 +31,13 @@ const preferenceCategories = [
   }
 ] as const;
 
-const channelSchema = z.enum(['in_app', 'email']);
-
 const preferenceCategorySchema = z.enum([
   preferenceCategories[0].category,
   preferenceCategories[1].category,
   preferenceCategories[2].category,
   preferenceCategories[3].category
 ]);
-
+type NotificationChannel = 'in_app' | 'email';
 const upsertNotificationPreferencesSchema = z.object({
   tenantId: z.string().min(1),
   preferences: z.array(
@@ -148,7 +146,7 @@ export const upsertNotificationPreferences = async (
 export const isNotificationChannelEnabled = async (
   tenantId: string,
   category: z.infer<typeof preferenceCategorySchema>,
-  channel: z.infer<typeof channelSchema>
+  channel: NotificationChannel
 ) => {
   if (channel === 'email' && !isEmailSupportedForCategory(category)) {
     return false;

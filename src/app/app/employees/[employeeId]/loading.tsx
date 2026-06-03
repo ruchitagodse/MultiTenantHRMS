@@ -12,7 +12,7 @@ export default function EmployeeDetailLoading() {
         <div className="mb-6 flex flex-wrap gap-4">
           {Array.from({ length: 8 }).map((_, index) => (
             <div
-              key={`employee-detail-loading-tab-${index}`}
+              key={`employee-detail-loading-tab-${String(index)}`}
               className="h-8 w-24 rounded-full bg-slate-200/90"
             />
           ))}

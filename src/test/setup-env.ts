@@ -1,10 +1,6 @@
 Object.assign(process.env, {
-  NODE_ENV: process.env.NODE_ENV ?? 'test',
-  APP_BASE_DOMAIN:
-    process.env.APP_BASE_DOMAIN ??
-    (process.env.VERCEL_URL
-      ? process.env.VERCEL_URL
-      : 'localhost'),
+  NODE_ENV: 'test',
+  APP_BASE_DOMAIN: process.env.APP_BASE_DOMAIN ?? process.env.VERCEL_URL ?? 'localhost',
   APP_URL: process.env.APP_URL ?? 'http://localhost:3000',
   SESSION_SECRET:
     process.env.SESSION_SECRET ?? 'test-session-secret-with-32-plus-characters',

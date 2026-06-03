@@ -99,18 +99,37 @@ const toCsvValue = (value: string | null | undefined) =>
   `"${(value ?? '').replaceAll('"', '""')}"`;
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const parseJson = (text: string): unknown => {
+    if (!text) {
+      return null;
+    }
+
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      return null;
+    }
+  };
+
+  const data = parseJson(await response.text());
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    if (typeof data === 'object' && data !== null) {
+      const maybeError = data as { error?: { message?: unknown } };
+      if (typeof maybeError.error?.message === 'string') {
+        throw new Error(maybeError.error.message);
+      }
+    }
+
+    throw new Error('Request failed');
   }
 
   return data as T;
@@ -120,26 +139,29 @@ const formatDurationLabel = (totalMinutes: number) => {
   const safeMinutes = Math.max(0, totalMinutes);
   const hours = Math.floor(safeMinutes / 60);
   const minutes = safeMinutes % 60;
-  return `${hours}h ${minutes.toString().padStart(2, '0')}m`;
+  return String(hours) + 'h ' + minutes.toString().padStart(2, '0') + 'm';
 };
 
 const getBreakDurationBadge = (edit: BreakEditState | undefined) => {
-  if (!edit?.breakStartAt) {
+  const breakStartAt = edit?.breakStartAt;
+  const breakEndAt = edit?.breakEndAt;
+
+  if (!breakStartAt) {
     return {
       label: 'Duration --',
       className: 'status-pill-neutral'
     };
   }
 
-  if (!edit.breakEndAt) {
+  if (!breakEndAt) {
     return {
       label: 'Active',
       className: 'status-pill-brand'
     };
   }
 
-  const startAt = new Date(edit.breakStartAt);
-  const endAt = new Date(edit.breakEndAt);
+  const startAt = new Date(breakStartAt);
+  const endAt = new Date(breakEndAt);
 
   if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime()) || endAt <= startAt) {
     return {
@@ -623,19 +645,15 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
   const openDetail = async (
     report: TeamAttendanceBoardProps['data']['reports'][number]
   ) => {
-    const cacheKey = getDetailCacheKey(
-      report.employeeId,
-      report.businessDateKey,
-      report.businessDateKey
-    );
-    const cachedDetail = detailCache[cacheKey];
+    const cacheKey = getDetailCacheKey(report.employeeId, report.businessDateKey, report.businessDateKey);
+    const hasCachedDetail = Object.hasOwn(detailCache, cacheKey);
 
     setViewPendingKey(cacheKey);
     setDetailOpen(true);
     setDetailError(null);
 
-    if (cachedDetail) {
-      hydrateDetailEditorState(cachedDetail);
+    if (hasCachedDetail) {
+      hydrateDetailEditorState(detailCache[cacheKey]);
       setDetailPending(false);
       setViewPendingKey(null);
       return;
@@ -669,7 +687,7 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
   const saveSession = async (sessionId: string, timeZone: string) => {
     const edit = sessionEdits[sessionId];
 
-    if (!edit?.loginAt) {
+    if (!edit.loginAt) {
       setDetailError('Login time is required before saving session changes.');
       return;
     }
@@ -722,7 +740,7 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
   ) => {
     const edit = breakEdits[breakId];
 
-    if (!edit?.breakStartAt) {
+    if (!edit.breakStartAt) {
       setBreakEditErrors((current) => ({
         ...current,
         [breakId]: 'Break start time is required before saving break changes.'
@@ -731,11 +749,9 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
     }
 
     setBreakSavePendingId(breakId);
-    setBreakEditErrors((current) => {
-      const next = { ...current };
-      delete next[breakId];
-      return next;
-    });
+    setBreakEditErrors((current) =>
+      Object.fromEntries(Object.entries(current).filter(([key]) => key !== breakId))
+    );
 
     try {
       await requestJson<{ break: { breakId: string } }>(
@@ -775,7 +791,7 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
   ) => {
     const edit = createBreakEdits[sessionId];
 
-    if (!edit?.breakStartAt) {
+    if (!edit.breakStartAt) {
       setBreakCreateErrors((current) => ({
         ...current,
         [sessionId]: 'Break start time is required before creating a break record.'
@@ -784,11 +800,9 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
     }
 
     setBreakCreatePendingSessionId(sessionId);
-    setBreakCreateErrors((current) => {
-      const next = { ...current };
-      delete next[sessionId];
-      return next;
-    });
+    setBreakCreateErrors((current) =>
+      Object.fromEntries(Object.entries(current).filter(([key]) => key !== sessionId))
+    );
 
     try {
       await requestJson<{ break: { breakId: string } }>(
@@ -826,7 +840,7 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
 
     const edit = createEdits[day.businessDateKey];
 
-    if (!edit?.loginAt) {
+    if (!edit.loginAt) {
       setDetailError('Login time is required before creating a session record.');
       return;
     }
@@ -919,23 +933,23 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
           <div className="grid gap-3 xl:grid-cols-[minmax(0,1.2fr)_minmax(13rem,0.8fr)_minmax(13rem,0.8fr)_minmax(13rem,0.8fr)]">
             <input
               value={filters.search}
-              onChange={(event) =>
+              onChange={(event) => {
                 setFilters((current) => ({
                   ...current,
                   search: event.target.value
-                }))
-              }
+                }));
+              }}
               placeholder="Search employee"
               className="control-input"
             />
             <select
               value={filters.attendanceState}
-              onChange={(event) =>
+              onChange={(event) => {
                 setFilters((current) => ({
                   ...current,
                   attendanceState: event.target.value
-                }))
-              }
+                }));
+              }}
               className="control-input"
             >
               <option value="">All States</option>
@@ -948,24 +962,24 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
             <input
               type="date"
               value={filters.fromDate}
-              onChange={(event) =>
+              onChange={(event) => {
                 setFilters((current) => ({
                   ...current,
                   fromDate: event.target.value
-                }))
-              }
+                }));
+              }}
               className="control-input"
               aria-label="From date"
             />
             <input
               type="date"
               value={filters.toDate}
-              onChange={(event) =>
+              onChange={(event) => {
                 setFilters((current) => ({
                   ...current,
                   toDate: event.target.value
-                }))
-              }
+                }));
+              }}
               className="control-input"
               aria-label="To date"
             />
@@ -1201,7 +1215,9 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                   type="button"
                   className="btn-primary"
                   disabled={exportPending || Boolean(exportRangeState.error)}
-                  onClick={runExport}
+                  onClick={() => {
+                    void runExport();
+                  }}
                 >
                   {exportPending ? 'Preparing export...' : 'Download CSV'}
                 </button>
@@ -1250,7 +1266,11 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                     No attendance sessions were found for the selected period.
                   </div>
                 ) : (
-                  detailData.days.map((day) => (
+                  detailData.days.map((day) => {
+                    const dayKey = day.businessDateKey ?? '';
+                    const createEdit = createEdits[dayKey] ?? { loginAt: '', logoutAt: '' };
+
+                    return (
                     <section key={day.businessDateKey ?? 'empty'} className="surface-card p-5">
                       <div className="flex flex-wrap items-start justify-between gap-4">
                         <div>
@@ -1272,46 +1292,48 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                             <div className="mt-4 grid gap-4 md:grid-cols-2">
                               <label className="space-y-2 text-sm">
                                 <span className="font-medium text-slate-700">Login time</span>
-                                <input
-                                  type="datetime-local"
-                                  value={createEdits[day.businessDateKey ?? '']?.loginAt ?? ''}
-                                  onChange={(event) =>
-                                    setCreateEdits((current) => ({
-                                      ...current,
-                                      [day.businessDateKey ?? '']: {
-                                        loginAt: event.target.value,
-                                        logoutAt: current[day.businessDateKey ?? '']?.logoutAt ?? ''
-                                      }
-                                    }))
-                                  }
-                                  className="control-input"
-                                />
+                                  <input
+                                    type="datetime-local"
+                                    value={createEdit.loginAt}
+                                    onChange={(event) => {
+                                      setCreateEdits((current) => ({
+                                        ...current,
+                                        [dayKey]: {
+                                          loginAt: event.target.value,
+                                          logoutAt: createEdit.logoutAt
+                                        }
+                                      }));
+                                    }}
+                                    className="control-input"
+                                  />
                               </label>
                               <label className="space-y-2 text-sm">
                                 <span className="font-medium text-slate-700">Logout time (optional)</span>
-                                <input
-                                  type="datetime-local"
-                                  value={createEdits[day.businessDateKey ?? '']?.logoutAt ?? ''}
-                                  onChange={(event) =>
-                                    setCreateEdits((current) => ({
-                                      ...current,
-                                      [day.businessDateKey ?? '']: {
-                                        loginAt: current[day.businessDateKey ?? '']?.loginAt ?? '',
-                                        logoutAt: event.target.value
-                                      }
-                                    }))
-                                  }
-                                  className="control-input"
-                                />
+                                  <input
+                                    type="datetime-local"
+                                    value={createEdit.logoutAt}
+                                    onChange={(event) => {
+                                      setCreateEdits((current) => ({
+                                        ...current,
+                                        [dayKey]: {
+                                          loginAt: createEdit.loginAt,
+                                          logoutAt: event.target.value
+                                        }
+                                      }));
+                                    }}
+                                    className="control-input"
+                                  />
                               </label>
                             </div>
-                            <div className="mt-4">
-                              <button
-                                type="button"
-                                onClick={() => createSession(day)}
-                                disabled={!day.businessDateKey || createPendingDateKey === day.businessDateKey}
-                                className="btn-primary"
-                              >
+                              <div className="mt-4">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void createSession(day);
+                                  }}
+                                  disabled={day.businessDateKey === null || createPendingDateKey === day.businessDateKey}
+                                  className="btn-primary"
+                                >
                                 {createPendingDateKey === day.businessDateKey
                                   ? 'Creating session record...'
                                   : 'Create session record'}
@@ -1319,7 +1341,12 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                             </div>
                           </div>
                         ) : (
-                          day.sessions.map((session) => (
+                          day.sessions.map((session) => {
+                            const sessionEdit = sessionEdits[session.id] ?? { loginAt: '', logoutAt: '' };
+                            const createBreakEdit =
+                              createBreakEdits[session.id] ?? { breakStartAt: '', breakEndAt: '' };
+
+                            return (
                             <div key={session.id} className="rounded-[1.25rem] border border-[color:var(--border)] p-4">
                               <div className="flex flex-wrap items-center justify-between gap-3">
                                 <div>
@@ -1341,16 +1368,16 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                   </p>
                                   <input
                                     type="datetime-local"
-                                    value={sessionEdits[session.id]?.loginAt ?? ''}
-                                    onChange={(event) =>
+                                    value={sessionEdit.loginAt}
+                                    onChange={(event) => {
                                       setSessionEdits((current) => ({
                                         ...current,
                                         [session.id]: {
                                           loginAt: event.target.value,
-                                          logoutAt: current[session.id]?.logoutAt ?? ''
+                                          logoutAt: sessionEdit.logoutAt
                                         }
-                                      }))
-                                    }
+                                      }));
+                                    }}
                                     className="control-input"
                                   />
                                 </label>
@@ -1361,16 +1388,16 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                   </p>
                                   <input
                                     type="datetime-local"
-                                    value={sessionEdits[session.id]?.logoutAt ?? ''}
-                                    onChange={(event) =>
+                                    value={sessionEdit.logoutAt}
+                                    onChange={(event) => {
                                       setSessionEdits((current) => ({
                                         ...current,
                                         [session.id]: {
-                                          loginAt: current[session.id]?.loginAt ?? '',
+                                          loginAt: sessionEdit.loginAt,
                                           logoutAt: event.target.value
                                         }
-                                      }))
-                                    }
+                                      }));
+                                    }}
                                     className="control-input"
                                   />
                                 </label>
@@ -1379,12 +1406,17 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                                 <div className="text-sm text-[color:var(--text-muted)]">
                                   {session.breaks.length > 0
-                                    ? `${session.breaks.length} break ${session.breaks.length === 1 ? 'entry' : 'entries'} recorded for this session.`
+                                    ? String(session.breaks.length) +
+                                      ' break ' +
+                                      (session.breaks.length === 1 ? 'entry' : 'entries') +
+                                      ' recorded for this session.'
                                     : 'No breaks recorded for this session.'}
                                 </div>
                                 <button
                                   type="button"
-                                  onClick={() => saveSession(session.id, day.timezone)}
+                                  onClick={() => {
+                                    void saveSession(session.id, day.timezone);
+                                  }}
                                   disabled={savePendingId === session.id}
                                   className="btn-primary"
                                 >
@@ -1396,6 +1428,8 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                 <div className="mt-4 space-y-2 rounded-[1rem] bg-[color:var(--surface-muted)] p-4">
                                   {session.breaks.map((attendanceBreak, index) => {
                                     const durationBadge = getBreakDurationBadge(breakEdits[attendanceBreak.id]);
+                                    const breakEdit =
+                                      breakEdits[attendanceBreak.id] ?? { breakStartAt: '', breakEndAt: '' };
 
                                     return (
                                       <div
@@ -1415,21 +1449,20 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                             <span className="font-medium text-slate-700">Start</span>
                                             <input
                                               type="datetime-local"
-                                              value={breakEdits[attendanceBreak.id]?.breakStartAt ?? ''}
+                                              value={breakEdit.breakStartAt}
                                               onChange={(event) => {
                                                 setBreakEdits((current) => ({
                                                   ...current,
                                                   [attendanceBreak.id]: {
                                                     breakStartAt: event.target.value,
-                                                    breakEndAt:
-                                                      current[attendanceBreak.id]?.breakEndAt ?? ''
+                                                    breakEndAt: breakEdit.breakEndAt
                                                   }
                                                 }));
-                                                setBreakEditErrors((current) => {
-                                                  const next = { ...current };
-                                                  delete next[attendanceBreak.id];
-                                                  return next;
-                                                });
+                                                setBreakEditErrors((current) =>
+                                                  Object.fromEntries(
+                                                    Object.entries(current).filter(([key]) => key !== attendanceBreak.id)
+                                                  )
+                                                );
                                               }}
                                               className="control-input"
                                             />
@@ -1438,21 +1471,20 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                             <span className="font-medium text-slate-700">End</span>
                                             <input
                                               type="datetime-local"
-                                              value={breakEdits[attendanceBreak.id]?.breakEndAt ?? ''}
+                                              value={breakEdit.breakEndAt}
                                               onChange={(event) => {
                                                 setBreakEdits((current) => ({
                                                   ...current,
                                                   [attendanceBreak.id]: {
-                                                    breakStartAt:
-                                                      current[attendanceBreak.id]?.breakStartAt ?? '',
+                                                    breakStartAt: breakEdit.breakStartAt,
                                                     breakEndAt: event.target.value
                                                   }
                                                 }));
-                                                setBreakEditErrors((current) => {
-                                                  const next = { ...current };
-                                                  delete next[attendanceBreak.id];
-                                                  return next;
-                                                });
+                                                setBreakEditErrors((current) =>
+                                                  Object.fromEntries(
+                                                    Object.entries(current).filter(([key]) => key !== attendanceBreak.id)
+                                                  )
+                                                );
                                               }}
                                               className="control-input"
                                             />
@@ -1465,11 +1497,7 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                           <button
                                             type="button"
                                             onClick={() => {
-                                              if (!detailData) {
-                                                return;
-                                              }
-
-                                              saveBreak(
+                                              void saveBreak(
                                                 attendanceBreak.id,
                                                 day.timezone,
                                                 detailData.employee.id,
@@ -1505,20 +1533,20 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                     <span className="font-medium text-slate-700">Start</span>
                                     <input
                                       type="datetime-local"
-                                      value={createBreakEdits[session.id]?.breakStartAt ?? ''}
+                                      value={createBreakEdit.breakStartAt}
                                       onChange={(event) => {
                                         setCreateBreakEdits((current) => ({
                                           ...current,
                                           [session.id]: {
                                             breakStartAt: event.target.value,
-                                            breakEndAt: current[session.id]?.breakEndAt ?? ''
+                                            breakEndAt: createBreakEdit.breakEndAt
                                           }
                                         }));
-                                        setBreakCreateErrors((current) => {
-                                          const next = { ...current };
-                                          delete next[session.id];
-                                          return next;
-                                        });
+                                        setBreakCreateErrors((current) =>
+                                          Object.fromEntries(
+                                            Object.entries(current).filter(([key]) => key !== session.id)
+                                          )
+                                        );
                                       }}
                                       className="control-input"
                                     />
@@ -1527,20 +1555,20 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                     <span className="font-medium text-slate-700">End</span>
                                     <input
                                       type="datetime-local"
-                                      value={createBreakEdits[session.id]?.breakEndAt ?? ''}
+                                      value={createBreakEdit.breakEndAt}
                                       onChange={(event) => {
                                         setCreateBreakEdits((current) => ({
                                           ...current,
                                           [session.id]: {
-                                            breakStartAt: current[session.id]?.breakStartAt ?? '',
+                                            breakStartAt: createBreakEdit.breakStartAt,
                                             breakEndAt: event.target.value
                                           }
                                         }));
-                                        setBreakCreateErrors((current) => {
-                                          const next = { ...current };
-                                          delete next[session.id];
-                                          return next;
-                                        });
+                                        setBreakCreateErrors((current) =>
+                                          Object.fromEntries(
+                                            Object.entries(current).filter(([key]) => key !== session.id)
+                                          )
+                                        );
                                       }}
                                       className="control-input"
                                     />
@@ -1553,11 +1581,7 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      if (!detailData) {
-                                        return;
-                                      }
-
-                                      createBreak(
+                                      void createBreak(
                                         session.id,
                                         day.timezone,
                                         detailData.employee.id,
@@ -1580,11 +1604,13 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                 ) : null}
                               </div>
                             </div>
-                          ))
-                        )}
+                          );
+                        })
+                      )}
                       </div>
                     </section>
-                  ))
+                  );
+                  })
                 )}
               </div>
             ) : null}

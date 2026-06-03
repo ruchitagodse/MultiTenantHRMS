@@ -118,10 +118,12 @@ const calculateTenure = (joinDate: Date | null) => {
   }
 
   if (years <= 0) {
-    return `${months || 1} month${months === 1 ? '' : 's'}`;
+    return `${String(months || 1)} month${months === 1 ? '' : 's'}`;
   }
 
-  return `${years} year${years === 1 ? '' : 's'}${months ? ` ${months} month${months === 1 ? '' : 's'}` : ''}`;
+  return `${String(years)} year${years === 1 ? '' : 's'}${
+    months ? ` ${String(months)} month${months === 1 ? '' : 's'}` : ''
+  }`;
 };
 
 const normalizeValue = (value: string | null | undefined) => {
@@ -277,7 +279,7 @@ export const getEssProfileData = async (
       fileName: document.fileName,
       fileUrl: document.fileUrl,
       notes: document.notes,
-      createdAt: document.createdAt.toISOString(),
+      createdAt: document.createdAt,
       category: {
         id: document.category.id,
         name: document.category.name

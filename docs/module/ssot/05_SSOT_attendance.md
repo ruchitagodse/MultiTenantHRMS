@@ -16,6 +16,7 @@ It owns:
 - multiple breaks per session
 - attendance history retrieval
 - ESS employee attendance entry surfaces
+- current-session and current-break status needed for ESS banners and dashboard snippets
 
 It does not own:
 - app authentication
@@ -81,10 +82,12 @@ Required behaviors:
 - `listAttendanceHistory(employeeId, filters, ctx)`
 - `resolveWorkScheduleForEmployee(employeeId, targetDate, ctx)`
 - `resolveAttendanceTimezone(employeeId, targetDate, ctx)`
+- `getCurrentAttendanceBannerState(employeeId, ctx)` or equivalent status payload derived from `getTodayAttendance` for shared ESS shell use
 
 Expected ESS surfaces:
 - `/ess/attendance`
 - attendance summary cards on `/ess`
+- persistent break/status banner on shared ESS shell when the current employee has an active break
 - `/ess/team-attendance` manager summary board
 
 ## 5. Business Rules
@@ -102,6 +105,7 @@ Expected ESS surfaces:
 - attendance day rows snapshot the resolved schedule name, timezone, source, and holiday state for the business date so history remains understandable even after later assignment changes
 - holiday awareness is informational in this slice: holidays are surfaced on the ESS attendance views and day snapshots, but attendance marking is still allowed when work happens on a holiday
 - manager ESS views may summarize direct-report attendance, but they do not create or edit attendance on behalf of employees in this slice
+- the shared ESS shell may display the current attendance state, including an active break banner, but the attendance module remains the source of truth for that state
 
 ## 6. Failure Cases
 - login without valid employee context -> forbidden/unauthorized
@@ -127,6 +131,7 @@ Normal employee attendance self-actions may be logged operationally even if not 
 - attendance day calculation respects resolved schedule timezone
 - historical attendance resolution respects effective-dated schedule assignment changes
 - ESS dashboard and `/ess/attendance` show the same day state and business-date timezone
+- shared ESS shell banner shows the current active break state consistently across `/ess` and nested ESS pages
 - manager team attendance summary derives visibility from real direct reports only
 
 ## 9. SSOT Rule

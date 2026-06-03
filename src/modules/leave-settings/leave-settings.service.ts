@@ -274,7 +274,7 @@ const formatLeaveType = (leaveType: {
 
 const getSeedLeaveTypes = (tenantId: string) =>
   leaveTypeSeedDefaults.map((leaveType, index) => ({
-    id: `seed-${index + 1}`,
+    id: 'seed-' + String(index + 1),
     tenantId,
     ...leaveType,
     createdAt: null,

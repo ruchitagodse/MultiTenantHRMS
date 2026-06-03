@@ -357,7 +357,15 @@ export const archiveOffice = async (
 
   if (linkedEmployeeCount > 0) {
     throw new ConflictError(
-      `Cannot archive "${office.name}" while ${linkedEmployeeCount} employee${linkedEmployeeCount === 1 ? '' : 's'} ${linkedEmployeeCount === 1 ? 'is' : 'are'} assigned to this office. Reassign them to another office first.`
+      'Cannot archive "' +
+        office.name +
+        '" while ' +
+        String(linkedEmployeeCount) +
+        ' employee' +
+        (linkedEmployeeCount === 1 ? '' : 's') +
+        ' ' +
+        (linkedEmployeeCount === 1 ? 'is' : 'are') +
+        ' assigned to this office. Reassign them to another office first.'
     );
   }
 

@@ -74,10 +74,11 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         throw new ValidationError('Unsupported attachment type');
       }
 
-      const originalName = fileEntry.name || `reply-attachment-${index + 1}`;
+      const attachmentIndex = String(index + 1);
+      const originalName = fileEntry.name || `reply-attachment-${attachmentIndex}`;
       const safeName =
-        sanitizeFileName(originalName) || `reply-attachment-${index + 1}`;
-      const storagePath = `tenants/${tenant.tenantId}/helpdesk/${Date.now()}-${index}-${safeName}`;
+        sanitizeFileName(originalName) || `reply-attachment-${attachmentIndex}`;
+      const storagePath = `tenants/${tenant.tenantId}/helpdesk/${String(Date.now())}-${attachmentIndex}-${safeName}`;
       const buffer = Buffer.from(await fileEntry.arrayBuffer());
       const storageFile = bucket.file(storagePath);
 

@@ -145,9 +145,9 @@ const PREVIEW_DEBOUNCE_MS = 350;
 const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 const toDateKey = (date: Date) => {
-  const year = date.getFullYear();
-  const month = `${date.getMonth() + 1}`.padStart(2, '0');
-  const day = `${date.getDate()}`.padStart(2, '0');
+  const year = String(date.getFullYear());
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 };
 
@@ -201,18 +201,26 @@ const getMonthGrid = (visibleMonth: Date) => {
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    const message =
+      typeof data === 'object' &&
+      data !== null &&
+      'error' in data &&
+      typeof (data as { error?: { message?: unknown } }).error?.message === 'string'
+        ? (data as { error: { message: string } }).error.message
+        : 'Request failed';
+
+    throw new Error(message);
   }
 
   return data as T;
@@ -235,10 +243,12 @@ const getPolicySummaryLines = (policy: LeavePolicy) => [
     ? 'Holidays are excluded from normal day count.'
     : 'Holidays count in the normal day count.',
   policy.sandwichRuleEnabled
-    ? `Sandwich rule is enabled with a ${policy.sandwichAdvanceNoticeExemptionDays}-day advance exemption.`
+    ? `Sandwich rule is enabled with a ${String(
+        policy.sandwichAdvanceNoticeExemptionDays
+      )}-day advance exemption.`
     : 'Sandwich rule is disabled.',
   policy.minimumServiceDaysBeforeLeave > 0
-    ? `Minimum service before leave: ${policy.minimumServiceDaysBeforeLeave} days.`
+    ? `Minimum service before leave: ${String(policy.minimumServiceDaysBeforeLeave)} days.`
     : 'No minimum service rule is set for leave requests.'
 ];
 
@@ -246,7 +256,7 @@ function LeaveStats({ leaveRequests }: { leaveRequests: LeaveRequest[] }) {
   const stats = useMemo(() => {
     const pendingCount = leaveRequests.filter((request) => request.status === 'pending').length;
     const approvedCount = leaveRequests.filter((request) => request.status === 'approved').length;
-    const latestRequest = leaveRequests[0] ?? null;
+    const latestRequest = leaveRequests.length > 0 ? leaveRequests[0] : null;
 
     return {
       pendingCount,
@@ -271,11 +281,11 @@ function LeaveStats({ leaveRequests }: { leaveRequests: LeaveRequest[] }) {
       />
       <StatCard
         label="Latest"
-        value={stats.latestRequest ? stats.latestRequest.leaveType : 'No requests'}
+        value={stats.latestRequest === null ? 'No requests' : stats.latestRequest.leaveType}
         hint={
-          stats.latestRequest
-            ? `${formatDisplayDate(stats.latestRequest.startDateKey)} to ${formatDisplayDate(stats.latestRequest.endDateKey)}`
-            : 'Your first leave request will appear here.'
+          stats.latestRequest === null
+            ? 'Your first leave request will appear here.'
+            : `${formatDisplayDate(stats.latestRequest.startDateKey)} to ${formatDisplayDate(stats.latestRequest.endDateKey)}`
         }
         tone="neutral"
       />
@@ -432,7 +442,9 @@ function LeaveRequestForm({
           <FormLabel required>Leave type</FormLabel>
           <select
             value={formState.leaveType}
-            onChange={(event) => onChange('leaveType', event.target.value)}
+            onChange={(event) => {
+              onChange('leaveType', event.target.value);
+            }}
             className="control-input"
           >
             {workspace.leaveTypes.length === 0 ? (
@@ -450,7 +462,9 @@ function LeaveRequestForm({
           Reason
           <input
             value={formState.reason}
-            onChange={(event) => onChange('reason', event.target.value)}
+            onChange={(event) => {
+              onChange('reason', event.target.value);
+            }}
             className="control-input"
             placeholder="Family event or medical visit"
           />
@@ -481,9 +495,11 @@ function LeaveRequestForm({
             <div className="flex items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={() =>
-                  setVisibleMonth((current) => new Date(current.getFullYear(), current.getMonth() - 1, 1))
-                }
+                onClick={() => {
+                  setVisibleMonth(
+                    (current) => new Date(current.getFullYear(), current.getMonth() - 1, 1)
+                  );
+                }}
                 className="btn-secondary !rounded-full !px-3 !py-1.5"
               >
                 Prev
@@ -491,9 +507,11 @@ function LeaveRequestForm({
               <p className="text-sm font-semibold tracking-[0.08em] text-slate-900">{monthLabel}</p>
               <button
                 type="button"
-                onClick={() =>
-                  setVisibleMonth((current) => new Date(current.getFullYear(), current.getMonth() + 1, 1))
-                }
+                onClick={() => {
+                  setVisibleMonth(
+                    (current) => new Date(current.getFullYear(), current.getMonth() + 1, 1)
+                  );
+                }}
                 className="btn-secondary !rounded-full !px-3 !py-1.5"
               >
                 Next
@@ -532,9 +550,6 @@ function LeaveRequestForm({
                 setPointerHintPosition(null);
               }}
               onMouseMove={(event) => {
-                if (!isRangePickerOpen) {
-                  return;
-                }
                 const rect = event.currentTarget.getBoundingClientRect();
                 setPointerHintPosition({
                   x: event.clientX - rect.left + 14,
@@ -584,7 +599,9 @@ function LeaveRequestForm({
                   <button
                     key={day.key}
                     type="button"
-                    onClick={() => selectDateKey(day.key)}
+                    onClick={() => {
+                      selectDateKey(day.key);
+                    }}
                     onMouseEnter={() => {
                       if (!isDisabled && isSelectingEndDate) {
                         setHoverRangeKey(day.key);
@@ -852,12 +869,14 @@ function LeaveHistory({
                   </div>
                   <div>
                     {canCancel ? (
-                      <button
-                        type="button"
-                        onClick={() => onCancel(request.id)}
-                        disabled={pending}
-                        className="btn-secondary !rounded-full !px-4 !py-2"
-                      >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onCancel(request.id);
+                      }}
+                      disabled={pending}
+                      className="btn-secondary !rounded-full !px-4 !py-2"
+                    >
                         Cancel
                       </button>
                     ) : (
@@ -1050,7 +1069,7 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
   };
 
   useEffect(() => {
-    if (!workspace || !formState.leaveType || !formState.startDate || !formState.endDate) {
+    if (!formState.leaveType || !formState.startDate || !formState.endDate) {
       return;
     }
 
@@ -1106,9 +1125,7 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
     errorRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }, [error]);
 
-  const canShowPreview = Boolean(
-    workspace && formState.leaveType && formState.startDate && formState.endDate
-  );
+  const canShowPreview = Boolean(formState.leaveType && formState.startDate && formState.endDate);
   const effectivePreview = canShowPreview ? preview : null;
 
   const submitLeaveRequest = () => {
@@ -1187,7 +1204,9 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
             previewPending={previewPending}
             onChange={updateForm}
             onSubmit={submitLeaveRequest}
-            onOpenPolicySignals={() => setShowPolicySignals(true)}
+            onOpenPolicySignals={() => {
+              setShowPolicySignals(true);
+            }}
           />
         }
         aside={<LeaveSidebar workspace={workspace} preview={effectivePreview} />}
@@ -1203,7 +1222,9 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
         open={showPolicySignals}
         workspace={workspace}
         preview={effectivePreview}
-        onClose={() => setShowPolicySignals(false)}
+        onClose={() => {
+          setShowPolicySignals(false);
+        }}
       />
     </div>
   );

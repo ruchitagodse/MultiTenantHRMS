@@ -51,9 +51,9 @@ const createResolution = (input: {
     saturdayPattern: input.saturdayRules?.length ? 'custom' : 'all_off',
     occurrenceRules:
       input.saturdayRules?.map((rule) => ({
-        id: `rule-${rule.occurrenceNumber}`,
+        id: 'rule-' + String(rule.occurrenceNumber),
         dayOfWeek: 'saturday',
-        label: `Saturday ${rule.occurrenceNumber}`,
+        label: 'Saturday ' + String(rule.occurrenceNumber),
         occurrenceNumber: rule.occurrenceNumber,
         enabled: rule.enabled
       })) ?? [],

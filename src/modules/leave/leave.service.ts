@@ -572,7 +572,7 @@ const formatLeavePolicySummary = (
   sandwichMode: policy?.sandwichMode ?? leaveSettingsUtils.leavePolicyDefaults.sandwichMode,
   approvalMode: policy?.approvalMode ?? leaveSettingsUtils.leavePolicyDefaults.approvalMode,
   finalApprovalAuthority:
-    (policy?.finalApprovalAuthority as LeavePolicySummary['finalApprovalAuthority']) ??
+    (policy?.finalApprovalAuthority as LeavePolicySummary['finalApprovalAuthority'] | undefined) ??
     leaveSettingsUtils.leavePolicyDefaults.finalApprovalAuthority
 });
 
@@ -1051,9 +1051,9 @@ const evaluateLeaveRequest = async (
     resolutionChain.find((entry) => entry.selected) ??
     resolutionChain.find((entry) => entry.workScheduleName) ??
     resolutionChain[0];
-  const resolvedWorkScheduleName = selectedResolution?.workScheduleName ?? null;
-  const resolvedWorkScheduleSourceLabel = selectedResolution?.label ?? null;
-  const resolvedWorkScheduleSource = selectedResolution?.source ?? 'tenant';
+  const resolvedWorkScheduleName = selectedResolution.workScheduleName;
+  const resolvedWorkScheduleSourceLabel = selectedResolution.label;
+  const resolvedWorkScheduleSource = selectedResolution.source;
 
   const serviceDays = getServiceDays(employee.joinDate, startDate);
   const isOnProbation = employee.employeeStatus === 'probation';
@@ -1133,7 +1133,7 @@ const evaluateLeaveRequest = async (
     serviceDays < policy.minimumServiceDaysBeforeLeave
   ) {
     blocks.push(
-      `Leave can be requested only after ${policy.minimumServiceDaysBeforeLeave} service days.`
+      `Leave can be requested only after ${String(policy.minimumServiceDaysBeforeLeave)} service days.`
     );
   }
 
@@ -1143,13 +1143,13 @@ const evaluateLeaveRequest = async (
     sandwichDays > 0
   ) {
     warnings.push(
-      `Sandwich rule is skipped because this request is being applied ${policy.sandwichAdvanceNoticeExemptionDays} or more days in advance.`
+      `Sandwich rule is skipped because this request is being applied ${String(policy.sandwichAdvanceNoticeExemptionDays)} or more days in advance.`
     );
   } else if (sandwichWarning) {
     warnings.push(
       policy.sandwichMode === 'count_as_leave'
-        ? `${sandwichDays} non-working day${sandwichDays === 1 ? '' : 's'} will also count because of the sandwich rule.`
-        : `${sandwichDays} non-working day${sandwichDays === 1 ? '' : 's'} fall inside a sandwich pattern.`
+        ? `${String(sandwichDays)} non-working day${sandwichDays === 1 ? '' : 's'} will also count because of the sandwich rule.`
+        : `${String(sandwichDays)} non-working day${sandwichDays === 1 ? '' : 's'} fall inside a sandwich pattern.`
     );
   }
 
@@ -1192,7 +1192,7 @@ const evaluateLeaveRequest = async (
       resolutionChain,
       holidayNames: holidayEntries
         .filter(({ holiday }) => Boolean(holiday))
-        .map(({ holiday, key }) => `${key} - ${holiday?.name}`),
+        .map(({ holiday, key }) => (holiday ? `${key} - ${holiday.name}` : key)),
       dayBreakdown: holidayEntries.map(({ key, holiday, isOffDay }) => {
         const isHoliday = Boolean(holiday);
         const isExcludedOffDay = policy.excludeWeekends && isOffDay;
@@ -1330,18 +1330,19 @@ export const submitLeaveRequest = async (
     })
   ]);
 
-  if (managerRecipient?.manager?.email) {
+  const managerRecipientUser = managerRecipient?.manager ?? null;
+  if (managerRecipientUser?.email) {
     const templateData = buildLeaveEmailTemplateData({
       request,
-      recipientName: managerRecipient.manager.displayName ?? 'Manager',
-      managerName: managerRecipient.manager.displayName ?? 'Manager'
+      recipientName: managerRecipientUser.displayName,
+      managerName: managerRecipientUser.displayName
     });
     await sendLeaveWorkflowEmail({
       tenantId: parsedInput.tenantId,
       variant: EmailTemplateVariant.manager,
-      toEmail: managerRecipient.manager.email,
+      toEmail: managerRecipientUser.email,
       subjectFallback: 'Leave request submitted',
-      body: `${request.employee?.displayName ?? 'Employee'} submitted a ${request.leaveType} leave request (${request.startDate.toISOString().slice(0, 10)} to ${request.endDate.toISOString().slice(0, 10)}).`,
+      body: `${request.employee.displayName} submitted a ${request.leaveType} leave request (${request.startDate.toISOString().slice(0, 10)} to ${request.endDate.toISOString().slice(0, 10)}).`,
       templateData
     });
   }
@@ -1353,25 +1354,21 @@ export const submitLeaveRequest = async (
         displayName: membership.user.displayName
       }))
       .filter((item) => Boolean(item.email))
-      .map((item) =>
-        {
-          const templateData = buildLeaveEmailTemplateData({
-            request,
-            recipientName: item.displayName ?? 'HR Team',
-            managerName: managerRecipient?.manager?.displayName ?? ''
-          });
-          return (
-        sendLeaveWorkflowEmail({
+      .map((item) => {
+        const templateData = buildLeaveEmailTemplateData({
+          request,
+          recipientName: item.displayName,
+          managerName: managerRecipientUser?.displayName ?? null
+        });
+        return sendLeaveWorkflowEmail({
           tenantId: parsedInput.tenantId,
           variant: EmailTemplateVariant.hr,
           toEmail: item.email,
           subjectFallback: 'Leave request submitted',
-          body: `${request.employee?.displayName ?? 'Employee'} submitted a ${request.leaveType} leave request (${request.startDate.toISOString().slice(0, 10)} to ${request.endDate.toISOString().slice(0, 10)}).`,
+          body: `${request.employee.displayName} submitted a ${request.leaveType} leave request (${request.startDate.toISOString().slice(0, 10)} to ${request.endDate.toISOString().slice(0, 10)}).`,
           templateData
-        })
-          );
-        }
-      )
+        });
+      })
   );
 
   return formatLeaveRequest(request);
@@ -1679,14 +1676,14 @@ export const reviewManagerApprovalRequest = async (
     reviewerRole: 'manager'
   });
 
-  if (updatedRequest.employee?.email) {
+  if (updatedRequest.employee.email) {
     const templateData = buildLeaveEmailTemplateData({
       request: updatedRequest,
       recipientName: updatedRequest.employee.displayName,
-      remarks: updatedRequest.reviewReason ?? '',
-      managerName: session.displayName ?? 'Manager',
-      managerRemarks: updatedRequest.managerReviewReason ?? '',
-      hrRemarks: updatedRequest.hrReviewReason ?? ''
+      remarks: updatedRequest.reviewReason,
+      managerName: session.displayName,
+      managerRemarks: updatedRequest.managerReviewReason,
+      hrRemarks: updatedRequest.hrReviewReason
     });
     await sendLeaveWorkflowEmail({
       tenantId: parsedInput.tenantId,
@@ -1775,16 +1772,14 @@ export const reviewLeaveRequest = async (
     reviewerRole: 'tenant_admin'
   });
 
-  if (updatedRequest.employee?.email) {
+  if (updatedRequest.employee.email) {
     const templateData = buildLeaveEmailTemplateData({
       request: updatedRequest,
       recipientName: updatedRequest.employee.displayName,
-      remarks: updatedRequest.reviewReason ?? '',
-      managerName:
-        updatedRequest.managerReviewedByMembership?.user.displayName ??
-        (ctx.scope === 'platform' ? 'HR/Admin' : ctx.displayName ?? 'HR/Admin'),
-      managerRemarks: updatedRequest.managerReviewReason ?? '',
-      hrRemarks: updatedRequest.hrReviewReason ?? ''
+      remarks: updatedRequest.reviewReason,
+      managerName: updatedRequest.managerReviewedByMembership?.user.displayName ?? null,
+      managerRemarks: updatedRequest.managerReviewReason,
+      hrRemarks: updatedRequest.hrReviewReason
     });
     await sendLeaveWorkflowEmail({
       tenantId: parsedInput.tenantId,
@@ -1828,7 +1823,7 @@ export const cancelLeaveRequest = async (
   let cancelSource: LeaveCancellationSource;
 
   if (session.role === 'employee') {
-    if (request.employee?.membershipId !== session.membershipId) {
+    if (request.employee.membershipId !== session.membershipId) {
       throw new ForbiddenError('Employees can cancel only their own leave requests');
     }
     if (isStarted) {
@@ -1942,21 +1937,22 @@ export const cancelLeaveRequest = async (
       })
     ]);
 
-    if (managerRecipient?.manager?.email) {
+    const managerRecipientUser = managerRecipient?.manager ?? null;
+    if (managerRecipientUser?.email) {
       const templateData = buildLeaveEmailTemplateData({
         request: cancelledRequest,
-        recipientName: managerRecipient.manager.displayName ?? 'Manager',
-        managerName: managerRecipient.manager.displayName ?? 'Manager',
-        cancelledBy: session.displayName ?? '',
+        recipientName: managerRecipientUser.displayName,
+        managerName: managerRecipientUser.displayName,
+        cancelledBy: session.displayName,
         cancelledDate: cancelledRequest.cancelledAt,
         cancellationReason: cancelledRequest.cancelReason
       });
       await sendLeaveWorkflowEmail({
         tenantId: parsedInput.tenantId,
         variant: EmailTemplateVariant.cancelled,
-        toEmail: managerRecipient.manager.email,
+        toEmail: managerRecipientUser.email,
         subjectFallback: 'Leave request cancelled',
-        body: `${cancelledRequest.employee?.displayName ?? 'Employee'} cancelled a ${cancelledRequest.leaveType} leave request.`,
+        body: `${cancelledRequest.employee.displayName} cancelled a ${cancelledRequest.leaveType} leave request.`,
         templateData
       });
     }
@@ -1968,32 +1964,30 @@ export const cancelLeaveRequest = async (
           displayName: membership.user.displayName
         }))
         .filter((item) => Boolean(item.email))
-        .map((item) =>
-          {
-            const templateData = buildLeaveEmailTemplateData({
-              request: cancelledRequest,
-              recipientName: item.displayName ?? 'HR Team',
-              managerName: managerRecipient?.manager?.displayName ?? '',
-              cancelledBy: session.displayName ?? '',
-              cancelledDate: cancelledRequest.cancelledAt,
-              cancellationReason: cancelledRequest.cancelReason
-            });
-            return sendLeaveWorkflowEmail({
-              tenantId: parsedInput.tenantId,
-              variant: EmailTemplateVariant.cancelled,
-              toEmail: item.email,
-              subjectFallback: 'Leave request cancelled',
-              body: `${cancelledRequest.employee?.displayName ?? 'Employee'} cancelled a ${cancelledRequest.leaveType} leave request.`,
-              templateData
-            });
-          }
-        )
+        .map((item) => {
+          const templateData = buildLeaveEmailTemplateData({
+            request: cancelledRequest,
+            recipientName: item.displayName,
+            managerName: managerRecipientUser?.displayName ?? null,
+            cancelledBy: session.displayName,
+            cancelledDate: cancelledRequest.cancelledAt,
+            cancellationReason: cancelledRequest.cancelReason
+          });
+          return sendLeaveWorkflowEmail({
+            tenantId: parsedInput.tenantId,
+            variant: EmailTemplateVariant.cancelled,
+            toEmail: item.email,
+            subjectFallback: 'Leave request cancelled',
+            body: `${cancelledRequest.employee.displayName} cancelled a ${cancelledRequest.leaveType} leave request.`,
+            templateData
+          });
+        })
     );
-  } else if (cancelledRequest.employee?.email) {
+  } else if (cancelledRequest.employee.email) {
     const templateData = buildLeaveEmailTemplateData({
       request: cancelledRequest,
       recipientName: cancelledRequest.employee.displayName,
-      cancelledBy: session.displayName ?? '',
+      cancelledBy: session.displayName,
       cancelledDate: cancelledRequest.cancelledAt,
       cancellationReason: cancelledRequest.cancelReason
     });

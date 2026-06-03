@@ -117,15 +117,16 @@ const DEFAULT_FORM_STATE: WorkScheduleFormState = {
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const text = await response.text();
+  const data = text ? (JSON.parse(text) as { error?: { message?: string } }) : null;
 
   if (!response.ok) {
     throw new Error(data?.error?.message ?? 'Request failed');
@@ -137,7 +138,7 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 const minutesToDisplay = (minutes: number) => {
   const hours = Math.floor(minutes / 60);
   const remainder = minutes % 60;
-  return `${hours}h ${remainder.toString().padStart(2, '0')}m`;
+  return `${String(hours)}h ${remainder.toString().padStart(2, '0')}m`;
 };
 
 const parseTimeToMinutes = (value: string) => {
@@ -297,7 +298,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
   const [workSchedules, setWorkSchedules] = useState<WorkSchedule[]>(
     (initialWorkSchedules ?? []).map((schedule) => ({
       ...schedule,
-      timezone: normalizeTimezone(schedule.timezone) ?? DEFAULT_TIMEZONE
+      timezone: normalizeTimezone(schedule.timezone)
     }))
   );
   const [timezoneOptions, setTimezoneOptions] = useState<string[]>(() =>
@@ -326,7 +327,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
         setWorkSchedules(
           response.workSchedules.map((schedule) => ({
             ...schedule,
-            timezone: normalizeTimezone(schedule.timezone) ?? DEFAULT_TIMEZONE
+            timezone: normalizeTimezone(schedule.timezone)
           }))
         );
       } catch (loadError) {
@@ -354,7 +355,9 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
       setTimezoneOptions((current) => mergeTimezoneOptions(current, getTimezoneOptions()));
     }, 0);
 
-    return () => window.clearTimeout(timeoutId);
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
   }, []);
 
   const visibleSchedules = workSchedules.filter((schedule) => {
@@ -393,7 +396,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
     setFormState({
       name: schedule.name,
       effectiveFrom: schedule.effectiveFrom.slice(0, 10),
-      timezone: normalizeTimezone(schedule.timezone) ?? DEFAULT_TIMEZONE,
+      timezone: normalizeTimezone(schedule.timezone),
       standardHoursPerDayMinutes: schedule.standardHoursPerDayMinutes,
       scheduleType: schedule.scheduleType,
       isDefault: schedule.isDefault,
@@ -611,7 +614,9 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
       <div className="flex flex-wrap justify-end gap-3">
         <button
           type="button"
-          onClick={() => loadWorkSchedules(true)}
+          onClick={() => {
+            loadWorkSchedules(true);
+          }}
           disabled={Boolean(loadingState)}
           className="btn-secondary inline-flex items-center gap-2"
         >
@@ -632,7 +637,9 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
             <div className="control-input min-w-[16rem]">
               <input
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                }}
                 className="w-full bg-transparent text-sm text-[color:var(--text)] outline-none"
                 placeholder="Search work schedules"
               />
@@ -673,7 +680,9 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                       {!schedule.isDefault && schedule.status === 'active' ? (
                         <button
                           type="button"
-                          onClick={() => makeDefault(schedule)}
+                          onClick={() => {
+                            makeDefault(schedule);
+                          }}
                           disabled={Boolean(loadingState)}
                           className="btn-secondary !rounded-full !px-4 !py-2 inline-flex items-center gap-2"
                         >
@@ -687,7 +696,9 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                       ) : null}
                       <button
                         type="button"
-                        onClick={() => startEdit(schedule)}
+                        onClick={() => {
+                          startEdit(schedule);
+                        }}
                         className="btn-secondary !rounded-full !px-4 !py-2"
                       >
                         Edit
@@ -695,7 +706,9 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                       {schedule.status === 'active' ? (
                         <button
                           type="button"
-                          onClick={() => openStatusModal(schedule, 'archive')}
+                          onClick={() => {
+                            openStatusModal(schedule, 'archive');
+                          }}
                           disabled={Boolean(loadingState)}
                           className="btn-accent !rounded-full !px-4 !py-2"
                         >
@@ -704,7 +717,9 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                       ) : (
                         <button
                           type="button"
-                          onClick={() => openStatusModal(schedule, 'restore')}
+                          onClick={() => {
+                            openStatusModal(schedule, 'restore');
+                          }}
                           disabled={Boolean(loadingState)}
                           className="btn-secondary !rounded-full !px-4 !py-2"
                         >
@@ -772,7 +787,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                           {day.enabled
                             ? schedule.scheduleType === 'duration_based'
                               ? day.dailyHoursLabel
-                              : `${day.startTime} - ${day.endTime}`
+                              : `${String(day.startTime)} - ${String(day.endTime)}`
                             : 'No working hours'}
                         </p>
                       </div>
@@ -885,9 +900,9 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                     <FormLabel required>Schedule name</FormLabel>
                     <input
                       value={formState.name}
-                      onChange={(event) =>
-                        setFormState((current) => ({ ...current, name: event.target.value }))
-                      }
+                      onChange={(event) => {
+                        setFormState((current) => ({ ...current, name: event.target.value }));
+                      }}
                       className="control-input"
                       placeholder="Mon-Fri, Duration 40h/week"
                     />
@@ -899,12 +914,12 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                       <input
                         type="date"
                         value={formState.effectiveFrom}
-                        onChange={(event) =>
+                        onChange={(event) => {
                           setFormState((current) => ({
                             ...current,
                             effectiveFrom: event.target.value
-                          }))
-                        }
+                          }));
+                        }}
                         className="control-input"
                       />
                     </label>
@@ -912,12 +927,12 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                       <FormLabel required>Timezone</FormLabel>
                       <select
                         value={formState.timezone}
-                        onChange={(event) =>
+                        onChange={(event) => {
                           setFormState((current) => ({
                             ...current,
                             timezone: event.target.value
-                          }))
-                        }
+                          }));
+                        }}
                         className="control-input"
                       >
                         {timezoneOptions.map((option) => (
@@ -936,12 +951,12 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                       min={30}
                       step={30}
                       value={formState.standardHoursPerDayMinutes}
-                      onChange={(event) =>
+                      onChange={(event) => {
                         setFormState((current) => ({
                           ...current,
                           standardHoursPerDayMinutes: Number(event.target.value || 0)
-                        }))
-                      }
+                        }));
+                      }}
                       className="control-input"
                     />
                   </label>
@@ -953,12 +968,12 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                 <div className="mt-4 grid gap-3 md:grid-cols-2">
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
                       setFormState((current) => ({
                         ...current,
                         scheduleType: 'duration_based'
-                      }))
-                    }
+                      }));
+                    }}
                     className={
                       formState.scheduleType === 'duration_based'
                         ? 'surface-card border-[color:var(--brand)] px-4 py-4 text-left shadow-sm'
@@ -972,12 +987,12 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
                       setFormState((current) => ({
                         ...current,
                         scheduleType: 'clock_based'
-                      }))
-                    }
+                      }));
+                    }}
                     className={
                       formState.scheduleType === 'clock_based'
                         ? 'surface-card border-[color:var(--brand)] px-4 py-4 text-left shadow-sm'
@@ -999,7 +1014,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                     <FormLabel>Saturday pattern</FormLabel>
                     <select
                       value={formState.saturdayPattern}
-                      onChange={(event) =>
+                      onChange={(event) => {
                         setFormState((current) => ({
                           ...current,
                           saturdayPattern: event.target.value as WorkScheduleFormState['saturdayPattern'],
@@ -1013,8 +1028,8 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                                 }
                               : day
                           )
-                        }))
-                      }
+                        }));
+                      }}
                       className="control-input"
                     >
                       <option value="all_off">All Saturdays off</option>
@@ -1029,9 +1044,9 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                     <input
                       type="checkbox"
                       checked={formState.isDefault}
-                      onChange={(event) =>
-                        setFormState((current) => ({ ...current, isDefault: event.target.checked }))
-                      }
+                      onChange={(event) => {
+                        setFormState((current) => ({ ...current, isDefault: event.target.checked }));
+                      }}
                       className="h-4 w-4 rounded border-[color:var(--border-strong)]"
                     />
                     Mark as default work schedule
@@ -1064,9 +1079,9 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                             <input
                               type="checkbox"
                               checked={day.enabled}
-                              onChange={(event) =>
-                                updateDay(day.dayOfWeek, { enabled: event.target.checked })
-                              }
+                              onChange={(event) => {
+                                updateDay(day.dayOfWeek, { enabled: event.target.checked });
+                              }}
                               className="h-4 w-4 rounded border-[color:var(--border-strong)]"
                             />
                             <span className="text-sm font-semibold text-slate-900">{day.label}</span>
@@ -1089,11 +1104,11 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                               step={30}
                               disabled={!day.enabled}
                               value={day.dailyMinutes}
-                              onChange={(event) =>
+                              onChange={(event) => {
                                 updateDay(day.dayOfWeek, {
                                   dailyMinutes: Number(event.target.value || 0)
-                                })
-                              }
+                                });
+                              }}
                               className="control-input"
                             />
                           </label>
@@ -1105,9 +1120,9 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                                 type="time"
                                 disabled={!day.enabled}
                                 value={day.startTime}
-                                onChange={(event) =>
-                                  updateDay(day.dayOfWeek, { startTime: event.target.value })
-                                }
+                                onChange={(event) => {
+                                  updateDay(day.dayOfWeek, { startTime: event.target.value });
+                                }}
                                 className="control-input"
                               />
                             </label>
@@ -1117,9 +1132,9 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                                 type="time"
                                 disabled={!day.enabled}
                                 value={day.endTime}
-                                onChange={(event) =>
-                                  updateDay(day.dayOfWeek, { endTime: event.target.value })
-                                }
+                                onChange={(event) => {
+                                  updateDay(day.dayOfWeek, { endTime: event.target.value });
+                                }}
                                 className="control-input"
                               />
                             </label>

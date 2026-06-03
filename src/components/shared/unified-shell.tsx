@@ -188,28 +188,38 @@ function ShellIcon({ icon }: { icon: IconName }) {
   );
 }
 
+function hasHref(href: string | undefined): href is string {
+  return typeof href === 'string' && href.length > 0;
+}
+
 function isItemActive(pathname: string, item: NavItem) {
-  if (item.href && (pathname === item.href || pathname.startsWith(`${item.href}/`))) {
+  if (hasHref(item.href) && (pathname === item.href || pathname.startsWith(`${item.href}/`))) {
     return true;
   }
 
   if (item.children) {
     return item.children.some(
-      (child) => Boolean(child.href) && (pathname === child.href || pathname.startsWith(`${child.href}/`))
+      (child) =>
+        hasHref(child.href) &&
+        (pathname === child.href || pathname.startsWith(`${child.href}/`))
     );
   }
 
   return false;
 }
 
-function getItemHref(item: NavItem) {
+function getItemHref(item?: NavItem) {
+  if (!item) {
+    return null;
+  }
+
   return item.href ?? item.children?.[0]?.href ?? null;
 }
 
 function getCurrentPageMeta(pathname: string, navGroups: NavGroup[]) {
   for (const group of navGroups) {
     for (const item of group.items) {
-      if (item.href && (pathname === item.href || pathname.startsWith(`${item.href}/`))) {
+      if (hasHref(item.href) && (pathname === item.href || pathname.startsWith(`${item.href}/`))) {
         return {
           section: group.label,
           page: item.label
@@ -219,7 +229,7 @@ function getCurrentPageMeta(pathname: string, navGroups: NavGroup[]) {
       if (item.children) {
         const activeChild = item.children.find(
           (child) =>
-            Boolean(child.href) &&
+            hasHref(child.href) &&
             (pathname === child.href || pathname.startsWith(`${child.href}/`))
         );
 
@@ -240,7 +250,7 @@ function getCurrentPageMeta(pathname: string, navGroups: NavGroup[]) {
 }
 
 function workspaceLabelFallback(navGroups: NavGroup[]) {
-  return navGroups[0]?.label ?? 'Workspace';
+  return navGroups[0]?.label || 'Workspace';
 }
 
 type RailItem = {
@@ -273,10 +283,10 @@ function getRailItems(navGroups: NavGroup[]): RailItem[] {
   return navGroups.map((group) => {
     const primaryItem = group.items[0];
     const expandable = groupIsExpandable(group);
-    const href = primaryItem ? getItemHref(primaryItem) : null;
+    const href = getItemHref(primaryItem);
     return {
       label: group.label,
-      icon: primaryItem?.icon ?? 'folder',
+      icon: primaryItem.icon ?? 'folder',
       group,
       expandable,
       href,
@@ -290,7 +300,11 @@ function getActiveGroupLabel(pathname: string, navGroups: NavGroup[]) {
     group.items.some((item) => isItemActive(pathname, item))
   );
 
-  return activeGroup?.label ?? navGroups[0]?.label ?? null;
+  if (activeGroup) {
+    return activeGroup.label;
+  }
+
+  return navGroups[0]?.label || null;
 }
 
 function collectNavHrefs(navGroups: NavGroup[]) {
@@ -331,7 +345,7 @@ function ShellPageSkeleton() {
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {Array.from({ length: 4 }).map((_, index) => (
-          <div key={`shell-skeleton-stat-${index}`} className="surface-card p-5">
+          <div key={`shell-skeleton-stat-${String(index)}`} className="surface-card p-5">
             <div className="animate-pulse space-y-3">
               <div className="h-3 w-24 rounded-full bg-slate-200" />
               <div className="h-7 w-16 rounded-xl bg-slate-200" />
@@ -345,12 +359,12 @@ function ShellPageSkeleton() {
         <div className="animate-pulse space-y-4">
           <div className="grid gap-3 lg:grid-cols-4">
             {Array.from({ length: 4 }).map((_, index) => (
-              <div key={`shell-skeleton-filter-${index}`} className="h-11 rounded-2xl bg-slate-200" />
+              <div key={`shell-skeleton-filter-${String(index)}`} className="h-11 rounded-2xl bg-slate-200" />
             ))}
           </div>
           <div className="space-y-3 pt-1">
             {Array.from({ length: 6 }).map((_, index) => (
-              <div key={`shell-skeleton-row-${index}`} className="h-14 rounded-2xl bg-slate-200/80" />
+              <div key={`shell-skeleton-row-${String(index)}`} className="h-14 rounded-2xl bg-slate-200/80" />
             ))}
           </div>
         </div>
@@ -624,7 +638,9 @@ export function UnifiedShell({
             type="button"
             className="fixed inset-0 z-30 bg-slate-900/30 xl:hidden"
             aria-label="Close navigation"
-            onClick={() => setMobileOpen(false)}
+            onClick={() => {
+              setMobileOpen(false);
+            }}
           />
         ) : null}
 
@@ -642,7 +658,9 @@ export function UnifiedShell({
               <div className="flex w-full justify-center">
                 <button
                   type="button"
-                  onClick={() => setMobileOpen((current) => !current)}
+                  onClick={() => {
+                    setMobileOpen((current) => !current);
+                  }}
                   className="flex h-11 w-11 items-center justify-center rounded-2xl text-[color:var(--sidebar-muted)] transition hover:bg-white xl:hidden"
                   aria-label="Toggle navigation"
                 >
@@ -655,7 +673,9 @@ export function UnifiedShell({
                       if (current) {
                         if (!selectedRailLabel) {
                           setSelectedRailLabel(
-                            activeGroupLabel ?? railItems.find((item) => !item.disabled)?.label ?? null
+                            activeGroupLabel ||
+                              railItems.find((item) => !item.disabled)?.label ||
+                              null
                           );
                         }
                         return false;
@@ -773,12 +793,12 @@ export function UnifiedShell({
                               <div key={item.label} className="space-y-2">
                                 <button
                                   type="button"
-                                  onClick={() =>
+                                  onClick={() => {
                                     setOpenGroups((current) => ({
                                       ...current,
                                       [item.label]: !groupOpen
-                                    }))
-                                  }
+                                    }));
+                                  }}
                                   className={[
                                     'flex w-full items-center gap-4 rounded-[1.5rem] border px-4 py-3.5 text-left text-[1rem] font-semibold transition',
                                     active
@@ -916,7 +936,9 @@ export function UnifiedShell({
               <div className="flex min-w-0 items-center gap-4">
                 <button
                   type="button"
-                  onClick={() => setMobileOpen(true)}
+                  onClick={() => {
+                    setMobileOpen(true);
+                  }}
                   className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-[color:var(--sidebar-muted)] transition hover:bg-slate-50 md:hidden"
                   aria-label="Open sidebar menu"
                 >
@@ -949,12 +971,14 @@ export function UnifiedShell({
                   />
                 ) : null}
                 <div className="relative" ref={profileMenuRef}>
-                  <button
-                    type="button"
-                    onClick={() => setProfileMenuOpen((current) => !current)}
-                    className="flex items-center gap-2 rounded-2xl bg-white px-1.5 py-1.5 transition hover:bg-slate-50 md:gap-3 md:px-2"
-                    aria-label="Open profile menu"
-                    aria-expanded={profileMenuOpen}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileMenuOpen((current) => !current);
+                  }}
+                  className="flex items-center gap-2 rounded-2xl bg-white px-1.5 py-1.5 transition hover:bg-slate-50 md:gap-3 md:px-2"
+                  aria-label="Open profile menu"
+                  aria-expanded={profileMenuOpen}
                   >
                     <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-[color:var(--brand-soft)] text-sm font-semibold text-[color:var(--brand)]">
                       {user.displayName.slice(0, 1).toUpperCase()}
@@ -1011,7 +1035,9 @@ export function UnifiedShell({
                         ) : null}
                         <button
                           type="button"
-                          onClick={handleLogout}
+                          onClick={() => {
+                            handleLogout();
+                          }}
                           disabled={logoutPending}
                           className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-medium text-[color:var(--text)] transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
                         >
@@ -1083,3 +1109,4 @@ export function UnifiedShell({
     </main>
   );
 }
+

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import {
   assertTenantSession,
   getCurrentSessionFromRequest
@@ -14,6 +15,11 @@ type RouteParams = {
   }>;
 };
 
+const statusBodySchema = z.object({
+  status: z.enum(['draft', 'archived']),
+  isActive: z.boolean().optional()
+});
+
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
     const session = assertTenantSession(await getCurrentSessionFromRequest(request));
@@ -21,14 +27,15 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     if (!tenant) {
       throw new ValidationError('Tenant context is required');
     }
-    const body = await request.json().catch(() => ({}));
+    const body: unknown = await request.json().catch(() => null);
+    const parsedBody = statusBodySchema.parse(body);
     const { announcementId } = await params;
     const announcement = await setAnnouncementState(
       {
         tenantId: tenant.tenantId,
         announcementId,
-        status: body.status === 'archived' ? 'archived' : 'draft',
-        isActive: typeof body.isActive === 'boolean' ? body.isActive : undefined
+        status: parsedBody.status,
+        isActive: parsedBody.isActive
       },
       session
     );

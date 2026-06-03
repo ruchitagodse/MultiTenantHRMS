@@ -34,6 +34,26 @@ type HolidayManagerInitialData = {
   departments: DepartmentOption[];
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const getRequestErrorMessage = (body: unknown): string => {
+  if (!isRecord(body)) {
+    return 'Request failed';
+  }
+
+  const error = body.error;
+  if (isRecord(error) && typeof error.message === 'string') {
+    return error.message;
+  }
+
+  if (typeof body.message === 'string') {
+    return body.message;
+  }
+
+  return 'Request failed';
+};
+
 const DEFAULT_FORM_STATE: HolidayFormState = {
   name: '',
   holidayDate: new Date().toISOString().slice(0, 10),
@@ -42,18 +62,18 @@ const DEFAULT_FORM_STATE: HolidayFormState = {
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    throw new Error(getRequestErrorMessage(data));
   }
 
   return data as T;
@@ -75,7 +95,7 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const selectedDepartmentIds = formState.departmentIds ?? [];
+  const selectedDepartmentIds = formState.departmentIds;
 
   const loadHolidays = () => {
     startTransition(async () => {
@@ -200,11 +220,13 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
               (result): result is PromiseRejectedResult => result.status === 'rejected'
             );
             if (failedResults.length > 0) {
-              const firstError = failedResults[0].reason;
+              const firstError: unknown = failedResults[0].reason;
               const firstMessage =
                 firstError instanceof Error ? firstError.message : 'Unable to create holiday';
               throw new Error(
-                `${createResults.length - failedResults.length} succeeded, ${failedResults.length} failed. ${firstMessage}`
+                `${String(createResults.length - failedResults.length)} succeeded, ${String(
+                  failedResults.length
+                )} failed. ${firstMessage}`
               );
             }
           } else {
@@ -270,10 +292,10 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
   };
 
   const tenantWideCount = holidays.filter((holiday) => holiday.scope === 'tenant').length;
-  const nextHoliday =
-    [...holidays]
-      .filter((holiday) => holiday.holidayDateKey >= new Date().toISOString().slice(0, 10))
-      .sort((left, right) => left.holidayDateKey.localeCompare(right.holidayDateKey))[0] ?? null;
+  const nextHoliday = [...holidays]
+    .filter((holiday) => holiday.holidayDateKey >= new Date().toISOString().slice(0, 10))
+    .sort((left, right) => left.holidayDateKey.localeCompare(right.holidayDateKey))
+    .at(0);
 
   return (
     <div className="space-y-6">
@@ -292,7 +314,11 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
         />
         <StatCard
           label="Next holiday"
-          value={nextHoliday ? `${nextHoliday.name} - ${nextHoliday.holidayDateKey}` : 'Not set'}
+          value={
+            nextHoliday == null
+              ? 'Not set'
+              : `${nextHoliday.name} - ${nextHoliday.holidayDateKey}`
+          }
           hint="Nearest upcoming holiday based on the saved calendar."
           tone="neutral"
         />
@@ -314,9 +340,11 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
         <div className="space-y-4">
           <div className="flex justify-end">
             <div className="control-input min-w-[16rem]">
-              <input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                <input
+                  value={search}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                  }}
                 className="w-full bg-transparent text-sm text-[color:var(--text)] outline-none"
                 placeholder="Search holidays"
               />
@@ -354,14 +382,18 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
-                        onClick={() => startEdit(holiday)}
+                        onClick={() => {
+                          startEdit(holiday);
+                        }}
                         className="btn-secondary !rounded-full !px-4 !py-2"
                       >
                         Edit
                       </button>
                       <button
                         type="button"
-                        onClick={() => openDeleteModal(holiday)}
+                        onClick={() => {
+                          openDeleteModal(holiday);
+                        }}
                         className="btn-accent !rounded-full !px-4 !py-2"
                       >
                         Delete
@@ -381,7 +413,9 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
             type="button"
             aria-label="Close holiday drawer"
             className="app-drawer-backdrop"
-            onClick={resetForm}
+                  onClick={() => {
+                    resetForm();
+                  }}
           />
           <aside className="app-drawer-panel">
             <div className="flex items-start justify-between gap-4">
@@ -394,19 +428,25 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
                   Add a holiday and choose whether it applies across the tenant or to a specific department.
                 </p>
               </div>
-              <button type="button" onClick={resetForm} className="btn-secondary !px-4 !py-2">
-                Close
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetForm();
+                  }}
+                  className="btn-secondary !px-4 !py-2"
+                >
+                  Close
+                </button>
             </div>
 
             <div className="mt-8 space-y-5">
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 <FormLabel required>Holiday name</FormLabel>
-                <input
-                  value={formState.name}
-                  onChange={(event) =>
-                    setFormState((current) => ({ ...current, name: event.target.value }))
-                  }
+                  <input
+                    value={formState.name}
+                    onChange={(event) => {
+                      setFormState((current) => ({ ...current, name: event.target.value }));
+                    }}
                   className="control-input"
                   placeholder="Republic Day"
                 />
@@ -415,15 +455,15 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   <FormLabel required>Holiday date</FormLabel>
-                  <input
-                    type="date"
-                    value={formState.holidayDate}
-                    onChange={(event) =>
-                      setFormState((current) => ({
-                        ...current,
-                        holidayDate: event.target.value
-                      }))
-                    }
+                    <input
+                      type="date"
+                      value={formState.holidayDate}
+                      onChange={(event) => {
+                        setFormState((current) => ({
+                          ...current,
+                          holidayDate: event.target.value
+                        }));
+                      }}
                     className="control-input"
                   />
                 </label>
@@ -431,15 +471,15 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
                 <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   <FormLabel required>Scope</FormLabel>
                   <div className="grid gap-3 md:grid-cols-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setFormState((current) => ({
-                          ...current,
-                          scope: 'tenant',
-                          departmentIds: []
-                        }))
-                      }
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormState((current) => ({
+                            ...current,
+                            scope: 'tenant',
+                            departmentIds: []
+                          }));
+                        }}
                       className={
                         formState.scope === 'tenant'
                           ? 'surface-card border-[color:var(--brand)] px-4 py-4 text-left'
@@ -451,14 +491,14 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
                         Applies to everyone unless a department rule overrides it.
                       </p>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setFormState((current) => ({
-                          ...current,
-                          scope: 'department'
-                        }))
-                      }
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormState((current) => ({
+                            ...current,
+                            scope: 'department'
+                          }));
+                        }}
                       className={
                         formState.scope === 'department'
                           ? 'surface-card border-[color:var(--brand)] px-4 py-4 text-left'
@@ -490,14 +530,14 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
                             <input
                               type="checkbox"
                               checked={checked}
-                              onChange={(event) =>
+                              onChange={(event) => {
                                 setFormState((current) => ({
                                   ...current,
                                   departmentIds: event.target.checked
-                                    ? [...(current.departmentIds ?? []), department.id]
-                                    : (current.departmentIds ?? []).filter((id) => id !== department.id)
-                                }))
-                              }
+                                    ? [...current.departmentIds, department.id]
+                                    : current.departmentIds.filter((id) => id !== department.id)
+                                }));
+                              }}
                               className="h-4 w-4 rounded border-[color:var(--border-strong)]"
                             />
                             <span>{department.name}</span>
@@ -537,16 +577,16 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
         open={Boolean(deleteTarget)}
         title="Delete holiday"
         message={
-          deleteTarget
-            ? (
-                <>
-                  This action will permanently delete{' '}
-                  <strong className="text-slate-900">{deleteTarget.name}</strong> scheduled on{' '}
-                  <strong className="text-slate-900">{deleteTarget.holidayDateKey}</strong>. This
-                  action cannot be undone.
-                </>
-              )
-            : ''
+          deleteTarget ? (
+            <>
+              This action will permanently delete{' '}
+              <strong className="text-slate-900">{deleteTarget.name}</strong> scheduled on{' '}
+              <strong className="text-slate-900">{deleteTarget.holidayDateKey}</strong>. This
+              action cannot be undone.
+            </>
+          ) : (
+            ''
+          )
         }
         confirmLabel={pending ? 'Deleting...' : 'Delete holiday'}
         confirmButtonClassName="btn-primary"

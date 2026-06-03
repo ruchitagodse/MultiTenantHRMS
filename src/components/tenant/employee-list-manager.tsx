@@ -144,18 +144,25 @@ const DEFAULT_FORM_STATE: EmployeeFormState = {
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    if (typeof data === 'object' && data !== null) {
+      const maybeError = data as { error?: { message?: unknown } };
+      if (typeof maybeError.error?.message === 'string') {
+        throw new Error(maybeError.error.message);
+      }
+    }
+
+    throw new Error('Request failed');
   }
 
   return data as T;
@@ -558,33 +565,35 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
         title="Employees"
         actions={
           <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => {
-                setHeaderLoading('import');
-                setStatusMessage('Employee import is not configured yet.');
-                setTimeout(() => {
-                  setHeaderLoading(null);
-                }, 500);
-              }}
-              disabled={headerLoading !== null}
-            >
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  setHeaderLoading('import');
+                  setStatusMessage('Employee import is not configured yet.');
+                  setTimeout(() => {
+                    setHeaderLoading(null);
+                  }, 500);
+                }}
+                disabled={headerLoading !== null}
+              >
               {headerLoading === 'import' ? 'Loading...' : 'Import'}
             </button>
-            <button
-              type="button"
-              onClick={downloadCsv}
-              className="btn-secondary"
-              disabled={headerLoading !== null}
-            >
+              <button
+                type="button"
+                onClick={() => {
+                  downloadCsv();
+                }}
+                className="btn-secondary"
+                disabled={headerLoading !== null}
+              >
               {headerLoading === 'export' ? 'Exporting...' : 'Export'}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setHeaderLoading('add');
-                setDrawerOpen(true);
+              <button
+                type="button"
+                onClick={() => {
+                  setHeaderLoading('add');
+                  setDrawerOpen(true);
                 setTimeout(() => {
                   setHeaderLoading(null);
                 }, 150);
@@ -594,12 +603,14 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
             >
               {headerLoading === 'add' ? 'Opening...' : 'Add New'}
             </button>
-            <button
-              type="button"
-              onClick={() => setShowHelp((current) => !current)}
-              className="flex h-11 w-11 items-center justify-center rounded-full border border-[color:var(--border-strong)] bg-white text-lg font-semibold text-slate-700 transition hover:bg-[color:var(--surface-muted)]"
-              aria-label="Toggle employee help"
-              title="Employees vs users"
+              <button
+                type="button"
+                onClick={() => {
+                  setShowHelp((current) => !current);
+                }}
+                className="flex h-11 w-11 items-center justify-center rounded-full border border-[color:var(--border-strong)] bg-white text-lg font-semibold text-slate-700 transition hover:bg-[color:var(--surface-muted)]"
+                aria-label="Toggle employee help"
+                title="Employees vs users"
               disabled={headerLoading !== null}
             >
               i
@@ -617,17 +628,17 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
           <div className="filter-bar">
             <input
               value={filters.search}
-              onChange={(event) =>
-                setFilters((current) => ({ ...current, search: event.target.value }))
-              }
+              onChange={(event) => {
+                setFilters((current) => ({ ...current, search: event.target.value }));
+              }}
               className="control-input"
               placeholder="Search employees"
             />
             <select
               value={filters.office}
-              onChange={(event) =>
-                setFilters((current) => ({ ...current, office: event.target.value }))
-              }
+              onChange={(event) => {
+                setFilters((current) => ({ ...current, office: event.target.value }));
+              }}
               className="control-input"
             >
               <option value="">All offices</option>
@@ -641,15 +652,17 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
               <input
                 type="checkbox"
                 checked={includeArchivedOffices}
-                onChange={(event) => setIncludeArchivedOffices(event.target.checked)}
+                onChange={(event) => {
+                  setIncludeArchivedOffices(event.target.checked);
+                }}
               />
               <span className="text-sm text-slate-700">Include archived offices</span>
             </label>
             <select
               value={filters.jobTitle}
-              onChange={(event) =>
-                setFilters((current) => ({ ...current, jobTitle: event.target.value }))
-              }
+              onChange={(event) => {
+                setFilters((current) => ({ ...current, jobTitle: event.target.value }));
+              }}
               className="control-input"
             >
               <option value="">All job titles</option>
@@ -661,12 +674,12 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
             </select>
             <select
               value={filters.employeeStatus}
-              onChange={(event) =>
+              onChange={(event) => {
                 setFilters((current) => ({
                   ...current,
                   employeeStatus: event.target.value
-                }))
-              }
+                }));
+              }}
               className="control-input"
             >
               <option value="">All statuses</option>
@@ -681,7 +694,9 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
           <div className="flex flex-wrap gap-3">
             <button
               type="button"
-              onClick={applyFilters}
+              onClick={() => {
+                applyFilters();
+              }}
               className="btn-primary"
               disabled={filterLoading !== null}
             >
@@ -704,7 +719,7 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
           </div>
 
           <div className="table-shell">
-            <div className="table-grid-header lg:grid-cols-[0.35fr_1.4fr_1fr_1fr_1fr_1fr_0.9fr_0.9fr_0.6fr]">
+            <div className="table-grid-header sticky top-0 z-20 bg-white lg:grid-cols-[0.35fr_1.4fr_1fr_1fr_1fr_1fr_0.9fr_0.9fr_0.6fr]">
               <span>Select</span>
               <span>Employee</span>
               <span>Job title</span>
@@ -719,7 +734,7 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
             {tableLoading ? (
               Array.from({ length: 6 }).map((_, rowIndex) => (
                 <div
-                  key={`employee-skeleton-${rowIndex}`}
+                  key={'employee-skeleton-' + String(rowIndex)}
                   className="table-grid-row lg:grid-cols-[0.35fr_1.4fr_1fr_1fr_1fr_1fr_0.9fr_0.9fr_0.6fr]"
                 >
                   <div className="h-4 w-8 animate-pulse rounded bg-slate-200" />
@@ -774,7 +789,9 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                   <div>
                     <button
                       type="button"
-                      onClick={() => openEmployeeDetail(employee.id)}
+                      onClick={() => {
+                        openEmployeeDetail(employee.id);
+                      }}
                       disabled={viewLoadingEmployeeId !== null}
                       className="btn-secondary !rounded-full !px-4 !py-2"
                     >
@@ -807,11 +824,11 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                   Create a basic employee record here, then complete the rest from the employee detail page.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setDrawerButtonLoading('close');
-                  resetForm();
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawerButtonLoading('close');
+                    resetForm();
                 }}
                 className="btn-secondary !px-4 !py-2"
               >
@@ -825,7 +842,9 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                   <FormLabel required>First name</FormLabel>
                   <input
                     value={formState.firstName}
-                    onChange={(event) => updateForm('firstName', event.target.value)}
+                    onChange={(event) => {
+                      updateForm('firstName', event.target.value);
+                    }}
                     className="control-input"
                   />
                 </label>
@@ -833,7 +852,9 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                   <FormLabel required>Last name</FormLabel>
                   <input
                     value={formState.lastName}
-                    onChange={(event) => updateForm('lastName', event.target.value)}
+                    onChange={(event) => {
+                      updateForm('lastName', event.target.value);
+                    }}
                     className="control-input"
                   />
                 </label>
@@ -844,7 +865,9 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                   <FormLabel required>Work email</FormLabel>
                   <input
                     value={formState.email}
-                    onChange={(event) => updateForm('email', event.target.value)}
+                    onChange={(event) => {
+                      updateForm('email', event.target.value);
+                    }}
                     className="control-input"
                   />
                 </label>
@@ -853,7 +876,9 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                   <input
                     type="date"
                     value={formState.joinDate}
-                    onChange={(event) => updateForm('joinDate', event.target.value)}
+                    onChange={(event) => {
+                      updateForm('joinDate', event.target.value);
+                    }}
                     className="control-input"
                   />
                 </label>
@@ -862,9 +887,11 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 Department
-                <select
-                  value={formState.departmentId}
-                    onChange={(event) => updateForm('departmentId', event.target.value)}
+                  <select
+                    value={formState.departmentId}
+                    onChange={(event) => {
+                      updateForm('departmentId', event.target.value);
+                    }}
                     className="control-input"
                   >
                     <option value="">No department linked</option>
@@ -879,7 +906,9 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                   Job title
                   <select
                     value={formState.designation}
-                    onChange={(event) => updateForm('designation', event.target.value)}
+                    onChange={(event) => {
+                      updateForm('designation', event.target.value);
+                    }}
                     className="control-input"
                   >
                     <option value="">No job title linked</option>
@@ -897,7 +926,9 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                   Office
                   <select
                     value={formState.office}
-                    onChange={(event) => updateForm('office', event.target.value)}
+                    onChange={(event) => {
+                      updateForm('office', event.target.value);
+                    }}
                     className="control-input"
                   >
                     <option value="">No office linked</option>
@@ -910,11 +941,11 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Line manager
-                  <select
-                    value={formState.managerEmployeeId}
-                    onChange={(event) => {
-                      const selectedManager = managers.find(
-                        (manager) => manager.id === event.target.value
+                    <select
+                      value={formState.managerEmployeeId}
+                      onChange={(event) => {
+                        const selectedManager = managers.find(
+                          (manager) => manager.id === event.target.value
                       );
                       updateForm('managerEmployeeId', event.target.value);
                       updateForm('lineManagerName', selectedManager?.displayName ?? '');
@@ -933,16 +964,16 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
 
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 Employee status
-                <select
-                  value={formState.employeeStatus}
-                  onChange={(event) =>
-                    updateForm(
-                      'employeeStatus',
-                      event.target.value as EmployeeFormState['employeeStatus']
-                    )
-                  }
-                  className="control-input"
-                >
+                  <select
+                    value={formState.employeeStatus}
+                    onChange={(event) => {
+                      updateForm(
+                        'employeeStatus',
+                        event.target.value as EmployeeFormState['employeeStatus']
+                      );
+                    }}
+                    className="control-input"
+                  >
                   {filterOptions.employeeStatuses.map((status) => (
                     <option key={status.value} value={status.value}>
                       {status.label}
@@ -956,9 +987,9 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                   <input
                     type="checkbox"
                     checked={formState.loginAccessEnabled}
-                    onChange={(event) =>
-                      updateForm('loginAccessEnabled', event.target.checked)
-                    }
+                    onChange={(event) => {
+                      updateForm('loginAccessEnabled', event.target.checked);
+                    }}
                     className="h-4 w-4 rounded border-[color:var(--border-strong)]"
                   />
                   Enable login access
@@ -974,7 +1005,9 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                     Login email
                     <input
                       value={formState.loginEmail}
-                      onChange={(event) => updateForm('loginEmail', event.target.value)}
+                      onChange={(event) => {
+                        updateForm('loginEmail', event.target.value);
+                      }}
                       className="control-input"
                       placeholder="employee@company.com"
                     />
@@ -984,9 +1017,9 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                       <input
                         type="checkbox"
                         checked={formState.allowPasswordLogin}
-                        onChange={(event) =>
-                          updateForm('allowPasswordLogin', event.target.checked)
-                        }
+                        onChange={(event) => {
+                          updateForm('allowPasswordLogin', event.target.checked);
+                        }}
                         className="h-4 w-4 rounded border-[color:var(--border-strong)]"
                       />
                       Email and Password
@@ -995,9 +1028,9 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                       <input
                         type="checkbox"
                         checked={formState.allowGoogleLogin}
-                        onChange={(event) =>
-                          updateForm('allowGoogleLogin', event.target.checked)
-                        }
+                        onChange={(event) => {
+                          updateForm('allowGoogleLogin', event.target.checked);
+                        }}
                         className="h-4 w-4 rounded border-[color:var(--border-strong)]"
                       />
                       Google
@@ -1006,9 +1039,9 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                       <input
                         type="checkbox"
                         checked={formState.allowMicrosoftLogin}
-                        onChange={(event) =>
-                          updateForm('allowMicrosoftLogin', event.target.checked)
-                        }
+                        onChange={(event) => {
+                          updateForm('allowMicrosoftLogin', event.target.checked);
+                        }}
                         className="h-4 w-4 rounded border-[color:var(--border-strong)]"
                       />
                       Microsoft
@@ -1019,12 +1052,12 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                       App role
                       <select
                         value={formState.loginRole}
-                        onChange={(event) =>
+                        onChange={(event) => {
                           updateForm(
                             'loginRole',
                             event.target.value as EmployeeFormState['loginRole']
-                          )
-                        }
+                          );
+                        }}
                         className="control-input"
                       >
                         <option value="employee">Employee</option>
@@ -1036,7 +1069,9 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                       <input
                         type="password"
                         value={formState.loginPassword}
-                        onChange={(event) => updateForm('loginPassword', event.target.value)}
+                        onChange={(event) => {
+                          updateForm('loginPassword', event.target.value);
+                        }}
                         className="control-input"
                         placeholder={
                           formState.allowPasswordLogin
@@ -1056,7 +1091,9 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
               <div className="flex flex-wrap gap-3">
                 <button
                   type="button"
-                  onClick={submitEmployee}
+                  onClick={() => {
+                    submitEmployee();
+                  }}
                   disabled={pending || drawerButtonLoading === 'create'}
                   className="btn-primary"
                 >

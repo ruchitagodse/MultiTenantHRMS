@@ -49,18 +49,25 @@ const DEFAULT_FILTERS: FiltersState = {
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
   const response = await fetch(input, {
     ...init,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? 'Request failed');
+    if (typeof data === 'object' && data !== null) {
+      const maybeError = data as { error?: { message?: unknown } };
+      if (typeof maybeError.error?.message === 'string') {
+        throw new Error(maybeError.error.message);
+      }
+    }
+
+    throw new Error('Request failed');
   }
 
   return data as T;
@@ -165,7 +172,7 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
 
   const leaveTypeOptions = useMemo(
     () =>
-      [...new Set(leaveRequests.map((request) => request.leaveType))]
+      Array.from(new Set(leaveRequests.map((request) => request.leaveType)))
         .filter(Boolean)
         .sort((left, right) => left.localeCompare(right)),
     [leaveRequests]
@@ -354,20 +361,20 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
           <div className="filter-bar">
             <input
               value={filters.search}
-              onChange={(event) =>
-                setFilters((current) => ({ ...current, search: event.target.value }))
-              }
+              onChange={(event) => {
+                setFilters((current) => ({ ...current, search: event.target.value }));
+              }}
               className="control-input"
               placeholder="Search employees, email, or leave type"
             />
             <select
               value={filters.status}
-              onChange={(event) =>
+              onChange={(event) => {
                 setFilters((current) => ({
                   ...current,
                   status: event.target.value as FiltersState['status']
-                }))
-              }
+                }));
+              }}
               className="control-input"
             >
               <option value="">All statuses</option>
@@ -378,9 +385,9 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
             </select>
             <select
               value={filters.leaveType}
-              onChange={(event) =>
-                setFilters((current) => ({ ...current, leaveType: event.target.value }))
-              }
+              onChange={(event) => {
+                setFilters((current) => ({ ...current, leaveType: event.target.value }));
+              }}
               className="control-input"
             >
               <option value="">All leave types</option>
@@ -497,19 +504,21 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
                         <div className="w-full max-w-md space-y-3">
                           <input
                             value={reviewNotes[request.id] ?? ''}
-                            onChange={(event) =>
+                            onChange={(event) => {
                               setReviewNotes((current) => ({
                                 ...current,
                                 [request.id]: event.target.value
-                              }))
-                            }
+                              }));
+                            }}
                             className="control-input"
                             placeholder="Optional review note"
                           />
                           <div className="flex flex-wrap gap-3">
                             <button
                               type="button"
-                              onClick={() => reviewLeaveRequest(request.id, 'approve')}
+                              onClick={() => {
+                                reviewLeaveRequest(request.id, 'approve');
+                              }}
                               disabled={rowBusy}
                               className="btn-primary"
                             >
@@ -517,7 +526,9 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
                             </button>
                             <button
                               type="button"
-                              onClick={() => reviewLeaveRequest(request.id, 'decline')}
+                              onClick={() => {
+                                reviewLeaveRequest(request.id, 'decline');
+                              }}
                               disabled={rowBusy}
                               className="btn-accent"
                             >
@@ -529,7 +540,9 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
                         <div className="w-full max-w-md space-y-3">
                           <button
                             type="button"
-                            onClick={() => openCancelDrawer(request)}
+                            onClick={() => {
+                              openCancelDrawer(request);
+                            }}
                             disabled={rowBusy}
                             className="btn-secondary"
                           >
@@ -606,7 +619,9 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
                 </span>
                 <textarea
                   value={cancelReason}
-                  onChange={(event) => setCancelReason(event.target.value)}
+                  onChange={(event) => {
+                    setCancelReason(event.target.value);
+                  }}
                   rows={5}
                   className="control-input min-h-28"
                   placeholder="Add why this leave request is being cancelled"
@@ -622,7 +637,9 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
               <div className="flex flex-wrap gap-3">
                 <button
                   type="button"
-                  onClick={submitCancelLeaveRequest}
+                  onClick={() => {
+                    submitCancelLeaveRequest();
+                  }}
                   disabled={isActionLoading(`cancel:${cancelDrawerRequest.id}`)}
                   className="btn-accent"
                 >

@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { EssShell } from '@/components/ess/ess-shell';
 import { assertTenantSession } from '@/modules/auth-session';
 import { getCurrentServerSession } from '@/modules/auth-session/request';
+import { getTodayAttendance } from '@/modules/attendance';
 import { getEssPortalContext } from '@/modules/ess-portal';
 import { listScrumProjects } from '@/modules/scrum-task-management';
 import { getBrandingForTenant } from '@/modules/tenant-settings';
@@ -27,17 +28,20 @@ export default async function EssLayout({ children }: EssLayoutProps) {
     redirect('/app');
   }
 
-  let portalContext;
+  let portalContext: Awaited<ReturnType<typeof getEssPortalContext>>;
+  let attendance: Awaited<ReturnType<typeof getTodayAttendance>>;
   let canAccessProjects = false;
   let themeStyle: CSSProperties;
 
   try {
-    const [resolvedPortalContext, projects, branding] = await Promise.all([
+    const [resolvedPortalContext, resolvedAttendance, projects, branding] = await Promise.all([
       getEssPortalContext(tenantSession),
+      getTodayAttendance(tenantSession),
       listScrumProjects(tenantSession.tenantId, tenantSession),
       getBrandingForTenant(tenantSession.tenantId)
     ]);
     portalContext = resolvedPortalContext;
+    attendance = resolvedAttendance;
     canAccessProjects = projects.canCreateProject || projects.projects.length > 0;
     themeStyle = buildTenantThemeVariables(branding) as CSSProperties;
   } catch (error) {
@@ -61,6 +65,7 @@ export default async function EssLayout({ children }: EssLayoutProps) {
           membershipId: tenantSession.membershipId,
           canAccessProjects
         }}
+        initialAttendance={attendance}
       >
         {children}
       </EssShell>
