@@ -15,6 +15,7 @@ export type LeaveRequest = {
   leaveType: string;
   startDateKey: string;
   endDateKey: string;
+  halfDayPlacement: 'none' | 'start' | 'end';
   reason: string | null;
   status: 'pending' | 'approved' | 'declined' | 'cancelled';
   reviewReason: string | null;
@@ -23,6 +24,12 @@ export type LeaveRequest = {
   cancelReason?: string | null;
   cancelSource?: 'employee' | 'manager' | 'hr_admin' | null;
   createdAt: string;
+  accounting: {
+    totalDays: number;
+    paidDays: number;
+    lopDays: number;
+    label: string;
+  };
 };
 
 export type LeavePolicy = {
@@ -64,9 +71,28 @@ export type LeaveTypeOption = {
   defaultColor: string | null;
 };
 
+export type LeaveBalanceSummary = {
+  tenantId: string;
+  employeeId: string;
+  leaveYear: number;
+  openingBalance: number;
+  carryForward: number;
+  accrued: number;
+  reserved: number;
+  consumed: number;
+  released: number;
+  correction: number;
+  availablePaid: number;
+  pendingReserved: number;
+  approvedConsumed: number;
+  loPDays: number;
+  calculatedAt: string;
+};
+
 export type LeaveWorkspace = {
   policy: LeavePolicy;
   leaveTypes: LeaveTypeOption[];
+  balance: LeaveBalanceSummary;
   employeeContext: {
     employeeId: string;
     employeeStatus: string;
@@ -117,6 +143,12 @@ export type LeavePreview = {
     isCountedLeave: boolean;
   }>;
   leaveType: LeaveTypeOption;
+  accountingSummary: {
+    totalDays: number;
+    paidDays: number;
+    lopDays: number;
+    label: string;
+  };
 };
 
 type LeaveRequestsResponse = {
@@ -128,6 +160,7 @@ type LeaveFormState = {
   leaveType: string;
   startDate: string;
   endDate: string;
+  halfDayPlacement: 'none' | 'start' | 'end';
   reason: string;
 };
 
@@ -231,9 +264,16 @@ const getStatusClassName = (status: LeaveRequest['status']) =>
     ? 'status-pill-success'
     : status === 'declined'
       ? 'status-pill-danger'
-      : status === 'cancelled'
-        ? 'status-pill-neutral'
-        : 'status-pill-warning';
+    : status === 'cancelled'
+      ? 'status-pill-neutral'
+      : 'status-pill-warning';
+
+const getHalfDayPlacementLabel = (halfDayPlacement: LeaveRequest['halfDayPlacement']) =>
+  halfDayPlacement === 'start'
+    ? 'First day half-day'
+    : halfDayPlacement === 'end'
+      ? 'Last day half-day'
+      : 'All full days';
 
 const getPolicySummaryLines = (policy: LeavePolicy) => [
   policy.excludeWeekends
@@ -327,6 +367,7 @@ function LeaveRequestForm({
   );
   const [rangePickerError, setRangePickerError] = useState<string | null>(null);
   const [visibleMonth, setVisibleMonth] = useState(() => parseDateKey(formState.startDate) ?? new Date());
+  const [showSubmitConfirmation, setShowSubmitConfirmation] = useState(false);
 
   const blockedDateKeys = useMemo(() => {
     const blocked = new Set<string>();
@@ -363,10 +404,40 @@ function LeaveRequestForm({
     selectedStartKey && selectedEndKey
       ? enumerateDateKeys(selectedStartKey, selectedEndKey).length
       : 0;
+  const selectedLeaveDuration =
+    selectedDayCount === 0
+      ? 0
+      : selectedDayCount === 1
+        ? formState.halfDayPlacement === 'none'
+          ? 1
+          : 0.5
+        : formState.halfDayPlacement === 'none'
+          ? selectedDayCount
+          : selectedDayCount - 0.5;
+  const supportsHalfDay = selectedDayCount > 0;
+  const isSingleDayRange = selectedDayCount === 1;
+  const isMultiDayRange = selectedDayCount > 1;
+  const needsLopConfirmation = Boolean(
+    preview && preview.accountingSummary.lopDays > 0 && preview.accountingSummary.totalDays > 0
+  );
   const previewDayLookup = useMemo(
     () => new Map((preview?.dayBreakdown ?? []).map((day) => [day.dateKey, day])),
     [preview]
   );
+
+  const openRangePicker = () => {
+    setIsRangePickerOpen(true);
+    setRangePickerError(null);
+    setVisibleMonth(parseDateKey(formState.startDate) ?? new Date());
+  };
+
+  const closeRangePicker = () => {
+    setIsRangePickerOpen(false);
+    setRangeAnchorKey(null);
+    setHoverRangeKey(null);
+    setPointerHintPosition(null);
+    setRangePickerError(null);
+  };
 
   const applyRange = (startKey: string, endKey: string) => {
     onChange('startDate', startKey);
@@ -409,6 +480,8 @@ function LeaveRequestForm({
     setHoverRangeKey(null);
     setPointerHintPosition(null);
     setRangePickerError(null);
+    setIsRangePickerOpen(false);
+    setShowSubmitConfirmation(false);
   };
 
   return (
@@ -476,18 +549,128 @@ function LeaveRequestForm({
         <button
           type="button"
           onClick={() => {
-            setIsRangePickerOpen((current) => !current);
-            setRangeAnchorKey(null);
-            setHoverRangeKey(null);
-            setPointerHintPosition(null);
-            setRangePickerError(null);
-            setVisibleMonth(parseDateKey(formState.startDate) ?? new Date());
+            if (isRangePickerOpen) {
+              closeRangePicker();
+            } else {
+              openRangePicker();
+            }
           }}
           className={`control-input text-left transition ${isSelectingEndDate ? 'opacity-70' : ''}`}
         >
-          {formatDisplayDate(selectedStartKey)} to {formatDisplayDate(selectedEndKey)} ({selectedDayCount} day
-          {selectedDayCount === 1 ? '' : 's'})
+          {formatDisplayDate(selectedStartKey)} to {formatDisplayDate(selectedEndKey)} ({selectedLeaveDuration} day
+          {selectedLeaveDuration === 1 ? '' : 's'})
         </button>
+
+        {supportsHalfDay && !isRangePickerOpen ? (
+          <div className="rounded-3xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+            <div className="space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-slate-900">Day type</p>
+                  <p className="text-xs text-[color:var(--text-soft)]">
+                    Choose how the selected dates should be counted. If nothing is selected, all
+                    days stay full days.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    openRangePicker();
+                  }}
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-[color:var(--brand-deep)] transition hover:border-[color:var(--brand)] hover:bg-[color:var(--surface-muted)]"
+                  title="Open calendar"
+                  aria-label="Open calendar"
+                >
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 20 20"
+                    className="h-4 w-4 fill-none stroke-current"
+                  >
+                    <rect x="3" y="4.5" width="14" height="12" rx="2.25" strokeWidth="1.5" />
+                    <path d="M6 3.5v3M14 3.5v3M3 8h14" strokeWidth="1.5" strokeLinecap="round" />
+                  </svg>
+                </button>
+              </div>
+
+              <div className="grid gap-3 rounded-2xl border border-white/70 bg-white/80 p-3 text-sm text-[color:var(--text-muted)] sm:grid-cols-2">
+                <p>
+                  Start date:{' '}
+                  <strong className="text-slate-900">{formatDisplayDate(selectedStartKey)}</strong>
+                </p>
+                <p>
+                  End date:{' '}
+                  <strong className="text-slate-900">{formatDisplayDate(selectedEndKey)}</strong>
+                </p>
+                <p>
+                  Selected duration:{' '}
+                  <strong className="text-slate-900">
+                    {selectedLeaveDuration} day{selectedLeaveDuration === 1 ? '' : 's'}
+                  </strong>
+                </p>
+                <p>
+                  Day mode:{' '}
+                  <strong className="text-slate-900">
+                    {formState.halfDayPlacement === 'none'
+                      ? 'All full days'
+                      : isSingleDayRange
+                        ? 'Half day'
+                        : formState.halfDayPlacement === 'start'
+                          ? 'First day half-day'
+                          : 'Last day half-day'}
+                  </strong>
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChange('halfDayPlacement', 'none');
+                  }}
+                  className={`rounded-full border px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.12em] transition ${
+                    formState.halfDayPlacement === 'none'
+                      ? 'border-[color:var(--brand)] bg-[color:var(--brand)] text-white'
+                      : 'border-[color:var(--border)] bg-white text-[color:var(--text-muted)] hover:border-[color:var(--brand)]'
+                  }`}
+                >
+                  All full days
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChange('halfDayPlacement', 'start');
+                  }}
+                  className={`rounded-full border px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.12em] transition ${
+                    isSingleDayRange
+                      ? formState.halfDayPlacement !== 'none'
+                        ? 'border-[color:var(--brand)] bg-[color:var(--brand)] text-white'
+                        : 'border-[color:var(--border)] bg-white text-[color:var(--text-muted)] hover:border-[color:var(--brand)]'
+                      : formState.halfDayPlacement === 'start'
+                        ? 'border-[color:var(--brand)] bg-[color:var(--brand)] text-white'
+                        : 'border-[color:var(--border)] bg-white text-[color:var(--text-muted)] hover:border-[color:var(--brand)]'
+                  }`}
+                >
+                  {isSingleDayRange ? 'Half day' : 'First day half-day'}
+                </button>
+                {isMultiDayRange ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChange('halfDayPlacement', 'end');
+                    }}
+                    className={`rounded-full border px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.12em] transition ${
+                      formState.halfDayPlacement === 'end'
+                        ? 'border-[color:var(--brand)] bg-[color:var(--brand)] text-white'
+                        : 'border-[color:var(--border)] bg-white text-[color:var(--text-muted)] hover:border-[color:var(--brand)]'
+                    }`}
+                  >
+                    Last day half-day
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        ) : null}
 
         {isRangePickerOpen ? (
           <div className="relative rounded-3xl border border-[color:var(--border)] bg-white p-4 shadow-sm">
@@ -513,8 +696,15 @@ function LeaveRequestForm({
                   );
                 }}
                 className="btn-secondary !rounded-full !px-3 !py-1.5"
+                >
+                  Next
+                </button>
+              <button
+                type="button"
+                onClick={closeRangePicker}
+                className="btn-secondary !rounded-full !px-3 !py-1.5"
               >
-                Next
+                Close
               </button>
             </div>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
@@ -706,7 +896,14 @@ function LeaveRequestForm({
       <div className="mt-5 flex flex-wrap gap-3">
         <button
           type="button"
-          onClick={onSubmit}
+          onClick={() => {
+            if (needsLopConfirmation) {
+              setShowSubmitConfirmation(true);
+              return;
+            }
+
+            onSubmit();
+          }}
           disabled={
             pending ||
             workspace.leaveTypes.length === 0 ||
@@ -722,6 +919,60 @@ function LeaveRequestForm({
           </span>
         ) : null}
       </div>
+
+      {showSubmitConfirmation && preview ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close leave confirmation dialog"
+            className="app-drawer-backdrop"
+            onClick={() => {
+              setShowSubmitConfirmation(false);
+            }}
+          />
+          <div className="fixed inset-0 z-50 flex items-center justify-center px-4 py-6">
+            <div className="w-full max-w-xl rounded-[2rem] border border-white/60 bg-white shadow-[0_32px_80px_rgba(15,23,42,0.18)]">
+              <div className="border-b border-[color:var(--border)] px-6 py-5">
+                <p className="section-label">Confirm leave application</p>
+                <h3 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
+                  This request will convert part of the leave to LOP
+                </h3>
+              </div>
+              <div className="space-y-4 px-6 py-5 text-sm text-[color:var(--text-muted)]">
+                <p>
+                  Paid {preview.accountingSummary.paidDays} | LOP {preview.accountingSummary.lopDays}
+                </p>
+                <p>{preview.accountingSummary.label}</p>
+                <p>
+                  If you continue, the request will be submitted with the above paid and LOP split
+                  based on the current tenant leave policy.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[color:var(--border)] px-6 py-5">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => {
+                    setShowSubmitConfirmation(false);
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => {
+                    setShowSubmitConfirmation(false);
+                    onSubmit();
+                  }}
+                >
+                  Confirm and submit
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
+      ) : null}
     </section>
   );
 }
@@ -741,6 +992,39 @@ function LeaveSidebar({
           Final approval authority:{' '}
           <strong className="text-slate-900">{workspace.policy.finalApprovalAuthority}</strong>
         </p>
+      </InfoCard>
+
+      <InfoCard label="Leave Balance">
+        <div className="space-y-3">
+          <p>
+            Available paid leave:{' '}
+            <strong className="text-slate-900">{workspace.balance.availablePaid}</strong>
+          </p>
+          <p>
+            Carry forward:{' '}
+            <strong className="text-slate-900">{workspace.balance.carryForward}</strong>
+          </p>
+          <p>
+            Accrued this year:{' '}
+            <strong className="text-slate-900">{workspace.balance.accrued}</strong>
+          </p>
+          <p>
+            Pending reserved:{' '}
+            <strong className="text-slate-900">{workspace.balance.pendingReserved}</strong>
+          </p>
+          <p>
+            Approved consumed:{' '}
+            <strong className="text-slate-900">{workspace.balance.approvedConsumed}</strong>
+          </p>
+          <p>
+            Released balance:{' '}
+            <strong className="text-slate-900">{workspace.balance.released}</strong>
+          </p>
+          <p>
+            Calculated for year:{' '}
+            <strong className="text-slate-900">{workspace.balance.leaveYear}</strong>
+          </p>
+        </div>
       </InfoCard>
 
       <InfoCard label="Policy Preview">
@@ -778,6 +1062,15 @@ function LeaveSidebar({
             <p>Holiday exclusions: {preview.excludedHolidayDays}</p>
             <p>Sandwich-counted days: {preview.sandwichDays}</p>
             <p>Applied in advance: {preview.requestLeadDays} day(s)</p>
+            <div className="rounded-2xl border border-[color:var(--border)] bg-white p-3">
+              <p className="text-sm font-semibold text-slate-900">Policy result</p>
+              <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                {preview.accountingSummary.label}
+              </p>
+              <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                Paid {preview.accountingSummary.paidDays} | LOP {preview.accountingSummary.lopDays}
+              </p>
+            </div>
           </div>
         ) : (
           <p>Select dates and a leave type to see the policy-aware preview.</p>
@@ -863,6 +1156,9 @@ function LeaveHistory({
                   </div>
                   <div className="min-w-0 text-sm text-[color:var(--text-muted)]">
                     <p>Reason: {request.reason || 'Not provided'}</p>
+                    <p className="mt-1">
+                      Day type: {getHalfDayPlacementLabel(request.halfDayPlacement)}
+                    </p>
                     {request.reviewReason ? (
                       <p className="mt-2">Review note: {request.reviewReason}</p>
                     ) : null}
@@ -1031,6 +1327,7 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
     leaveType: initialData.workspace.leaveTypes[0]?.code ?? '',
     startDate: todayKey,
     endDate: todayKey,
+    halfDayPlacement: 'none',
     reason: ''
   });
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -1086,6 +1383,7 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
                 leaveType: formState.leaveType,
                 startDate: formState.startDate,
                 endDate: formState.endDate,
+                halfDayPlacement: formState.halfDayPlacement,
                 reason: formState.reason || null
               })
             }
@@ -1134,21 +1432,31 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
 
     startTransition(async () => {
       try {
-        await requestJson<{ leaveRequest: LeaveRequest }>('/api/tenant/leave-requests', {
+        const response = await requestJson<{ leaveRequest: LeaveRequest }>('/api/tenant/leave-requests', {
           method: 'POST',
           body: JSON.stringify({
             leaveType: formState.leaveType,
             startDate: formState.startDate,
             endDate: formState.endDate,
+            halfDayPlacement: formState.halfDayPlacement,
             reason: formState.reason || null
           })
         });
 
-        setStatusMessage('Leave request submitted.');
+        setStatusMessage(
+          'Leave request submitted. ' +
+            response.leaveRequest.accounting.label +
+            ' Paid ' +
+            String(response.leaveRequest.accounting.paidDays) +
+            ' | LOP ' +
+            String(response.leaveRequest.accounting.lopDays) +
+            '.'
+        );
         setFormState({
           leaveType: workspace.leaveTypes[0]?.code ?? '',
           startDate: todayKey,
           endDate: todayKey,
+          halfDayPlacement: 'none',
           reason: ''
         });
         setPreview(null);

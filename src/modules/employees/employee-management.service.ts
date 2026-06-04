@@ -9,6 +9,11 @@ import type {
   PlatformAdminSession,
   TenantScopedSession
 } from '@/modules/auth-session/types';
+import { getEffectiveLeavePolicy } from '@/modules/leave-settings/leave-settings.service';
+import {
+  getEmployeeLeaveLedgerView,
+  type LeaveLedgerView
+} from '@/modules/leave-balance/leave-balance.service';
 import { disableMembership, provisionTenantAccess } from '@/modules/memberships-users';
 import { resolveWorkScheduleForEmployee } from '@/modules/work-schedules';
 import { prisma } from '@/shared/db/prisma';
@@ -571,6 +576,16 @@ const employeeEmploymentSelect = {
   }
 } as const;
 
+const employeeLeaveSelect = {
+  id: true,
+  displayName: true,
+  joinDate: true,
+  plannedConfirmationDate: true,
+  actualConfirmationDate: true,
+  employeeStatus: true,
+  employmentStatus: true
+} as const;
+
 const employeeComplianceSelect = {
   id: true,
   displayName: true,
@@ -646,6 +661,10 @@ type EmployeeEmploymentRecord = Prisma.EmployeeGetPayload<{
   select: typeof employeeEmploymentSelect;
 }>;
 
+type EmployeeLeaveRecord = Prisma.EmployeeGetPayload<{
+  select: typeof employeeLeaveSelect;
+}>;
+
 type EmployeeComplianceRecord = Prisma.EmployeeGetPayload<{
   select: typeof employeeComplianceSelect;
 }>;
@@ -667,6 +686,7 @@ export type EmployeeDetailTab =
   | 'employment'
   | 'compliance'
   | 'banking'
+  | 'leave'
   | 'exit'
   | 'settings'
   | 'scheduleOverride';
@@ -775,6 +795,24 @@ const formatEmployeeEmployment = (employee: EmployeeEmploymentRecord) => ({
     : null,
   employeeStatus: employee.employeeStatus,
   employmentStatus: employee.employmentStatus
+});
+
+const formatEmployeeLeave = (
+  employee: EmployeeLeaveRecord,
+  ledgerView: LeaveLedgerView
+) => ({
+  employee: {
+    id: employee.id,
+    displayName: employee.displayName,
+    joinDate: formatDate(employee.joinDate),
+    plannedConfirmationDate: formatDate(employee.plannedConfirmationDate),
+    actualConfirmationDate: formatDate(employee.actualConfirmationDate),
+    employeeStatus: employee.employeeStatus,
+    employmentStatus: employee.employmentStatus
+  },
+  balance: ledgerView.snapshot,
+  ledgerEntries: ledgerView.ledgerEntries,
+  accrualRuns: ledgerView.accrualRuns
 });
 
 const formatEmployeeCompliance = (employee: EmployeeComplianceRecord) => ({
@@ -1415,6 +1453,23 @@ export const getEmployeeTabDataById = async (
     return {
       shell: formatEmployeeShell(employee),
       banking: formatEmployeeBanking(employee)
+    };
+  }
+
+  if (tab === 'leave') {
+    const employee = await getEmployeeRecordBySelect(
+      employeeId,
+      tenantId,
+      employeeLeaveSelect
+    );
+    const policy = await getEffectiveLeavePolicy(tenantId);
+    const ledgerView = await prisma.$transaction((tx) =>
+      getEmployeeLeaveLedgerView(tx, tenantId, employeeId, new Date(), policy)
+    );
+
+    return {
+      shell: formatEmployeeShell(employee),
+      leave: formatEmployeeLeave(employee, ledgerView)
     };
   }
 
