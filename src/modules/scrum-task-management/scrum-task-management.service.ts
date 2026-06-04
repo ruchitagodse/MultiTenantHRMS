@@ -38,6 +38,7 @@ const PROJECT_LEAD_ROLES: ScrumProjectRole[] = [
   'product_owner',
   'scrum_master'
 ];
+const BACKLOG_OWNER_ROLES: ScrumProjectRole[] = ['product_owner'];
 // Roles allowed to manage any task in a project (assign, status-override, block).
 // Currently identical to the project-lead roles; kept as a distinct named alias so the
 // two concepts can diverge later without silently re-coupling unrelated call sites.
@@ -260,6 +261,11 @@ const sanitizeRichTextHtml = (value: string | null | undefined): string | null =
 };
 
 const isTenantAdmin = (ctx: ScrumContext) => ctx.role === 'tenant_admin';
+
+const hasProjectRole = (
+  member: { role: ScrumProjectRole } | null | undefined,
+  roles: readonly ScrumProjectRole[]
+) => Boolean(member && roles.includes(member.role));
 
 const getCurrentEmployee = async (ctx: ScrumContext) => {
   if (ctx.role !== 'employee') {
@@ -1407,10 +1413,11 @@ export const getScrumProjectWorkspace = async (projectId: string, ctx: ScrumCont
     project: formatProject(project),
     currentMember: member ? formatMember(member) : null,
     permissions: {
-      canManageBacklog: isTenantAdmin(ctx) || Boolean(member && PROJECT_LEAD_ROLES.includes(member.role)),
-      canManageSprints: isTenantAdmin(ctx) || Boolean(member && PROJECT_LEAD_ROLES.includes(member.role)),
-      canManageMembers: isTenantAdmin(ctx) || Boolean(member && PROJECT_LEAD_ROLES.includes(member.role)),
-      canManageSettings: isTenantAdmin(ctx) || Boolean(member && PROJECT_LEAD_ROLES.includes(member.role)),
+      canManageBacklog: isTenantAdmin(ctx) || hasProjectRole(member, BACKLOG_OWNER_ROLES),
+      canPlanSprintScope: isTenantAdmin(ctx) || Boolean(member),
+      canManageSprints: isTenantAdmin(ctx) || hasProjectRole(member, PROJECT_LEAD_ROLES),
+      canManageMembers: isTenantAdmin(ctx) || hasProjectRole(member, PROJECT_LEAD_ROLES),
+      canManageSettings: isTenantAdmin(ctx) || hasProjectRole(member, PROJECT_LEAD_ROLES),
       canArchive: isTenantAdmin(ctx)
     },
     members: members.map(formatMember),
@@ -1890,7 +1897,7 @@ export const createScrumStory = async (
   input: unknown,
   ctx: ScrumContext
 ) => {
-  const { project } = await ensureProjectRole(projectId, ctx, PROJECT_LEAD_ROLES);
+  const { project } = await ensureProjectRole(projectId, ctx, BACKLOG_OWNER_ROLES);
   const parsed = storySchema.parse(input);
   ensureDescriptionTextLength(parsed.description, 'Description', 5000);
   const description = sanitizeRichTextHtml(parsed.description);
@@ -2009,7 +2016,7 @@ export const updateScrumStory = async (
     throw new NotFoundError('Scrum story', storyId);
   }
 
-  const { project } = await ensureProjectRole(existing.projectId, ctx, PROJECT_LEAD_ROLES);
+  const { project } = await ensureProjectRole(existing.projectId, ctx, BACKLOG_OWNER_ROLES);
   const parsed = storySchema.parse(input);
   ensureDescriptionTextLength(parsed.description, 'Description', 5000);
   const description = sanitizeRichTextHtml(parsed.description);
@@ -2101,7 +2108,7 @@ export const reorderScrumStories = async (
   input: unknown,
   ctx: ScrumContext
 ) => {
-  await ensureProjectRole(projectId, ctx, PROJECT_LEAD_ROLES);
+  await ensureProjectRole(projectId, ctx, BACKLOG_OWNER_ROLES);
   const parsed = storyReorderSchema.parse(input);
 
   const stories = await prisma.scrumStory.findMany({
@@ -2186,7 +2193,7 @@ export const estimateScrumStory = async (
     throw new NotFoundError('Scrum story', storyId);
   }
 
-  await ensureProjectRole(story.projectId, ctx, PROJECT_LEAD_ROLES);
+  await ensureProjectRole(story.projectId, ctx, BACKLOG_OWNER_ROLES);
   validateStoryPoints(story.project.storyPointScale, parsed.storyPoints);
 
   const updated = await prisma.$transaction(async (tx) => {
@@ -2462,7 +2469,7 @@ export const moveStoryToSprint = async (
   if (!story) {
     throw new NotFoundError('Scrum story', storyId);
   }
-  await ensureProjectRole(story.projectId, ctx, PROJECT_LEAD_ROLES);
+  await ensureProjectAccess(story.projectId, ctx);
 
   const sprint = await prisma.scrumSprint.findFirst({
     where: {
@@ -2529,7 +2536,7 @@ export const removeStoryFromSprint = async (storyId: string, ctx: ScrumContext) 
     throw new NotFoundError('Scrum story', storyId);
   }
 
-  await ensureProjectRole(story.projectId, ctx, PROJECT_LEAD_ROLES);
+  await ensureProjectAccess(story.projectId, ctx);
 
   const priorSprintId = story.sprintId;
   const updated = await prisma.$transaction(async (tx) => {
@@ -3133,7 +3140,7 @@ export const getScrumStoryDetail = async (storyId: string, ctx: ScrumContext) =>
     timeLogs: formattedTimeLogs,
     activity: formattedActivity,
     permissions: {
-      canEditStory: isTenantAdmin(ctx) || Boolean(member && PROJECT_LEAD_ROLES.includes(member.role)),
+      canEditStory: isTenantAdmin(ctx) || hasProjectRole(member, BACKLOG_OWNER_ROLES),
       canMoveStatus: isTenantAdmin(ctx) || Boolean(member),
       canCreateTask: isTenantAdmin(ctx) || Boolean(member),
       canComment: isTenantAdmin(ctx) || Boolean(member),

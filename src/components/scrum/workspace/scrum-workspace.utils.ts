@@ -130,15 +130,15 @@ export const pageCopy: Record<WorkspaceMode, { title: string; subtitle: string }
   },
   backlog: {
     title: 'Backlog planning',
-    subtitle: 'Create, estimate, prioritize, and prepare stories for sprint work.'
+    subtitle: 'Product Owner-owned backlog for creating, estimating, prioritizing, and preparing stories for sprint work.'
   },
   sprints: {
     title: 'Sprint planning',
-    subtitle: 'Create, start, complete, and review sprint commitments.'
+    subtitle: 'Scrum Master-led sprint lifecycle with team commitment of ready backlog items.'
   },
   board: {
     title: 'Sprint board',
-    subtitle: 'Track active sprint stories in To Do, In Progress, In Review, and Done.'
+    subtitle: 'Track active sprint stories in To Do, In Progress, In Review, and Done as the team executes sprint work.'
   },
   reports: {
     title: 'Project reports',

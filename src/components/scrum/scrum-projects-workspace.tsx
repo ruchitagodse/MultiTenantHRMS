@@ -106,6 +106,21 @@ const formatStoryActivityMessage = (entry: ActivityEntry) => {
   }
 };
 
+const getStoryTypeVisual = (storyType?: string | null) => {
+  switch (storyType) {
+    case 'user_story':
+      return { icon: '👤', label: 'User story' };
+    case 'technical_story':
+      return { icon: '⚙️', label: 'Technical story' };
+    case 'bug':
+      return { icon: '🐞', label: 'Bug' };
+    case 'spike':
+      return { icon: '🧪', label: 'Spike' };
+    default:
+      return { icon: '📝', label: 'Story' };
+  }
+};
+
 export function ScrumProjectsWorkspaceView({
   initialProjectId,
   mode = 'list'
@@ -987,7 +1002,7 @@ export function ScrumProjectsWorkspaceView({
             {normalizedMode === 'backlog' && workspace.permissions.canManageBacklog ? (
               <SectionCard
                 title="Backlog"
-                description="Create stories and epics only when needed, while keeping backlog review compact."
+                description="Product Owner space for shaping, estimating, and prioritizing backlog stories before sprint commitment."
               >
                 <></>
               </SectionCard>
@@ -996,7 +1011,7 @@ export function ScrumProjectsWorkspaceView({
             {normalizedMode === 'backlog' && !workspace.permissions.canManageBacklog ? (
               <SectionCard title="Backlog" description="You can view stories, but cannot change backlog planning.">
                 <p className="text-sm text-[color:var(--text-muted)]">
-                  Ask the Product Owner or Scrum Master if a story needs to be added or reprioritized.
+                  Ask the Product Owner if a story needs to be added, edited, estimated, or reprioritized.
                 </p>
               </SectionCard>
             ) : null}
@@ -1771,7 +1786,7 @@ export function ScrumProjectsWorkspaceView({
             {normalizedMode === 'sprints' && workspace.permissions.canManageSprints ? (
               <SectionCard
                 title="Sprint planning"
-                description="Plan sprints and commit ready backlog items."
+                description="Scrum Master space for sprint lifecycle actions, with the team committing ready backlog items during planning."
                 actions={
                   <div className="flex flex-wrap items-center gap-2">
                     <Link className="btn-secondary" href={`/ess/projects/${workspace.project.id}/reports`}>
@@ -1853,21 +1868,28 @@ export function ScrumProjectsWorkspaceView({
                                 <div>
                                   <span className={priorityPillClassName(story.priority)}>{labelize(story.priority)}</span>
                                 </div>
-                                <div className="flex flex-wrap justify-start gap-2 lg:justify-end">
-                                  {workspace.permissions.canManageBacklog ? (
-                                    <button className="btn-secondary" type="button" onClick={() => { editStory(story); }}>
-                                      Edit
-                                    </button>
-                                  ) : null}
-                                  {workspace.permissions.canManageBacklog ? (
-                                    <button className="btn-secondary" type="button" onClick={() => { estimateStory(story); }}>
-                                      Estimate
-                                    </button>
-                                  ) : null}
-                                  {workspace.permissions.canManageBacklog && story.sprintId ? (
-                                    <button className="btn-secondary" type="button" onClick={() => { removeStoryFromSprintAction(story.id); }}>
-                                      Remove
-                                    </button>
+                                <div className="space-y-2">
+                                  <div className="flex flex-wrap justify-start gap-2 lg:justify-end">
+                                    {workspace.permissions.canManageBacklog ? (
+                                      <button className="btn-secondary" type="button" onClick={() => { editStory(story); }}>
+                                        Edit
+                                      </button>
+                                    ) : null}
+                                    {workspace.permissions.canManageBacklog ? (
+                                      <button className="btn-secondary" type="button" onClick={() => { estimateStory(story); }}>
+                                        Estimate
+                                      </button>
+                                    ) : null}
+                                    {workspace.permissions.canPlanSprintScope && story.sprintId ? (
+                                      <button className="btn-secondary" type="button" onClick={() => { removeStoryFromSprintAction(story.id); }}>
+                                        Remove
+                                      </button>
+                                    ) : null}
+                                  </div>
+                                  {workspace.permissions.canPlanSprintScope && story.sprintId ? (
+                                    <p className="text-xs text-[color:var(--text-muted)] lg:text-right">
+                                      Sprint scope changes should reflect team planning decisions.
+                                    </p>
                                   ) : null}
                                 </div>
                               </div>
@@ -2054,7 +2076,7 @@ export function ScrumProjectsWorkspaceView({
                     </p>
                   ) : null}
                   <p className="text-sm text-[color:var(--text-muted)]">
-                    Scrum Master permissions are required for sprint lifecycle actions.
+                    Scrum Master permissions are required for sprint lifecycle actions. Project members can still move ready stories into sprint scope from the backlog during planning.
                   </p>
                 </div>
               </SectionCard>
@@ -2219,7 +2241,9 @@ export function ScrumProjectsWorkspaceView({
                 {(normalizedMode === 'sprints'
                   ? (activeSprintStories.length ? activeSprintStories : workspace.stories)
                   : filteredBacklogStories
-                ).map((story) => (
+                ).map((story) => {
+                  const storyTypeVisual = getStoryTypeVisual(story.storyType);
+                  return (
                   <div
                     key={story.id}
                     className="surface-panel flex flex-wrap items-center justify-between gap-3 p-4"
@@ -2246,6 +2270,13 @@ export function ScrumProjectsWorkspaceView({
                   >
                     <div>
                       <div className="mb-1 flex flex-wrap items-center gap-2">
+                        <span
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-sm"
+                          title={storyTypeVisual.label}
+                          aria-label={storyTypeVisual.label}
+                        >
+                          {storyTypeVisual.icon}
+                        </span>
                         <p className="font-semibold text-slate-900">
                           {story.storyKey} / {story.title}
                         </p>
@@ -2260,45 +2291,58 @@ export function ScrumProjectsWorkspaceView({
                         {(workspace.epics.find((epic) => epic.id === story.epicId)?.name ?? 'No epic')} / {story.assignee?.displayName ?? 'Unassigned'} / {(story.labels.length ? story.labels.join(', ') : 'No labels')}
                       </p>
                     </div>
-                    {workspace.permissions.canManageSprints && !story.sprintId ? (
-                      <div className="flex flex-wrap gap-2">
-                        {normalizedMode === 'backlog' && workspace.permissions.canManageBacklog ? (
+                    {(workspace.permissions.canPlanSprintScope || (normalizedMode === 'backlog' && workspace.permissions.canManageBacklog)) && !story.sprintId ? (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap gap-2">
+                          {normalizedMode === 'backlog' && workspace.permissions.canManageBacklog ? (
+                            <button className="btn-secondary" type="button" onClick={() => { editStory(story); }}>
+                              Edit
+                            </button>
+                          ) : null}
+                          {normalizedMode === 'backlog' && workspace.permissions.canManageBacklog ? (
+                            <button className="btn-secondary" type="button" onClick={() => { estimateStory(story); }}>
+                              Estimate
+                            </button>
+                          ) : null}
+                          <button className="btn-secondary" type="button" onClick={() => { moveStoryToSprint(story.id); }}>
+                            Move to sprint
+                          </button>
+                        </div>
+                        <p className="text-xs text-[color:var(--text-muted)]">
+                          Sprint scope is committed during planning by the team.
+                        </p>
+                      </div>
+                    ) : normalizedMode === 'backlog' && workspace.permissions.canManageBacklog ? (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap gap-2">
                           <button className="btn-secondary" type="button" onClick={() => { editStory(story); }}>
                             Edit
                           </button>
-                        ) : null}
-                        {normalizedMode === 'backlog' && workspace.permissions.canManageBacklog ? (
                           <button className="btn-secondary" type="button" onClick={() => { estimateStory(story); }}>
                             Estimate
                           </button>
-                        ) : null}
-                        <button className="btn-secondary" type="button" onClick={() => { moveStoryToSprint(story.id); }}>
-                          Move to sprint
-                        </button>
-                      </div>
-                    ) : normalizedMode === 'backlog' && workspace.permissions.canManageBacklog ? (
-                      <div className="flex flex-wrap gap-2">
-                        <button className="btn-secondary" type="button" onClick={() => { editStory(story); }}>
-                          Edit
-                        </button>
-                        <button className="btn-secondary" type="button" onClick={() => { estimateStory(story); }}>
-                          Estimate
-                        </button>
-                        {story.sprintId ? (
-                          <button className="btn-secondary" type="button" onClick={() => { removeStoryFromSprintAction(story.id); }}>
-                            Remove from sprint
-                          </button>
+                          {story.sprintId && workspace.permissions.canPlanSprintScope ? (
+                            <button className="btn-secondary" type="button" onClick={() => { removeStoryFromSprintAction(story.id); }}>
+                              Remove from sprint
+                            </button>
+                          ) : null}
+                        </div>
+                        {story.sprintId && workspace.permissions.canPlanSprintScope ? (
+                          <p className="text-xs text-[color:var(--text-muted)]">
+                            Adjust sprint scope during planning when the team agrees.
+                          </p>
                         ) : null}
                       </div>
                     ) : null}
                   </div>
-                ))}
+                );
+                })}
               </div>
             </SectionCard>
             ) : null}
 
             {normalizedMode === 'board' ? (
-            <SectionCard title="Story board" description="Active sprint stories only, with Jira-style status flow.">
+            <SectionCard title="Story board" description="Active sprint stories only, where team members update execution progress across the sprint flow.">
               {!workspace.activeSprint ? (
                 <div className="surface-panel space-y-3 p-5">
                   <p className="font-semibold text-slate-900">No active sprint is running.</p>

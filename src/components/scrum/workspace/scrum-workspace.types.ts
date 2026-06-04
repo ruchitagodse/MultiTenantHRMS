@@ -256,6 +256,7 @@ export type ProjectWorkspace = {
   currentMember: ProjectMember | null;
   permissions: {
     canManageBacklog: boolean;
+    canPlanSprintScope: boolean;
     canManageSprints: boolean;
     canManageMembers: boolean;
     canManageSettings: boolean;
