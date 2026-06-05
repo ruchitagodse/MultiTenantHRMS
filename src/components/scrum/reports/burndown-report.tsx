@@ -168,14 +168,18 @@ export function BurndownReportView({
 
       <SectionCard
         title="Daily burndown points"
-        description="Daily ideal versus actual remaining scope with the current gap."
+        description="Per-day ideal versus actual remaining scope. The chart above is the at-a-glance view; expand for the day-by-day breakdown."
         actions={
           <span className={`rounded-full px-3 py-1 text-xs font-semibold ${tableBadgeClass}`}>
             {gapWidening ? 'Widening gap' : scopeDelta > 0 ? 'Off track' : 'On track'}
           </span>
         }
       >
-        <div className="space-y-3">
+        <details className="group">
+          <summary className="cursor-pointer select-none text-sm font-semibold text-slate-900 marker:text-[color:var(--text-soft)]">
+            Show day-by-day breakdown ({points.length} day{points.length === 1 ? '' : 's'})
+          </summary>
+          <div className="mt-4 space-y-3">
           <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em]">
             <span className="inline-flex items-center gap-2 rounded-full border border-sky-100 bg-sky-50 px-3 py-1 text-sky-700">
               <span className="h-2.5 w-2.5 rounded-full bg-sky-300" />
@@ -233,7 +237,8 @@ export function BurndownReportView({
               </div>
             );
           })}
-        </div>
+          </div>
+        </details>
       </SectionCard>
     </div>
   );

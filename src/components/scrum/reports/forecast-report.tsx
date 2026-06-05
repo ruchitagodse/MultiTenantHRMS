@@ -2,17 +2,13 @@
 
 import { SectionCard, SplitPanel, StatCard } from '@/components/ui/workspace-primitives';
 import type { ScrumReportWorkspaceData } from './report-types';
+import { average, completedBeforeSprint, provenVelocity, rollingPredictability } from './metrics';
 
 type ForecastReportProps = ScrumReportWorkspaceData;
-
-type VelocityHistoryEntry = NonNullable<ForecastReportProps['velocityReport']>['velocity']['history'][number];
 
 type ForecastTone = 'clear' | 'warning' | 'critical';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
-
-const average = (values: number[]) =>
-  values.length ? Number((values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(1)) : 0;
 
 const startOfDayUtc = (value: string) => {
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -70,18 +66,10 @@ export function ForecastReport({
   const allHistory = [...(velocityReport?.velocity.history ?? [])].sort(
     (left, right) => left.sprintNumber - right.sprintNumber
   );
-  const baselineHistory = allHistory.filter(
-    (entry) => entry.sprintNumber < sprint.sprintNumber && entry.completedAt
-  );
-  const provenPace = average(baselineHistory.map((entry) => entry.completedPoints));
+  const baselineHistory = completedBeforeSprint(allHistory, sprint.sprintNumber);
+  const provenPace = provenVelocity(baselineHistory);
   const committedAverage = average(baselineHistory.map((entry) => entry.committedPoints));
-  const predictability = baselineHistory.length
-    ? Math.round(
-        (baselineHistory.reduce((sum, entry) => sum + entry.completedPoints, 0) /
-          Math.max(1, baselineHistory.reduce((sum, entry) => sum + entry.committedPoints, 0))) *
-          100
-      )
-    : 0;
+  const predictability = rollingPredictability(baselineHistory);
 
   const matchingBurndown = burndownReport?.sprint.id === sprint.id ? burndownReport : null;
   const remainingPoints = matchingBurndown
@@ -115,6 +103,10 @@ export function ForecastReport({
     sprint.committedPoints <= 0
       ? 0
       : Math.max(0, Math.min(100, Math.round(((Math.min(provenPace, sprint.committedPoints)) / sprint.committedPoints) * 100)));
+  // Scope sizes for the completion scenarios are derived from proven pace so the
+  // labels reflect real numbers instead of hardcoded "10-pt" / "5-pt" guesses.
+  const coreScopePoints = Math.max(1, Math.round(provenPace || sprint.completedPoints || 1));
+  const safeSlicePoints = Math.max(1, Math.round((provenPace || sprint.completedPoints || 1) * 0.6));
 
   const tone: ForecastTone =
     remainingPoints === 0
@@ -148,6 +140,37 @@ export function ForecastReport({
     { label: 'Finish', ideal: 0, projected: Math.max(0, Number((remainingPoints - provenPace).toFixed(1))), target: 0 }
   ];
   const chartMax = Math.max(1, ...chartPoints.flatMap((point) => [point.ideal, point.projected, point.target]));
+
+  if (baselineHistory.length < 2) {
+    return (
+      <div className="space-y-6">
+        <section className="rounded-[28px] border border-slate-200 bg-slate-50 px-6 py-5 text-slate-700">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-2">
+              <p className="text-lg font-semibold">Forecast needs more sprint history</p>
+              <p className="max-w-4xl text-sm leading-6">
+                A meaningful forecast needs at least 2 completed sprints before {sprint.name}. There{' '}
+                {baselineHistory.length === 1 ? 'is 1 completed sprint' : 'are no completed sprints'} of history
+                so far, so projecting completion odds would be guesswork. Complete another sprint to unlock
+                pace-based projections and completion scenarios.
+              </p>
+            </div>
+            <span className="rounded-full bg-white/80 px-3 py-1 text-xs font-semibold">Not enough data</span>
+          </div>
+        </section>
+
+        <SectionCard
+          title="What unlocks the forecast"
+          description="The forecast view turns on once the project has a stable delivery baseline."
+        >
+          <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm text-[color:var(--text-muted)]">
+            Once 2+ sprints before {sprint.name} are completed, this report projects remaining scope against the
+            team&apos;s proven pace, shows ideal/projected/target burndown, and estimates completion odds.
+          </div>
+        </SectionCard>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -264,7 +287,7 @@ export function ForecastReport({
               </div>
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-3 text-sm">
-                  <p className="font-semibold text-slate-900">Finish a 10-pt core</p>
+                  <p className="font-semibold text-slate-900">Finish a {coreScopePoints}-pt core</p>
                   <p className="text-amber-700">{formatPercent(Math.min(100, Math.max(finishTopCoreOdds, 0)))}</p>
                 </div>
                 <div className="h-3 rounded-full bg-slate-100">
@@ -273,7 +296,7 @@ export function ForecastReport({
               </div>
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-3 text-sm">
-                  <p className="font-semibold text-slate-900">Finish a 5-pt safe slice</p>
+                  <p className="font-semibold text-slate-900">Finish a {safeSlicePoints}-pt safe slice</p>
                   <p className="text-emerald-700">{formatPercent(Math.min(100, Math.max(finishSafeSliceOdds, 0)))}</p>
                 </div>
                 <div className="h-3 rounded-full bg-slate-100">
@@ -299,22 +322,6 @@ export function ForecastReport({
           {committedAverage > 0
             ? `Recent average commitment is ${committedAverage} pts and predictability is ${formatPercent(predictability)}, so confidence is still limited until more history exists.`
             : 'There is not enough completed-sprint history yet to treat this forecast as anything more than directional.'}
-        </div>
-      </SectionCard>
-
-      <SectionCard
-        title="Implementation scaffold"
-        description="This report is powered by live remaining scope, sprint timing, and proven pace."
-        actions={
-          <span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-700">
-            Next slice
-          </span>
-        }
-      >
-        <div className="rounded-2xl border border-sky-100 bg-sky-50 px-4 py-4 text-sm leading-6 text-sky-900">
-          The forecast view now uses selected-sprint remaining points, sprint days left, and completed sprint history
-          before the selected sprint. The next slice can add a richer projection model once more data points and
-          confidence rules are available.
         </div>
       </SectionCard>
     </div>

@@ -2,6 +2,7 @@
 
 import { SectionCard, SplitPanel, StatCard } from '@/components/ui/workspace-primitives';
 import type { ScrumReportWorkspaceData } from './report-types';
+import { average, completedBeforeSprint, completedThroughSprint, rollingPredictability } from './metrics';
 
 type VelocityReportViewProps = ScrumReportWorkspaceData;
 
@@ -9,20 +10,19 @@ type VelocityHistoryEntry = NonNullable<VelocityReportViewProps['velocityReport'
 
 type TrendStatus = 'stable' | 'warning' | 'risk';
 
-const average = (values: number[]) =>
-  values.length ? Number((values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(1)) : 0;
-
 const formatPercent = (value: number) => `${value}%`;
 
-const calculatePredictability = (history: VelocityHistoryEntry[]) => {
-  const committedTotal = history.reduce((sum, entry) => sum + entry.committedPoints, 0);
-  const completedTotal = history.reduce((sum, entry) => sum + entry.completedPoints, 0);
+const getAccuracy = (entry: { committedPoints: number; completedPoints: number }) =>
+  entry.committedPoints > 0 ? Math.round((entry.completedPoints / entry.committedPoints) * 100) : 0;
 
-  if (committedTotal <= 0) {
-    return 0;
+const getAccuracyTone = (accuracy: number): 'healthy' | 'drifting' | 'unreliable' => {
+  if (accuracy >= 80 && accuracy <= 110) {
+    return 'healthy';
   }
-
-  return Math.round((completedTotal / committedTotal) * 100);
+  if ((accuracy >= 60 && accuracy < 80) || (accuracy > 110 && accuracy <= 130)) {
+    return 'drifting';
+  }
+  return 'unreliable';
 };
 
 const getToneClasses = (status: TrendStatus) =>
@@ -117,6 +117,57 @@ function VelocityTrendChart({
   );
 }
 
+function PredictabilityBand({ entries }: { entries: VelocityHistoryEntry[] }) {
+  if (!entries.length) {
+    return (
+      <p className="text-sm text-[color:var(--text-muted)]">
+        Accuracy history will appear once sprint commitments and delivery are available.
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+        <p className="text-sm font-semibold text-slate-900">Target band 80-110%</p>
+        <div className="flex flex-wrap items-center gap-3 text-[color:var(--text-muted)]">
+          <span className="inline-flex items-center gap-2"><span className="h-3 w-3 rounded-full bg-emerald-500" />80-110% healthy</span>
+          <span className="inline-flex items-center gap-2"><span className="h-3 w-3 rounded-full bg-amber-500" />60-80 / 110-130 drifting</span>
+          <span className="inline-flex items-center gap-2"><span className="h-3 w-3 rounded-full bg-rose-500" />&lt;60 / &gt;130 unreliable</span>
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        {entries.map((entry) => {
+          const accuracy = getAccuracy(entry);
+          const tone = getAccuracyTone(accuracy);
+          const width = Math.min(Math.max(accuracy, accuracy > 0 ? 6 : 0), 130);
+          const barClass =
+            tone === 'healthy' ? 'bg-emerald-500' : tone === 'drifting' ? 'bg-amber-500' : 'bg-rose-500';
+
+          return (
+            <div key={entry.sprintId} className="space-y-2 rounded-2xl border border-slate-100 p-4">
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <p className="font-semibold text-slate-900">
+                  {entry.completedAt ? entry.name : `${entry.name} (active)`}
+                </p>
+                <p className="text-[color:var(--text-muted)]">{formatPercent(accuracy)}</p>
+              </div>
+              <div className="relative h-4 rounded-full bg-slate-100">
+                <div className="absolute inset-y-0 left-[61.5%] w-[23%] rounded-full bg-emerald-100" />
+                <div className={`relative h-4 rounded-full ${barClass}`} style={{ width: `${width}%` }} />
+              </div>
+              <p className="text-sm text-[color:var(--text-muted)]">
+                {entry.completedPoints}/{entry.committedPoints} pts completed against commitment.
+              </p>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function VelocityReportView({
   velocityReport,
   selectedSprint,
@@ -141,9 +192,7 @@ export function VelocityReportView({
     (left, right) => left.sprintNumber - right.sprintNumber
   );
   const historyThroughSprint = allHistory.filter((entry) => entry.sprintNumber <= sprint.sprintNumber);
-  const completedBaseline = allHistory.filter(
-    (entry) => entry.sprintNumber < sprint.sprintNumber && entry.completedAt
-  );
+  const completedBaseline = completedBeforeSprint(allHistory, sprint.sprintNumber);
   const sprintEntry =
     historyThroughSprint.find((entry) => entry.sprintId === sprint.id) ??
     {
@@ -159,8 +208,8 @@ export function VelocityReportView({
     .slice(-4);
   const baselineCommitted = average(completedBaseline.map((entry) => entry.committedPoints));
   const baselineCompleted = average(completedBaseline.map((entry) => entry.completedPoints));
-  const contextualPredictability = calculatePredictability(
-    historyThroughSprint.filter((entry) => entry.completedAt)
+  const contextualPredictability = rollingPredictability(
+    completedThroughSprint(allHistory, sprint.sprintNumber)
   );
   const totalCompletedSprints = historyThroughSprint.filter((entry) => entry.completedAt).length;
   const bestSprint = historyThroughSprint.reduce<VelocityHistoryEntry | null>((best, entry) => {
@@ -328,6 +377,18 @@ export function VelocityReportView({
           </SectionCard>
         )}
       />
+
+      <SectionCard
+        title="Predictability — accuracy vs healthy band"
+        description="How close each recent sprint landed to its commitment, measured against the 80-110% reliability band."
+        actions={
+          <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
+            {totalCompletedSprints >= 3 ? `${formatPercent(contextualPredictability)} rolling` : 'Needs 3+ sprints'}
+          </span>
+        }
+      >
+        <PredictabilityBand entries={chartEntries} />
+      </SectionCard>
 
       <SectionCard
         title="Sprint-by-sprint history"

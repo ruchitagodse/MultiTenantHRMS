@@ -3,9 +3,9 @@
 import { SectionCard, SplitPanel, StatCard } from '@/components/ui/workspace-primitives';
 import type { ScrumReportWorkspaceData } from './report-types';
 
-type CapacityReportProps = ScrumReportWorkspaceData;
+type TeamLoadReportProps = ScrumReportWorkspaceData;
 
-type CapacityTone = 'balanced' | 'warning' | 'risk';
+type TeamLoadTone = 'balanced' | 'warning' | 'risk';
 
 const formatPercent = (value: number) => `${value}%`;
 
@@ -24,7 +24,7 @@ const getTaskLoadHours = (
   return task.remainingEstimateHours;
 };
 
-const getToneClasses = (tone: CapacityTone) =>
+const getToneClasses = (tone: TeamLoadTone) =>
   tone === 'balanced'
     ? {
         panel: 'border-emerald-200 bg-emerald-50 text-emerald-800',
@@ -81,20 +81,20 @@ function UtilizationRing({
   );
 }
 
-export function CapacityReport({
+export function TeamLoadReport({
   workspace,
   selectedSprint
-}: CapacityReportProps) {
+}: TeamLoadReportProps) {
   const sprint = selectedSprint;
 
   if (!sprint) {
     return (
       <SectionCard
-        title="Capacity"
-        description="Per-member capacity, assigned work, and utilization."
+        title="Team Load"
+        description="Per-member capacity, utilization, and workload distribution."
       >
         <p className="text-sm text-[color:var(--text-muted)]">
-          Select an active or completed sprint to review capacity.
+          Select an active or completed sprint to review team load.
         </p>
       </SectionCard>
     );
@@ -107,29 +107,36 @@ export function CapacityReport({
     return Boolean(storyKey && sprintStoryKeys.has(storyKey));
   });
 
-  const memberCapacity = workspace.members.map((member) => {
+  const memberLoad = workspace.members.map((member) => {
     const memberTasks = sprintTasks.filter((task) => task.assigneeProjectMemberId === member.id);
     const assignedHours = Number(
       memberTasks.reduce((sum, task) => sum + getTaskLoadHours(sprint.status, task), 0).toFixed(1)
     );
+    const blockedHours = Number(
+      memberTasks
+        .filter((task) => task.isBlocked || task.status === 'blocked')
+        .reduce((sum, task) => sum + getTaskLoadHours(sprint.status, task), 0)
+        .toFixed(1)
+    );
     const capacityHours = Number((sprint.capacityHours * (member.allocationPercent / 100)).toFixed(1));
-    const utilization = capacityHours > 0
-      ? Number(((assignedHours / capacityHours) * 100).toFixed(1))
-      : 0;
+    const utilization = capacityHours > 0 ? Number(((assignedHours / capacityHours) * 100).toFixed(1)) : 0;
     const status =
       assignedHours === 0
         ? 'Idle'
-        : utilization > 100
-          ? 'Overloaded'
-          : utilization < 40
-            ? 'Light'
-            : 'Active';
+        : blockedHours > 0
+          ? 'Blocked'
+          : utilization > 100
+            ? 'Overloaded'
+            : utilization < 40
+              ? 'Light'
+              : 'Active';
 
     return {
       id: member.id,
       name: member.employee.displayName,
       tasks: memberTasks.length,
       assignedHours,
+      blockedHours,
       capacityHours,
       utilization,
       status
@@ -137,37 +144,42 @@ export function CapacityReport({
   });
 
   const totalCapacity = Math.round(sprint.capacityHours);
-  const assignedHours = Number(memberCapacity.reduce((sum, member) => sum + member.assignedHours, 0).toFixed(1));
+  const assignedHours = Number(memberLoad.reduce((sum, member) => sum + member.assignedHours, 0).toFixed(1));
+  const blockedWork = Number(memberLoad.reduce((sum, member) => sum + member.blockedHours, 0).toFixed(1));
   const idleHours = Math.max(0, Number((totalCapacity - assignedHours).toFixed(1)));
   const utilization = totalCapacity > 0 ? Math.round((assignedHours / totalCapacity) * 100) : 0;
-  const idleMembers = memberCapacity.filter((member) => member.assignedHours === 0);
-  const overloadedMembers = memberCapacity.filter((member) => member.utilization > 100);
-  const busiestMember = memberCapacity.reduce<(typeof memberCapacity)[number] | null>((best, member) => {
+  const idleMembers = memberLoad.filter((member) => member.assignedHours === 0);
+  const loadedMembers = memberLoad.filter((member) => member.assignedHours > 0);
+  const overloadedMembers = memberLoad.filter((member) => member.utilization > 100);
+  const busiestMember = memberLoad.reduce<(typeof memberLoad)[number] | null>((best, member) => {
     if (!best || member.assignedHours > best.assignedHours) {
       return member;
     }
     return best;
   }, null);
+  const evenShare = workspace.members.length ? Number((assignedHours / workspace.members.length).toFixed(1)) : 0;
+  const concentratedShare =
+    assignedHours > 0 && busiestMember ? Math.round((busiestMember.assignedHours / assignedHours) * 100) : 0;
 
-  const tone: CapacityTone =
-    idleMembers.length >= Math.ceil(workspace.members.length / 2) || utilization < 40
+  const tone: TeamLoadTone =
+    idleMembers.length >= Math.ceil(workspace.members.length / 2) || utilization < 40 || (loadedMembers.length <= 1 && assignedHours > 0)
       ? 'risk'
-      : overloadedMembers.length > 0 || utilization < 65
+      : overloadedMembers.length > 0 || blockedWork > 0 || utilization < 65
         ? 'warning'
         : 'balanced';
   const toneClasses = getToneClasses(tone);
   const verdictTitle =
     tone === 'balanced'
-      ? 'Capacity is balanced - work is reasonably distributed'
+      ? 'Team load is balanced — work can move in parallel'
       : tone === 'warning'
-        ? 'Capacity is uneven - rebalance before sprint pressure rises'
-        : 'Severely under-utilized - work is not distributed';
+        ? 'Team load is uneven — rebalance before sprint pressure rises'
+        : 'Team load is concentrated — work is not distributed';
   const verdictBody =
     tone === 'balanced'
-      ? `${formatPercent(utilization)} utilization across ${workspace.members.length} members. Most of the sprint capacity is being used without obvious overload pockets.`
+      ? `${formatPercent(utilization)} utilization across ${workspace.members.length} members, with ${blockedWork}h blocked. Capacity is being used without obvious overload pockets.`
       : tone === 'warning'
-        ? `${formatPercent(utilization)} utilization with ${idleMembers.length} idle member${idleMembers.length === 1 ? '' : 's'} and ${overloadedMembers.length} overloaded member${overloadedMembers.length === 1 ? '' : 's'}. The sprint needs redistribution before it drifts.`
-        : `${formatPercent(utilization)} utilization with ${idleMembers.length} of ${workspace.members.length} members carrying no assigned work. This is likely the root cause of slow delivery and weak burndown movement.`;
+        ? `${formatPercent(utilization)} utilization with ${idleMembers.length} idle and ${overloadedMembers.length} overloaded member${overloadedMembers.length === 1 ? '' : 's'}, plus ${blockedWork}h blocked. The sprint needs redistribution before it drifts.`
+        : `${formatPercent(utilization)} utilization with ${idleMembers.length} of ${workspace.members.length} members carrying no assigned work. This concentration is a likely root cause of slow delivery and weak burndown movement.`;
 
   return (
     <div className="space-y-6">
@@ -191,26 +203,22 @@ export function CapacityReport({
           tone="brand"
         />
         <StatCard
-          label="Assigned work"
+          label={sprint.status === 'completed' ? 'Work delivered' : 'Assigned work'}
           value={`${assignedHours}h`}
-          hint={
-            sprint.status === 'completed'
-              ? `${formatPercent(utilization)} of sprint capacity at completion`
-              : `${formatPercent(utilization)} of sprint capacity`
-          }
+          hint={`${formatPercent(utilization)} of sprint capacity`}
           tone={utilization >= 65 ? 'success' : 'warning'}
-        />
-        <StatCard
-          label="Idle capacity"
-          value={`${idleHours}h`}
-          hint="Unused sprint capacity"
-          tone={idleHours > 0 ? 'warning' : 'success'}
         />
         <StatCard
           label="Members idle"
           value={`${idleMembers.length}/${workspace.members.length}`}
           hint={idleMembers.length ? 'No sprint tasks assigned' : 'All members have load'}
           tone={idleMembers.length ? 'warning' : 'success'}
+        />
+        <StatCard
+          label="Blocked load"
+          value={`${blockedWork}h`}
+          hint={blockedWork > 0 ? 'Blocked work needs follow-up' : 'Nothing blocked'}
+          tone={blockedWork > 0 ? 'warning' : 'success'}
         />
       </div>
 
@@ -230,23 +238,19 @@ export function CapacityReport({
         aside={(
           <SectionCard
             title="Where the work sits"
-            description={
-              sprint.status === 'completed'
-                ? 'Member-by-member delivered or estimated hours in the selected sprint.'
-                : 'Member-by-member assigned hours in the selected sprint.'
-            }
+            description="Member-by-member assigned hours in the selected sprint."
             actions={
-              busiestMember ? (
+              busiestMember && busiestMember.assignedHours > 0 ? (
                 <span className="rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700">
-                  {busiestMember.name.split(' ')[0]} carries most
+                  {concentratedShare}% on {busiestMember.name.split(' ')[0]}
                 </span>
               ) : null
             }
           >
             <div className="space-y-3">
-              {memberCapacity.map((member) => {
+              {memberLoad.map((member) => {
                 const width = Math.max(
-                  (member.assignedHours / Math.max(1, ...memberCapacity.map((item) => item.assignedHours))) * 100,
+                  (member.assignedHours / Math.max(1, ...memberLoad.map((item) => item.assignedHours))) * 100,
                   member.assignedHours > 0 ? 6 : 0
                 );
 
@@ -271,26 +275,32 @@ export function CapacityReport({
         title="Per-member capacity & load"
         description={
           sprint.status === 'completed'
-            ? 'Delivered or estimated work versus each member\'s sprint capacity.'
-            : 'Assigned work versus each member\'s sprint capacity.'
+            ? "Delivered or estimated work versus each member's sprint capacity, with blocked load called out."
+            : "Assigned work versus each member's sprint capacity, with blocked load called out."
         }
         actions={
           <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
-            faint line = capacity
+            blue bar = utilization · red = blocked
           </span>
         }
       >
         <div className="space-y-4">
-          {memberCapacity.map((member) => {
+          {memberLoad.map((member) => {
             const width = Math.min(member.utilization, 100);
             const toneClass =
               member.status === 'Overloaded'
                 ? 'bg-rose-500'
                 : member.status === 'Idle'
                   ? 'bg-slate-300'
-                  : member.status === 'Light'
-                    ? 'bg-amber-500'
-                    : 'bg-lime-600';
+                  : member.status === 'Blocked'
+                    ? 'bg-rose-400'
+                    : member.status === 'Light'
+                      ? 'bg-amber-500'
+                      : 'bg-lime-600';
+            const blockedWidth =
+              member.assignedHours > 0
+                ? Math.max((member.blockedHours / Math.max(1, member.assignedHours)) * 100, member.blockedHours > 0 ? 3 : 0)
+                : 0;
 
             return (
               <div key={member.id} className="rounded-2xl border border-slate-100 px-4 py-4">
@@ -299,14 +309,20 @@ export function CapacityReport({
                     <p className="font-semibold text-slate-900">{member.name}</p>
                     <p className="text-sm text-[color:var(--text-muted)]">
                       {member.tasks} task{member.tasks === 1 ? '' : 's'}
+                      {member.blockedHours > 0 ? ` · ${member.blockedHours}h blocked` : ''}
                     </p>
                   </div>
                   <div className="space-y-2">
                     <div className="h-3 rounded-full bg-slate-100">
                       <div className={`h-3 rounded-full ${toneClass}`} style={{ width: `${width}%` }} />
                     </div>
+                    {blockedWidth > 0 ? (
+                      <div className="h-2 rounded-full bg-slate-100">
+                        <div className="h-2 rounded-full bg-rose-500" style={{ width: `${blockedWidth}%` }} />
+                      </div>
+                    ) : null}
                     <p className="text-xs text-[color:var(--text-muted)]">
-                      Assigned vs capacity (~{Math.round(member.capacityHours)}h each)
+                      Assigned vs capacity (~{Math.round(member.capacityHours)}h)
                     </p>
                   </div>
                   <div className="text-sm text-right">
@@ -318,7 +334,7 @@ export function CapacityReport({
                   <div className="text-right">
                     <span
                       className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                        member.status === 'Overloaded'
+                        member.status === 'Overloaded' || member.status === 'Blocked'
                           ? 'bg-rose-50 text-rose-700'
                           : member.status === 'Idle'
                             ? 'bg-slate-100 text-slate-700'
@@ -336,26 +352,14 @@ export function CapacityReport({
           })}
 
           <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm text-[color:var(--text-muted)]">
-            {idleMembers.length > 0
-              ? `Rebalancing ${assignedHours}h across all ${workspace.members.length} members would reduce the current concentration and improve capacity usage.`
-              : `Capacity is distributed across the full sprint team, which should support steadier burndown and less execution risk.`}
+            {idleMembers.length > 0 && assignedHours > 0
+              ? `A balanced spread would put about ${evenShare}h on each member; rebalancing would reduce the current concentration.`
+              : assignedHours > 0
+                ? 'Capacity is distributed across the sprint team, which should support steadier burndown and less execution risk.'
+                : sprint.status === 'completed'
+                  ? 'This completed sprint shows no remaining load because the work is already closed.'
+                  : 'No sprint work is currently assigned.'}
           </div>
-        </div>
-      </SectionCard>
-
-      <SectionCard
-        title="Implementation scaffold"
-        description="This report is wired to live sprint member capacity and assignment data."
-        actions={
-          <span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-700">
-            Next slice
-          </span>
-        }
-      >
-        <div className="rounded-2xl border border-sky-100 bg-sky-50 px-4 py-4 text-sm leading-6 text-sky-900">
-          This capacity view now computes per-member sprint capacity from allocation percent and sprint hours, then
-          compares that against assigned remaining task effort. The next slice can add leave adjustments, partial-day
-          availability, and stronger overload thresholds.
         </div>
       </SectionCard>
     </div>

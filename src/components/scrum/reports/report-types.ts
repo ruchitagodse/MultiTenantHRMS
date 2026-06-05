@@ -5,9 +5,7 @@ export type ScrumReportSectionId =
   | 'sprint_health'
   | 'burndown'
   | 'velocity'
-  | 'predictability'
-  | 'capacity'
-  | 'workload'
+  | 'team_load'
   | 'blockers'
   | 'forecast';
 

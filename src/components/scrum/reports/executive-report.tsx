@@ -6,6 +6,7 @@ import { formatDisplayDate } from '@/shared/config/date-display';
 import type { ScrumReportWorkspaceData } from './report-types';
 import { BurndownChart } from './burndown-chart';
 import { formatPercent } from './report-helpers';
+import { average, completedBeforeSprint, completedThroughSprint, rollingPredictability } from './metrics';
 
 type ExecutiveReportProps = ScrumReportWorkspaceData;
 
@@ -14,8 +15,6 @@ type WorkStatusSegment = {
   value: number;
   tone: string;
 };
-
-type VelocityHistoryEntry = NonNullable<ScrumReportWorkspaceData['velocityReport']>['velocity']['history'][number];
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -38,20 +37,6 @@ const startOfDayUtc = (value: string) => {
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), max);
-
-const average = (values: number[]) =>
-  values.length ? Number((values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(1)) : 0;
-
-const calculatePredictability = (history: VelocityHistoryEntry[]) => {
-  const committedTotal = history.reduce((sum, entry) => sum + entry.committedPoints, 0);
-  const completedTotal = history.reduce((sum, entry) => sum + entry.completedPoints, 0);
-
-  if (committedTotal <= 0) {
-    return 0;
-  }
-
-  return Math.round((completedTotal / committedTotal) * 100);
-};
 
 const getStoryBoardLabel = (status: string, boardColumnHint?: string | null) => {
   if (status === 'done') {
@@ -272,18 +257,19 @@ export function ExecutiveReport({
   const contextualVelocityHistory = activeSprint
     ? allVelocityHistory.filter((entry) => entry.sprintNumber <= activeSprint.sprintNumber)
     : allVelocityHistory;
-  const baselineVelocityHistory = activeSprint
-    ? allVelocityHistory.filter((entry) => entry.sprintNumber < activeSprint.sprintNumber)
-    : allVelocityHistory;
   const velocityHistory = contextualVelocityHistory.slice(0, 5);
   const averageCommitted = average(contextualVelocityHistory.map((entry) => entry.committedPoints));
   const averageCompleted = average(contextualVelocityHistory.map((entry) => entry.completedPoints));
-  const predictability = calculatePredictability(contextualVelocityHistory);
+  const predictability = activeSprint
+    ? rollingPredictability(completedThroughSprint(allVelocityHistory, activeSprint.sprintNumber))
+    : rollingPredictability(allVelocityHistory.filter((entry) => entry.completedAt));
   const maxVelocity = Math.max(
     1,
     ...velocityHistory.map((entry) => Math.max(entry.committedPoints, entry.completedPoints))
   );
-  const provenVelocity = average(baselineVelocityHistory.map((entry) => entry.completedPoints));
+  const provenVelocity = activeSprint
+    ? average(completedBeforeSprint(allVelocityHistory, activeSprint.sprintNumber).map((entry) => entry.completedPoints))
+    : average(allVelocityHistory.filter((entry) => entry.completedAt).map((entry) => entry.completedPoints));
 
   const memberLoad = workspace.members.map((member) => {
     const memberTasks = activeSprintTasks.filter(
@@ -372,6 +358,8 @@ export function ExecutiveReport({
   const executiveAlert = !activeSprint
     ? {
         title: 'No active sprint',
+        headline: 'No active sprint',
+        icon: 'ℹ️',
         body: 'Executive delivery signals will populate when a sprint is active.',
         badge: 'No sprint',
         classes: 'border-slate-200 bg-slate-50 text-slate-700'
@@ -379,6 +367,8 @@ export function ExecutiveReport({
     : blockedTasks.length > 0 || burndownVariance > 0 || completionPercent < 50 || overdueTasks.length > 0
       ? {
           title: 'At risk',
+          headline: 'At risk - intervention needed',
+          icon: '⚠️',
           body:
             `${completionPercent}% delivered with ${elapsedDays} day${elapsedDays === 1 ? '' : 's'} elapsed. ` +
             (overdueTasks.length > 0
@@ -394,6 +384,8 @@ export function ExecutiveReport({
         }
       : {
           title: 'On track',
+          headline: 'On track',
+          icon: '✅',
           body: `Delivery is tracking close to plan with ${blockedTasks.length} blockers and ${overdueTasks.length} overdue tasks reported.`,
           badge: 'Healthy',
           classes: 'border-emerald-200 bg-emerald-50 text-emerald-800'
@@ -435,8 +427,8 @@ export function ExecutiveReport({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-2">
             <div className="flex items-center gap-3">
-              <span className="text-lg">⚠️</span>
-              <p className="text-lg font-semibold">{executiveAlert.title} - intervention needed</p>
+              <span className="text-lg">{executiveAlert.icon}</span>
+              <p className="text-lg font-semibold">{executiveAlert.headline}</p>
             </div>
             <p className="max-w-4xl text-sm leading-6">{executiveAlert.body}</p>
           </div>

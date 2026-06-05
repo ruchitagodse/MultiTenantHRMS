@@ -193,7 +193,9 @@ export function BlockersReport({
         ) : (
           <div className="space-y-5 py-6 text-center">
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full border-2 border-emerald-300 text-emerald-700">
-              <span className="text-3xl font-semibold">O</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="h-7 w-7" aria-hidden="true">
+                <path d="M5 13l4 4L19 7" />
+              </svg>
             </div>
             <div>
               <p className="text-3xl font-semibold tracking-tight text-slate-900">No blocked work right now</p>
@@ -205,56 +207,6 @@ export function BlockersReport({
         )}
       </SectionCard>
 
-      <SectionCard
-        title="How blockers will appear"
-        description="The live layout this report uses when blocked tasks are present."
-        actions={
-          <span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-700">
-            Live fields
-          </span>
-        }
-      >
-        <div className="space-y-4">
-          <div className="grid gap-3 px-2 text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)] md:grid-cols-[minmax(0,1.4fr)_10rem_8rem_8rem]">
-            <span>Blocked task</span>
-            <span>Owner</span>
-            <span>Severity</span>
-            <span>Follow-up</span>
-          </div>
-          {blockedTasks.slice(0, 2).map((task) => (
-            <div key={task.id} className="grid gap-3 rounded-2xl border border-slate-100 px-4 py-4 text-sm md:grid-cols-[minmax(0,1.4fr)_10rem_8rem_8rem]">
-              <div>
-                <p className="font-semibold text-slate-900">{task.title}</p>
-                <p className="text-[color:var(--text-muted)]">{task.blockerDescription ?? 'Blocked without a note yet.'}</p>
-              </div>
-              <p className="text-slate-900">{task.assignee?.displayName ?? 'Unassigned'}</p>
-              <p className="text-slate-900">{formatPriority(task.priority)}</p>
-              <p className="text-slate-900">{task.dueDate ? formatDisplayDate(task.dueDate) : 'No due date'}</p>
-            </div>
-          ))}
-          {!blockedTasks.length ? (
-            <p className="text-sm text-[color:var(--text-muted)]">
-              This section will populate from real blocked sprint tasks as soon as any blocker is recorded.
-            </p>
-          ) : null}
-        </div>
-      </SectionCard>
-
-      <SectionCard
-        title="Implementation scaffold"
-        description="This report is wired to live blocked sprint tasks and their follow-up fields."
-        actions={
-          <span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-700">
-            Next slice
-          </span>
-        }
-      >
-        <div className="rounded-2xl border border-sky-100 bg-sky-50 px-4 py-4 text-sm leading-6 text-sky-900">
-          The blockers report now uses the selected sprint's blocked tasks, owner assignment, blocker description,
-          remaining hours, priority, and due date dynamically. The next slice can add richer blocker aging once a
-          blocked-since timestamp is available in the task payload.
-        </div>
-      </SectionCard>
     </div>
   );
 }

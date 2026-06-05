@@ -11,9 +11,7 @@ import { ExecutiveReport } from './executive-report';
 import { SprintHealthReport } from './sprint-health-report';
 import { BurndownReportView } from './burndown-report';
 import { VelocityReportView } from './velocity-report';
-import { PredictabilityReport } from './predictability-report';
-import { CapacityReport } from './capacity-report';
-import { WorkloadReport } from './workload-report';
+import { TeamLoadReport } from './team-load-report';
 import { BlockersReport } from './blockers-report';
 import { ForecastReport } from './forecast-report';
 import { SprintSelector } from './sprint-selector';
@@ -63,7 +61,7 @@ export function ScrumReportsWorkspace({ projectId }: ScrumReportsWorkspaceProps)
     [selectableSprints, selectedSprintId]
   );
   const showSprintSelector =
-    activeSection === 'executive' || activeSection === 'sprint_health' || activeSection === 'burndown' || activeSection === 'velocity' || activeSection === 'predictability' || activeSection === 'capacity' || activeSection === 'workload' || activeSection === 'blockers' || activeSection === 'forecast';
+    activeSection === 'executive' || activeSection === 'sprint_health' || activeSection === 'burndown' || activeSection === 'velocity' || activeSection === 'team_load' || activeSection === 'blockers' || activeSection === 'forecast';
 
   useEffect(() => {
     if (!selectableSprints.length) {
@@ -113,12 +111,8 @@ export function ScrumReportsWorkspace({ projectId }: ScrumReportsWorkspaceProps)
         return <BurndownReportView {...sharedProps} />;
       case 'velocity':
         return <VelocityReportView {...sharedProps} />;
-      case 'predictability':
-        return <PredictabilityReport {...sharedProps} />;
-      case 'capacity':
-        return <CapacityReport {...sharedProps} />;
-      case 'workload':
-        return <WorkloadReport {...sharedProps} />;
+      case 'team_load':
+        return <TeamLoadReport {...sharedProps} />;
       case 'blockers':
         return <BlockersReport {...sharedProps} />;
       case 'forecast':

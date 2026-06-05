@@ -19,22 +19,12 @@ export const scrumReportSections: ScrumReportSection[] = [
   {
     id: 'velocity',
     label: 'Velocity',
-    description: 'Completed sprint delivery trend.'
+    description: 'Completed sprint delivery trend and commitment reliability.'
   },
   {
-    id: 'predictability',
-    label: 'Predictability',
-    description: 'Committed vs completed sprint accuracy.'
-  },
-  {
-    id: 'capacity',
-    label: 'Capacity',
-    description: 'Team availability and utilization.'
-  },
-  {
-    id: 'workload',
-    label: 'Workload',
-    description: 'Remaining work distribution by member.'
+    id: 'team_load',
+    label: 'Team Load',
+    description: 'Capacity, utilization, and workload distribution by member.'
   },
   {
     id: 'blockers',
