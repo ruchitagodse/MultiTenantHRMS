@@ -57,6 +57,9 @@ v1 delivers a usable MVP for tenant teams:
 - move tasks through status columns
 - mark tasks blocked with a blocker reason
 - log time on tasks
+- add story attachments and remove them with uploader-or-lead permissions
+- add story and task comments, including editing a user's own comments
+- show story/task activity history and work-log summaries inside the ESS workspace
 - show project dashboard metrics: active sprint, story/task counts, blocker count, capacity vs commitment, burndown, and velocity
 - show basic sprint reports: burndown, velocity, sprint summary, and workload snapshot
 - send notifications for task assignment, mentions when comments are enabled, blockers, sprint start/end, and ceremony reminders where the upstream notification module supports them
@@ -64,8 +67,8 @@ v1 delivers a usable MVP for tenant teams:
 Deferred after v1:
 - planning poker multi-user estimation
 - fully customizable workflow columns beyond the default board status set
-- attachments and file preview
-- threaded comments and rich collaboration depth
+- attachment preview beyond basic upload/remove
+- threaded comments and richer collaboration depth
 - daily standup, sprint review, and retrospective full ceremony tools
 - anonymous retrospective privacy controls
 - scheduled report email delivery
@@ -81,7 +84,7 @@ Accepted PRD-to-SSOT adjustments:
 - PRD HR manager oversight maps to tenant admin governance in `/app`.
 - PRD engineering manager, product owner, scrum master, developer, QA, and designer work primarily through `/ess/projects` using project membership and project roles.
 - PRD daily Scrum work is intentionally moved away from `/app` into `/ess`.
-- PRD attachments, planning poker, scheduled exports, browser push, Git, CI/CD, webhooks, and portfolio views are deferred from v1 unless separately approved.
+- PRD planning poker, scheduled exports, browser push, Git, CI/CD, webhooks, and portfolio views are deferred from v1 unless separately approved.
 
 ## 4. Roles And Authorization
 System-level roles remain the existing SaaSHRMS roles:
@@ -112,8 +115,9 @@ Authorization rules:
 - project membership must reference same-tenant employee and membership records where available.
 - a project member may hold more than one project role only if explicitly represented by the data model.
 - Scrum project permissions are additive to tenant membership; a Firebase-authenticated user without valid tenant membership gets no access.
-- Product owners may manage backlog priority, story readiness, project backlog content, sprint scope, and increment acceptance.
-- Scrum masters may manage sprints, ceremonies, blockers, board flow, and team metrics.
+- Product owners own backlog content, story definition, estimation, prioritization, and readiness.
+- Scrum masters manage sprint lifecycle, ceremonies, blockers, board flow, and team metrics.
+- Active project members may move ready stories into or out of sprint scope during sprint planning and commitment flows.
 - Developers, QA, and designers may view assigned project boards, create/update allowed tasks, log time, comment where enabled, and update their own assigned work.
 - Updating another member's task requires `tenant_admin`, `product_owner`, or `scrum_master`.
 - Project settings changes require `tenant_admin`, `product_owner`, or `scrum_master` depending on the setting category.
@@ -164,9 +168,10 @@ ESS panel owns day-to-day Scrum work:
 - project creation where tenant policy allows managers or project leads to create projects
 - project member assignment where the current project role permits it
 - Scrum role assignment where the current project role permits it
-- backlog management for product owners, scrum masters, and authorized project leads
-- epic and story creation/editing/prioritization for authorized project roles
-- sprint planning, start, and completion for product owners and scrum masters
+- backlog management for product owners
+- epic and story creation/editing/prioritization for product owners
+- sprint planning scope commitment for active project members
+- sprint creation, update, start, and completion for scrum masters and tenant admins
 - active sprint board for accessible projects
 - "my tasks" and assigned work views
 - task status updates for allowed tasks
@@ -197,8 +202,8 @@ Panel route plan:
 | Project settings | governance settings and admin override | day-to-day project settings where project role permits |
 | Member assignment | access correction and emergency replacement | normal team management where project role permits |
 | Scrum role assignment | access correction and emergency replacement | normal role management where project role permits |
-| Backlog management | oversight only | primary backlog workspace for product owner/scrum master/project lead |
-| Sprint planning | oversight and admin correction | primary planning workspace for product owner/scrum master/project lead |
+| Backlog management | oversight only | primary backlog workspace for product owner |
+| Sprint planning | oversight and admin correction | sprint-scope commitment by active project members; sprint lifecycle by scrum master |
 | Sprint board | oversight and correction | daily execution board |
 | Task creation | admin correction or oversight only | primary task creation where project role permits |
 | Task status update | admin correction only | own assigned task by default; broader only for project role |
@@ -416,6 +421,13 @@ Minimum `scrum_activity_events` fields:
 - `metadata`
 - `created_at`
 
+Activity metadata must support human-readable history in ESS, including:
+- story board source context (`source`)
+- prior and next status values (`fromStatus`, `toStatus`)
+- board-column hint when visual board columns are more specific than persisted story status (`boardColumn`)
+- file names for attachment add/remove events
+- blocker reason and logged hours where applicable
+
 Required indexes and uniqueness:
 - unique `scrum_projects(tenant_id, project_key)`
 - unique `scrum_project_members(tenant_id, project_id, membership_id)` where active
@@ -455,6 +467,11 @@ Required backlog behaviors:
 - `estimateScrumStory(storyId, input, ctx)`
 - `moveStoryToSprint(storyId, sprintId, ctx)`
 - `removeStoryFromSprint(storyId, ctx)`
+
+Backlog and sprint-scope authorization rules in v1:
+- only `product_owner` or `tenant_admin` may create/edit/reorder/estimate backlog stories and epics
+- any active project member or `tenant_admin` may move a ready story into or out of sprint scope during planning
+- only `scrum_master` or `tenant_admin` may create/update/start/complete sprint records
 
 Required sprint behaviors:
 - `createScrumSprint(projectId, input, ctx)`
@@ -520,7 +537,8 @@ Required ESS project-member UI surfaces:
 - `/ess/projects`
 - `/ess/projects/new` when tenant policy allows the current user to create projects
 - `/ess/projects/[projectId]` as the canonical project workspace route
-- project workspace tabs (`overview`, `settings`, `members`, `backlog`, `sprints`, `board`, `reports`, and task detail) are rendered as component-state views inside `/ess/projects/[projectId]`
+- project workspace tabs (`overview`, `settings`, `members`, `backlog`, `sprints`, `board`, and task detail) are rendered as component-state views inside `/ess/projects/[projectId]`
+- `/ess/projects/[projectId]/reports` as a dedicated reports workspace route that reuses the same shell pattern (header, left navigation, right content panel) while keeping report navigation separate from execution tabs
 - legacy tab/task child routes may exist for compatibility and must redirect to `/ess/projects/[projectId]`:
   - `/ess/projects/[projectId]/settings`
   - `/ess/projects/[projectId]/members`
@@ -528,7 +546,25 @@ Required ESS project-member UI surfaces:
   - `/ess/projects/[projectId]/sprints`
   - `/ess/projects/[projectId]/board`
   - `/ess/projects/[projectId]/tasks/[taskId]`
-  - `/ess/projects/[projectId]/reports`
+
+Required ESS reports workspace navigation:
+- `Executive`
+- `Sprint Health`
+- `Burndown`
+- `Velocity`
+- `Predictability`
+- `Capacity`
+- `Workload`
+- `Blockers`
+- `Forecast`
+
+Deferred ESS reports workspace navigation:
+- `Burnup`
+- `Scope Changes`
+- `Cycle Time`
+- `Lead Time`
+- `Cumulative Flow`
+- `Defects`
 
 Required API surfaces:
 - `GET /api/v1/scrum/projects`
@@ -558,6 +594,12 @@ Required API surfaces:
 - `GET /api/v1/scrum/sprints/[sprintId]/board`
 - `GET /api/v1/scrum/sprints/[sprintId]/burndown`
 - `GET /api/v1/scrum/projects/[projectId]/velocity`
+- `GET /api/v1/scrum/projects/[projectId]/reports/executive`
+- `GET /api/v1/scrum/projects/[projectId]/reports/sprint-health`
+- `GET /api/v1/scrum/projects/[projectId]/reports/capacity`
+- `GET /api/v1/scrum/projects/[projectId]/reports/workload`
+- `GET /api/v1/scrum/projects/[projectId]/reports/blockers`
+- `GET /api/v1/scrum/projects/[projectId]/reports/forecast`
 - `POST /api/v1/scrum/stories/[storyId]/tasks`
 - `PATCH /api/v1/scrum/tasks/[taskId]`
 - `POST /api/v1/scrum/tasks/[taskId]/status`
@@ -579,6 +621,7 @@ Required API surfaces:
 - A completed sprint is immutable for core commitment metrics; corrections require explicit audit events.
 - Incomplete stories at sprint completion return to backlog or move to a selected future sprint according to the completion input.
 - Story and task status changes must record activity events.
+- Story history shown in ESS must render action-oriented messages from activity metadata rather than raw event codes alone.
 - Story readiness requires acceptance criteria, valid estimate, no unresolved blocking dependency, and required project fields.
 - A story may be marked `done` only when all required Definition of Done checklist items are satisfied if DoD enforcement is enabled for the project.
 - A task may be assigned only to an active project member.
@@ -609,6 +652,20 @@ Required v1 metrics:
 - burndown by day
 - velocity for last 6 completed sprints
 - workload by project member
+- sprint predictability percent
+- blocked-task ownership and blocker age snapshot
+- release forecast based on remaining backlog points and recent completed velocity
+
+Required ESS reports workspace outputs in v1:
+- Executive dashboard with project health summary cards and quick links
+- Sprint health report with goal, dates, committed points, completed points, remaining points, and blocker summary
+- Burndown report with ideal vs actual remaining story points by day
+- Velocity report with completed sprint history, committed points, completed points, and average velocity
+- Predictability report with per-sprint predictability percentages and traffic-light thresholds
+- Capacity report with per-member capacity, assigned remaining work, and utilization percent
+- Workload report with per-member assigned task count, blocked task count, and remaining hours
+- Blocker report with open blocked tasks, assignee, story reference, blocker reason, and age where derivable
+- Forecast report with remaining backlog points, recent average completed velocity, and estimated remaining sprint count
 
 Performance targets:
 - common Scrum API writes should target sub-500ms p95 where practical.
@@ -623,10 +680,17 @@ Required report outputs:
 - burndown chart data
 - velocity chart data
 - workload analysis table
+- capacity analysis table
+- blocker analysis table
+- forecast summary payload
 
 Rules:
 - Reports must compute from canonical Scrum tables and upstream HRMS source tables.
 - Derived values may be cached, but cached values must be safely invalidated after relevant writes.
+- Reports workspace must remain read-oriented and must not mix backlog/sprint/task edit actions into report panels.
+- Predictability in v1 uses `completed_points / committed_points * 100`.
+- Capacity must use project working days, hours per day, allocation percent, and approved holiday/leave reductions where upstream data is available.
+- Forecast must be advisory only and must disclose the underlying average-velocity basis in UI copy.
 - Export formats are deferred unless a route and storage policy are explicitly approved.
 - Scheduled report delivery is deferred until notifications and report export policies are finalized.
 
@@ -668,9 +732,12 @@ Activity events required for project history:
 - story created or updated
 - story estimated
 - story moved in backlog
+- story status changed, including board-column context when applicable
+- story moved into or out of sprint scope
 - task created or updated
 - task status changed
-- comment added once comments are enabled
+- story/task comment added or updated
+- story attachment added or removed
 - blocker changed
 - time logged
 
@@ -683,7 +750,10 @@ Activity events required for project history:
 - employee without project membership cannot access project board
 - active project member can view assigned project
 - product owner can prioritize backlog
+- product owner can create, edit, reorder, and estimate backlog stories
 - scrum master can create, start, and complete sprint
+- active project member can move a story into sprint scope during planning
+- active project member can remove a story from sprint scope during planning
 - developer cannot change project settings
 - task assignee can update own task status
 - developer cannot update another member's task unless authorized
@@ -747,7 +817,8 @@ Phase 1 - MVP:
 - ESS panel `/ess`: project member management and Scrum role assignment where project role permits
 - ESS panel `/ess`: backlog, epics, stories, estimates, and prioritization
 - ESS panel `/ess`: sprint planning and sprint lifecycle
-- ESS panel `/ess`: project dashboard, burndown, velocity, workload, and sprint summary reporting
+- ESS panel `/ess`: dedicated reports workspace at `/ess/projects/[projectId]/reports`
+- ESS panel `/ess`: reports workspace with Executive, Sprint Health, Burndown, Velocity, Predictability, Capacity, Workload, Blockers, and Forecast reports
 - ESS panel `/ess`: project list for current employee project memberships
 - ESS panel `/ess`: active sprint board for accessible projects
 - ESS panel `/ess`: task status movement for own or role-authorized tasks
@@ -762,7 +833,7 @@ Phase 2 - Collaboration:
 
 Phase 3 - Analytics:
 - tenant panel `/app`: tenant-wide portfolio health, cross-project workload risk, sensitive exports, and governance analytics
-- ESS panel `/ess`: project team performance dashboard, cycle time, lead time, predictability score, personal task history, own workload summary, and project-member-safe sprint summaries
+- ESS panel `/ess`: project burnup, scope-change report, cycle time, lead time, cumulative flow, and richer project-member-safe sprint summaries
 - shared: individual metrics privacy controls
 
 Phase 4 - Scale And Integrations:
@@ -778,7 +849,14 @@ Phase 4 - Scale And Integrations:
 - Whether task workflow columns become fully customizable in v1 or remain default-only until Phase 2.
 - Whether browser push notifications are in scope after notification preferences are implemented.
 - Whether project comments and attachments require a separate storage/retention policy before release.
-- Whether Scrum reporting belongs entirely in this module or exposes rollups through the existing `reports` module navigation.
+- Whether Scrum forecasting should use simple rolling average velocity or a weighted recent-velocity model.
+
+## 14A. Reporting Workspace Engineering Rules
+- The ESS reports workspace must not be implemented as one monolithic UI file.
+- Each report view must live in its own component/module file.
+- Shared report navigation, types, and helper functions must be extracted into dedicated files rather than duplicated across report components.
+- Report data shaping should prefer service-layer contracts and shared helper utilities over ad hoc aggregation inside the page shell.
+- Future nested routing for report subsections is allowed, but the initial implementation may use a dedicated reports shell with left-nav state as long as each report remains separately componentized.
 
 ## 15. SSOT Rule
 Scrum task-management code must remain tenant-scoped, employee-aware, project-role-aware, and aligned with the locked SaaSHRMS stack. The PRD is the product input, but this SSOT is the development contract for implementation.

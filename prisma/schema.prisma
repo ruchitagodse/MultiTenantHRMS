@@ -1135,6 +1135,7 @@ model ScrumStory {
   sortOrder               Int              @default(0) @map("sort_order")
   assignedProjectMemberId String?          @map("assigned_project_member_id")
   createdByMembershipId   String           @map("created_by_membership_id")
+  completedAt             DateTime?        @map("completed_at")
   createdAt               DateTime         @default(now()) @map("created_at")
   updatedAt               DateTime         @updatedAt @map("updated_at")
 

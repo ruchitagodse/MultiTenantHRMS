@@ -57,7 +57,7 @@ export const toErrorResponse = (error: unknown) => {
 
   if (error instanceof ZodError) {
     const firstIssue = error.issues[0];
-    const issuePath = firstIssue.path.length
+    const issuePath = firstIssue?.path.length
       ? `${firstIssue.path.join('.')}: `
       : '';
 
@@ -65,11 +65,28 @@ export const toErrorResponse = (error: unknown) => {
       {
         error: {
           code: 'VALIDATION_ERROR',
-          message: `${issuePath}${firstIssue.message}`
+          message: `${issuePath}${firstIssue?.message ?? 'Invalid request payload'}`
         }
       },
       {
         status: 400
+      }
+    );
+  }
+
+  if (error instanceof Error) {
+    return NextResponse.json(
+      {
+        error: {
+          code: 'INTERNAL_ERROR',
+          message:
+            process.env.NODE_ENV === 'development'
+              ? error.message || 'Unexpected server error'
+              : 'Unexpected server error'
+        }
+      },
+      {
+        status: 500
       }
     );
   }
