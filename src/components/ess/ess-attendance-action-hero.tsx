@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import type { getTodayAttendance } from '@/modules/attendance';
 import { useEssAttendanceStatus } from '@/components/ess/ess-attendance-status-context';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { formatDisplayDateTimeInTimeZone } from '@/shared/config/date-display';
 
 type AttendanceEntry = Awaited<ReturnType<typeof getTodayAttendance>>;
@@ -84,6 +85,7 @@ export function EssAttendanceActionHero({
   const [today, setToday] = useState(initialToday);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [checkoutWarningOpen, setCheckoutWarningOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [currentTime, setCurrentTime] = useState(() => new Date(initialNowIso));
 
@@ -239,7 +241,7 @@ export function EssAttendanceActionHero({
               <button
                 type="button"
                 onClick={() => {
-                  runAction('/api/tenant/attendance/logout', 'Checked out successfully.');
+                  setCheckoutWarningOpen(true);
                 }}
                 disabled={pending || today.state === 'not_marked' || today.state === 'completed'}
                 className="rounded-2xl border border-cyan-200/70 bg-transparent px-5 py-3 text-lg font-semibold text-cyan-50 transition hover:bg-cyan-100/10 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-white/35"
@@ -252,6 +254,28 @@ export function EssAttendanceActionHero({
           {error ? <p className="feedback-error mt-4">{error}</p> : null}
         </div>
       </div>
+
+      <ConfirmModal
+        open={checkoutWarningOpen}
+        title="End your day?"
+        message={
+          <>
+            This will check you out for today and close the current attendance session.
+            You will need to clock in again to resume work.
+          </>
+        }
+        confirmLabel="Check out"
+        cancelLabel="Cancel"
+        confirmButtonClassName="btn-accent"
+        pending={pending}
+        onConfirm={() => {
+          setCheckoutWarningOpen(false);
+          runAction('/api/tenant/attendance/logout', 'Checked out successfully.');
+        }}
+        onCancel={() => {
+          setCheckoutWarningOpen(false);
+        }}
+      />
     </section>
   );
 }

@@ -12,6 +12,15 @@ import type {
   TenantScopedSession
 } from '@/modules/auth-session/types';
 import { resolveHolidayForDepartment } from '@/modules/holidays';
+import {
+  buildLeaveAccountingPlan,
+  createLeaveRequestAccounting,
+  type LeaveBalanceSummary,
+  markLeaveRequestAccountingConsumed,
+  refreshEmployeeLeaveBalanceSnapshot,
+  releaseLeaveRequestAccounting,
+  type LeaveDayFractionPlacement
+} from '@/modules/leave-balance/leave-balance.service';
 import { leaveSettingsUtils } from '@/modules/leave-settings/leave-settings.service';
 import { resolveWorkScheduleForEmployee } from '@/modules/work-schedules';
 import {
@@ -67,6 +76,7 @@ type ActiveLeaveType = {
 type EmployeeLeaveWorkspace = {
   policy: LeavePolicySummary;
   leaveTypes: ActiveLeaveType[];
+  balance: LeaveBalanceSummary;
   employeeContext: {
     employeeId: string;
     employeeStatus: string;
@@ -90,6 +100,12 @@ type ApprovalStageSummary = {
     displayName: string;
     email: string;
   } | null;
+};
+type LeaveAccountingSummary = {
+  totalDays: number;
+  paidDays: number;
+  lopDays: number;
+  label: string;
 };
 type ManagerApprovalWorkspace = {
   policy: Pick<
@@ -128,6 +144,7 @@ const submitLeaveRequestSchema = z.object({
   leaveType: z.string().trim().min(2).max(80),
   startDate: z.string().trim().min(10),
   endDate: z.string().trim().min(10),
+  halfDayPlacement: z.enum(['none', 'start', 'end']).optional(),
   reason: z.string().trim().max(500).optional().nullable()
 });
 
@@ -288,6 +305,9 @@ const normalizeBusinessDateInput = (value: string) => {
   };
 };
 
+const toAccountingNumber = (value: { toNumber(): number } | number) =>
+  typeof value === 'number' ? value : value.toNumber();
+
 const formatLeaveRequest = (request: {
   id: string;
   tenantId: string;
@@ -295,6 +315,7 @@ const formatLeaveRequest = (request: {
   leaveType: string;
   startDate: Date;
   endDate: Date;
+  halfDayPlacement: 'none' | 'start' | 'end';
   reason: string | null;
   status: LeaveRequestStatus;
   managerApprovalStatus: LeaveApprovalStageStatus;
@@ -351,7 +372,38 @@ const formatLeaveRequest = (request: {
       email: string;
     };
   } | null;
-}) => ({
+  allocations?: Array<{
+    totalDays: { toNumber(): number } | number;
+    paidDays: { toNumber(): number } | number;
+    lopDays: { toNumber(): number } | number;
+  }>;
+}) => {
+  const totalDays = (request.allocations ?? []).reduce(
+    (total, allocation) => total + toAccountingNumber(allocation.totalDays),
+    0
+  );
+  const paidDays = (request.allocations ?? []).reduce(
+    (total, allocation) => total + toAccountingNumber(allocation.paidDays),
+    0
+  );
+  const lopDays = (request.allocations ?? []).reduce(
+    (total, allocation) => total + toAccountingNumber(allocation.lopDays),
+    0
+  );
+
+  const accounting: LeaveAccountingSummary = {
+    totalDays,
+    paidDays,
+    lopDays,
+    label:
+      lopDays > 0
+        ? paidDays > 0
+          ? 'Split into paid leave and LOP'
+          : 'Converted to LOP'
+        : 'Fully paid leave'
+  };
+
+  return {
   id: request.id,
   tenantId: request.tenantId,
   employeeId: request.employeeId,
@@ -360,6 +412,7 @@ const formatLeaveRequest = (request: {
   startDateKey: request.startDate.toISOString().slice(0, 10),
   endDate: request.endDate.toISOString(),
   endDateKey: request.endDate.toISOString().slice(0, 10),
+  halfDayPlacement: request.halfDayPlacement,
   reason: request.reason,
   status: request.status,
   approvals: {
@@ -399,6 +452,7 @@ const formatLeaveRequest = (request: {
   cancelSource: request.cancelSource,
   createdAt: request.createdAt.toISOString(),
   updatedAt: request.updatedAt.toISOString(),
+  accounting,
   employee: request.employee
     ? {
         id: request.employee.id,
@@ -422,7 +476,8 @@ const formatLeaveRequest = (request: {
         email: request.cancelledByMembership.user.email
       }
     : null
-});
+  };
+};
 
 const leaveRequestInclude = {
   employee: {
@@ -457,6 +512,13 @@ const leaveRequestInclude = {
   cancelledByMembership: {
     include: {
       user: true
+    }
+  },
+  allocations: {
+    select: {
+      totalDays: true,
+      paidDays: true,
+      lopDays: true
     }
   }
 } as const;
@@ -628,18 +690,28 @@ const getApprovalFlowLabel = (policy: LeavePolicySummary) => {
 };
 
 const getLopPolicyLabel = (policy: LeavePolicySummary) => {
-  if (policy.blockRequestWhenBalanceZero) {
+  const blockRequestWhenBalanceZero = policy.blockRequestWhenBalanceZero;
+  const allowLossOfPay = policy.allowLossOfPay;
+  const warnWhenLopApplies = policy.warnWhenLopApplies;
+
+  if (blockRequestWhenBalanceZero) {
     return 'Requests can be blocked when paid leave balance reaches zero.';
   }
 
-  if (policy.allowLossOfPay) {
-    return policy.warnWhenLopApplies
-      ? 'Loss of Pay is allowed and the employee should see a warning when it applies.'
-      : 'Loss of Pay is allowed when paid balance is exhausted.';
+  if (!allowLossOfPay) {
+    return 'Loss of Pay fallback is disabled in this tenant policy.';
   }
 
-  return 'Loss of Pay fallback is disabled in this tenant policy.';
+  if (warnWhenLopApplies) {
+    return 'Loss of Pay is allowed and the employee should see a warning when it applies.';
+  }
+
+  return 'Loss of Pay is allowed when paid balance is exhausted.';
 };
+
+const normalizeHalfDayPlacement = (
+  placement: LeaveDayFractionPlacement | undefined
+): LeaveDayFractionPlacement => placement ?? 'none';
 
 const getDateKeysBetween = (startDate: Date, endDate: Date) => {
   const dates: { key: string; date: Date }[] = [];
@@ -654,6 +726,40 @@ const getDateKeysBetween = (startDate: Date, endDate: Date) => {
   }
 
   return dates;
+};
+
+const applyHalfDayPlacementToAccountingDays = <
+  T extends {
+    counted: boolean;
+    weight: number;
+  }
+>(
+  days: T[],
+  placement: LeaveDayFractionPlacement
+) => {
+  if (placement === 'none') {
+    return days;
+  }
+
+  const nextDays = days.map((day) => ({ ...day }));
+  const countedIndexes = nextDays
+    .map((day, index) => ({ day, index }))
+    .filter(({ day }) => day.counted)
+    .map(({ index }) => index);
+
+  if (countedIndexes.length === 0) {
+    return nextDays;
+  }
+
+  const targetIndex =
+    placement === 'start' ? countedIndexes[0] : countedIndexes[countedIndexes.length - 1];
+
+  nextDays[targetIndex] = {
+    ...nextDays[targetIndex],
+    weight: 0.5
+  };
+
+  return nextDays;
 };
 
 const getServiceDays = (joinDate: Date | null, startDate: Date) => {
@@ -872,7 +978,8 @@ const buildEmployeeLeaveWorkspace = async (
     select: {
       id: true,
       employeeStatus: true,
-      joinDate: true
+      joinDate: true,
+      actualConfirmationDate: true
     }
   });
 
@@ -884,10 +991,14 @@ const buildEmployeeLeaveWorkspace = async (
     getEffectiveLeavePolicy(tenantId),
     getActiveLeaveTypes(tenantId)
   ]);
+  const balance = await prisma.$transaction((tx) =>
+    refreshEmployeeLeaveBalanceSnapshot(tx, tenantId, employee.id, new Date(), policy)
+  );
 
   return {
     policy,
     leaveTypes,
+    balance,
     employeeContext: {
       employeeId: employee.id,
       employeeStatus: employee.employeeStatus,
@@ -929,6 +1040,7 @@ const evaluateLeaveRequest = async (
       employmentStatus: true,
       employeeStatus: true,
       joinDate: true,
+      actualConfirmationDate: true,
       departmentId: true,
       office: true
     }
@@ -1018,6 +1130,7 @@ const evaluateLeaveRequest = async (
     throw new ValidationError('Start date must be on or before end date');
   }
 
+  const halfDayPlacement = normalizeHalfDayPlacement(parsedInput.halfDayPlacement);
   const dateRange = getDateKeysBetween(startDate, endDate);
   const holidayEntries = await Promise.all(
     dateRange.map(async ({ date, key }) => {
@@ -1161,16 +1274,63 @@ const evaluateLeaveRequest = async (
     warnings.push('Loss of Pay can apply when paid balance is exhausted, subject to balance rules.');
   }
 
-  const countedLeaveDays =
-    standardIncludedDays.length +
-    (policy.sandwichMode === 'count_as_leave' ? sandwichDays : 0);
   const sandwichDayKeySet = new Set(sandwichDayKeys);
+  const accountingDays = applyHalfDayPlacementToAccountingDays(
+    holidayEntries
+    .map((entry) => {
+      const isHoliday = Boolean(entry.holiday);
+      const isExcludedOffDay = policy.excludeWeekends && entry.isOffDay;
+      const isExcludedHoliday = policy.excludeHolidays && isHoliday;
+      const isCountedStandard = !isExcludedOffDay && !isExcludedHoliday;
+      const isSandwichCounted =
+        sandwichDayKeySet.has(entry.key) &&
+        policy.sandwichMode === 'count_as_leave' &&
+        sandwichWarning;
+
+      return {
+        dateKey: entry.key,
+        leaveYear: new Date(`${entry.key}T00:00:00.000Z`).getUTCFullYear(),
+        counted: isCountedStandard || isSandwichCounted,
+        weight: 1
+      };
+    })
+    .filter((day) => day.counted),
+    halfDayPlacement
+  );
+  const countedLeaveDays = accountingDays.reduce((total, day) => total + day.weight, 0);
+  const balance = await prisma.$transaction((tx) =>
+    refreshEmployeeLeaveBalanceSnapshot(tx, parsedInput.tenantId, employee.id, new Date(), policy)
+  );
+  const balanceAvailableForType =
+    leaveType.isPaid && leaveType.countsTowardBalance ? balance.availablePaid : 0;
+  const canUseLossOfPay = policy.allowLossOfPay || !leaveType.isPaid || !leaveType.countsTowardBalance;
+  const accountingPlan = buildLeaveAccountingPlan(
+    accountingDays,
+    balanceAvailableForType,
+    canUseLossOfPay
+  );
+
+  if (
+    policy.blockRequestWhenBalanceZero &&
+    leaveType.isPaid &&
+    leaveType.countsTowardBalance &&
+    balanceAvailableForType <= 0
+  ) {
+    blocks.push('Leave request is blocked because the paid leave balance is zero.');
+  }
+
+  if (halfDayPlacement !== 'none' && accountingDays.length === 0) {
+    blocks.push('Half-day leave requires at least one countable leave day.');
+  }
 
   return {
     employee,
     leaveType,
     policy,
     tenantTimezone,
+    halfDayPlacement,
+    balance,
+    accountingPlan,
     preview: {
       startDateKey,
       endDateKey,
@@ -1215,7 +1375,18 @@ const evaluateLeaveRequest = async (
           isCountedLeave: isCountedStandard || isSandwichCounted
         };
       }),
-      leaveType
+      leaveType,
+      accountingSummary: {
+        totalDays: accountingPlan.totalDays,
+        paidDays: accountingPlan.totalPaidDays,
+        lopDays: accountingPlan.totalLopDays,
+        label:
+          accountingPlan.totalLopDays > 0
+            ? accountingPlan.totalPaidDays > 0
+              ? 'This request will be split into paid leave and LOP.'
+              : 'This request will be handled fully as LOP.'
+            : 'This request is fully covered by paid leave.'
+      }
     }
   };
 };
@@ -1237,11 +1408,18 @@ export const submitLeaveRequest = async (
   ensureTenantScope(input.tenantId, ctx);
 
   const parsedInput = submitLeaveRequestSchema.parse(input);
-  const { employee, leaveType, policy, preview, tenantTimezone } = await evaluateLeaveRequest(
+  const {
+    employee,
+    leaveType,
+    policy,
+    preview,
+    accountingPlan,
+    halfDayPlacement,
+    tenantTimezone
+  } = await evaluateLeaveRequest(
     parsedInput,
     session
   );
-  const initialApprovalStages = getInitialApprovalStages(policy);
 
   if (preview.blocks.length > 0) {
     throw new ValidationError(preview.blocks[0] ?? 'Leave request is blocked by current policy');
@@ -1250,41 +1428,54 @@ export const submitLeaveRequest = async (
   const { date: startDate } = normalizeBusinessDateInput(parsedInput.startDate);
   const { date: endDate } = normalizeBusinessDateInput(parsedInput.endDate);
 
-  const overlappingRequest = await prisma.leaveRequest.findFirst({
-    where: {
-      tenantId: parsedInput.tenantId,
-      employeeId: employee.id,
-      status: {
-        in: ['pending', 'approved']
+  const request = await prisma.$transaction(async (tx) => {
+    const overlappingRequest = await tx.leaveRequest.findFirst({
+      where: {
+        tenantId: parsedInput.tenantId,
+        employeeId: employee.id,
+        status: {
+          in: ['pending', 'approved']
+        },
+        startDate: {
+          lte: endDate
+        },
+        endDate: {
+          gte: startDate
+        }
       },
-      startDate: {
-        lte: endDate
-      },
-      endDate: {
-        gte: startDate
+      select: {
+        id: true
       }
-    },
-    select: {
-      id: true
+    });
+
+    if (overlappingRequest) {
+      throw new ConflictError('You already have a leave request for overlapping dates.');
     }
-  });
 
-  if (overlappingRequest) {
-    throw new ConflictError('You already have a leave request for overlapping dates.');
-  }
+    const initialApprovalStages = getInitialApprovalStages(policy);
+    const createdRequest = await tx.leaveRequest.create({
+      data: {
+        tenantId: parsedInput.tenantId,
+        employeeId: employee.id,
+        leaveType: leaveType.name,
+        startDate,
+        endDate,
+        halfDayPlacement,
+        reason: parsedInput.reason?.trim() || null,
+        managerApprovalStatus: initialApprovalStages.managerApprovalStatus,
+        hrApprovalStatus: initialApprovalStages.hrApprovalStatus
+      },
+      include: leaveRequestInclude
+    });
 
-  const request = await prisma.leaveRequest.create({
-    data: {
+    await createLeaveRequestAccounting(tx, {
       tenantId: parsedInput.tenantId,
       employeeId: employee.id,
-      leaveType: leaveType.name,
-      startDate,
-      endDate,
-      reason: parsedInput.reason?.trim() || null,
-      managerApprovalStatus: initialApprovalStages.managerApprovalStatus,
-      hrApprovalStatus: initialApprovalStages.hrApprovalStatus
-    },
-    include: leaveRequestInclude
+      requestId: createdRequest.id,
+      segments: accountingPlan.segments
+    });
+
+    return createdRequest;
   });
 
   logAuditEvent('Leave request submitted', {
@@ -1426,7 +1617,32 @@ const buildLeaveEmailTemplateData = (input: {
   cancellationReason?: string | null;
 }) => {
   const request = input.request;
-  const employeeCode = request.employee?.employeeCode?.trim();
+  const employee = request.employee;
+
+  if (!employee) {
+    return {
+      employee_name: '',
+      employee_id: 'Employee does not have code',
+      employee_code: 'Employee does not have code',
+      department: '',
+      leave_type: request.leaveType,
+      from_date: request.startDate.toISOString().slice(0, 10),
+      to_date: request.endDate.toISOString().slice(0, 10),
+      total_days: String(Math.max(1, Math.floor((request.endDate.getTime() - request.startDate.getTime()) / 86_400_000) + 1)),
+      reason: request.reason ?? '',
+      status: request.status ?? '',
+      remarks: input.remarks ?? '',
+      manager_remarks: input.managerRemarks ?? request.managerReviewReason ?? '',
+      hr_remarks: input.hrRemarks ?? request.hrReviewReason ?? '',
+      manager_name: input.managerName ?? '',
+      recipient_name: input.recipientName ?? '',
+      cancelled_by: input.cancelledBy ?? '',
+      cancelled_date: input.cancelledDate?.toISOString().slice(0, 10) ?? '',
+      cancellation_reason: input.cancellationReason ?? ''
+    };
+  }
+
+  const employeeCode = employee.employeeCode?.trim();
   const employeeCodeLabel =
     employeeCode && employeeCode.length > 0
       ? employeeCode
@@ -1436,10 +1652,10 @@ const buildLeaveEmailTemplateData = (input: {
     Math.floor((request.endDate.getTime() - request.startDate.getTime()) / 86_400_000) + 1
   );
   return {
-    employee_name: request.employee?.displayName ?? '',
+    employee_name: employee.displayName,
     employee_id: employeeCodeLabel,
     employee_code: employeeCodeLabel,
-    department: request.employee?.department?.name ?? '',
+    department: employee.department?.name ?? '',
     leave_type: request.leaveType,
     from_date: request.startDate.toISOString().slice(0, 10),
     to_date: request.endDate.toISOString().slice(0, 10),
@@ -1475,6 +1691,38 @@ export const listEmployeeLeaveRequests = async (
   });
 
   return requests.map(formatLeaveRequest);
+};
+
+export const getLeaveRequestById = async (
+  input: {
+    tenantId: string;
+    requestId: string;
+  },
+  ctx: LeaveContext
+) => {
+  const session = ensureTenantSession(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+
+  const request = await prisma.leaveRequest.findFirst({
+    where: {
+      id: input.requestId,
+      tenantId: input.tenantId
+    },
+    include: leaveRequestInclude
+  });
+
+  if (!request) {
+    throw new NotFoundError('Leave request', input.requestId);
+  }
+
+  if (
+    session.role === 'employee' &&
+    request.employee.membershipId !== session.membershipId
+  ) {
+    throw new ForbiddenError('Employees can view only their own leave requests');
+  }
+
+  return formatLeaveRequest(request);
 };
 
 export const getEmployeeLeaveWorkspaceState = async (
@@ -1638,28 +1886,49 @@ export const reviewManagerApprovalRequest = async (
         ? (request.hrReviewReason ?? managerReviewReason)
         : null;
 
-  const updatedRequest = await prisma.leaveRequest.update({
-    where: {
-      id: request.id
-    },
-    data: {
-      status: finalStatus,
-      managerApprovalStatus: nextManagerApprovalStatus,
-      managerReviewReason: managerReviewReason,
-      managerReviewedAt: new Date(),
-      managerReviewedByMembershipId: session.membershipId,
-      hrApprovalStatus: nextHrApprovalStatus,
-      reviewReason: finalReviewReason,
-      reviewedAt:
-        finalStatus === 'pending'
-          ? null
-          : new Date(),
-      reviewedByMembershipId:
-        finalStatus === 'pending'
-          ? null
-          : session.membershipId
-    },
-    include: leaveRequestInclude
+  const updatedRequest = await prisma.$transaction(async (tx) => {
+    const nextRequest = await tx.leaveRequest.update({
+      where: {
+        id: request.id
+      },
+      data: {
+        status: finalStatus,
+        managerApprovalStatus: nextManagerApprovalStatus,
+        managerReviewReason: managerReviewReason,
+        managerReviewedAt: new Date(),
+        managerReviewedByMembershipId: session.membershipId,
+        hrApprovalStatus: nextHrApprovalStatus,
+        reviewReason: finalReviewReason,
+        reviewedAt:
+          finalStatus === 'pending'
+            ? null
+            : new Date(),
+        reviewedByMembershipId:
+          finalStatus === 'pending'
+            ? null
+            : session.membershipId
+      },
+      include: leaveRequestInclude
+    });
+
+    if (finalStatus === 'approved') {
+      await markLeaveRequestAccountingConsumed(tx, {
+        tenantId: parsedInput.tenantId,
+        employeeId: request.employeeId,
+        requestId: request.id,
+        reason: 'Manager approval completed'
+      });
+    } else if (finalStatus === 'declined') {
+      await releaseLeaveRequestAccounting(tx, {
+        tenantId: parsedInput.tenantId,
+        employeeId: request.employeeId,
+        requestId: request.id,
+        reason: managerReviewReason,
+        source: 'declined'
+      });
+    }
+
+    return nextRequest;
   });
 
   logAuditEvent('Leave request reviewed by manager', {
@@ -1736,26 +2005,47 @@ export const reviewLeaveRequest = async (
   );
   const reviewReason = parsedInput.reviewReason?.trim() || null;
 
-  const updatedRequest = await prisma.leaveRequest.update({
-    where: {
-      id: request.id
-    },
-    data: {
-      status: finalStatus,
-      hrApprovalStatus: nextHrApprovalStatus,
-      hrReviewReason: reviewReason,
-      hrReviewedAt: new Date(),
-      hrReviewedByMembershipId: ctx.scope === 'platform' ? null : ctx.membershipId,
-      reviewReason: finalStatus === 'pending' ? null : reviewReason,
-      reviewedAt: finalStatus === 'pending' ? null : new Date(),
-      reviewedByMembershipId:
-        finalStatus === 'pending'
-          ? null
-          : ctx.scope === 'platform'
+  const updatedRequest = await prisma.$transaction(async (tx) => {
+    const nextRequest = await tx.leaveRequest.update({
+      where: {
+        id: request.id
+      },
+      data: {
+        status: finalStatus,
+        hrApprovalStatus: nextHrApprovalStatus,
+        hrReviewReason: reviewReason,
+        hrReviewedAt: new Date(),
+        hrReviewedByMembershipId: ctx.scope === 'platform' ? null : ctx.membershipId,
+        reviewReason: finalStatus === 'pending' ? null : reviewReason,
+        reviewedAt: finalStatus === 'pending' ? null : new Date(),
+        reviewedByMembershipId:
+          finalStatus === 'pending'
             ? null
-            : ctx.membershipId
-    },
-    include: leaveRequestInclude
+            : ctx.scope === 'platform'
+              ? null
+              : ctx.membershipId
+      },
+      include: leaveRequestInclude
+    });
+
+    if (finalStatus === 'approved') {
+      await markLeaveRequestAccountingConsumed(tx, {
+        tenantId: parsedInput.tenantId,
+        employeeId: request.employeeId,
+        requestId: request.id,
+        reason: 'HR approval completed'
+      });
+    } else if (finalStatus === 'declined') {
+      await releaseLeaveRequestAccounting(tx, {
+        tenantId: parsedInput.tenantId,
+        employeeId: request.employeeId,
+        requestId: request.id,
+        reason: reviewReason,
+        source: 'declined'
+      });
+    }
+
+    return nextRequest;
   });
 
   logAuditEvent('Leave request reviewed', {
@@ -1883,21 +2173,33 @@ export const cancelLeaveRequest = async (
         ? 'Cancelled by manager'
         : 'Cancelled by HR/Admin');
 
-  const cancelledRequest = await prisma.leaveRequest.update({
-    where: {
-      id: request.id
-    },
-    data: {
-      status: 'cancelled',
-      reviewReason: reviewReasonFallback,
-      reviewedAt: new Date(),
-      reviewedByMembershipId: session.membershipId,
-      cancelledAt: new Date(),
-      cancelledByMembershipId: session.membershipId,
-      cancelReason,
-      cancelSource
-    },
-    include: leaveRequestInclude
+  const cancelledRequest = await prisma.$transaction(async (tx) => {
+    const nextRequest = await tx.leaveRequest.update({
+      where: {
+        id: request.id
+      },
+      data: {
+        status: 'cancelled',
+        reviewReason: reviewReasonFallback,
+        reviewedAt: new Date(),
+        reviewedByMembershipId: session.membershipId,
+        cancelledAt: new Date(),
+        cancelledByMembershipId: session.membershipId,
+        cancelReason,
+        cancelSource
+      },
+      include: leaveRequestInclude
+    });
+
+    await releaseLeaveRequestAccounting(tx, {
+      tenantId: parsedInput.tenantId,
+      employeeId: request.employeeId,
+      requestId: request.id,
+      reason: cancelReason,
+      source: 'cancelled'
+    });
+
+    return nextRequest;
   });
 
   logAuditEvent('Leave request cancelled', {

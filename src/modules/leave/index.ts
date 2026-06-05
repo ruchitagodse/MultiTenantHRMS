@@ -1,6 +1,7 @@
 export {
   cancelLeaveRequest,
   getManagerApprovalWorkspace,
+  getLeaveRequestById,
   getEmployeeLeaveWorkspaceState,
   getEmployeePendingLeaveCount,
   listEmployeeLeaveRequests,

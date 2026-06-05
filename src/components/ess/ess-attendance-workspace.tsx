@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useTransition } from 'react';
 import { PageHeader } from '@/components/ui/workspace-primitives';
 import type { getEssAttendancePageShellData } from '@/modules/attendance';
 import { useEssAttendanceStatus } from '@/components/ess/ess-attendance-status-context';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { formatDisplayDate, formatDisplayDateTimeInTimeZone } from '@/shared/config/date-display';
 
 type EssAttendanceWorkspaceProps = {
@@ -298,6 +299,7 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
   const [pending, startTransition] = useTransition();
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [checkoutWarningOpen, setCheckoutWarningOpen] = useState(false);
   const [expandedSessionBreaks, setExpandedSessionBreaks] = useState<Record<string, boolean>>({});
   const [today, setToday] = useState(data.today);
   const { employee } = data;
@@ -322,7 +324,7 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
   };
 
   const handleCheckOut = () => {
-    runAction('/api/tenant/attendance/logout', 'Checked out successfully.');
+    setCheckoutWarningOpen(true);
   };
 
   const runAction = (path: string, successMessage: string) => {
@@ -364,6 +366,28 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
+
+      <ConfirmModal
+        open={checkoutWarningOpen}
+        title="Check out now?"
+        message={
+          <>
+            This will end today&apos;s attendance session. You can&apos;t continue this session
+            after checking out, and you&apos;ll need to clock in again to resume work.
+          </>
+        }
+        confirmLabel="Check out"
+        cancelLabel="Keep working"
+        confirmButtonClassName="btn-accent"
+        pending={pending}
+        onConfirm={() => {
+          setCheckoutWarningOpen(false);
+          runAction('/api/tenant/attendance/logout', 'Checked out successfully.');
+        }}
+        onCancel={() => {
+          setCheckoutWarningOpen(false);
+        }}
+      />
 
       <section className="surface-card p-6">
         <div className="grid gap-4 lg:grid-cols-2">
