@@ -48,4 +48,4 @@ export const scrumReportSections: ScrumReportSection[] = [
   }
 ];
 
-export const formatPercent = (value: number) => `${value}%`;
+export const formatPercent = (value: number) => `${String(value)}%`;

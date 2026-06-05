@@ -22,12 +22,8 @@ import {
 } from './workspace/scrum-workspace.utils';
 import type {
   ActivityEntry,
-  Epic,
   ScrumProjectsWorkspaceProps,
-  Sprint,
-  Story,
   StoryBoardColumn,
-  Task
 } from './workspace/scrum-workspace.types';
 
 const readActivityString = (entry: ActivityEntry, key: string) => {
@@ -48,7 +44,7 @@ const formatStoryActivityMessage = (entry: ActivityEntry) => {
       return 'Story details updated';
     case 'scrum_story_estimated': {
       const storyPoints = readActivityNumber(entry, 'storyPoints');
-      return storyPoints === null ? 'Story points updated' : `Story points updated to ${storyPoints}`;
+      return storyPoints === null ? 'Story points updated' : `Story points updated to ${String(storyPoints)}`;
     }
     case 'scrum_story_status_updated': {
       const fromStatus = readActivityString(entry, 'fromStatus');
@@ -99,7 +95,7 @@ const formatStoryActivityMessage = (entry: ActivityEntry) => {
       return 'Task comment updated';
     case 'scrum_task_time_logged': {
       const hours = readActivityNumber(entry, 'hours');
-      return hours === null ? 'Time logged on the task' : `${hours}h logged on the task`;
+      return hours === null ? 'Time logged on the task' : `${String(hours)}h logged on the task`;
     }
     default:
       return labelize(entry.eventType.replace('scrum_', ''));
@@ -177,7 +173,6 @@ export function ScrumProjectsWorkspaceView({
     editingTaskCommentBody,
     editingTaskCommentId,
     effectiveMode,
-    employees,
     epicForm,
     error,
     estimateStory,

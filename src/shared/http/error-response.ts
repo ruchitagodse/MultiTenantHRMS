@@ -57,15 +57,13 @@ export const toErrorResponse = (error: unknown) => {
 
   if (error instanceof ZodError) {
     const firstIssue = error.issues[0];
-    const issuePath = firstIssue?.path.length
-      ? `${firstIssue.path.join('.')}: `
-      : '';
+    const issuePath = firstIssue.path.length ? `${firstIssue.path.join('.')}: ` : '';
 
     return NextResponse.json(
       {
         error: {
           code: 'VALIDATION_ERROR',
-          message: `${issuePath}${firstIssue?.message ?? 'Invalid request payload'}`
+          message: `${issuePath}${firstIssue.message}`
         }
       },
       {

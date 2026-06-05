@@ -48,6 +48,7 @@ export function RichTextEditor({
       return;
     }
     editorRef.current?.focus();
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- isolated here until the editor toolbar is replaced
     document.execCommand(command, false);
     onChange(editorRef.current?.innerHTML ?? '');
   };
@@ -112,7 +113,9 @@ export function RichTextEditor({
             aria-label={label}
             className={`rich-text-editor ${minHeightClassName} px-4 py-4 text-sm leading-7 text-slate-900 outline-none`}
             contentEditable={!disabled}
-            onInput={(event) => onChange(event.currentTarget.innerHTML)}
+            onInput={(event) => {
+              onChange(event.currentTarget.innerHTML);
+            }}
             suppressContentEditableWarning
           />
         </div>

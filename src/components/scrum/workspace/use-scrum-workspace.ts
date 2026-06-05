@@ -223,7 +223,7 @@ export function useScrumWorkspace({
   const activeSprintBoardStories = useMemo(
     () =>
       activeSprintStories.filter((story) =>
-        ['backlog', 'sprint_ready', 'in_sprint', 'done'].includes((story.status ?? '').toLowerCase())
+        ['backlog', 'sprint_ready', 'in_sprint', 'done'].includes(story.status.toLowerCase())
       ),
     [activeSprintStories]
   );
@@ -432,13 +432,13 @@ export function useScrumWorkspace({
     return workspace.sprints.map((sprint) => {
       const stories = workspace.stories.filter((story) => story.sprintId === sprint.id);
       const toDoCount = stories.filter((story) =>
-        ['to_do', 'backlog', 'sprint_ready', 'planned'].includes((story.status ?? '').toLowerCase())
+        ['to_do', 'backlog', 'sprint_ready', 'planned'].includes(story.status.toLowerCase())
       ).length;
       const inProgressCount = stories.filter((story) =>
-        ['in_progress', 'in_review', 'blocked'].includes((story.status ?? '').toLowerCase())
+        ['in_progress', 'in_review', 'blocked'].includes(story.status.toLowerCase())
       ).length;
       const doneCount = stories.filter((story) =>
-        ['done', 'completed', 'closed'].includes((story.status ?? '').toLowerCase())
+        ['done', 'completed', 'closed'].includes(story.status.toLowerCase())
       ).length;
 
       return {
@@ -621,7 +621,7 @@ export function useScrumWorkspace({
       setError(null);
       try {
         const response = await requestJson<TaskDetail>(
-          `/api/v1/scrum/tasks/${taskId}?refresh=${Date.now()}`
+          `/api/v1/scrum/tasks/${taskId}?refresh=${String(Date.now())}`
         );
         setTaskDetail(response);
         setTaskEditForm({
@@ -629,8 +629,8 @@ export function useScrumWorkspace({
           description: response.task.description ?? '',
           taskType: response.task.taskType ?? 'development',
           assigneeProjectMemberId: response.task.assigneeProjectMemberId ?? '',
-          originalEstimateHours: String(response.task.originalEstimateHours ?? 0),
-          remainingEstimateHours: String(response.task.remainingEstimateHours ?? 0),
+          originalEstimateHours: String(response.task.originalEstimateHours),
+          remainingEstimateHours: String(response.task.remainingEstimateHours),
           priority: response.task.priority,
           dueDate: response.task.dueDate?.slice(0, 10) ?? ''
         });
@@ -650,7 +650,7 @@ export function useScrumWorkspace({
       setStoryDrawerError(null);
       try {
         const response = await requestJson<StoryDetail>(
-          `/api/v1/scrum/stories/${storyId}?refresh=${Date.now()}`
+          `/api/v1/scrum/stories/${storyId}?refresh=${String(Date.now())}`
         );
         setStoryDetail(response);
         if (!selectedTaskForCommentsId || !response.tasks.some((task) => task.id === selectedTaskForCommentsId)) {
@@ -707,7 +707,9 @@ export function useScrumWorkspace({
     const timeoutId = window.setTimeout(() => {
       loadProjects();
     }, 0);
-    return () => window.clearTimeout(timeoutId);
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
   }, [loadProjects]);
 
   useEffect(() => {
@@ -715,7 +717,9 @@ export function useScrumWorkspace({
       const timeoutId = window.setTimeout(() => {
         loadWorkspace(activeProjectId);
       }, 0);
-      return () => window.clearTimeout(timeoutId);
+      return () => {
+        window.clearTimeout(timeoutId);
+      };
     }
   }, [activeProjectId, loadWorkspace]);
 
@@ -740,7 +744,9 @@ export function useScrumWorkspace({
       });
     }, 0);
 
-    return () => window.clearTimeout(timeoutId);
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
   }, [workspace]);
 
   useEffect(() => {
@@ -748,7 +754,9 @@ export function useScrumWorkspace({
       const timeoutId = window.setTimeout(() => {
         loadReports(activeProjectId, workspace.activeSprint?.id ?? planningSprint?.id ?? null);
       }, 0);
-      return () => window.clearTimeout(timeoutId);
+      return () => {
+        window.clearTimeout(timeoutId);
+      };
     }
   }, [activeProjectId, effectiveMode, loadReports, planningSprint?.id, workspace]);
 
@@ -1621,7 +1629,9 @@ export function useScrumWorkspace({
           credentials: 'include',
           body: formData
         });
-        const payload = await response.json().catch(() => null);
+        const payload = (await response.json().catch(() => null)) as
+          | { error?: { message?: string } }
+          | null;
 
         if (!response.ok) {
           throw new Error(payload?.error?.message ?? 'Unable to upload story attachment');
@@ -1995,7 +2005,7 @@ export function useScrumWorkspace({
     }
     const sprintStories = workspace.stories.filter((story) => story.sprintId === targetSprintId);
     const unfinishedStories = sprintStories.filter(
-      (story) => !['done', 'completed', 'closed'].includes((story.status ?? '').toLowerCase())
+      (story) => !['done', 'completed', 'closed'].includes(story.status.toLowerCase())
     );
     if (
       unfinishedStories.length > 0 &&
@@ -2101,8 +2111,8 @@ export function useScrumWorkspace({
             description: task.description ?? null,
             taskType: task.taskType ?? 'development',
             assigneeProjectMemberId: task.assigneeProjectMemberId ?? null,
-            originalEstimateHours: Number(task.originalEstimateHours ?? task.remainingEstimateHours ?? 0),
-            remainingEstimateHours: Number(task.remainingEstimateHours ?? task.originalEstimateHours ?? 0),
+            originalEstimateHours: task.originalEstimateHours,
+            remainingEstimateHours: task.remainingEstimateHours,
             priority,
             dueDate: task.dueDate ? task.dueDate.slice(0, 10) : null
           })
