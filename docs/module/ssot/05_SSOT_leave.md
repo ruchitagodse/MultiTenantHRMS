@@ -176,8 +176,14 @@ Expected ESS surfaces:
 - monthly accrual must not start until `actualConfirmationDate` exists when probation gating is enabled
 - if `actualConfirmationDate` is blank, the system must not fall back to `plannedConfirmationDate` or `joinDate` for automatic accrual
 - request submission and preview must accept a half-day placement selector and translate it into numeric accounting without forcing users to type decimal values manually
+- leave request preview must return the computed accounting split so ESS can warn when the request will spill into Loss of Pay
+- when preview indicates any LOP days, the ESS submit flow must surface a confirmation step before the request is committed
+- the confirmation dialog is a UI presentation of preview data and is not stored as separate database state
+- final submission must re-evaluate the request on the server and must not rely only on the client-side confirmation state
 - leave import rows must be rejected when they belong to a past year
 - leave import preview must warn that opening balance/carry-forward should already be present before import
+- tenant leave import must require an explicit tenant-selected Loss of Pay leave code mapping before preview or commit
+- the import LOP mapping is a tenant-provided accounting code selection, not a hardcoded system default
 
 ## 6. Failure Cases
 - cross-tenant leave access -> not found
