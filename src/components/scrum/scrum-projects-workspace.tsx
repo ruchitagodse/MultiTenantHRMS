@@ -478,38 +478,44 @@ export function ScrumProjectsWorkspaceView({
         >
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {projects.map((project) => (
-              <Link
+              <article
                 key={project.id}
                 className="group rounded-[1.5rem] border bg-white p-5 transition hover:-translate-y-0.5 hover:border-[color:var(--brand)] hover:shadow-[var(--shadow-md)]"
-                href={`/ess/projects/${project.id}`}
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="section-label">{project.projectKey}</p>
-                    <h3 className="mt-2 text-lg font-semibold text-slate-900 group-hover:text-[color:var(--brand-deep)]">
-                      {project.name}
-                    </h3>
+                <Link href={`/ess/projects/${project.id}`} className="block">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="section-label">{project.projectKey}</p>
+                      <h3 className="mt-2 text-lg font-semibold text-slate-900 group-hover:text-[color:var(--brand-deep)]">
+                        {project.name}
+                      </h3>
+                    </div>
+                    <span className="status-pill-brand">{labelize(project.status)}</span>
                   </div>
-                  <span className="status-pill-brand">{labelize(project.status)}</span>
+                  <div className="mt-5 grid grid-cols-3 gap-3">
+                    <div className="rounded-2xl bg-slate-50 p-3">
+                      <p className="text-xl font-semibold text-slate-900">{project.counts.members ?? 0}</p>
+                      <p className="text-xs text-[color:var(--text-muted)]">Members</p>
+                    </div>
+                    <div className="rounded-2xl bg-slate-50 p-3">
+                      <p className="text-xl font-semibold text-slate-900">{project.counts.stories ?? 0}</p>
+                      <p className="text-xs text-[color:var(--text-muted)]">Stories</p>
+                    </div>
+                    <div className="rounded-2xl bg-slate-50 p-3">
+                      <p className="text-xl font-semibold text-slate-900">{project.counts.tasks ?? 0}</p>
+                      <p className="text-xs text-[color:var(--text-muted)]">Tasks</p>
+                    </div>
+                  </div>
+                </Link>
+                <div className="mt-5 flex flex-wrap items-center gap-4 text-sm font-semibold">
+                  <Link className="text-[color:var(--brand-deep)]" href={`/ess/projects/${project.id}`}>
+                    Open workspace
+                  </Link>
+                  <Link className="text-[color:var(--brand-deep)]" href={`/ess/projects/${project.id}/reports`}>
+                    Open reports
+                  </Link>
                 </div>
-                <div className="mt-5 grid grid-cols-3 gap-3">
-                  <div className="rounded-2xl bg-slate-50 p-3">
-                    <p className="text-xl font-semibold text-slate-900">{project.counts.members ?? 0}</p>
-                    <p className="text-xs text-[color:var(--text-muted)]">Members</p>
-                  </div>
-                  <div className="rounded-2xl bg-slate-50 p-3">
-                    <p className="text-xl font-semibold text-slate-900">{project.counts.stories ?? 0}</p>
-                    <p className="text-xs text-[color:var(--text-muted)]">Stories</p>
-                  </div>
-                  <div className="rounded-2xl bg-slate-50 p-3">
-                    <p className="text-xl font-semibold text-slate-900">{project.counts.tasks ?? 0}</p>
-                    <p className="text-xs text-[color:var(--text-muted)]">Tasks</p>
-                  </div>
-                </div>
-                <p className="mt-5 text-sm font-semibold text-[color:var(--brand-deep)]">
-                  Open workspace
-                </p>
-              </Link>
+              </article>
             ))}
             {!projects.length ? (
               <p className="text-sm text-[color:var(--text-muted)] md:col-span-2 xl:col-span-3">
