@@ -41,4 +41,17 @@ describe('scrumTaskManagementUtils', () => {
     expect(scrumTaskManagementUtils.getDueBucket(new Date('2026-05-13T18:00:00.000Z'), today)).toBe('overdue');
     expect(scrumTaskManagementUtils.getDueBucket(new Date('2026-05-15T18:00:00.000Z'), today)).toBe('upcoming');
   });
+
+  it('sanitizes rich-text HTML to an allowlist and strips attributes', () => {
+    expect(scrumTaskManagementUtils.sanitizeRichTextHtml(null)).toBeNull();
+    // Formatting tags survive but lose all attributes.
+    expect(
+      scrumTaskManagementUtils.sanitizeRichTextHtml('<p class="x" onclick="evil()">Hi <strong>there</strong></p>')
+    ).toBe('<p>Hi <strong>there</strong></p>');
+    // Dangerous tags are removed entirely (script/style blocks drop their content too).
+    expect(scrumTaskManagementUtils.sanitizeRichTextHtml('<img src=x onerror="alert(1)">text')).toBe('text');
+    expect(scrumTaskManagementUtils.sanitizeRichTextHtml('<script>alert(1)</script><p>safe</p>')).toBe('<p>safe</p>');
+    // javascript: links cannot survive because anchors are not in the allowlist.
+    expect(scrumTaskManagementUtils.sanitizeRichTextHtml('<a href="javascript:alert(1)">click</a>')).toBe('click');
+  });
 });

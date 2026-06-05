@@ -168,6 +168,29 @@ enum LeaveTypeStatus {
   archived
 }
 
+enum LeaveDayFractionPlacement {
+  none
+  start
+  end
+}
+
+enum LeaveAccountingEntryType {
+  opening_balance
+  carry_forward
+  accrual
+  reserve
+  consume
+  release
+  correction
+}
+
+enum LeaveRequestAllocationStatus {
+  reserved
+  consumed
+  released
+  reversed
+}
+
 enum EmployeeDocumentCategoryStatus {
   active
   archived
@@ -415,6 +438,10 @@ model Tenant {
   leaveRequests              LeaveRequest[]
   leavePolicySettings        LeavePolicySettings?
   leaveTypes                 LeaveType[]
+  leaveBalanceSnapshots      LeaveBalanceSnapshot[]
+  leaveBalanceLedger         LeaveBalanceLedger[]
+  leaveRequestAllocations    LeaveRequestAllocation[]
+  leaveAccrualRuns           LeaveAccrualRun[]
   emailTemplates             EmailTemplate[]
   employeeStatutoryDetails   EmployeeStatutoryDetails[]
   employeeBankDetails        EmployeeBankDetails[]
@@ -632,6 +659,10 @@ model Employee {
   directReports            Employee[]                @relation("EmployeeManager")
   attendanceDays           AttendanceDay[]
   leaveRequests            LeaveRequest[]
+  leaveBalanceSnapshots    LeaveBalanceSnapshot[]
+  leaveBalanceLedger       LeaveBalanceLedger[]
+  leaveRequestAllocations  LeaveRequestAllocation[]
+  leaveAccrualRuns         LeaveAccrualRun[]
   statutoryDetails         EmployeeStatutoryDetails?
   bankDetails              EmployeeBankDetails?
   exitDetails              EmployeeExitDetails?
@@ -1135,6 +1166,7 @@ model ScrumStory {
   sortOrder               Int              @default(0) @map("sort_order")
   assignedProjectMemberId String?          @map("assigned_project_member_id")
   createdByMembershipId   String           @map("created_by_membership_id")
+  completedAt             DateTime?        @map("completed_at")
   createdAt               DateTime         @default(now()) @map("created_at")
   updatedAt               DateTime         @updatedAt @map("updated_at")
 
@@ -1722,6 +1754,7 @@ model LeaveRequest {
   leaveType                     String                   @map("leave_type")
   startDate                     DateTime                 @map("start_date")
   endDate                       DateTime                 @map("end_date")
+  halfDayPlacement              LeaveDayFractionPlacement @default(none) @map("half_day_placement")
   reason                        String?                  @map("reason")
   status                        LeaveRequestStatus       @default(pending)
   managerApprovalStatus         LeaveApprovalStageStatus @default(not_required) @map("manager_approval_status")
@@ -1748,6 +1781,8 @@ model LeaveRequest {
   hrReviewedByMembership      Membership? @relation("LeaveRequestHrReviewedByMembership", fields: [hrReviewedByMembershipId], references: [id], onDelete: SetNull)
   reviewedByMembership        Membership? @relation("LeaveRequestReviewedByMembership", fields: [reviewedByMembershipId], references: [id], onDelete: SetNull)
   cancelledByMembership       Membership? @relation("LeaveRequestCancelledByMembership", fields: [cancelledByMembershipId], references: [id], onDelete: SetNull)
+  allocations                  LeaveRequestAllocation[]
+  balanceLedgerEntries         LeaveBalanceLedger[]
 
   @@index([tenantId])
   @@index([employeeId])
@@ -1758,6 +1793,97 @@ model LeaveRequest {
   @@index([reviewedByMembershipId])
   @@index([cancelledByMembershipId])
   @@map("leave_requests")
+}
+
+model LeaveBalanceSnapshot {
+  id              String   @id @default(cuid())
+  tenantId        String   @map("tenant_id")
+  employeeId      String   @map("employee_id")
+  leaveYear       Int      @map("leave_year")
+  openingBalance  Decimal  @default(0) @map("opening_balance") @db.Decimal(8, 2)
+  carryForward    Decimal  @default(0) @map("carry_forward") @db.Decimal(8, 2)
+  accrued         Decimal  @default(0) @map("accrued") @db.Decimal(8, 2)
+  reserved        Decimal  @default(0) @map("reserved") @db.Decimal(8, 2)
+  consumed        Decimal  @default(0) @map("consumed") @db.Decimal(8, 2)
+  released        Decimal  @default(0) @map("released") @db.Decimal(8, 2)
+  correction      Decimal  @default(0) @map("correction") @db.Decimal(8, 2)
+  availablePaid   Decimal  @default(0) @map("available_paid") @db.Decimal(8, 2)
+  calculatedAt    DateTime @default(now()) @map("calculated_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee        Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, employeeId, leaveYear])
+  @@index([tenantId, leaveYear])
+  @@map("leave_balance_snapshots")
+}
+
+model LeaveBalanceLedger {
+  id          String                   @id @default(cuid())
+  tenantId    String                   @map("tenant_id")
+  employeeId  String                   @map("employee_id")
+  leaveYear   Int                      @map("leave_year")
+  requestId   String?                  @map("request_id")
+  entryType   LeaveAccountingEntryType  @map("entry_type")
+  amount      Decimal                  @db.Decimal(8, 2)
+  paidDays    Decimal                  @default(0) @map("paid_days") @db.Decimal(8, 2)
+  lopDays     Decimal                  @default(0) @map("lop_days") @db.Decimal(8, 2)
+  reason      String?                  @map("reason")
+  createdAt   DateTime                 @default(now()) @map("created_at")
+
+  tenant      Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee    Employee                 @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  request     LeaveRequest?            @relation(fields: [requestId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, employeeId, leaveYear, createdAt])
+  @@index([requestId])
+  @@map("leave_balance_ledger")
+}
+
+model LeaveRequestAllocation {
+  id          String                     @id @default(cuid())
+  tenantId    String                     @map("tenant_id")
+  requestId   String                     @map("request_id")
+  employeeId  String                     @map("employee_id")
+  leaveYear   Int                        @map("leave_year")
+  startDate   DateTime                   @map("start_date")
+  endDate     DateTime                   @map("end_date")
+  totalDays   Decimal                    @db.Decimal(8, 2)
+  paidDays    Decimal                    @default(0) @map("paid_days") @db.Decimal(8, 2)
+  lopDays     Decimal                    @default(0) @map("lop_days") @db.Decimal(8, 2)
+  status      LeaveRequestAllocationStatus @default(reserved)
+  createdAt   DateTime                   @default(now()) @map("created_at")
+  updatedAt   DateTime                   @updatedAt @map("updated_at")
+
+  tenant      Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee    Employee                   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  request     LeaveRequest               @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, employeeId, leaveYear])
+  @@index([requestId])
+  @@map("leave_request_allocations")
+}
+
+model LeaveAccrualRun {
+  id              String   @id @default(cuid())
+  tenantId        String   @map("tenant_id")
+  employeeId      String   @map("employee_id")
+  leaveYear       Int      @map("leave_year")
+  accrualMonthKey String   @map("accrual_month_key")
+  amount          Decimal  @db.Decimal(8, 2)
+  status          String   @default("applied")
+  processedAt     DateTime @default(now()) @map("processed_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee        Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, employeeId, accrualMonthKey])
+  @@index([tenantId, employeeId, leaveYear])
+  @@map("leave_accrual_runs")
 }
 
 model LeavePolicySettings {
