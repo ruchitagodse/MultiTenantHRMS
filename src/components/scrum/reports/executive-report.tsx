@@ -263,6 +263,10 @@ export function ExecutiveReport({
   const predictability = activeSprint
     ? rollingPredictability(completedThroughSprint(allVelocityHistory, activeSprint.sprintNumber))
     : rollingPredictability(allVelocityHistory.filter((entry) => entry.completedAt));
+  const completedSprintCount = activeSprint
+    ? completedThroughSprint(allVelocityHistory, activeSprint.sprintNumber).length
+    : allVelocityHistory.filter((entry) => entry.completedAt).length;
+  const predictabilityDisplay = completedSprintCount >= 3 ? formatPercent(predictability) : 'N/A';
   const maxVelocity = Math.max(
     1,
     ...velocityHistory.map((entry) => Math.max(entry.committedPoints, entry.completedPoints))
@@ -454,13 +458,15 @@ export function ExecutiveReport({
         <StatCard label="Blocked" value={blockedTasks.length} hint="Execution blockers needing follow-up" tone="warning" />
         <StatCard
           label="Historical Predictability"
-          value={formatPercent(predictability)}
+          value={predictabilityDisplay}
           hint={
-            activeSprint
-              ? `Completed sprint reliability through Sprint ${activeSprint.sprintNumber}`
-              : 'Recent completed sprint reliability'
+            completedSprintCount >= 3
+              ? activeSprint
+                ? `Completed sprint reliability through Sprint ${activeSprint.sprintNumber}`
+                : 'Recent completed sprint reliability'
+              : 'Needs 3+ completed sprints'
           }
-          tone="success"
+          tone={completedSprintCount >= 3 ? 'success' : 'warning'}
         />
       </div>
 

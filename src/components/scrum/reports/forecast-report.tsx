@@ -164,8 +164,7 @@ export function ForecastReport({
           description="The forecast view turns on once the project has a stable delivery baseline."
         >
           <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm text-[color:var(--text-muted)]">
-            Once 2+ sprints before {sprint.name} are completed, this report projects remaining scope against the
-            team&apos;s proven pace, shows ideal/projected/target burndown, and estimates completion odds.
+            {`Once 2+ sprints before ${sprint.name} are completed, this report projects remaining scope against the team's proven pace, shows ideal/projected/target burndown, and estimates completion odds.`}
           </div>
         </SectionCard>
       </div>
