@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
 import { useScrumWorkspace } from '../workspace/use-scrum-workspace';
 import type { ScrumReportSectionId } from './report-types';
@@ -16,6 +16,7 @@ import { CapacityReport } from './capacity-report';
 import { WorkloadReport } from './workload-report';
 import { BlockersReport } from './blockers-report';
 import { ForecastReport } from './forecast-report';
+import { SprintSelector } from './sprint-selector';
 
 type ScrumReportsWorkspaceProps = {
   projectId: string;
@@ -26,17 +27,69 @@ export function ScrumReportsWorkspace({ projectId }: ScrumReportsWorkspaceProps)
     activeProjectId,
     burndownReport,
     error,
+    loadReports,
     loadWorkspace,
     showProjectWorkspaceLoading,
     velocityReport,
     workspace
   } = useScrumWorkspace({ initialProjectId: projectId, mode: 'reports' });
   const [activeSection, setActiveSection] = useState<ScrumReportSectionId>('executive');
+  const [selectedSprintId, setSelectedSprintId] = useState<string | null>(null);
 
   const activeSectionMeta = useMemo(
     () => scrumReportSections.find((section) => section.id === activeSection) ?? scrumReportSections[0],
     [activeSection]
   );
+  const selectableSprints = useMemo(() => {
+    if (!workspace) {
+      return [];
+    }
+
+    return workspace.sprints
+      .filter((sprint) => sprint.status === 'active' || sprint.status === 'completed')
+      .sort((left, right) => {
+        if (left.status === 'active' && right.status !== 'active') {
+          return -1;
+        }
+        if (right.status === 'active' && left.status !== 'active') {
+          return 1;
+        }
+
+        return new Date(right.endDate).getTime() - new Date(left.endDate).getTime();
+      });
+  }, [workspace]);
+  const selectedSprint = useMemo(
+    () => selectableSprints.find((sprint) => sprint.id === selectedSprintId) ?? null,
+    [selectableSprints, selectedSprintId]
+  );
+  const showSprintSelector =
+    activeSection === 'executive' || activeSection === 'sprint_health' || activeSection === 'burndown' || activeSection === 'velocity' || activeSection === 'predictability' || activeSection === 'capacity' || activeSection === 'workload' || activeSection === 'blockers' || activeSection === 'forecast';
+
+  useEffect(() => {
+    if (!selectableSprints.length) {
+      setSelectedSprintId(null);
+      return;
+    }
+
+    setSelectedSprintId((current) => {
+      if (current && selectableSprints.some((sprint) => sprint.id === current)) {
+        return current;
+      }
+
+      const preferredSprint =
+        selectableSprints.find((sprint) => sprint.status === 'active') ?? selectableSprints[0];
+
+      return preferredSprint?.id ?? null;
+    });
+  }, [selectableSprints]);
+
+  useEffect(() => {
+    if (!activeProjectId || !selectedSprintId) {
+      return;
+    }
+
+    loadReports(activeProjectId, selectedSprintId);
+  }, [activeProjectId, loadReports, selectedSprintId]);
 
   const content = (() => {
     if (!workspace) {
@@ -47,7 +100,8 @@ export function ScrumReportsWorkspace({ projectId }: ScrumReportsWorkspaceProps)
       projectId,
       workspace,
       velocityReport,
-      burndownReport
+      burndownReport,
+      selectedSprint
     };
 
     switch (activeSection) {
@@ -58,17 +112,17 @@ export function ScrumReportsWorkspace({ projectId }: ScrumReportsWorkspaceProps)
       case 'burndown':
         return <BurndownReportView {...sharedProps} />;
       case 'velocity':
-        return <VelocityReportView />;
+        return <VelocityReportView {...sharedProps} />;
       case 'predictability':
-        return <PredictabilityReport />;
+        return <PredictabilityReport {...sharedProps} />;
       case 'capacity':
-        return <CapacityReport />;
+        return <CapacityReport {...sharedProps} />;
       case 'workload':
-        return <WorkloadReport />;
+        return <WorkloadReport {...sharedProps} />;
       case 'blockers':
-        return <BlockersReport />;
+        return <BlockersReport {...sharedProps} />;
       case 'forecast':
-        return <ForecastReport />;
+        return <ForecastReport {...sharedProps} />;
       default:
         return <ExecutiveReport {...sharedProps} />;
     }
@@ -124,6 +178,18 @@ export function ScrumReportsWorkspace({ projectId }: ScrumReportsWorkspaceProps)
         </aside>
 
         <div className="space-y-6">
+          {showSprintSelector ? (
+            <SectionCard
+              title="Sprint context"
+              description="Switch between the current sprint and completed sprints without leaving reports."
+            >
+              <SprintSelector
+                selectedSprintId={selectedSprintId}
+                sprints={selectableSprints}
+                onChange={setSelectedSprintId}
+              />
+            </SectionCard>
+          ) : null}
           {content}
         </div>
       </div>
