@@ -599,3 +599,13 @@ export const leaveSettingsUtils = {
   leaveTypeSeedDefaults,
   assertApprovalCombination
 };
+
+export const getEffectiveLeavePolicy = async (tenantId: string) => {
+  const policy = await prisma.leavePolicySettings.findUnique({
+    where: {
+      tenantId
+    }
+  });
+
+  return formatLeavePolicy(policy);
+};

@@ -12,6 +12,7 @@ type PreviewLeaveRequestBody = {
   leaveType?: string;
   startDate?: string;
   endDate?: string;
+  halfDayPlacement?: 'none' | 'start' | 'end';
   reason?: string | null;
 };
 
@@ -31,6 +32,7 @@ export async function POST(request: NextRequest) {
         leaveType: body.leaveType ?? '',
         startDate: body.startDate ?? '',
         endDate: body.endDate ?? '',
+        halfDayPlacement: body.halfDayPlacement ?? 'none',
         reason: body.reason ?? null
       },
       session

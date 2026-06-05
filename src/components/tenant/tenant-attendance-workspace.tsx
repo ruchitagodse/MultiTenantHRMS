@@ -690,13 +690,15 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
       report.businessDateKey,
       report.businessDateKey
     );
-    const cachedDetail = detailCache[cacheKey];
+    const cachedDetail = detailCache[cacheKey] as AttendanceDetailResponse | undefined;
 
     setViewPendingReportId(report.reportId);
     setDetailOpen(true);
     setDetailError(null);
 
-    hydrateDetailEditorState(cachedDetail);
+    if (cachedDetail !== undefined) {
+      hydrateDetailEditorState(cachedDetail);
+    }
     setDetailPending(false);
     setViewPendingReportId(null);
     setDetailData(null);

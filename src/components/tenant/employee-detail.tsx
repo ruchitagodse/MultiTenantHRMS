@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { EmployeeAssetsTab } from '@/components/tenant/employee-assets-tab';
-import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
+import { LeaveImportPanel } from '@/components/tenant/leave-import-panel';
+import { PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import {
   getInitialTimezoneOptions,
   getTimezoneOptions,
@@ -142,6 +143,73 @@ type EmploymentTabData = {
   employmentStatus: EmploymentStatus;
 };
 
+type LeaveBalanceSummary = {
+  tenantId: string;
+  employeeId: string;
+  leaveYear: number;
+  openingBalance: number;
+  carryForward: number;
+  accrued: number;
+  reserved: number;
+  consumed: number;
+  released: number;
+  correction: number;
+  availablePaid: number;
+  pendingReserved: number;
+  approvedConsumed: number;
+  loPDays: number;
+  calculatedAt: string;
+};
+
+type LeaveLedgerEntry = {
+  id: string;
+  tenantId: string;
+  employeeId: string;
+  leaveYear: number;
+  entryType: 'opening_balance' | 'carry_forward' | 'accrual' | 'reserve' | 'consume' | 'release' | 'correction';
+  amount: number;
+  paidDays: number;
+  lopDays: number;
+  requestId: string | null;
+  requestLeaveType: string | null;
+  requestStartDate: string | null;
+  requestEndDate: string | null;
+  requestHalfDayPlacement: 'none' | 'start' | 'end' | null;
+  reason: string | null;
+  createdAt: string;
+};
+
+type LeaveAccrualRun = {
+  id: string;
+  tenantId: string;
+  employeeId: string;
+  leaveYear: number;
+  accrualMonthKey: string;
+  amount: number;
+  status: string;
+  createdAt: string;
+};
+
+type EmployeeLeaveTabData = {
+  employee: {
+    id: string;
+    displayName: string;
+    joinDate: string | null;
+    plannedConfirmationDate: string | null;
+    actualConfirmationDate: string | null;
+    employeeStatus: EmployeeStatus;
+    employmentStatus: EmploymentStatus;
+  };
+  balance: LeaveBalanceSummary;
+  ledgerEntries: LeaveLedgerEntry[];
+  accrualRuns: LeaveAccrualRun[];
+};
+
+type LeaveOpeningBalanceForm = {
+  openingBalance: string;
+  reason: string;
+};
+
 type ComplianceTabData = {
   panNumber: string | null;
   aadhaarNumber: string | null;
@@ -216,6 +284,7 @@ type EmployeeTabDataResponse = {
   manager?: ManagerOption | null;
   compliance?: ComplianceTabData;
   banking?: BankingTabData;
+  leave?: EmployeeLeaveTabData;
   exit?: ExitTabData;
   settings?: SettingsTabData;
   resolvedWorkSchedule?: ResolvedWorkSchedule;
@@ -365,6 +434,7 @@ const tabs = [
   { value: 'employment', label: 'Employment' },
   { value: 'compliance', label: 'Compliance' },
   { value: 'banking', label: 'Banking' },
+  { value: 'leave', label: 'Leave' },
   { value: 'documents', label: 'Documents' },
   { value: 'payslips', label: 'Payslips' },
   { value: 'exit', label: 'Exit' },
@@ -464,6 +534,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     employment: { loaded: false, loading: false, error: null },
     compliance: { loaded: false, loading: false, error: null },
     banking: { loaded: false, loading: false, error: null },
+    leave: { loaded: false, loading: false, error: null },
     documents: { loaded: false, loading: false, error: null },
     payslips: { loaded: false, loading: false, error: null },
     exit: { loaded: false, loading: false, error: null },
@@ -508,6 +579,11 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     bankName: '',
     bankIfscCode: '',
     bankAccountNumber: ''
+  });
+  const [leaveData, setLeaveData] = useState<EmployeeLeaveTabData | null>(null);
+  const [leaveOpeningBalanceForm, setLeaveOpeningBalanceForm] = useState<LeaveOpeningBalanceForm>({
+    openingBalance: '',
+    reason: ''
   });
   const [exitForm, setExitForm] = useState<ExitForm>({
     employmentStatus: 'active',
@@ -613,6 +689,16 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
             `/api/tenant/employees/${employeeId}/payslips`
           );
           setPayslips(response.payslips);
+        } else if (tab === 'leave') {
+          const response = await requestJson<EmployeeTabDataResponse>(
+            `/api/tenant/employees/${employeeId}?tab=leave`
+          );
+          setEmployeeShell(response.shell);
+          setLeaveData(response.leave ?? null);
+          setLeaveOpeningBalanceForm({
+            openingBalance: response.leave?.balance.openingBalance.toString() ?? '',
+            reason: ''
+          });
         } else if (tab === 'scheduleOverride') {
           const [scheduleResponse, optionsResponse] = await Promise.all([
             requestJson<EmployeeTabDataResponse>(
@@ -1063,6 +1149,37 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     });
   }, [employeeId, loadTab, payslipForm, payslipUploadFile, updateTabState]);
 
+  const saveLeaveOpeningBalance = useCallback(() => {
+    updateTabState('leave', { error: null });
+    setSavingSection('leave');
+
+    startTransition(async () => {
+      try {
+        const parsedOpeningBalance = Number(leaveOpeningBalanceForm.openingBalance);
+        if (!Number.isFinite(parsedOpeningBalance) || parsedOpeningBalance < 0) {
+          throw new Error('Opening balance must be zero or greater.');
+        }
+
+        await requestJson(`/api/tenant/employees/${employeeId}/leave-balance`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            openingBalance: parsedOpeningBalance,
+            reason: leaveOpeningBalanceForm.reason.trim() || null
+          })
+        });
+
+        setStatusMessage('Opening balance updated.');
+        await loadTab('leave', true);
+      } catch (error) {
+        updateTabState('leave', {
+          error: error instanceof Error ? error.message : 'Unable to update opening balance'
+        });
+      } finally {
+        setSavingSection(null);
+      }
+    });
+  }, [employeeId, leaveOpeningBalanceForm, loadTab, updateTabState]);
+
   if (!employeeShell) {
     return (
       <div className="space-y-6">
@@ -1209,6 +1326,24 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
               'Banking details updated.'
             ); }
           }
+        />
+      ) : null}
+
+      {!activeTabState.loading && activeTab === 'leave' ? (
+        <LeaveTab
+          employeeId={employeeId}
+          error={tabState.leave.error}
+          data={leaveData}
+          openingBalanceForm={leaveOpeningBalanceForm}
+          saving={savingSection === 'leave'}
+          onChangeOpeningBalance={(patch) => {
+            setLeaveOpeningBalanceForm((current) => ({ ...current, ...patch }));
+          }}
+          onSaveOpeningBalance={saveLeaveOpeningBalance}
+          onImportCompleted={async () => {
+            setStatusMessage('Leave import completed.');
+            await loadTab('leave', true);
+          }}
         />
       ) : null}
 
@@ -1782,6 +1917,547 @@ function BankingTab({ error, form, saving, onChange, onSave }: BankingTabProps) 
           </div>
         </div>
       </div>
+    </SectionCard>
+  );
+}
+
+type LeaveTabProps = {
+  employeeId: string;
+  error: string | null;
+  data: EmployeeLeaveTabData | null;
+  openingBalanceForm: LeaveOpeningBalanceForm;
+  saving: boolean;
+  onChangeOpeningBalance: (patch: Partial<LeaveOpeningBalanceForm>) => void;
+  onSaveOpeningBalance: () => void;
+  onImportCompleted: () => Promise<void> | void;
+};
+
+const leaveEntryTypeLabels: Record<LeaveLedgerEntry['entryType'], string> = {
+  opening_balance: 'Opening balance',
+  carry_forward: 'Carry forward',
+  accrual: 'Monthly accrual',
+  reserve: 'Reservation',
+  consume: 'Approved',
+  release: 'Released',
+  correction: 'Correction'
+};
+
+const leaveLedgerGroupOrder = [
+  'balance_start',
+  'accrual',
+  'request_flow',
+  'adjustments'
+] as const;
+
+type LeaveLedgerGroupKey = (typeof leaveLedgerGroupOrder)[number];
+
+const getLeaveLedgerGroup = (entryType: LeaveLedgerEntry['entryType']): LeaveLedgerGroupKey => {
+  if (entryType === 'opening_balance' || entryType === 'carry_forward') {
+    return 'balance_start';
+  }
+
+  if (entryType === 'accrual') {
+    return 'accrual';
+  }
+
+  if (entryType === 'reserve' || entryType === 'consume') {
+    return 'request_flow';
+  }
+
+  return 'adjustments';
+};
+
+const leaveLedgerGroupMeta: Record<
+  LeaveLedgerGroupKey,
+  { title: string; description: string; tone: 'brand' | 'success' | 'warning' | 'neutral' }
+> = {
+  balance_start: {
+    title: 'Balance setup',
+    description: 'Imported opening balance and carry forward that start the year.',
+    tone: 'brand'
+  },
+  accrual: {
+    title: 'Monthly accrual',
+    description: 'Leave earned automatically each month.',
+    tone: 'success'
+  },
+  request_flow: {
+    title: 'Leave request flow',
+    description: 'A timeline of submitted, reserved, approved, and consumed balance movements.',
+    tone: 'warning'
+  },
+  adjustments: {
+    title: 'Releases and corrections',
+    description: 'Balance returned after cancellation or adjusted manually when needed.',
+    tone: 'neutral'
+  }
+};
+
+const formatMonthKeyLabel = (monthKey: string) => {
+  const [yearPart, monthPart] = monthKey.split('-');
+  const year = Number(yearPart);
+  const month = Number(monthPart);
+
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+    return monthKey;
+  }
+
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    year: 'numeric'
+  }).format(new Date(Date.UTC(year, month - 1, 1)));
+};
+
+const getAccrualReasonMonthLabel = (reason: string | null) => {
+  if (!reason) {
+    return null;
+  }
+
+  const match = reason.match(/Monthly accrual for (\d{4}-\d{2})/i);
+  return match?.[1] ? formatMonthKeyLabel(match[1]) : null;
+};
+
+const formatLeaveRequestRange = (startDate: string | null, endDate: string | null) => {
+  if (!startDate || !endDate) {
+    return null;
+  }
+
+  if (startDate === endDate) {
+    return formatDisplayDate(startDate);
+  }
+
+  return `${formatDisplayDate(startDate)} to ${formatDisplayDate(endDate)}`;
+};
+
+const getRequestFlowStepMeta = (entryType: LeaveLedgerEntry['entryType']) => {
+  if (entryType === 'reserve') {
+    return {
+      label: 'Submitted and reserved',
+      description: 'Balance held while the leave request waits for approval.',
+      toneClass: 'status-pill-warning'
+    };
+  }
+
+  return {
+    label: 'Approved and consumed',
+    description: 'Balance finalized after the request was approved.',
+    toneClass: 'status-pill-brand'
+  };
+};
+
+function LeaveTab({
+  employeeId,
+  error,
+  data,
+  openingBalanceForm,
+  saving,
+  onChangeOpeningBalance,
+  onSaveOpeningBalance,
+  onImportCompleted
+}: LeaveTabProps) {
+  const groupedLedgerEntries = useMemo(() => {
+    if (!data) {
+      return [];
+    }
+
+    const groups = new Map<
+      LeaveLedgerGroupKey,
+      {
+        key: LeaveLedgerGroupKey;
+        meta: (typeof leaveLedgerGroupMeta)[LeaveLedgerGroupKey];
+        entries: LeaveLedgerEntry[];
+        totalAmount: number;
+      }
+    >(
+      leaveLedgerGroupOrder.map((key) => [
+        key,
+        {
+          key,
+          meta: leaveLedgerGroupMeta[key],
+          entries: [],
+          totalAmount: 0
+        }
+      ])
+    );
+
+    for (const entry of data.ledgerEntries) {
+      const groupKey = getLeaveLedgerGroup(entry.entryType);
+      const group = groups.get(groupKey);
+      if (!group) {
+        continue;
+      }
+
+      group.entries.push(entry);
+      group.totalAmount += entry.amount;
+    }
+
+    return leaveLedgerGroupOrder
+      .map((key) => groups.get(key))
+      .filter((group): group is NonNullable<typeof group> => Boolean(group))
+      .filter((group) => group.entries.length > 0);
+  }, [data]);
+
+  return (
+    <SectionCard
+      title="Leave ledger"
+      description="This section shows the employee balance snapshot and the underlying leave ledger rows."
+    >
+      {renderTabFeedback(error)}
+      {!data ? (
+        <p className="text-sm text-[color:var(--text-muted)]">
+          Leave accounting data is not available yet for this employee.
+        </p>
+      ) : (
+        <div className="space-y-6">
+          <LeaveImportPanel employeeId={employeeId} onImported={onImportCompleted} />
+
+          <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="section-label">Opening balance</p>
+                <p className="text-sm text-[color:var(--text-muted)]">
+                  Set the imported starting balance for this employee. This writes an auditable
+                  opening balance ledger entry for the current leave year.
+                </p>
+              </div>
+              <span className="status-pill-brand">Admin only</span>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Opening balance
+                <input
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  value={openingBalanceForm.openingBalance}
+                  onChange={(event) => {
+                    onChangeOpeningBalance({
+                      openingBalance: event.target.value
+                    });
+                  }}
+                  className="control-input"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Reason
+                <input
+                  value={openingBalanceForm.reason}
+                  onChange={(event) => {
+                    onChangeOpeningBalance({
+                      reason: event.target.value
+                    });
+                  }}
+                  className="control-input"
+                  placeholder="Legacy carry forward / migration note"
+                />
+              </label>
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={onSaveOpeningBalance}
+                disabled={saving}
+                className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {saving ? 'Saving...' : 'Save Opening Balance'}
+              </button>
+              <p className="text-xs text-[color:var(--text-soft)]">
+                This value will be stored as an opening balance adjustment and reflected in the
+                employee leave ledger.
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-slate-50/60 p-4">
+            <div className="grid gap-3 md:grid-cols-3">
+              <div>
+                <p className="section-label">Balance anchor</p>
+                <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                  Actual confirmation: {data.employee.actualConfirmationDate ? formatDisplayDate(data.employee.actualConfirmationDate) : 'Not set'}
+                </p>
+                <p className="text-sm text-[color:var(--text-muted)]">
+                  Planned confirmation: {data.employee.plannedConfirmationDate ? formatDisplayDate(data.employee.plannedConfirmationDate) : 'Not set'}
+                </p>
+                <p className="text-sm text-[color:var(--text-muted)]">
+                  Join date: {data.employee.joinDate ? formatDisplayDate(data.employee.joinDate) : 'Not set'}
+                </p>
+              </div>
+              <div>
+                <p className="section-label">Employee state</p>
+                <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                  Profile status: {data.employee.employeeStatus}
+                </p>
+                <p className="text-sm text-[color:var(--text-muted)]">
+                  Employment status: {data.employee.employmentStatus}
+                </p>
+                <p className="text-sm text-[color:var(--text-muted)]">
+                  Calculated at: {formatDisplayDate(data.balance.calculatedAt)}
+                </p>
+              </div>
+              <div>
+                <p className="section-label">Current leave year</p>
+                <p className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                  {data.balance.leaveYear}
+                </p>
+                <p className="text-sm text-[color:var(--text-muted)]">
+                  Snapshot for {data.employee.displayName}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              label="Opening balance"
+              value={data.balance.openingBalance}
+              hint="Imported or manually set starting balance."
+            />
+            <StatCard
+              label="Available paid"
+              value={data.balance.availablePaid}
+              hint="Paid leave currently available to use."
+            />
+            <StatCard
+              label="Carry forward"
+              value={data.balance.carryForward}
+              hint="Brought in from the previous leave year."
+            />
+            <StatCard
+              label="Accrued"
+              value={data.balance.accrued}
+              hint="Monthly accrual credited so far."
+            />
+            <StatCard
+              label="Reserved"
+              value={data.balance.reserved}
+              hint="Leave reserved by pending requests."
+              tone="warning"
+            />
+            <StatCard
+              label="Consumed"
+              value={data.balance.consumed}
+              hint="Paid leave finalized by approval."
+            />
+            <StatCard
+              label="Released"
+              value={data.balance.released}
+              hint="Balance returned after decline or cancellation."
+              tone="success"
+            />
+            <StatCard
+              label="Pending reserved"
+              value={data.balance.pendingReserved}
+              hint="Allocation still waiting for approval."
+              tone="warning"
+            />
+            <StatCard
+              label="LOP days"
+              value={data.balance.loPDays}
+              hint="Days shifted to loss of pay."
+              tone="neutral"
+            />
+          </div>
+
+          <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">Ledger clusters</h3>
+                <p className="text-sm text-[color:var(--text-muted)]">
+                  Grouped balance movements for the current leave year so the flow is easier to
+                  read.
+                </p>
+              </div>
+              <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                {data.ledgerEntries.length} rows
+              </span>
+            </div>
+
+            {data.ledgerEntries.length === 0 ? (
+              <p className="text-sm text-[color:var(--text-muted)]">
+                No leave ledger entries have been recorded for this employee yet.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {groupedLedgerEntries.map((group) => (
+                  <section
+                    key={group.key}
+                    className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-slate-50/70 p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="section-label">{group.meta.title}</p>
+                        <p className="text-sm text-[color:var(--text-muted)]">
+                          {group.meta.description}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                          {group.entries.length} rows
+                        </p>
+                        <p className="text-sm font-semibold text-slate-900">
+                          {group.totalAmount >= 0 ? '+' : ''}
+                          {group.totalAmount}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 space-y-3">
+                      {group.key === 'request_flow' ? (
+                        <div className="relative space-y-4">
+                          <div className="absolute bottom-0 left-[18px] top-3 hidden w-px bg-[color:var(--border)] md:block" />
+                          {group.entries.map((entry) => {
+                            const stepMeta = getRequestFlowStepMeta(entry.entryType);
+                            return (
+                              <div key={entry.id} className="relative pl-0 md:pl-12">
+                                <div className="absolute left-[9px] top-6 hidden h-5 w-5 rounded-full border-4 border-white bg-[color:var(--border)] shadow-sm md:block" />
+                                <div className="rounded-[var(--radius-lg)] border border-white/80 bg-white p-4 shadow-[0_1px_0_rgba(15,23,42,0.02)]">
+                                  <div className="flex flex-wrap items-start justify-between gap-3">
+                                    <div className="min-w-0">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <p className="font-semibold text-slate-900">
+                                          {stepMeta.label}
+                                        </p>
+                                        <span className={stepMeta.toneClass}>
+                                          {formatLeaveRequestRange(
+                                            entry.requestStartDate,
+                                            entry.requestEndDate
+                                          ) ?? formatDisplayDate(entry.createdAt)}
+                                        </span>
+                                        {entry.requestLeaveType ? (
+                                          <span className="status-pill-neutral">
+                                            {entry.requestLeaveType}
+                                          </span>
+                                        ) : null}
+                                        <span className="status-pill-neutral">
+                                          Year {entry.leaveYear}
+                                        </span>
+                                      </div>
+                                      <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                                        Request:{' '}
+                                        <strong className="text-slate-900">
+                                          {entry.requestId ? entry.requestId.slice(0, 8) : 'System'}
+                                        </strong>
+                                      </p>
+                                      <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                                        {stepMeta.description}
+                                      </p>
+                                      {entry.reason ? (
+                                        <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                                          Reason: {entry.reason}
+                                        </p>
+                                      ) : null}
+                                    </div>
+                                    <div className="text-right">
+                                      <p className="text-sm font-semibold text-slate-900">
+                                        {entry.amount >= 0 ? '+' : ''}
+                                        {entry.amount}
+                                      </p>
+                                      <p className="text-xs text-[color:var(--text-soft)]">
+                                        Paid {entry.paidDays} | LOP {entry.lopDays}
+                                      </p>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        group.entries.map((entry) => (
+                          <div
+                            key={entry.id}
+                            className="rounded-[var(--radius-lg)] border border-white/80 bg-white p-4 shadow-[0_1px_0_rgba(15,23,42,0.02)]"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="font-semibold text-slate-900">
+                                    {leaveEntryTypeLabels[entry.entryType]}
+                                  </p>
+                                  <span className="status-pill-neutral">
+                                    {entry.entryType === 'accrual'
+                                      ? getAccrualReasonMonthLabel(entry.reason) ??
+                                        formatDisplayDate(entry.createdAt)
+                                      : formatDisplayDate(entry.createdAt)}
+                                  </span>
+                                  <span className="status-pill-neutral">Year {entry.leaveYear}</span>
+                                </div>
+                                <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                                  Request:{' '}
+                                  <strong className="text-slate-900">
+                                    {entry.requestId ? entry.requestId.slice(0, 8) : 'System'}
+                                  </strong>
+                                </p>
+                                {entry.reason ? (
+                                  <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                                    Reason: {entry.reason}
+                                  </p>
+                                ) : null}
+                              </div>
+                              <div className="text-right">
+                                <p className="text-sm font-semibold text-slate-900">
+                                  {entry.amount >= 0 ? '+' : ''}
+                                  {entry.amount}
+                                </p>
+                                <p className="text-xs text-[color:var(--text-soft)]">
+                                  Paid {entry.paidDays} | LOP {entry.lopDays}
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">Accrual runs</h3>
+                <p className="text-sm text-[color:var(--text-muted)]">
+                  Monthly accrual jobs applied for this leave year.
+                </p>
+              </div>
+              <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                {data.accrualRuns.length} rows
+              </span>
+            </div>
+
+            {data.accrualRuns.length === 0 ? (
+              <p className="text-sm text-[color:var(--text-muted)]">
+                No accrual runs were recorded for this leave year.
+              </p>
+            ) : (
+              <div className="space-y-2 text-sm">
+                {data.accrualRuns.map((run) => (
+                  <div
+                    key={run.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] bg-slate-50 px-4 py-3"
+                  >
+                    <div>
+                      <p className="font-medium text-slate-900">
+                        {formatMonthKeyLabel(run.accrualMonthKey)}
+                      </p>
+                      <p className="text-[color:var(--text-muted)]">
+                        {run.status} · {formatDisplayDate(run.createdAt)}
+                      </p>
+                    </div>
+                    <p className="font-semibold text-slate-900">
+                      +{run.amount}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </SectionCard>
   );
 }

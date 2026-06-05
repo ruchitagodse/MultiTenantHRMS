@@ -86,6 +86,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       tabParam === 'employment' ||
       tabParam === 'compliance' ||
       tabParam === 'banking' ||
+      tabParam === 'leave' ||
       tabParam === 'exit' ||
       tabParam === 'settings' ||
       tabParam === 'scheduleOverride'

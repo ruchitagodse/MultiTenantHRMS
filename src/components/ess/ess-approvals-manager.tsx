@@ -15,6 +15,12 @@ type ApprovalRequest = {
   cancelledAt?: string | null;
   cancelReason?: string | null;
   cancelSource?: 'employee' | 'manager' | 'hr_admin' | null;
+  accounting: {
+    totalDays: number;
+    paidDays: number;
+    lopDays: number;
+    label: string;
+  };
   approvals: {
     manager: {
       status: 'not_required' | 'waiting' | 'pending' | 'approved' | 'declined';
@@ -181,7 +187,8 @@ export function EssApprovalsManager() {
     });
   }, [appliedFilters, workspace?.leaveRequests]);
 
-  const reviewRequest = (requestId: string, action: 'approve' | 'decline') => {
+  const reviewRequest = (request: ApprovalRequest, action: 'approve' | 'decline') => {
+    const requestId = request.id;
     setStatusMessage(null);
     setError(null);
 
@@ -197,7 +204,15 @@ export function EssApprovalsManager() {
           });
 
           setStatusMessage(
-            action === 'approve' ? 'Leave request approved.' : 'Leave request declined.'
+            action === 'approve'
+              ? 'Leave request approved. ' +
+                request.accounting.label +
+                ' Paid ' +
+                String(request.accounting.paidDays) +
+                ' | LOP ' +
+                String(request.accounting.lopDays) +
+                '.'
+              : 'Leave request declined.'
           );
           loadWorkspace();
         } catch (reviewError) {
@@ -239,8 +254,8 @@ export function EssApprovalsManager() {
   };
 
   const downloadCsv = () => {
-    const rows = [
-      ['Employee', 'Email', 'Leave Type', 'Start Date', 'End Date', 'Status', 'Reason', 'Review Note'].join(','),
+  const rows = [
+      ['Employee', 'Email', 'Leave Type', 'Start Date', 'End Date', 'Status', 'Paid Days', 'LOP Days', 'Reason', 'Review Note'].join(','),
         ...filteredRequests.map((request) =>
           [
             toCsvValue(request.employee?.displayName),
@@ -249,6 +264,8 @@ export function EssApprovalsManager() {
           toCsvValue(request.startDateKey),
           toCsvValue(request.endDateKey),
           toCsvValue(request.status),
+          toCsvValue(String(request.accounting.paidDays)),
+          toCsvValue(String(request.accounting.lopDays)),
           toCsvValue(request.reason),
             toCsvValue(request.reviewReason)
           ].join(',')
@@ -455,6 +472,12 @@ export function EssApprovalsManager() {
                         Review note: {request.reviewReason}
                       </p>
                     ) : null}
+                    <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                      Policy result: {request.accounting.label}
+                    </p>
+                    <p className="text-sm text-[color:var(--text-muted)]">
+                      Paid {request.accounting.paidDays} | LOP {request.accounting.lopDays}
+                    </p>
                   </div>
 
                   <p className="text-sm text-slate-700">{request.leaveType}</p>
@@ -501,7 +524,7 @@ export function EssApprovalsManager() {
                         <button
                           type="button"
                           onClick={() => {
-                            reviewRequest(request.id, 'approve');
+                            reviewRequest(request, 'approve');
                           }}
                           disabled={pending}
                           className="btn-primary"
@@ -511,7 +534,7 @@ export function EssApprovalsManager() {
                         <button
                           type="button"
                           onClick={() => {
-                            reviewRequest(request.id, 'decline');
+                            reviewRequest(request, 'decline');
                           }}
                           disabled={pending}
                           className="btn-accent"

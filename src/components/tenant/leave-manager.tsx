@@ -9,12 +9,19 @@ type LeaveRequest = {
   leaveType: string;
   startDateKey: string;
   endDateKey: string;
+  halfDayPlacement: 'none' | 'start' | 'end';
   reason: string | null;
   status: 'pending' | 'approved' | 'declined' | 'cancelled';
   reviewReason: string | null;
   cancelledAt?: string | null;
   cancelReason?: string | null;
   cancelSource?: 'employee' | 'manager' | 'hr_admin' | null;
+  accounting: {
+    totalDays: number;
+    paidDays: number;
+    lopDays: number;
+    label: string;
+  };
   approvals: {
     manager: {
       status: 'not_required' | 'waiting' | 'pending' | 'approved' | 'declined';
@@ -81,6 +88,13 @@ const getStatusClassName = (status: LeaveRequest['status']) =>
       : status === 'cancelled'
         ? 'status-pill-neutral'
         : 'status-pill-warning';
+
+const getHalfDayPlacementLabel = (halfDayPlacement: LeaveRequest['halfDayPlacement']) =>
+  halfDayPlacement === 'start'
+    ? 'First day half-day'
+    : halfDayPlacement === 'end'
+      ? 'Last day half-day'
+      : 'All full days';
 
 const getApprovalStageClassName = (
   status: LeaveRequest['approvals']['manager']['status']
@@ -199,7 +213,8 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
     });
   }, [appliedFilters, leaveRequests]);
 
-  const reviewLeaveRequest = (requestId: string, action: 'approve' | 'decline') => {
+  const reviewLeaveRequest = (request: LeaveRequest, action: 'approve' | 'decline') => {
+    const requestId = request.id;
     const actionId = `${action}:${requestId}`;
     startAction(actionId);
     setStatusMessage(null);
@@ -216,7 +231,15 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
         });
 
         setStatusMessage(
-          action === 'approve' ? 'Leave request approved.' : 'Leave request declined.'
+          action === 'approve'
+            ? 'Leave request approved. ' +
+              request.accounting.label +
+              ' Paid ' +
+              String(request.accounting.paidDays) +
+              ' | LOP ' +
+              String(request.accounting.lopDays) +
+              '.'
+            : 'Leave request declined.'
         );
         await loadLeaveRequests();
       } catch (reviewError) {
@@ -285,8 +308,20 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
   };
 
   const downloadCsv = () => {
-    const rows = [
-      ['Employee', 'Email', 'Leave Type', 'Start Date', 'End Date', 'Status', 'Reason', 'Review Note'].join(','),
+  const rows = [
+      [
+        'Employee',
+        'Email',
+        'Leave Type',
+        'Start Date',
+        'End Date',
+        'Day Type',
+        'Status',
+        'Paid Days',
+        'LOP Days',
+        'Reason',
+        'Review Note'
+      ].join(','),
       ...filteredRequests.map((request) =>
         [
           toCsvValue(request.employee?.displayName),
@@ -294,7 +329,10 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
           toCsvValue(request.leaveType),
           toCsvValue(request.startDateKey),
           toCsvValue(request.endDateKey),
+          toCsvValue(getHalfDayPlacementLabel(request.halfDayPlacement)),
           toCsvValue(request.status),
+          toCsvValue(String(request.accounting.paidDays)),
+          toCsvValue(String(request.accounting.lopDays)),
           toCsvValue(request.reason),
           toCsvValue(request.reviewReason)
         ].join(',')
@@ -471,6 +509,15 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
                             Review note: {request.reviewReason}
                           </p>
                         ) : null}
+                        <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                          Policy result: {request.accounting.label}
+                        </p>
+                        <p className="text-sm text-[color:var(--text-muted)]">
+                          Paid {request.accounting.paidDays} | LOP {request.accounting.lopDays}
+                        </p>
+                        <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                          Day type: {getHalfDayPlacementLabel(request.halfDayPlacement)}
+                        </p>
                       </div>
 
                       <p className="text-sm text-slate-700">{request.leaveType}</p>
@@ -517,7 +564,7 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
                             <button
                               type="button"
                               onClick={() => {
-                                reviewLeaveRequest(request.id, 'approve');
+                                reviewLeaveRequest(request, 'approve');
                               }}
                               disabled={rowBusy}
                               className="btn-primary"
@@ -527,7 +574,7 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
                             <button
                               type="button"
                               onClick={() => {
-                                reviewLeaveRequest(request.id, 'decline');
+                                reviewLeaveRequest(request, 'decline');
                               }}
                               disabled={rowBusy}
                               className="btn-accent"

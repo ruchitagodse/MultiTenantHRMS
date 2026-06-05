@@ -4,16 +4,15 @@
 import type { Story, StoryBoardColumn, WorkspaceMode } from './scrum-workspace.types';
 
 export const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
   const response = await fetch(input, {
     ...init,
     cache: 'no-store',
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {})
-    }
+    headers
   });
-  const data = await response.json().catch(() => null);
+  const data = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
 
   if (!response.ok) {
     throw new Error(data?.error?.message ?? 'Request failed');

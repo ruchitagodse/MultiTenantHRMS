@@ -996,7 +996,7 @@ const getNextTaskKey = async (tenantId: string, storyId: string, storyKey: strin
     return Number.isInteger(suffix) && suffix > max ? suffix : max;
   }, 0);
 
-  return `${storyKey}-${maxSuffix + 1}`;
+  return `${storyKey}-${String(maxSuffix + 1)}`;
 };
 
 const validateStoryPoints = (scale: ScrumStoryPointScale, points: number | null | undefined) => {
@@ -2282,7 +2282,7 @@ export const createScrumSprint = async (
         tenantId: ctx.tenantId,
         projectId,
         sprintNumber,
-        name: parsed.name ?? `Sprint ${sprintNumber}`,
+        name: parsed.name ?? `Sprint ${String(sprintNumber)}`,
         goal: parsed.goal,
         startDate,
         endDate,
@@ -5142,7 +5142,8 @@ export const getScrumGovernanceReports = async (tenantId: string, ctx: ScrumCont
       0
     );
 
-    const { workingDays: _workingDays, ...projectSummary } = project;
+    const { workingDays, ...projectSummary } = project;
+    void workingDays;
 
     return {
       project: projectSummary,

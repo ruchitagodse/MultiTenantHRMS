@@ -29,6 +29,21 @@ It does not own:
 - leave date logic uses tenant default timezone
 - holiday interactions use precedence `department -> tenant -> none`
 - overlapping leave requests for the same employee are not allowed when an existing request is `pending` or `approved`
+- leave balance accounting is year-scoped: each leave year starts from the previous year's remaining balance via carry-forward, then adds only the current year's accrual and current-year movements
+- carry-forward means the previous year's remaining leave balance imported into the new leave year
+- opening balance is a separate admin/import entry used for go-live or historical migration, and it is not the same as accrued leave
+- current-year accrued leave is credited only from monthly leave accrual history for that leave year
+- leave taken is counted only from approved leave requests
+- pending reserved leave is counted separately from leave taken
+- cancelled approved leave must be rolled back through the balance ledger
+- if `accrual_starts_after_probation` is enabled, monthly accrual must not begin until the employee has an `actualConfirmationDate`
+- leave request duration can be fractional in half-day increments when the employee chooses a half-day option during request submission
+- a single-day request can be marked as full day or half day
+- a multi-day request can be marked as all full days, first-day half-day, or last-day half-day
+- the request selector is represented as `halfDayPlacement` with values `none`, `start`, and `end`
+- if no half-day option is chosen, the request is treated as all full days
+- half-day leave is represented as `0.5` and the accounting ledger must preserve decimal leave amounts
+- the tenant employee leave import flow is current-year only and assumes opening balance or carry-forward has already been set separately
 
 ## 3. Data Ownership
 
@@ -95,6 +110,18 @@ Supported status values:
 - `approved`
 - `declined`
 
+Minimum leave accounting tables:
+- `leave_balance_snapshots`
+- `leave_balance_ledger`
+- `leave_request_allocations`
+- `leave_accrual_runs`
+
+Minimum leave accounting fields:
+- snapshot must store opening balance, carry-forward, accrued, reserved, consumed, released, corrections, and available paid balance
+- ledger must store append-only balance movements with entry types such as `opening_balance`, `carry_forward`, `accrual`, `reserve`, `consume`, `release`, and `correction`
+- request allocation must split a leave request into paid leave and loss-of-pay days when needed
+- accrual run history must store one record per employee per month to ensure idempotent monthly crediting
+
 ## 4. Interface Contracts
 
 Required behaviors:
@@ -104,11 +131,14 @@ Required behaviors:
 - `createLeaveType(input, ctx)`
 - `updateLeaveType(input, ctx)`
 - `submitLeaveRequest(input, ctx)`
+- `previewEmployeeLeaveRequest(input, ctx)` must accept the same half-day placement selector as submission
 - `listEmployeeLeaveRequests(employeeId, ctx)`
 - `listTenantLeaveRequests(filters, ctx)`
 - `approveLeaveRequest(requestId, input, ctx)`
 - `declineLeaveRequest(requestId, input, ctx)`
 - `getLeaveRequestById(requestId, ctx)`
+- `setEmployeeOpeningBalance(input, ctx)`
+- `getEmployeeLeaveLedgerView(employeeId, ctx)`
 
 Settings surfaces implemented:
 - `/app/settings/leave`
@@ -138,6 +168,22 @@ Expected ESS surfaces:
 - successful review actions must trigger notification workflow through notifications module contract
 - leave notification delivery channels are resolved through `notification-preferences` category `leave_management`
 - leave channel configuration can enable or disable optional email-capable delivery while respecting mandatory in-app rules declared in notifications contracts
+- opening balance may be entered manually by tenant admin on the employee leave ledger view for go-live or migration scenarios
+- when opening balance is set or adjusted, the system must write an auditable ledger entry rather than overwriting derived balance values directly
+- leave year totals must be derived from the ledger and snapshot, not from request rows alone
+- current-year balance calculation must treat carry-forward as the previous year's remaining balance and then apply only the current year's accrual, taken, pending reserved, released, and corrections
+- monthly accrual is idempotent per employee and month
+- monthly accrual must not start until `actualConfirmationDate` exists when probation gating is enabled
+- if `actualConfirmationDate` is blank, the system must not fall back to `plannedConfirmationDate` or `joinDate` for automatic accrual
+- request submission and preview must accept a half-day placement selector and translate it into numeric accounting without forcing users to type decimal values manually
+- leave request preview must return the computed accounting split so ESS can warn when the request will spill into Loss of Pay
+- when preview indicates any LOP days, the ESS submit flow must surface a confirmation step before the request is committed
+- the confirmation dialog is a UI presentation of preview data and is not stored as separate database state
+- final submission must re-evaluate the request on the server and must not rely only on the client-side confirmation state
+- leave import rows must be rejected when they belong to a past year
+- leave import preview must warn that opening balance/carry-forward should already be present before import
+- tenant leave import must require an explicit tenant-selected Loss of Pay leave code mapping before preview or commit
+- the import LOP mapping is a tenant-provided accounting code selection, not a hardcoded system default
 
 ## 6. Failure Cases
 - cross-tenant leave access -> not found
@@ -163,6 +209,15 @@ Audit events required for:
 - already reviewed request cannot be reviewed again
 - leave date and holiday interaction uses tenant timezone and holiday precedence correctly
 - review action triggers notification call
+- opening balance import creates an auditable ledger entry
+- carry-forward is treated as previous year remaining balance
+- current-year accrual is created only from monthly accrual history
+- actual confirmation date is required before accrual begins when probation gating is enabled
+- missing actual confirmation date prevents automatic accrual
+- cancelled approved leave rolls back the taken amount
+- half-day leave can be submitted as a numeric half-day selection and is stored as a fractional leave amount
+- multi-day fractional leave uses first-day half-day or last-day half-day placement
+- current-year leave import rejects past-year rows
 
 ## 9. SSOT Rule
 Leave code must preserve the review workflow and tenant/employee scoping exactly as defined here.
