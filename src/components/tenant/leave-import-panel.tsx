@@ -105,7 +105,8 @@ export function LeaveImportPanel({ employeeId, onImported }: LeaveImportPanelPro
   const [loadingAction, setLoadingAction] = useState<'preview' | 'commit' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [showHelp, setShowHelp] = useState(false);
+  const [showHelp, setShowHelp] = useState(true);
+  const [showImportConfirm, setShowImportConfirm] = useState(false);
   const [leaveTypes, setLeaveTypes] = useState<LeaveTypeOption[]>([]);
   const [loadingLeaveTypes, setLoadingLeaveTypes] = useState(false);
   const [selectedLossOfPayLeaveCode, setSelectedLossOfPayLeaveCode] = useState('');
@@ -236,12 +237,36 @@ export function LeaveImportPanel({ employeeId, onImported }: LeaveImportPanelPro
     }
   };
 
+  const requestImportCommit = () => {
+    if (!file) {
+      setError('Choose an Excel file before importing.');
+      return;
+    }
+
+    if (!preview) {
+      setError('Preview the workbook first so we can validate the rows.');
+      return;
+    }
+
+    if (!hasSelectedLossOfPayCode) {
+      setError('Select a Loss of Pay leave code before importing the workbook.');
+      return;
+    }
+
+    if (hasInvalidRows) {
+      setError('Fix the invalid preview rows before importing.');
+      return;
+    }
+
+    setShowImportConfirm(true);
+  };
+
   const previewRows = preview?.rows ?? [];
 
   return (
     <SectionCard
       title="Import leave"
-      description="Download the sample workbook, fill current-year leave rows using Employee Code and Leave Code, preview the file, then import it into the same leave workflow used by manual requests."
+      description="Download the sample workbook, add historical rows for this employee, preview the file, verify the totals, and then import it into the same leave workflow used by manual requests."
       actions={
         <div className="flex items-center gap-3">
           <button
@@ -270,10 +295,17 @@ export function LeaveImportPanel({ employeeId, onImported }: LeaveImportPanelPro
         {showHelp ? (
           <div className="rounded-[var(--radius-lg)] border border-sky-200 bg-sky-50/80 p-4 text-sm text-slate-700">
             <p className="font-semibold text-slate-900">Import help</p>
-            <ul className="mt-2 list-disc space-y-1 pl-5">
+            <ol className="mt-2 list-decimal space-y-1 pl-5">
+              <li>Download the sample Excel file.</li>
+              <li>Add the employee&apos;s historical leave data in the sample sheet only.</li>
+              <li>For a one-day leave, DOL and DOR must be the same.</li>
+              <li>Half-day leave is counted as 0.5.</li>
+              <li>Any fraction like 1.5 or 4.5 must be broken into 1 + 0.5 or 4 + 0.5 before upload.</li>
+              <li>Upload the completed workbook, preview the import, cross-check the preview totals with the KPI data, and then import the rows.</li>
               <li>Before import make sure opening balance/carry-forward is added for the employee.</li>
               <li>Only this year leave will be added.</li>
-            </ul>
+              <li>Once imported, the rows cannot be reverted from this screen.</li>
+            </ol>
           </div>
         ) : null}
 
@@ -302,7 +334,12 @@ export function LeaveImportPanel({ employeeId, onImported }: LeaveImportPanelPro
         </div>
 
         <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-          Loss of Pay leave code
+          <span className="flex items-center gap-1">
+            Loss of Pay leave code
+            <span className="text-rose-600" aria-hidden="true">
+              *
+            </span>
+          </span>
           <select
             value={selectedLossOfPayLeaveCode}
             onChange={(event) => {
@@ -331,16 +368,30 @@ export function LeaveImportPanel({ employeeId, onImported }: LeaveImportPanelPro
             <input
               type="file"
               accept=".xlsx"
+              disabled={!hasSelectedLossOfPayCode || loadingLeaveTypes}
+              title={
+                hasSelectedLossOfPayCode
+                  ? 'Upload the completed sample workbook as .xlsx'
+                  : 'First select the Loss of Pay leave code before uploading the workbook.'
+              }
               onChange={(event) => {
                 setFile(event.target.files?.[0] ?? null);
                 setPreview(null);
                 setError(null);
                 setStatusMessage(null);
               }}
-              className="control-input"
+              className="control-input disabled:cursor-not-allowed disabled:opacity-60"
             />
             <span className="text-xs text-[color:var(--text-soft)]">
               Upload the completed sample workbook as `.xlsx`.
+            </span>
+            {!hasSelectedLossOfPayCode ? (
+              <span className="text-xs font-medium text-rose-600">
+                First select the Loss of Pay policy code to enable workbook upload.
+              </span>
+            ) : null}
+            <span className="text-xs font-medium text-rose-600">
+              Review the preview carefully before importing. Imported rows cannot be reverted here.
             </span>
           </label>
 
@@ -358,7 +409,7 @@ export function LeaveImportPanel({ employeeId, onImported }: LeaveImportPanelPro
             <button
               type="button"
               onClick={() => {
-                void commitImport();
+                requestImportCommit();
               }}
               disabled={
                 loadingAction !== null ||
@@ -373,6 +424,41 @@ export function LeaveImportPanel({ employeeId, onImported }: LeaveImportPanelPro
             </button>
           </div>
         </div>
+
+        {showImportConfirm ? (
+          <div className="rounded-[var(--radius-lg)] border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 shadow-sm">
+            <p className="font-semibold text-amber-950">Confirm import</p>
+            <p className="mt-2">
+              You are about to import {preview?.summary.validRows ?? 0} validated row(s) using
+              Loss of Pay code <strong>{selectedLossOfPayLeaveCode}</strong>.
+            </p>
+            <p className="mt-2">
+              Please review the preview and KPI totals carefully. Once imported, these rows cannot
+              be reverted from this screen.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-3">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  setShowImportConfirm(false);
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => {
+                  setShowImportConfirm(false);
+                  void commitImport();
+                }}
+              >
+                Confirm and import
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         {preview ? (
           <div className="space-y-5">

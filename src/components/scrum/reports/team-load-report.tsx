@@ -7,7 +7,7 @@ type TeamLoadReportProps = ScrumReportWorkspaceData;
 
 type TeamLoadTone = 'balanced' | 'warning' | 'risk';
 
-const formatPercent = (value: number) => `${value}%`;
+const formatPercent = (value: number) => `${String(value)}%`;
 
 const getTaskLoadHours = (
   sprintStatus: string,
@@ -18,7 +18,7 @@ const getTaskLoadHours = (
   }
 ) => {
   if (sprintStatus === 'completed') {
-    return task.originalEstimateHours ?? task.timeLoggedHours ?? task.remainingEstimateHours;
+    return task.originalEstimateHours != null ? task.originalEstimateHours : task.timeLoggedHours;
   }
 
   return task.remainingEstimateHours;
@@ -57,7 +57,7 @@ function UtilizationRing({
         <div
           className="absolute inset-0 rounded-full"
           style={{
-            background: `conic-gradient(#f59e0b 0 ${bounded}%, #e5e7eb ${bounded}% 100%)`
+            background: `conic-gradient(#f59e0b 0 ${String(bounded)}%, #e5e7eb ${String(bounded)}% 100%)`
           }}
         />
         <div className="absolute inset-[28px] rounded-full bg-white" />
@@ -176,10 +176,10 @@ export function TeamLoadReport({
         : 'Team load is concentrated — work is not distributed';
   const verdictBody =
     tone === 'balanced'
-      ? `${formatPercent(utilization)} utilization across ${workspace.members.length} members, with ${blockedWork}h blocked. Capacity is being used without obvious overload pockets.`
+      ? `${formatPercent(utilization)} utilization across ${String(workspace.members.length)} members, with ${String(blockedWork)}h blocked. Capacity is being used without obvious overload pockets.`
       : tone === 'warning'
-        ? `${formatPercent(utilization)} utilization with ${idleMembers.length} idle and ${overloadedMembers.length} overloaded member${overloadedMembers.length === 1 ? '' : 's'}, plus ${blockedWork}h blocked. The sprint needs redistribution before it drifts.`
-        : `${formatPercent(utilization)} utilization with ${idleMembers.length} of ${workspace.members.length} members carrying no assigned work. This concentration is a likely root cause of slow delivery and weak burndown movement.`;
+        ? `${formatPercent(utilization)} utilization with ${String(idleMembers.length)} idle and ${String(overloadedMembers.length)} overloaded member${overloadedMembers.length === 1 ? '' : 's'}, plus ${String(blockedWork)}h blocked. The sprint needs redistribution before it drifts.`
+        : `${formatPercent(utilization)} utilization with ${String(idleMembers.length)} of ${String(workspace.members.length)} members carrying no assigned work. This concentration is a likely root cause of slow delivery and weak burndown movement.`;
 
   return (
     <div className="space-y-6">
@@ -198,25 +198,25 @@ export function TeamLoadReport({
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Total capacity"
-          value={`${totalCapacity}h`}
-          hint={`Across ${workspace.members.length} members`}
+          value={`${String(totalCapacity)}h`}
+          hint={`Across ${String(workspace.members.length)} members`}
           tone="brand"
         />
         <StatCard
           label={sprint.status === 'completed' ? 'Work delivered' : 'Assigned work'}
-          value={`${assignedHours}h`}
+          value={`${String(assignedHours)}h`}
           hint={`${formatPercent(utilization)} of sprint capacity`}
           tone={utilization >= 65 ? 'success' : 'warning'}
         />
         <StatCard
           label="Members idle"
-          value={`${idleMembers.length}/${workspace.members.length}`}
+          value={`${String(idleMembers.length)}/${String(workspace.members.length)}`}
           hint={idleMembers.length ? 'No sprint tasks assigned' : 'All members have load'}
           tone={idleMembers.length ? 'warning' : 'success'}
         />
         <StatCard
           label="Blocked load"
-          value={`${blockedWork}h`}
+          value={`${String(blockedWork)}h`}
           hint={blockedWork > 0 ? 'Blocked work needs follow-up' : 'Nothing blocked'}
           tone={blockedWork > 0 ? 'warning' : 'success'}
         />
@@ -261,7 +261,7 @@ export function TeamLoadReport({
                       <p className="text-[color:var(--text-muted)]">{member.assignedHours}h</p>
                     </div>
                     <div className="h-3 rounded-full bg-slate-100">
-                      <div className="h-3 rounded-full bg-amber-500" style={{ width: `${width}%` }} />
+                    <div className="h-3 rounded-full bg-amber-500" style={{ width: `${String(width)}%` }} />
                     </div>
                   </div>
                 );
@@ -309,16 +309,16 @@ export function TeamLoadReport({
                     <p className="font-semibold text-slate-900">{member.name}</p>
                     <p className="text-sm text-[color:var(--text-muted)]">
                       {member.tasks} task{member.tasks === 1 ? '' : 's'}
-                      {member.blockedHours > 0 ? ` · ${member.blockedHours}h blocked` : ''}
+                      {member.blockedHours > 0 ? ` · ${String(member.blockedHours)}h blocked` : ''}
                     </p>
                   </div>
                   <div className="space-y-2">
                     <div className="h-3 rounded-full bg-slate-100">
-                      <div className={`h-3 rounded-full ${toneClass}`} style={{ width: `${width}%` }} />
+                      <div className={`h-3 rounded-full ${toneClass}`} style={{ width: `${String(width)}%` }} />
                     </div>
                     {blockedWidth > 0 ? (
                       <div className="h-2 rounded-full bg-slate-100">
-                        <div className="h-2 rounded-full bg-rose-500" style={{ width: `${blockedWidth}%` }} />
+                        <div className="h-2 rounded-full bg-rose-500" style={{ width: `${String(blockedWidth)}%` }} />
                       </div>
                     ) : null}
                     <p className="text-xs text-[color:var(--text-muted)]">
@@ -353,7 +353,7 @@ export function TeamLoadReport({
 
           <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm text-[color:var(--text-muted)]">
             {idleMembers.length > 0 && assignedHours > 0
-              ? `A balanced spread would put about ${evenShare}h on each member; rebalancing would reduce the current concentration.`
+              ? `A balanced spread would put about ${String(evenShare)}h on each member; rebalancing would reduce the current concentration.`
               : assignedHours > 0
                 ? 'Capacity is distributed across the sprint team, which should support steadier burndown and less execution risk.'
                 : sprint.status === 'completed'

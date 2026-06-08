@@ -14,8 +14,8 @@ const entry = (
   completedPoints: number,
   completed = true
 ): VelocityHistoryEntry => ({
-  sprintId: `s${sprintNumber}`,
-  name: `Sprint ${sprintNumber}`,
+  sprintId: `s${String(sprintNumber)}`,
+  name: `Sprint ${String(sprintNumber)}`,
   sprintNumber,
   committedPoints,
   completedPoints,

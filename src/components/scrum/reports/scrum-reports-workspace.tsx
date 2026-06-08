@@ -56,38 +56,38 @@ export function ScrumReportsWorkspace({ projectId }: ScrumReportsWorkspaceProps)
         return new Date(right.endDate).getTime() - new Date(left.endDate).getTime();
       });
   }, [workspace]);
-  const selectedSprint = useMemo(
-    () => selectableSprints.find((sprint) => sprint.id === selectedSprintId) ?? null,
-    [selectableSprints, selectedSprintId]
-  );
-  const showSprintSelector =
-    activeSection === 'executive' || activeSection === 'sprint_health' || activeSection === 'burndown' || activeSection === 'velocity' || activeSection === 'team_load' || activeSection === 'blockers' || activeSection === 'forecast';
-
-  useEffect(() => {
+  const defaultSelectedSprintId = useMemo(() => {
     if (!selectableSprints.length) {
-      setSelectedSprintId(null);
-      return;
+      return null;
     }
 
-    setSelectedSprintId((current) => {
-      if (current && selectableSprints.some((sprint) => sprint.id === current)) {
-        return current;
-      }
-
-      const preferredSprint =
-        selectableSprints.find((sprint) => sprint.status === 'active') ?? selectableSprints[0];
-
-      return preferredSprint?.id ?? null;
-    });
+    return selectableSprints.find((sprint) => sprint.status === 'active')?.id ?? selectableSprints[0].id;
   }, [selectableSprints]);
 
+  const resolvedSelectedSprintId = useMemo(() => {
+    if (!selectableSprints.length) {
+      return null;
+    }
+
+    if (selectedSprintId && selectableSprints.some((sprint) => sprint.id === selectedSprintId)) {
+      return selectedSprintId;
+    }
+
+    return defaultSelectedSprintId;
+  }, [defaultSelectedSprintId, selectableSprints, selectedSprintId]);
+
+  const selectedSprint = useMemo(
+    () => selectableSprints.find((sprint) => sprint.id === resolvedSelectedSprintId) ?? null,
+    [selectableSprints, resolvedSelectedSprintId]
+  );
+
   useEffect(() => {
-    if (!activeProjectId || !selectedSprintId) {
+    if (!activeProjectId || !resolvedSelectedSprintId) {
       return;
     }
 
-    loadReports(activeProjectId, selectedSprintId);
-  }, [activeProjectId, loadReports, selectedSprintId]);
+    loadReports(activeProjectId, resolvedSelectedSprintId);
+  }, [activeProjectId, loadReports, resolvedSelectedSprintId]);
 
   const content = (() => {
     if (!workspace) {
@@ -172,18 +172,16 @@ export function ScrumReportsWorkspace({ projectId }: ScrumReportsWorkspaceProps)
         </aside>
 
         <div className="space-y-6">
-          {showSprintSelector ? (
-            <SectionCard
-              title="Sprint context"
-              description="Switch between the current sprint and completed sprints without leaving reports."
-            >
-              <SprintSelector
-                selectedSprintId={selectedSprintId}
-                sprints={selectableSprints}
-                onChange={setSelectedSprintId}
-              />
-            </SectionCard>
-          ) : null}
+          <SectionCard
+            title="Sprint context"
+            description="Switch between the current sprint and completed sprints without leaving reports."
+          >
+            <SprintSelector
+              selectedSprintId={resolvedSelectedSprintId}
+              sprints={selectableSprints}
+              onChange={setSelectedSprintId}
+            />
+          </SectionCard>
           {content}
         </div>
       </div>

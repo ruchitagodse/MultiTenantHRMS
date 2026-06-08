@@ -49,7 +49,7 @@ const buildPolyline = (
   valueKey: 'idealRemaining' | 'actualRemaining'
 ) =>
   points
-    .map((point, index) => `${getX(index)},${getY(point[valueKey])}`)
+    .map((point, index) => `${String(getX(index))},${String(getY(point[valueKey]))}`)
     .join(' ');
 
 export function BurndownChart({
@@ -74,11 +74,11 @@ export function BurndownChart({
     points.length > X_AXIS_LABEL_LIMIT
       ? Math.ceil(points.length / X_AXIS_LABEL_LIMIT)
       : 1;
-  const latestPoint = points[points.length - 1];
-  const variance =
-    latestPoint
-      ? Number((latestPoint.actualRemaining - latestPoint.idealRemaining).toFixed(1))
-      : 0;
+  const latestPoint = points.at(-1);
+  if (!latestPoint) {
+    return null;
+  }
+  const variance = Number((latestPoint.actualRemaining - latestPoint.idealRemaining).toFixed(1));
   const varianceTone =
     variance <= 0
       ? 'text-emerald-700 bg-emerald-50 border-emerald-100'
@@ -134,7 +134,7 @@ export function BurndownChart({
 
       <div className="overflow-x-auto rounded-[28px] bg-slate-50/80 p-4">
         <svg
-          viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
+          viewBox={`0 0 ${String(CHART_WIDTH)} ${String(CHART_HEIGHT)}`}
           className="h-auto min-w-[680px] w-full"
           role="img"
           aria-label="Burndown chart showing ideal and actual remaining scope"
@@ -263,7 +263,7 @@ export function BurndownChart({
             textAnchor="middle"
             fontSize="12"
             fill="#475569"
-            transform={`rotate(-90 ${PADDING.left - 36} ${PADDING.top + plotHeight / 2})`}
+            transform={`rotate(-90 ${String(PADDING.left - 36)} ${String(PADDING.top + plotHeight / 2)})`}
           >
             Remaining points
           </text>

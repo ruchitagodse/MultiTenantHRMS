@@ -27,6 +27,10 @@ export async function GET(request: NextRequest) {
     const search = normalizeSearch(searchParams.get('search'));
     const department = searchParams.get('department')?.trim() ?? '';
     const attendanceState = searchParams.get('attendanceState')?.trim() ?? '';
+    const employeeIds = searchParams
+      .getAll('employeeId')
+      .map((value) => value.trim())
+      .filter((value) => value.length > 0);
 
     const data = await getTenantAttendanceWorkspaceData(session, {
       fromDate,
@@ -34,6 +38,8 @@ export async function GET(request: NextRequest) {
     });
 
     const reports = data.reports.filter((report) => {
+      const matchesEmployee =
+        employeeIds.length === 0 || employeeIds.includes(report.employeeId);
       const matchesSearch =
         !search ||
         (report.employeeCode ?? '').toLowerCase().includes(search) ||
@@ -47,7 +53,7 @@ export async function GET(request: NextRequest) {
       const matchesAttendanceState =
         !attendanceState || report.attendanceState === attendanceState;
 
-      return matchesSearch && matchesDepartment && matchesAttendanceState;
+      return matchesEmployee && matchesSearch && matchesDepartment && matchesAttendanceState;
     });
 
     return NextResponse.json({

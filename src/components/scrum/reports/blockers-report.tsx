@@ -75,6 +75,10 @@ export function BlockersReport({
     return new Date(task.dueDate) <= new Date();
   }).length;
   const criticalBlockers = blockedTasks.filter((task) => task.priority === 'critical' || task.priority === 'high').length;
+  const blockedTaskCount = String(blockedTasks.length);
+  const affectedMemberCount = String(affectedMemberIds.size);
+  const criticalBlockerCount = String(criticalBlockers);
+  const followUpCount = String(followUpsDue);
 
   const tone: BlockerTone =
     blockedTasks.length === 0
@@ -93,8 +97,8 @@ export function BlockersReport({
     tone === 'clear'
       ? `Nothing is blocked across ${sprint.name}. There is no impediment queue to chase right now.`
       : tone === 'warning'
-        ? `${blockedTasks.length} blocked task${blockedTasks.length === 1 ? '' : 's'} are open across ${affectedMemberIds.size} member${affectedMemberIds.size === 1 ? '' : 's'}. Follow-up is needed, but the issues look containable.`
-        : `${blockedTasks.length} blocked task${blockedTasks.length === 1 ? '' : 's'} are open, including ${criticalBlockers} high-severity item${criticalBlockers === 1 ? '' : 's'} and ${followUpsDue} due follow-up${followUpsDue === 1 ? '' : 's'}. These need direct intervention.`;
+        ? `${blockedTaskCount} blocked task${blockedTasks.length === 1 ? '' : 's'} are open across ${affectedMemberCount} member${affectedMemberIds.size === 1 ? '' : 's'}. Follow-up is needed, but the issues look containable.`
+        : `${blockedTaskCount} blocked task${blockedTasks.length === 1 ? '' : 's'} are open, including ${criticalBlockerCount} high-severity item${criticalBlockers === 1 ? '' : 's'} and ${followUpCount} due follow-up${followUpsDue === 1 ? '' : 's'}. These need direct intervention.`;
 
   return (
     <div className="space-y-6">
@@ -105,7 +109,7 @@ export function BlockersReport({
             <p className="max-w-4xl text-sm leading-6">{verdictBody}</p>
           </div>
           <span className={`rounded-full px-3 py-1 text-xs font-semibold ${toneClasses.badge}`}>
-            {blockedTasks.length === 0 ? 'All clear' : `${blockedTasks.length} open`}
+            {blockedTasks.length === 0 ? 'All clear' : `${blockedTaskCount} open`}
           </span>
         </div>
       </section>
@@ -119,13 +123,13 @@ export function BlockersReport({
         />
         <StatCard
           label="Blocked hours"
-          value={`${blockedHours}h`}
+          value={`${String(blockedHours)}h`}
           hint={blockedHours ? 'Stalled work estimate' : 'No stalled work'}
           tone={blockedHours ? 'warning' : 'success'}
         />
         <StatCard
           label="Members affected"
-          value={`${affectedMemberIds.size}/${workspace.members.length}`}
+          value={`${affectedMemberCount}/${String(workspace.members.length)}`}
           hint={affectedMemberIds.size ? 'Members carrying blocked work' : 'All unblocked'}
           tone={affectedMemberIds.size ? 'warning' : 'success'}
         />

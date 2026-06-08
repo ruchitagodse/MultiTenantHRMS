@@ -85,11 +85,18 @@ type ExportRangeState = {
   error: string | null;
 };
 
+type ExportEmployeeOption = {
+  employeeId: string;
+  displayName: string;
+  employeeCode: string | null;
+  departmentName: string | null;
+};
+
 const formatDurationLabel = (totalMinutes: number) => {
   const safeMinutes = Math.max(0, totalMinutes);
   const hours = Math.floor(safeMinutes / 60);
   const minutes = safeMinutes % 60;
-  return String(hours) + 'h ' + minutes.toString().padStart(2, '0') + 'm';
+  return `${String(hours)}h ${minutes.toString().padStart(2, '0')}m`;
 };
 
 const getBreakDurationBadge = (edit: BreakEditState | undefined) => {
@@ -136,7 +143,8 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
     credentials: 'include',
     headers
   });
-  const data: unknown = await response.json().catch(() => null);
+  const text = await response.text();
+  const data: unknown = text ? JSON.parse(text) : null;
 
   if (!response.ok) {
     if (typeof data === 'object' && data !== null) {
@@ -209,7 +217,7 @@ const getLastDateKeyOfMonth = (monthKey: string) => {
   }
 
   const lastDate = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  return monthKey + '-' + lastDate.toString().padStart(2, '0');
+  return `${monthKey}-${lastDate.toString().padStart(2, '0')}`;
 };
 
 const getInclusiveDayCount = (fromDateKey: string, toDateKey: string) => {
@@ -234,6 +242,8 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
   const [exportMonth, setExportMonth] = useState(data.filters.toDateKey.slice(0, 7));
   const [exportFromDate, setExportFromDate] = useState(data.filters.fromDateKey);
   const [exportToDate, setExportToDate] = useState(data.filters.toDateKey);
+  const [exportEmployeeIds, setExportEmployeeIds] = useState<string[]>([]);
+  const [exportEmployeeSearch, setExportEmployeeSearch] = useState('');
   const [exportPending, setExportPending] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -330,6 +340,43 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
 
     return { departments, attendanceStates };
   }, [data.reports]);
+
+  const exportEmployeeOptions = useMemo<ExportEmployeeOption[]>(() => {
+    const uniqueEmployees = new Map<string, ExportEmployeeOption>();
+
+    for (const report of data.reports) {
+      if (!uniqueEmployees.has(report.employeeId)) {
+        uniqueEmployees.set(report.employeeId, {
+          employeeId: report.employeeId,
+          displayName: report.displayName,
+          employeeCode: report.employeeCode,
+          departmentName: report.departmentName
+        });
+      }
+    }
+
+    return Array.from(uniqueEmployees.values()).sort((left, right) =>
+      left.displayName.localeCompare(right.displayName)
+    );
+  }, [data.reports]);
+
+  const filteredExportEmployees = useMemo(() => {
+    const searchTerm = exportEmployeeSearch.trim().toLowerCase();
+
+    if (!searchTerm) {
+      return exportEmployeeOptions;
+    }
+
+    return exportEmployeeOptions.filter((employee) => {
+      return (
+        employee.displayName.toLowerCase().includes(searchTerm) ||
+        (employee.employeeCode ?? '').toLowerCase().includes(searchTerm) ||
+        (employee.departmentName ?? '').toLowerCase().includes(searchTerm)
+      );
+    });
+  }, [exportEmployeeOptions, exportEmployeeSearch]);
+
+  const selectedExportEmployeeCount = exportEmployeeIds.length;
 
   const visibleReports = useMemo(() => {
     const searchTerm = appliedFilters.search.trim().toLowerCase();
@@ -532,6 +579,8 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
   const openExportModal = () => {
     setExportMode('month');
     setExportError(null);
+    setExportEmployeeSearch('');
+    setExportEmployeeIds([]);
     setExportModalOpen(true);
   };
 
@@ -549,16 +598,8 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
       params.set('fromDate', exportRangeState.fromDateKey);
       params.set('toDate', exportRangeState.toDateKey);
 
-      if (appliedFilters.search.trim()) {
-        params.set('search', appliedFilters.search.trim());
-      }
-
-      if (appliedFilters.department) {
-        params.set('department', appliedFilters.department);
-      }
-
-      if (appliedFilters.attendanceState) {
-        params.set('attendanceState', appliedFilters.attendanceState);
+      for (const employeeId of exportEmployeeIds) {
+        params.append('employeeId', employeeId);
       }
 
       const response = await requestJson<{
@@ -581,6 +622,14 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
     } finally {
       setExportPending(false);
     }
+  };
+
+  const toggleExportEmployee = (employeeId: string) => {
+    setExportEmployeeIds((current) =>
+      current.includes(employeeId)
+        ? current.filter((currentEmployeeId) => currentEmployeeId !== employeeId)
+        : [...current, employeeId]
+    );
   };
 
   const hydrateDetailEditorState = (detail: AttendanceDetailResponse) => {
@@ -1014,7 +1063,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
             </div>
           ) : null}
 
-          <div className="grid gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(13rem,0.7fr)_minmax(13rem,0.7fr)_minmax(14rem,0.55fr)_minmax(14rem,0.55fr)]">
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
               <input
                 value={filters.search}
                 onChange={(event) => {
@@ -1024,7 +1073,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                   }));
                 }}
                 placeholder="Search employees"
-                className="control-input"
+                className="control-input min-w-0"
               />
             <select
               value={filters.department}
@@ -1034,7 +1083,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                   department: event.target.value
                 }));
               }}
-              className="control-input"
+              className="control-input min-w-0"
             >
               <option value="">All departments</option>
               {filterOptions.departments.map((department) => (
@@ -1051,7 +1100,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                   attendanceState: event.target.value
                 }));
               }}
-              className="control-input"
+              className="control-input min-w-0"
             >
               <option value="">All statuses</option>
               {filterOptions.attendanceStates.map((state) => (
@@ -1069,7 +1118,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                   fromDate: event.target.value
                 }));
               }}
-              className="control-input min-w-[14rem]"
+              className="control-input min-w-0"
               aria-label="From date"
             />
             <input
@@ -1081,7 +1130,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                   toDate: event.target.value
                 }));
               }}
-              className="control-input min-w-[14rem]"
+              className="control-input min-w-0"
               aria-label="To date"
             />
           </div>
@@ -1187,8 +1236,8 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
               setExportError(null);
             }}
           />
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div className="w-full max-w-xl rounded-[1.5rem] border border-[color:var(--border)] bg-white p-6 shadow-[0_24px_56px_rgba(15,23,42,0.16)]">
+          <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 sm:items-center">
+            <div className="my-4 w-full max-w-xl max-h-[calc(100vh-2rem)] overflow-y-auto rounded-[1.5rem] border border-[color:var(--border)] bg-white p-6 shadow-[0_24px_56px_rgba(15,23,42,0.16)]">
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <p className="section-label">Export attendance</p>
@@ -1290,6 +1339,86 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                 )}
               </div>
 
+              <div className="mt-5 space-y-3 rounded-[1rem] border border-[color:var(--border)] bg-white p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">Employees</p>
+                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                      Leave empty to export all employees, or search and pick one or more employees.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-secondary !rounded-full !px-4 !py-2"
+                    onClick={() => {
+                      setExportEmployeeIds([]);
+                      setExportEmployeeSearch('');
+                    }}
+                  >
+                    All employees
+                  </button>
+                </div>
+
+                <label className="space-y-2 text-sm">
+                  <span className="font-medium text-slate-700">Search employees</span>
+                  <input
+                    type="search"
+                    value={exportEmployeeSearch}
+                    onChange={(event) => {
+                      setExportEmployeeSearch(event.target.value);
+                    }}
+                    className="control-input"
+                    placeholder="Search by name, code, or department"
+                  />
+                </label>
+
+                <div className="max-h-56 overflow-y-auto rounded-[0.9rem] border border-[color:var(--border-soft)]">
+                  {filteredExportEmployees.length === 0 ? (
+                    <p className="px-4 py-6 text-sm text-[color:var(--text-muted)]">
+                      No employees match your search.
+                    </p>
+                  ) : (
+                    filteredExportEmployees.map((employee) => {
+                      const isSelected = exportEmployeeIds.includes(employee.employeeId);
+
+                      return (
+                        <label
+                          key={employee.employeeId}
+                          className="flex cursor-pointer items-start gap-3 border-b border-[color:var(--border-soft)] px-4 py-3 last:border-b-0"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => {
+                              toggleExportEmployee(employee.employeeId);
+                            }}
+                            className="mt-1 h-4 w-4 rounded border-[color:var(--border-strong)]"
+                          />
+                          <span className="min-w-0">
+                            <span className="block text-sm font-semibold text-slate-900">
+                              {employee.displayName}
+                            </span>
+                            <span className="block text-xs text-[color:var(--text-muted)]">
+                              {[employee.employeeCode, employee.departmentName]
+                                .filter((value): value is string => Boolean(value))
+                                .join(' · ') || 'All departments'}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+
+                <p className="text-xs text-[color:var(--text-muted)]">
+                  {selectedExportEmployeeCount === 0
+                    ? 'All employees will be included.'
+                    : `${String(selectedExportEmployeeCount)} employee${
+                        selectedExportEmployeeCount === 1 ? '' : 's'
+                      } selected.`}
+                </p>
+              </div>
+
               <div className="surface-muted mt-5 rounded-[1rem] p-4 text-sm">
                 {exportRangeState.error ? (
                   <p className="text-rose-600">{exportRangeState.error}</p>
@@ -1300,6 +1429,12 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
                     </p>
                     <p className="mt-1 font-medium text-slate-900">
                       Total days: {exportRangeState.totalDays}
+                    </p>
+                    <p className="mt-1 text-[color:var(--text-muted)]">
+                      Employees:{' '}
+                      {selectedExportEmployeeCount === 0
+                        ? 'All'
+                        : `${String(selectedExportEmployeeCount)} selected`}
                     </p>
                   </>
                 )}

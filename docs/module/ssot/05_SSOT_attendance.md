@@ -89,6 +89,7 @@ Expected ESS surfaces:
 - attendance summary cards on `/ess`
 - persistent break/status banner on shared ESS shell when the current employee has an active break
 - `/ess/team-attendance` manager summary board
+- tenant attendance export modal owns its own export-range and employee-selection state, and does not depend on the page search/filter controls
 
 ## 5. Business Rules
 - only the authenticated employee may mark their own attendance in normal employee flows unless an admin correction flow is later added explicitly
@@ -106,6 +107,8 @@ Expected ESS surfaces:
 - holiday awareness is informational in this slice: holidays are surfaced on the ESS attendance views and day snapshots, but attendance marking is still allowed when work happens on a holiday
 - manager ESS views may summarize direct-report attendance, but they do not create or edit attendance on behalf of employees in this slice
 - the shared ESS shell may display the current attendance state, including an active break banner, but the attendance module remains the source of truth for that state
+- tenant attendance export defaults to all employees and allows optional explicit single- or multi-employee selection inside the export modal
+- tenant attendance export must evaluate the selected employees independently from the page-level search, department, or status filters
 
 ## 6. Failure Cases
 - login without valid employee context -> forbidden/unauthorized
@@ -133,6 +136,7 @@ Normal employee attendance self-actions may be logged operationally even if not 
 - ESS dashboard and `/ess/attendance` show the same day state and business-date timezone
 - shared ESS shell banner shows the current active break state consistently across `/ess` and nested ESS pages
 - manager team attendance summary derives visibility from real direct reports only
+- tenant attendance export modal can export all employees by default or a selected employee subset without relying on page filters
 
 ## 9. SSOT Rule
 Attendance code must keep authentication separate from attendance intent and must preserve normalized session and break storage.

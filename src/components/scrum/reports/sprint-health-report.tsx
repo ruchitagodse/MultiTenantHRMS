@@ -33,7 +33,7 @@ const clamp = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), max);
 
 const formatSignedPoints = (value: number) =>
-  `${value > 0 ? '+' : ''}${Number(value.toFixed(1))} pts`;
+  `${value > 0 ? '+' : ''}${String(Number(value.toFixed(1)))} pts`;
 
 const getHealthTone = (
   completionPercent: number,
@@ -188,7 +188,7 @@ export function SprintHealthReport({
 
   if (remainingHours > sprint.capacityHours) {
     signals.push({
-      message: `${remainingHours}h task effort remaining vs ${Math.round(sprint.capacityHours)}h sprint capacity.`,
+      message: `${String(remainingHours)}h task effort remaining vs ${String(Math.round(sprint.capacityHours))}h sprint capacity.`,
       tone: 'warning'
     });
   } else {
@@ -200,14 +200,14 @@ export function SprintHealthReport({
 
   if (activeMembers.length === 1) {
     signals.push({
-      message: `Only 1 member has sprint tasks (${activeMembers[0]?.displayName}).`,
+      message: `Only 1 member has sprint tasks (${activeMembers[0].displayName}).`,
       tone: 'warning'
     });
   }
 
   if (blockedTasks.length > 0) {
     signals.push({
-      message: `${blockedTasks.length} blocked task${blockedTasks.length === 1 ? '' : 's'} need follow-up.`,
+      message: `${String(blockedTasks.length)} blocked task${blockedTasks.length === 1 ? '' : 's'} need follow-up.`,
       tone: blockedTasks.length >= 3 ? 'critical' : 'warning'
     });
   } else {
@@ -236,14 +236,14 @@ export function SprintHealthReport({
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Completion"
-          value={`${completionPercent}%`}
-          hint={`${sprint.completedPoints} of ${sprint.committedPoints} pts done`}
+          value={`${String(completionPercent)}%`}
+          hint={`${String(sprint.completedPoints)} of ${String(sprint.committedPoints)} pts done`}
           tone={getHealthTone(completionPercent, gap, blockedTasks.length)}
         />
         <StatCard
           label="Days Left"
           value={daysLeft}
-          hint={`${totalDays} sprint days total`}
+          hint={`${String(totalDays)} sprint days total`}
           tone="neutral"
         />
         <StatCard
@@ -280,7 +280,7 @@ export function SprintHealthReport({
                 <div
                   className="h-3 rounded-full bg-rose-500"
                   style={{
-                    width: `${sprint.committedPoints > 0 ? Math.max((sprint.completedPoints / sprint.committedPoints) * 100, sprint.completedPoints > 0 ? 6 : 0) : 0}%`
+                    width: `${String(sprint.committedPoints > 0 ? Math.max((sprint.completedPoints / sprint.committedPoints) * 100, sprint.completedPoints > 0 ? 6 : 0) : 0)}%`
                   }}
                 />
               </div>
@@ -297,7 +297,7 @@ export function SprintHealthReport({
                 <div
                   className="h-3 rounded-full bg-sky-400"
                   style={{
-                    width: `${sprint.committedPoints > 0 ? Math.max((expectedByNow / sprint.committedPoints) * 100, expectedByNow > 0 ? 6 : 0) : 0}%`
+                    width: `${String(sprint.committedPoints > 0 ? Math.max((expectedByNow / sprint.committedPoints) * 100, expectedByNow > 0 ? 6 : 0) : 0)}%`
                   }}
                 />
               </div>
@@ -376,7 +376,7 @@ export function SprintHealthReport({
                     <div className="h-2 rounded-full bg-slate-100">
                       <div
                         className="h-2 rounded-full bg-sky-400"
-                        style={{ width: `${idealWidth}%` }}
+                        style={{ width: `${String(idealWidth)}%` }}
                       />
                     </div>
                     <p className="text-sm text-sky-600">{point.idealRemaining}</p>
@@ -388,7 +388,7 @@ export function SprintHealthReport({
                     <div className="h-2 rounded-full bg-slate-100">
                       <div
                         className="h-2 rounded-full bg-rose-500"
-                        style={{ width: `${actualWidth}%` }}
+                        style={{ width: `${String(actualWidth)}%` }}
                       />
                     </div>
                     <p className="text-sm text-rose-600">{point.actualRemaining}</p>
@@ -419,16 +419,16 @@ export function SprintHealthReport({
             <div key={member.id} className="rounded-2xl bg-slate-50 p-4 text-sm">
               <div className="flex items-center justify-between gap-3">
                 <p className="font-semibold text-slate-900">{member.displayName}</p>
-                <p className="text-[color:var(--text-muted)]">{member.remainingHours}h left</p>
+                <p className="text-[color:var(--text-muted)]">{String(member.remainingHours)}h left</p>
               </div>
               <p className="mt-2 text-[color:var(--text-muted)]">
-                {member.taskCount} sprint tasks / {member.blockedTasks} blocked
+                {String(member.taskCount)} sprint tasks / {String(member.blockedTasks)} blocked
               </p>
             </div>
           ))}
         </div>
         <p className="mt-4 text-sm text-[color:var(--text-muted)]">
-          {sprintStories.length} stories / {sprintTasks.length} tasks in scope · {remainingPoints} pts remaining
+          {String(sprintStories.length)} stories / {String(sprintTasks.length)} tasks in scope · {String(remainingPoints)} pts remaining
         </p>
       </SectionCard>
     </div>

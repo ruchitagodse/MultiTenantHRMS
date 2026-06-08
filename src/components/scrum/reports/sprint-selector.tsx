@@ -11,10 +11,10 @@ type SprintSelectorProps = {
 
 const buildSprintLabel = (sprint: Sprint) => {
   if (sprint.status === 'active') {
-    return `Sprint ${sprint.sprintNumber} — Active`;
+    return `Sprint ${String(sprint.sprintNumber)} — Active`;
   }
 
-  return `Sprint ${sprint.sprintNumber} — ${formatDisplayDate(sprint.startDate)} to ${formatDisplayDate(sprint.endDate)}`;
+  return `Sprint ${String(sprint.sprintNumber)} — ${formatDisplayDate(sprint.startDate)} to ${formatDisplayDate(sprint.endDate)}`;
 };
 
 export function SprintSelector({
@@ -33,7 +33,9 @@ export function SprintSelector({
         aria-label="Select sprint for report"
         className="input-field min-w-[22rem]"
         value={selectedSprintId}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
       >
         {sprints.map((sprint) => (
           <option key={sprint.id} value={sprint.id}>

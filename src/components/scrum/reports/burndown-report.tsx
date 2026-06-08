@@ -109,7 +109,7 @@ export function BurndownReportView({
         sprint={sprint}
         description={sprint.goal || 'No sprint goal recorded yet.'}
         badge={{
-          label: `Variance ${scopeDelta > 0 ? '+' : ''}${scopeDelta} pts`,
+          label: `Variance ${scopeDelta > 0 ? '+' : ''}${String(scopeDelta)} pts`,
           className: gapToneClass
         }}
       />
@@ -135,7 +135,7 @@ export function BurndownReportView({
         />
         <StatCard
           label="Completion"
-          value={`${deliveryPercent}%`}
+          value={`${String(deliveryPercent)}%`}
           hint="Vs committed"
           tone={deliveryPercent >= 80 ? 'success' : 'warning'}
         />
@@ -146,7 +146,9 @@ export function BurndownReportView({
         description="Current sprint trend with plain-language interpretation below the chart."
         actions={
           <span className={`rounded-full px-3 py-1 text-xs font-semibold ${gapToneClass}`}>
-            {scopeDelta > 0 ? `+${scopeDelta} variance` : `${Math.abs(scopeDelta)} ahead`}
+            {scopeDelta > 0
+              ? `+${String(scopeDelta)} variance`
+              : `${String(Math.abs(scopeDelta))} ahead`}
           </span>
         }
         >
@@ -159,7 +161,7 @@ export function BurndownReportView({
             </p>
             <p className="mt-2">
               {scopeDelta > 0
-                ? `The gap widens daily${gapWidening ? '' : ' and remains elevated'}; recovery requires reassigning the idle ${idleCapacityHours}h work capacity immediately.`
+                ? `The gap widens daily${gapWidening ? '' : ' and remains elevated'}; recovery requires reassigning the idle ${String(idleCapacityHours)}h work capacity immediately.`
                 : 'The sprint is holding at or ahead of the expected burndown pace.'}
             </p>
           </div>
@@ -222,11 +224,11 @@ export function BurndownReportView({
                   <div className="absolute inset-y-1 left-0 right-0 rounded-full border border-rose-400/70 bg-white" />
                   <div
                     className="absolute inset-y-1 left-0 rounded-full bg-sky-300"
-                    style={{ width: `${idealWidth}%` }}
+                    style={{ width: `${String(idealWidth)}%` }}
                   />
                   <div
                     className="absolute inset-y-0 left-0 rounded-full border border-rose-500"
-                    style={{ width: `${actualWidth}%` }}
+                    style={{ width: `${String(actualWidth)}%` }}
                   />
                 </div>
                 <span className="text-right font-medium text-slate-900">{point.actualRemaining}</span>

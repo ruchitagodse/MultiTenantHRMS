@@ -397,7 +397,14 @@ const buildLeaveImportWorkbook = () => {
 
   const guideSheetRows = [
     ['Leave Import Guide', ''],
-    ['Purpose', 'Import current-year leave rows into the tenant leave workflow.'],
+    ['Purpose', 'Import historical leave rows for an employee into the tenant leave workflow.'],
+    ['Step 1', 'Download the sample Excel file.'],
+    ['Step 2', 'Add the employee historical data in the sample workbook only.'],
+    ['Step 3', 'For a one-day leave, DOL and DOR must be the same.'],
+    ['Step 4', 'Half-day leave is counted as 0.5.'],
+    ['Step 5', 'Any fraction like 1.5 or 4.5 must be broken into 1 + 0.5 or 4 + 0.5 before upload.'],
+    ['Step 6', 'Upload the workbook, preview the import, and cross-check the preview totals with the KPI data.'],
+    ['Step 7', 'Verify the preview, then import the rows. Imported rows cannot be reverted here.'],
     ['Employee Code', 'Use the unique employee code from the employee record.'],
     ['Leave Code', 'Use the leave type code from Settings -> Leave -> Leave Types.'],
     ['Date format', 'Use YYYY-MM-DD. The importer also accepts common Excel date cells.'],

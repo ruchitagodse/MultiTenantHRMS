@@ -10,7 +10,7 @@ type VelocityHistoryEntry = NonNullable<VelocityReportViewProps['velocityReport'
 
 type TrendStatus = 'stable' | 'warning' | 'risk';
 
-const formatPercent = (value: number) => `${value}%`;
+const formatPercent = (value: number) => `${String(value)}%`;
 
 const getAccuracy = (entry: { committedPoints: number; completedPoints: number }) =>
   entry.committedPoints > 0 ? Math.round((entry.completedPoints / entry.committedPoints) * 100) : 0;
@@ -95,8 +95,8 @@ function VelocityTrendChart({
                     <span>Committed</span>
                     <span>{entry.committedPoints}</span>
                   </div>
-                  <div className="h-3 rounded-full bg-slate-100">
-                    <div className="h-3 rounded-full bg-slate-400" style={{ width: `${committedWidth}%` }} />
+          <div className="h-3 rounded-full bg-slate-100">
+                    <div className="h-3 rounded-full bg-slate-400" style={{ width: `${String(committedWidth)}%` }} />
                   </div>
                 </div>
                 <div className="space-y-1">
@@ -105,7 +105,7 @@ function VelocityTrendChart({
                     <span>{entry.completedPoints}</span>
                   </div>
                   <div className="h-3 rounded-full bg-slate-100">
-                    <div className="h-3 rounded-full bg-lime-500" style={{ width: `${completedWidth}%` }} />
+                    <div className="h-3 rounded-full bg-lime-500" style={{ width: `${String(completedWidth)}%` }} />
                   </div>
                 </div>
               </div>
@@ -155,7 +155,7 @@ function PredictabilityBand({ entries }: { entries: VelocityHistoryEntry[] }) {
               </div>
               <div className="relative h-4 rounded-full bg-slate-100">
                 <div className="absolute inset-y-0 left-[61.5%] w-[23%] rounded-full bg-emerald-100" />
-                <div className={`relative h-4 rounded-full ${barClass}`} style={{ width: `${width}%` }} />
+                <div className={`relative h-4 rounded-full ${barClass}`} style={{ width: `${String(width)}%` }} />
               </div>
               <p className="text-sm text-[color:var(--text-muted)]">
                 {entry.completedPoints}/{entry.committedPoints} pts completed against commitment.
@@ -248,13 +248,13 @@ export function VelocityReportView({
         ? 'Velocity needs caution — scale deliberately'
         : 'Unstable velocity — plan conservatively';
   const verdictBody =
-    totalCompletedSprints === 0
+      totalCompletedSprints === 0
       ? 'No completed sprint baseline exists yet. Use the current commitment as a draft only and avoid forecasting from it.'
       : totalCompletedSprints === 1
-        ? `Only one proven data point (${baselineCompleted || sprintEntry.completedPoints} pts) exists before this sprint. Keep commitments close to ${baselineCompleted || sprintEntry.completedPoints} pts until a real baseline forms.`
+        ? `Only one proven data point (${String(baselineCompleted || sprintEntry.completedPoints)} pts) exists before this sprint. Keep commitments close to ${String(baselineCompleted || sprintEntry.completedPoints)} pts until a real baseline forms.`
         : sprint.committedPoints > baselineCompleted && baselineCompleted > 0
-          ? `This sprint commits ${sprint.committedPoints} pts against a proven average of ${baselineCompleted} pts. Increase capacity gradually rather than in a single jump.`
-          : `Completed sprint history is forming a workable baseline. Keep using recent average delivery of ${baselineCompleted} pts as the planning anchor.`;
+          ? `This sprint commits ${String(sprint.committedPoints)} pts against a proven average of ${String(baselineCompleted)} pts. Increase capacity gradually rather than in a single jump.`
+          : `Completed sprint history is forming a workable baseline. Keep using recent average delivery of ${String(baselineCompleted)} pts as the planning anchor.`;
   const trendLabel =
     sprint.status === 'completed'
       ? sprintEntry.completionRate >= 90
@@ -269,11 +269,11 @@ export function VelocityReportView({
     trendLabel === 'healthy' ? 'success' : trendLabel === 'mixed' ? 'warning' : 'neutral';
   const recommendedCommitment =
     baselineCompleted > 0
-      ? `${Math.max(1, Math.floor(baselineCompleted))}-${Math.max(1, Math.ceil(baselineCompleted * 1.2))} pts`
-      : `${Math.max(1, sprintEntry.completedPoints || sprintEntry.committedPoints || 1)} pts`;
+      ? `${String(Math.max(1, Math.floor(baselineCompleted)))}-${String(Math.max(1, Math.ceil(baselineCompleted * 1.2)))} pts`
+      : `${String(Math.max(1, sprintEntry.completedPoints || sprintEntry.committedPoints || 1))} pts`;
   const recommendationText =
     totalCompletedSprints >= 3
-      ? `Use the last ${totalCompletedSprints} completed sprints as the baseline. A realistic next commitment is ${recommendedCommitment} if scope remains similar.`
+      ? `Use the last ${String(totalCompletedSprints)} completed sprints as the baseline. A realistic next commitment is ${recommendedCommitment} if scope remains similar.`
       : `Baseline is still thin. Use ${recommendedCommitment} as a cautious next commitment until more completed sprint history accumulates.`;
   const toneClasses = getToneClasses(confidenceStatus);
 
@@ -303,7 +303,7 @@ export function VelocityReportView({
           value={sprint.committedPoints}
           hint={
             baselineCompleted > 0
-              ? `${commitmentRatio}x the proven average`
+              ? `${String(commitmentRatio)}x the proven average`
               : 'Baseline still forming'
           }
           tone={baselineCompleted > 0 && sprint.committedPoints > baselineCompleted ? 'warning' : 'neutral'}
@@ -313,7 +313,7 @@ export function VelocityReportView({
           value={totalCompletedSprints >= 3 ? formatPercent(contextualPredictability) : 'N/A'}
           hint={
             totalCompletedSprints >= 3
-              ? `${totalCompletedSprints} completed sprints in scope`
+              ? `${String(totalCompletedSprints)} completed sprints in scope`
               : 'Needs 3+ completed sprints'
           }
           tone={totalCompletedSprints >= 3 ? 'success' : 'warning'}
@@ -323,8 +323,8 @@ export function VelocityReportView({
           value={trendLabel}
           hint={
             sprint.status === 'completed'
-              ? `${sprintEntry.completionRate}% delivered`
-              : `${sprint.completedPoints} pts done on active sprint`
+              ? `${String(sprintEntry.completionRate)}% delivered`
+              : `${String(sprint.completedPoints)} pts done on active sprint`
           }
           tone={trendTone}
         />
@@ -361,7 +361,7 @@ export function VelocityReportView({
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-[color:var(--text-muted)]">Best sprint</span>
                   <span className="font-semibold text-slate-900">
-                    {bestSprint ? `${bestSprint.completedPoints} pts (${bestSprint.name})` : 'N/A'}
+                    {bestSprint ? `${String(bestSprint.completedPoints)} pts (${bestSprint.name})` : 'N/A'}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-3">
@@ -418,7 +418,7 @@ export function VelocityReportView({
                         <span>{entry.committedPoints}</span>
                       </div>
                       <div className="h-3 rounded-full bg-slate-100">
-                        <div className="h-3 rounded-full bg-slate-400" style={{ width: `${committedWidth}%` }} />
+                        <div className="h-3 rounded-full bg-slate-400" style={{ width: `${String(committedWidth)}%` }} />
                       </div>
                     </div>
                     <div className="space-y-2">
@@ -427,7 +427,7 @@ export function VelocityReportView({
                         <span>{entry.completedPoints}</span>
                       </div>
                       <div className="h-3 rounded-full bg-slate-100">
-                        <div className="h-3 rounded-full bg-lime-500" style={{ width: `${completedWidth}%` }} />
+                        <div className="h-3 rounded-full bg-lime-500" style={{ width: `${String(completedWidth)}%` }} />
                       </div>
                     </div>
                     <div className="text-right text-sm">
@@ -448,7 +448,7 @@ export function VelocityReportView({
 
           <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm text-[color:var(--text-muted)]">
             {baselineCompleted > 0
-              ? `Planning baseline is ${baselineCompleted} pts completed per sprint. ${sprint.name} is carrying ${remainingHours}h of remaining task effort against that delivery pattern.`
+              ? `Planning baseline is ${String(baselineCompleted)} pts completed per sprint. ${sprint.name} is carrying ${String(remainingHours)}h of remaining task effort against that delivery pattern.`
               : `Baseline is not reliable yet. Use ${sprint.name} as an observation sprint rather than a forecasting anchor.`}
           </div>
         </div>
@@ -466,8 +466,8 @@ export function VelocityReportView({
         <div className="rounded-2xl border border-sky-100 bg-sky-50 px-4 py-4 text-sm leading-6 text-sky-900">
           {recommendationText}{' '}
           {remainingHours > sprint.capacityHours
-            ? `Current remaining effort is ${remainingHours}h against ${Math.round(sprint.capacityHours)}h capacity, so treat this sprint as over-committed.`
-            : `Current remaining effort is ${remainingHours}h against ${Math.round(sprint.capacityHours)}h capacity, so the sprint still has room to close cleanly.`}
+            ? `Current remaining effort is ${String(remainingHours)}h against ${String(Math.round(sprint.capacityHours))}h capacity, so treat this sprint as over-committed.`
+            : `Current remaining effort is ${String(remainingHours)}h against ${String(Math.round(sprint.capacityHours))}h capacity, so the sprint still has room to close cleanly.`}
         </div>
       </SectionCard>
 

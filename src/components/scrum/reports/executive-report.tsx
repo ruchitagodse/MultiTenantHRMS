@@ -81,7 +81,7 @@ function ProgressMeter({
       <div className="h-3 rounded-full bg-slate-100">
         <div
           className={`h-3 rounded-full ${tone}`}
-          style={{ width: `${Math.max(percent, value > 0 ? 6 : 0)}%` }}
+          style={{ width: `${String(Math.max(percent, value > 0 ? 6 : 0))}%` }}
         />
       </div>
     </div>
@@ -98,13 +98,14 @@ function WorkStatusDonut({ segments }: { segments: WorkStatusSegment[] }) {
     1
   );
 
-  let offset = 0;
-  const arcs = segments.map((segment) => {
+  const arcs = segments.map((segment, index) => {
     const fraction = segment.value / total;
     const dash = fraction * circumference;
-    const strokeDasharray = `${dash} ${circumference - dash}`;
-    const strokeDashoffset = -offset;
-    offset += dash;
+    const strokeDasharray = `${String(dash)} ${String(circumference - dash)}`;
+    const strokeDashoffset =
+      -segments.slice(0, index).reduce((sum, previousSegment) => {
+        return sum + (previousSegment.value / total) * circumference;
+      }, 0);
 
     return {
       ...segment,
@@ -117,7 +118,7 @@ function WorkStatusDonut({ segments }: { segments: WorkStatusSegment[] }) {
   return (
     <div className="space-y-6">
       <div className="mx-auto relative h-[220px] w-[220px]">
-        <svg viewBox={`0 0 ${size} ${size}`} className="h-full w-full -rotate-90">
+        <svg viewBox={`0 0 ${String(size)} ${String(size)}`} className="h-full w-full -rotate-90">
           <circle
             cx={size / 2}
             cy={size / 2}
@@ -166,7 +167,7 @@ function WorkStatusDonut({ segments }: { segments: WorkStatusSegment[] }) {
               <div
                 className="h-2 rounded-full"
                 style={{
-                  width: `${Math.max(segment.percent, segment.value > 0 ? 6 : 0)}%`,
+                  width: `${String(Math.max(segment.percent, segment.value > 0 ? 6 : 0))}%`,
                   backgroundColor: segment.tone
                 }}
               />
@@ -217,10 +218,10 @@ export function ExecutiveReport({
     return totals;
   }, {});
   const workStatusSegments: WorkStatusSegment[] = [
-    { label: 'To Do', value: workStatusCounts['To Do'] ?? 0, tone: '#94a3b8' },
-    { label: 'In Progress', value: workStatusCounts['In Progress'] ?? 0, tone: '#38bdf8' },
-    { label: 'In Review', value: workStatusCounts['In Review'] ?? 0, tone: '#f59e0b' },
-    { label: 'Done', value: workStatusCounts.Done ?? 0, tone: '#22c55e' }
+    { label: 'To Do', value: workStatusCounts['To Do'], tone: '#94a3b8' },
+    { label: 'In Progress', value: workStatusCounts['In Progress'], tone: '#38bdf8' },
+    { label: 'In Review', value: workStatusCounts['In Review'], tone: '#f59e0b' },
+    { label: 'Done', value: workStatusCounts.Done, tone: '#22c55e' }
   ];
 
   const completedStories = activeSprintStories.filter((story) => story.status === 'done').length;
@@ -324,27 +325,27 @@ export function ExecutiveReport({
   const healthSummary = [
     {
       label: 'Completion',
-      value: `${completionPercent}% delivered so far.`,
+      value: `${String(completionPercent)}% delivered so far.`,
       tone: completionPercent === 0 ? 'bg-rose-500' : completionPercent < 60 ? 'bg-amber-500' : 'bg-emerald-500'
     },
     {
       label: 'Burndown status',
       value:
         latestPoint && burndownVariance > 0
-          ? `${burndownVariance} pts behind the ideal line.`
+          ? `${String(burndownVariance)} pts behind the ideal line.`
           : latestPoint
-            ? `${Math.abs(burndownVariance)} pts at or ahead of ideal.`
+            ? `${String(Math.abs(burndownVariance))} pts at or ahead of ideal.`
             : 'Waiting for burndown signal.',
       tone: latestPoint && burndownVariance > 0 ? 'bg-rose-500' : 'bg-sky-500'
     },
     {
       label: 'Blockers',
-      value: `${blockedTasks.length} blocked task${blockedTasks.length === 1 ? '' : 's'} need review.`,
+      value: `${String(blockedTasks.length)} blocked task${blockedTasks.length === 1 ? '' : 's'} need review.`,
       tone: blockedTasks.length > 0 ? 'bg-amber-500' : 'bg-emerald-500'
     },
     {
       label: 'Overdue',
-      value: `${overdueTasks.length} ${sprintScopeLabel} task${overdueTasks.length === 1 ? '' : 's'} overdue.`,
+      value: `${String(overdueTasks.length)} ${sprintScopeLabel} task${overdueTasks.length === 1 ? '' : 's'} overdue.`,
       tone: overdueTasks.length > 0 ? 'bg-rose-500' : 'bg-emerald-500'
     }
   ];
@@ -374,11 +375,11 @@ export function ExecutiveReport({
           headline: 'At risk - intervention needed',
           icon: '⚠️',
           body:
-            `${completionPercent}% delivered with ${elapsedDays} day${elapsedDays === 1 ? '' : 's'} elapsed. ` +
+            `${String(completionPercent)}% delivered with ${String(elapsedDays)} day${elapsedDays === 1 ? '' : 's'} elapsed. ` +
             (overdueTasks.length > 0
-              ? `${overdueTasks.length} overdue task${overdueTasks.length === 1 ? '' : 's'} need pickup. `
+              ? `${String(overdueTasks.length)} overdue task${overdueTasks.length === 1 ? '' : 's'} need pickup. `
               : blockedTasks.length > 0
-                ? `${blockedTasks.length} blocker${blockedTasks.length === 1 ? '' : 's'} need attention. `
+                ? `${String(blockedTasks.length)} blocker${blockedTasks.length === 1 ? '' : 's'} need attention. `
                 : 'Work is committed but not closing. ') +
             (recoveryToday
               ? 'Recovery is still possible if flow improves today.'
@@ -390,16 +391,16 @@ export function ExecutiveReport({
           title: 'On track',
           headline: 'On track',
           icon: '✅',
-          body: `Delivery is tracking close to plan with ${blockedTasks.length} blockers and ${overdueTasks.length} overdue tasks reported.`,
+          body: `Delivery is tracking close to plan with ${String(blockedTasks.length)} blockers and ${String(overdueTasks.length)} overdue tasks reported.`,
           badge: 'Healthy',
           classes: 'border-emerald-200 bg-emerald-50 text-emerald-800'
         };
 
   const inFlowCount =
-    (workStatusCounts['In Progress'] ?? 0) + (workStatusCounts['In Review'] ?? 0);
+    workStatusCounts['In Progress'] + workStatusCounts['In Review'];
   const workStatusNarrative =
-    (workStatusCounts.Done ?? 0) > 0
-      ? `${workStatusCounts.Done} stor${workStatusCounts.Done === 1 ? 'y has' : 'ies have'} reached Done.`
+    workStatusCounts.Done > 0
+      ? `${String(workStatusCounts.Done)} stor${workStatusCounts.Done === 1 ? 'y has' : 'ies have'} reached Done.`
       : inFlowCount > 0
         ? 'Nothing has reached Done yet. Work is circulating in progress/review but not closing.'
         : 'Sprint work has not been picked up yet.';
@@ -407,16 +408,16 @@ export function ExecutiveReport({
   const stallReasons: string[] = [];
   if (activeSprint && activeMembers.length <= 1 && activeSprintTasks.length > 0) {
     stallReasons.push(
-      `Work is concentrated — ${idleMembers.length} of ${workspace.members.length} members have no active sprint tasks.`
+      `Work is concentrated — ${String(idleMembers.length)} of ${String(workspace.members.length)} members have no active sprint tasks.`
     );
   }
   if (activeSprint && provenVelocity > 0 && activeSprint.committedPoints > provenVelocity) {
     stallReasons.push(
-      `Sprint commitment exceeds proven velocity — ${activeSprint.committedPoints} pts committed vs ${provenVelocity} pts average delivered.`
+      `Sprint commitment exceeds proven velocity — ${String(activeSprint.committedPoints)} pts committed vs ${String(provenVelocity)} pts average delivered.`
     );
   }
   if (burndownVariance > 0) {
-    stallReasons.push(`Burndown is behind the ideal line by ${burndownVariance} points.`);
+    stallReasons.push(`Burndown is behind the ideal line by ${String(burndownVariance)} points.`);
   }
   if (blockedTasks.length === 0 && activeSprintTasks.length > 0) {
     stallReasons.push('This is not a blocker-driven slowdown — flow and pickup need attention.');
@@ -462,7 +463,7 @@ export function ExecutiveReport({
           hint={
             completedSprintCount >= 3
               ? activeSprint
-                ? `Completed sprint reliability through Sprint ${activeSprint.sprintNumber}`
+                ? `Completed sprint reliability through Sprint ${String(activeSprint.sprintNumber)}`
                 : 'Recent completed sprint reliability'
               : 'Needs 3+ completed sprints'
           }
@@ -518,7 +519,7 @@ export function ExecutiveReport({
               <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm text-[color:var(--text-muted)]">
                 <p className="font-semibold text-slate-900">{workStatusNarrative}</p>
                 <p className="mt-2">
-                  To Do {workStatusCounts['To Do'] ?? 0} · In Progress {workStatusCounts['In Progress'] ?? 0} · In Review {workStatusCounts['In Review'] ?? 0} · Done {workStatusCounts.Done ?? 0}
+                  To Do {String(workStatusCounts['To Do'])} · In Progress {String(workStatusCounts['In Progress'])} · In Review {String(workStatusCounts['In Review'])} · Done {String(workStatusCounts.Done)}
                 </p>
               </div>
             </div>
@@ -587,7 +588,9 @@ export function ExecutiveReport({
           actions={
             latestPoint ? (
               <span className="rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700">
-                {burndownVariance > 0 ? `+${burndownVariance} variance` : `${Math.abs(burndownVariance)} ahead`}
+                {burndownVariance > 0
+                  ? `+${String(burndownVariance)} variance`
+                  : `${String(Math.abs(burndownVariance))} ahead`}
               </span>
             ) : null
           }
@@ -598,8 +601,8 @@ export function ExecutiveReport({
               <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm text-[color:var(--text-muted)]">
                 <p className="font-semibold text-slate-900">
                   {burndownVariance <= 0
-                    ? `On track or ahead by ${Math.abs(burndownVariance)} points`
-                    : `Behind the ideal line by ${burndownVariance} points`}
+                    ? `On track or ahead by ${String(Math.abs(burndownVariance))} points`
+                    : `Behind the ideal line by ${String(burndownVariance)} points`}
                 </p>
                 <p className="mt-2">
                   Remaining scope is {latestPoint?.actualRemaining ?? 0} points against an ideal of{' '}
@@ -627,7 +630,7 @@ export function ExecutiveReport({
                 }`}
               >
                 {activeSprint.committedPoints > provenVelocity
-                  ? `${Number((activeSprint.committedPoints / provenVelocity).toFixed(1))}x over`
+                  ? `${String(Number((activeSprint.committedPoints / provenVelocity).toFixed(1)))}x over`
                   : 'Within range'}
               </span>
             ) : null
@@ -653,7 +656,7 @@ export function ExecutiveReport({
                 <p className="font-semibold text-slate-900">
                   {provenVelocity > 0
                     ? activeSprint.committedPoints > provenVelocity
-                      ? `The team committed ${activeSprint.committedPoints - provenVelocity} more points than its proven average.`
+                      ? `The team committed ${String(activeSprint.committedPoints - provenVelocity)} more points than its proven average.`
                       : 'Current commitment is aligned with recent delivery history.'
                     : 'Prior sprint history is still building.'}
                 </p>
@@ -732,7 +735,7 @@ export function ExecutiveReport({
                             ? 'bg-amber-500'
                             : 'bg-emerald-500'
                       }`}
-                      style={{ width: `${Math.min(member.utilization || 0, 100)}%` }}
+                        style={{ width: `${String(Math.min(member.utilization || 0, 100))}%` }}
                     />
                   </div>
                 </div>
@@ -771,7 +774,9 @@ export function ExecutiveReport({
                     <div
                       className="h-3 rounded-full bg-[color:var(--brand-500)]"
                       style={{
-                        width: `${Math.max((entry.completedPoints / maxVelocity) * 100, entry.completedPoints > 0 ? 6 : 0)}%`
+                        width: `${String(
+                          Math.max((entry.completedPoints / maxVelocity) * 100, entry.completedPoints > 0 ? 6 : 0)
+                        )}%`
                       }}
                     />
                   </div>

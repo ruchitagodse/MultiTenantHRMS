@@ -25,7 +25,7 @@ const startOfDayUtc = (value: string) => {
   );
 };
 
-const formatPercent = (value: number) => `${value}%`;
+const formatPercent = (value: number) => `${String(value)}%`;
 
 const getToneClasses = (tone: ForecastTone) =>
   tone === 'clear'
@@ -125,13 +125,13 @@ export function ForecastReport({
         : 'Will not finish on current trajectory';
   const verdictBody =
     tone === 'clear'
-      ? `${remainingPoints} pts remain with ${daysLeft} day${daysLeft === 1 ? '' : 's'} left and a proven pace of ${provenPace || sprint.completedPoints} pts/sprint. Current scope is within range if flow holds.`
+      ? `${String(remainingPoints)} pts remain with ${String(daysLeft)} day${daysLeft === 1 ? '' : 's'} left and a proven pace of ${String(provenPace || sprint.completedPoints)} pts/sprint. Current scope is within range if flow holds.`
       : tone === 'warning'
-        ? `${remainingPoints} pts remain with ${daysLeft} day${daysLeft === 1 ? '' : 's'} left. Proven pace is ${provenPace} pts/sprint, so only the core scope is likely unless load is redistributed immediately.`
-        : `${remainingPoints} pts remain with ${daysLeft} day${daysLeft === 1 ? '' : 's'} left and a proven pace of ${provenPace || 0} pts/sprint. Finishing as currently committed is highly unlikely without a re-scope.`;
+        ? `${String(remainingPoints)} pts remain with ${String(daysLeft)} day${daysLeft === 1 ? '' : 's'} left. Proven pace is ${String(provenPace)} pts/sprint, so only the core scope is likely unless load is redistributed immediately.`
+        : `${String(remainingPoints)} pts remain with ${String(daysLeft)} day${daysLeft === 1 ? '' : 's'} left and a proven pace of ${String(provenPace || 0)} pts/sprint. Finishing as currently committed is highly unlikely without a re-scope.`;
   const recommendation =
     provenPace > 0
-      ? `Re-scope ${sprint.name} to a ${Math.max(1, Math.floor(provenPace))}-${Math.max(1, Math.ceil(provenPace * 1.2))} pt core that the team can realistically finish, and move the rest to the next sprint.`
+      ? `Re-scope ${sprint.name} to a ${String(Math.max(1, Math.floor(provenPace)))}-${String(Math.max(1, Math.ceil(provenPace * 1.2)))} pt core that the team can realistically finish, and move the rest to the next sprint.`
       : `Treat this sprint as exploratory. Close a small core slice first, then use that result to establish the first real forecast baseline.`;
 
   const chartPoints = [
@@ -188,26 +188,26 @@ export function ForecastReport({
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Backlog left"
-          value={`${remainingPoints} pts`}
-          hint={`${burnedSoFar} burned so far`}
+          value={`${String(remainingPoints)} pts`}
+          hint={`${String(burnedSoFar)} burned so far`}
           tone="warning"
         />
         <StatCard
           label="Proven pace"
-          value={`${provenPace || 0} pts`}
+          value={`${String(provenPace || 0)} pts`}
           hint="Average completed before this sprint"
           tone="brand"
         />
         <StatCard
           label="Days left"
           value={daysLeft}
-          hint={`Of ${totalDays} sprint days`}
+          hint={`Of ${String(totalDays)} sprint days`}
           tone="neutral"
         />
         <StatCard
           label="Forecast finish"
-          value={`~${forecastFinishPoints} pts`}
-          hint={`Of ${sprint.committedPoints} by sprint end`}
+          value={`~${String(forecastFinishPoints)} pts`}
+          hint={`Of ${String(sprint.committedPoints)} by sprint end`}
           tone={projectedShortfall > 0 ? 'warning' : 'success'}
         />
       </div>
@@ -249,13 +249,13 @@ export function ForecastReport({
                     </div>
                     <div className="space-y-2">
                       <div className="h-2 rounded-full bg-slate-100">
-                        <div className="h-2 rounded-full bg-sky-500" style={{ width: `${Math.max((point.ideal / chartMax) * 100, point.ideal > 0 ? 3 : 0)}%` }} />
+                        <div className="h-2 rounded-full bg-sky-500" style={{ width: `${String(Math.max((point.ideal / chartMax) * 100, point.ideal > 0 ? 3 : 0))}%` }} />
                       </div>
                       <div className="h-2 rounded-full bg-slate-100">
-                        <div className="h-2 rounded-full bg-amber-500" style={{ width: `${Math.max((point.projected / chartMax) * 100, point.projected > 0 ? 3 : 0)}%` }} />
+                        <div className="h-2 rounded-full bg-amber-500" style={{ width: `${String(Math.max((point.projected / chartMax) * 100, point.projected > 0 ? 3 : 0))}%` }} />
                       </div>
                       <div className="h-2 rounded-full bg-slate-100">
-                        <div className="h-2 rounded-full bg-slate-400" style={{ width: `${Math.max((point.target / chartMax) * 100, point.target > 0 ? 3 : 0)}%` }} />
+                        <div className="h-2 rounded-full bg-slate-400" style={{ width: `${String(Math.max((point.target / chartMax) * 100, point.target > 0 ? 3 : 0))}%` }} />
                       </div>
                     </div>
                   </div>
@@ -281,7 +281,7 @@ export function ForecastReport({
                   <p className="text-rose-700">{formatPercent(finishAllOdds)}</p>
                 </div>
                 <div className="h-3 rounded-full bg-slate-100">
-                  <div className="h-3 rounded-full bg-rose-500" style={{ width: `${Math.max(finishAllOdds, finishAllOdds > 0 ? 6 : 0)}%` }} />
+                  <div className="h-3 rounded-full bg-rose-500" style={{ width: `${String(Math.max(finishAllOdds, finishAllOdds > 0 ? 6 : 0))}%` }} />
                 </div>
               </div>
               <div className="space-y-2">
@@ -290,7 +290,7 @@ export function ForecastReport({
                   <p className="text-amber-700">{formatPercent(Math.min(100, Math.max(finishTopCoreOdds, 0)))}</p>
                 </div>
                 <div className="h-3 rounded-full bg-slate-100">
-                  <div className="h-3 rounded-full bg-amber-500" style={{ width: `${Math.max(Math.min(100, finishTopCoreOdds), finishTopCoreOdds > 0 ? 6 : 0)}%` }} />
+                  <div className="h-3 rounded-full bg-amber-500" style={{ width: `${String(Math.max(Math.min(100, finishTopCoreOdds), finishTopCoreOdds > 0 ? 6 : 0))}%` }} />
                 </div>
               </div>
               <div className="space-y-2">
@@ -299,7 +299,7 @@ export function ForecastReport({
                   <p className="text-emerald-700">{formatPercent(Math.min(100, Math.max(finishSafeSliceOdds, 0)))}</p>
                 </div>
                 <div className="h-3 rounded-full bg-slate-100">
-                  <div className="h-3 rounded-full bg-emerald-500" style={{ width: `${Math.max(Math.min(100, finishSafeSliceOdds), finishSafeSliceOdds > 0 ? 6 : 0)}%` }} />
+                  <div className="h-3 rounded-full bg-emerald-500" style={{ width: `${String(Math.max(Math.min(100, finishSafeSliceOdds), finishSafeSliceOdds > 0 ? 6 : 0))}%` }} />
                 </div>
               </div>
             </div>
@@ -319,7 +319,7 @@ export function ForecastReport({
         <div className="rounded-2xl border border-amber-100 bg-amber-50 px-4 py-4 text-sm leading-6 text-amber-900">
           {recommendation}{' '}
           {committedAverage > 0
-            ? `Recent average commitment is ${committedAverage} pts and predictability is ${formatPercent(predictability)}, so confidence is still limited until more history exists.`
+            ? `Recent average commitment is ${String(committedAverage)} pts and predictability is ${formatPercent(predictability)}, so confidence is still limited until more history exists.`
             : 'There is not enough completed-sprint history yet to treat this forecast as anything more than directional.'}
         </div>
       </SectionCard>
