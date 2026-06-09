@@ -322,6 +322,17 @@ export function ScrumProjectsWorkspaceView({
     workspace
   } = useScrumWorkspace({ initialProjectId, mode });
 
+  const canOpenStoryDrawer = Boolean(
+    workspace &&
+      (workspace.permissions.canManageBacklog ||
+        workspace.permissions.canManageSprints ||
+        workspace.currentMember)
+  );
+  const composerCanEditStory = editingStoryId
+    ? (composerStoryDetail?.permissions.canEditStory ??
+      Boolean(workspace?.permissions.canManageBacklog))
+    : Boolean(workspace?.permissions.canManageBacklog);
+
   return (
     <div className="space-y-6">
       {!shouldShowProjectWorkspace && effectiveMode !== 'list' ? (
@@ -1024,7 +1035,7 @@ export function ScrumProjectsWorkspaceView({
                 workspace.permissions.canManageBacklog &&
                 isStoryComposerOpen) ||
               (normalizedMode === 'board' &&
-                workspace.permissions.canManageBacklog &&
+                canOpenStoryDrawer &&
                 isStoryComposerOpen)) ? (
               <>
                 <button
@@ -1039,11 +1050,13 @@ export function ScrumProjectsWorkspaceView({
                       <div>
                         <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
                           {isStoryComposerOpen
-                            ? storyComposerMode === 'estimate'
-                              ? 'Update story points'
-                              : editingStoryId
-                                ? 'Edit story'
-                                : 'Add story'
+                            ? !composerCanEditStory && editingStoryId
+                              ? 'Story details'
+                              : storyComposerMode === 'estimate'
+                                ? 'Update story points'
+                                : editingStoryId
+                                  ? 'Edit story'
+                                  : 'Add story'
                             : editingEpicId
                               ? 'Edit epic'
                               : 'Add epic'}
@@ -1101,6 +1114,11 @@ export function ScrumProjectsWorkspaceView({
                       {isStoryComposerOpen ? (
                         <div className="space-y-6">
                           {storyDrawerError ? <div className="status-pill-warning">{storyDrawerError}</div> : null}
+                          {!composerCanEditStory && editingStoryId ? (
+                            <div className="rounded-2xl border border-[color:var(--border)] bg-slate-50 px-4 py-3 text-sm text-[color:var(--text-muted)]">
+                              You can open this story for context, tasks, comments, attachments, and activity, but only Product Owner or backlog managers can edit story fields during delivery.
+                            </div>
+                          ) : null}
                           <label className="space-y-2 text-sm font-medium">
                             <FormLabel required>Story title</FormLabel>
                             <input
@@ -1110,6 +1128,7 @@ export function ScrumProjectsWorkspaceView({
                                 { setStoryForm((current) => ({ ...current, title: event.target.value })); }
                               }
                               placeholder="As an employee, I can apply for leave from mobile"
+                              disabled={!composerCanEditStory}
                             />
                           </label>
 
@@ -1125,6 +1144,7 @@ export function ScrumProjectsWorkspaceView({
                                 placeholder="As a Candidate, I want to apply online through the career portal so that I can submit my profile for consideration."
                                 helperText="Keep description outcome-focused and easy to scan."
                                 minHeightClassName="min-h-[10rem]"
+                                disabled={!composerCanEditStory}
                                 errorText={storyInlineError}
                                 characterCount={storyDescriptionCount}
                                 maxCharacters={5000}
@@ -1145,6 +1165,7 @@ export function ScrumProjectsWorkspaceView({
                                     placeholder="Candidate can upload resume and enter profile details."
                                     helperText="Use bullets or numbered points. The first 10 clear lines are saved as acceptance criteria."
                                     minHeightClassName="min-h-[12rem]"
+                                    disabled={!composerCanEditStory}
                                     errorText={
                                       acceptanceCriteriaInputLineCount > 10
                                         ? 'Only the first 10 lines are saved as acceptance criteria.'
@@ -1245,6 +1266,7 @@ export function ScrumProjectsWorkspaceView({
                                         assignedProjectMemberId: event.target.value
                                       })); }
                                     }
+                                    disabled={!composerCanEditStory}
                                   >
                                     <option value="">Unassigned</option>
                                     {workspace.members.map((member) => (
@@ -1262,6 +1284,7 @@ export function ScrumProjectsWorkspaceView({
                                     onChange={(event) =>
                                       { setStoryForm((current) => ({ ...current, priority: event.target.value })); }
                                     }
+                                    disabled={!composerCanEditStory}
                                   >
                                     {priorityOptions.map((priority) => (
                                       <option key={priority} value={priority}>
@@ -1279,6 +1302,7 @@ export function ScrumProjectsWorkspaceView({
                                       { setStoryForm((current) => ({ ...current, storyPoints: event.target.value })); }
                                     }
                                     placeholder="5"
+                                    disabled={!composerCanEditStory}
                                   />
                                 </label>
                                 <label className="space-y-2 text-sm font-medium">
@@ -1289,6 +1313,7 @@ export function ScrumProjectsWorkspaceView({
                                     onChange={(event) =>
                                       { setStoryForm((current) => ({ ...current, epicId: event.target.value })); }
                                     }
+                                    disabled={!composerCanEditStory}
                                   >
                                     <option value="">No epic</option>
                                     {workspace.epics.map((epic) => (
@@ -1306,6 +1331,7 @@ export function ScrumProjectsWorkspaceView({
                                     onChange={(event) =>
                                       { setStoryForm((current) => ({ ...current, storyType: event.target.value })); }
                                     }
+                                    disabled={!composerCanEditStory}
                                   >
                                     {storyTypeOptions.map((storyType) => (
                                       <option key={storyType} value={storyType}>
@@ -1331,6 +1357,7 @@ export function ScrumProjectsWorkspaceView({
                                       { setStoryForm((current) => ({ ...current, labels: event.target.value })); }
                                     }
                                     placeholder="mobile, leave, approval"
+                                    disabled={!composerCanEditStory}
                                   />
                                 </label>
                               </div>
@@ -1763,7 +1790,12 @@ export function ScrumProjectsWorkspaceView({
                           Cancel
                         </button>
                         {isStoryComposerOpen ? (
-                          <button className="btn-primary min-w-40" type="button" disabled={pending} onClick={submitStory}>
+                          <button
+                            className="btn-primary min-w-40"
+                            type="button"
+                            disabled={pending || !composerCanEditStory}
+                            onClick={submitStory}
+                          >
                             {pending
                               ? 'Saving...'
                               : storyComposerMode === 'estimate'
@@ -2343,7 +2375,9 @@ export function ScrumProjectsWorkspaceView({
             ) : null}
 
             {normalizedMode === 'board' ? (
-            <SectionCard title="Story board" description="Active sprint stories only, where team members update execution progress across the sprint flow.">
+            <SectionCard
+              title={`Story board / ${workspace.activeSprint?.name ?? 'Active sprint'} : ${String(activeSprintBoardStories.length)} stories`}
+            >
               {!workspace.activeSprint ? (
                 <div className="surface-panel space-y-3 p-5">
                   <p className="font-semibold text-slate-900">No active sprint is running.</p>
@@ -2359,86 +2393,9 @@ export function ScrumProjectsWorkspaceView({
               ) : (
                 <div className="space-y-4">
                   <div className="surface-panel p-4">
-                    <p className="font-semibold text-slate-900">
-                      {workspace.activeSprint.name} / {activeSprintBoardStories.length} stories
+                    <p className="text-sm text-[color:var(--text-muted)]">
+                      Drag stories across columns or use the inline status selector. Click a story to open the story drawer.
                     </p>
-                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                      Drag stories across columns or use the inline status selector. Click a story to open the Edit Story drawer.
-                    </p>
-                  </div>
-                  <div className="surface-panel grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-6">
-                    <input
-                      className="input-field"
-                      value={boardFilters.search}
-                      onChange={(event) =>
-                        { setBoardFilters((current) => ({ ...current, search: event.target.value })); }
-                      }
-                      placeholder="Search task, story, assignee"
-                    />
-                    <select
-                      className="input-field"
-                      value={boardFilters.ownership}
-                      onChange={(event) =>
-                        { setBoardFilters((current) => ({ ...current, ownership: event.target.value })); }
-                      }
-                    >
-                      <option value="all">All ownership</option>
-                      <option value="mine">My tasks</option>
-                      <option value="unassigned">Unassigned</option>
-                    </select>
-                    <select
-                      className="input-field"
-                      value={boardFilters.assigneeProjectMemberId}
-                      onChange={(event) =>
-                        { setBoardFilters((current) => ({
-                          ...current,
-                          assigneeProjectMemberId: event.target.value
-                        })); }
-                      }
-                    >
-                      <option value="">All assignees</option>
-                      {workspace.members.map((member) => (
-                        <option key={member.id} value={member.id}>
-                          {member.employee.displayName}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      className="input-field"
-                      value={boardFilters.priority}
-                      onChange={(event) =>
-                        { setBoardFilters((current) => ({ ...current, priority: event.target.value })); }
-                      }
-                    >
-                      <option value="all">All priorities</option>
-                      {priorityOptions.map((priority) => (
-                        <option key={priority} value={priority}>
-                          {labelize(priority)}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      className="input-field"
-                      value={boardFilters.blocked}
-                      onChange={(event) =>
-                        { setBoardFilters((current) => ({ ...current, blocked: event.target.value })); }
-                      }
-                    >
-                      <option value="all">All blockers</option>
-                      <option value="blocked">Blocked only</option>
-                      <option value="unblocked">Unblocked only</option>
-                    </select>
-                    <select
-                      className="input-field"
-                      value={boardFilters.due}
-                      onChange={(event) =>
-                        { setBoardFilters((current) => ({ ...current, due: event.target.value })); }
-                      }
-                    >
-                      <option value="all">All due dates</option>
-                      <option value="today">Due today</option>
-                      <option value="overdue">Overdue</option>
-                    </select>
                   </div>
                   <div className="grid gap-4 xl:grid-cols-4">
                     {storyBoardColumns.map((column) => (
@@ -2553,6 +2510,80 @@ export function ScrumProjectsWorkspaceView({
                     ))}
                   </div>
                   <div className="surface-panel p-4">
+                    <div className="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-6">
+                      <input
+                        className="input-field"
+                        value={boardFilters.search}
+                        onChange={(event) =>
+                          { setBoardFilters((current) => ({ ...current, search: event.target.value })); }
+                        }
+                        placeholder="Search task, story, assignee"
+                      />
+                      <select
+                        className="input-field"
+                        value={boardFilters.ownership}
+                        onChange={(event) =>
+                          { setBoardFilters((current) => ({ ...current, ownership: event.target.value })); }
+                        }
+                      >
+                        <option value="all">All ownership</option>
+                        <option value="mine">My tasks</option>
+                        <option value="unassigned">Unassigned</option>
+                      </select>
+                      <select
+                        className="input-field"
+                        value={boardFilters.assigneeProjectMemberId}
+                        onChange={(event) =>
+                          { setBoardFilters((current) => ({
+                            ...current,
+                            assigneeProjectMemberId: event.target.value
+                          })); }
+                        }
+                      >
+                        <option value="">All assignees</option>
+                        {workspace.members.map((member) => (
+                          <option key={member.id} value={member.id}>
+                            {member.employee.displayName}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        className="input-field"
+                        value={boardFilters.priority}
+                        onChange={(event) =>
+                          { setBoardFilters((current) => ({ ...current, priority: event.target.value })); }
+                        }
+                      >
+                        <option value="all">All priorities</option>
+                        {priorityOptions.map((priority) => (
+                          <option key={priority} value={priority}>
+                            {labelize(priority)}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        className="input-field"
+                        value={boardFilters.blocked}
+                        onChange={(event) =>
+                          { setBoardFilters((current) => ({ ...current, blocked: event.target.value })); }
+                        }
+                      >
+                        <option value="all">All blockers</option>
+                        <option value="blocked">Blocked only</option>
+                        <option value="unblocked">Unblocked only</option>
+                      </select>
+                      <select
+                        className="input-field"
+                        value={boardFilters.due}
+                        onChange={(event) =>
+                          { setBoardFilters((current) => ({ ...current, due: event.target.value })); }
+                        }
+                      >
+                        <option value="all">All due dates</option>
+                        <option value="today">Due today</option>
+                        <option value="overdue">Overdue</option>
+                      </select>
+                    </div>
                     <div className="mb-3 flex items-center justify-between gap-3">
                       <p className="section-label">Active sprint tasks</p>
                       <p className="text-xs text-[color:var(--text-muted)]">{filteredBoardTasks.length} tasks</p>
@@ -2567,6 +2598,9 @@ export function ScrumProjectsWorkspaceView({
                             </div>
                             <p className="mt-1 text-xs text-[color:var(--text-muted)]">
                               {labelize(task.status)} / {task.assignee?.displayName ?? 'Unassigned'} / {task.story?.storyKey ?? 'No story'}
+                            </p>
+                            <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                              Due: {task.dueDate ? formatDisplayDate(task.dueDate) : 'No due date'} / Original estimate: {task.originalEstimateHours ?? 0}h
                             </p>
                             <div className="mt-3 flex flex-wrap gap-2">
                               <button className="btn-secondary" type="button" onClick={() => { openTaskDetailDrawer(task.id); }}>
