@@ -25,6 +25,7 @@ export const roleOptions = ['product_owner', 'scrum_master', 'developer', 'qa', 
 export const storyTypeOptions = ['user_story', 'technical_story', 'bug', 'spike'];
 export const priorityOptions = ['critical', 'high', 'medium', 'low'];
 export const taskStatusOptions = ['to_do', 'in_progress', 'in_review', 'done', 'blocked'];
+export const boardTaskStatusFilterOptions = ['to_do', 'in_progress', 'in_review', 'done'];
 export const workingDayOptions = [
   'monday',
   'tuesday',
