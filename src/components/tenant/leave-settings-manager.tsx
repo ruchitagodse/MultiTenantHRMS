@@ -146,6 +146,11 @@ type PolicyToggleConfig = {
   badge: string;
 };
 
+type PolicyHelpConfig = Pick<
+  PolicyToggleConfig,
+  'label' | 'description' | 'example' | 'badge'
+>;
+
 const policyToggleSections: Record<string, PolicyToggleConfig[]> = {
   accrual: [
     {
@@ -271,6 +276,66 @@ const policyToggleSections: Record<string, PolicyToggleConfig[]> = {
   ]
 };
 
+const policyFieldHelp: Record<
+  'paidLeavesPerMonth' | 'carryForwardLimit' | 'yearlyBalanceCap',
+  PolicyHelpConfig
+> = {
+  paidLeavesPerMonth: {
+    label: 'Paid leaves per month',
+    description:
+      'Sets how many paid leave days are credited in each accrual cycle for eligible employees.',
+    example:
+      'Example: if this is 2, an eligible employee receives 2 paid leave days each month when monthly accrual runs.',
+    badge: 'PM'
+  },
+  carryForwardLimit: {
+    label: 'Carry forward limit',
+    description:
+      'Caps how many unused leave days can move from the previous leave year into the new leave year.',
+    example:
+      'Example: if an employee ends the year with 10 unused days and the carry forward limit is 7, only 7 days move into the new year.',
+    badge: 'CF'
+  },
+  yearlyBalanceCap: {
+    label: 'Yearly balance cap',
+    description:
+      'Sets the maximum paid leave balance an employee can build up in the current leave year before further accrual stops.',
+    example:
+      'Example: if the cap is 24 and an employee already has 23 days, the next monthly accrual can add only 1 more day.',
+    badge: 'YC'
+  }
+};
+
+function PolicyHelpButton({
+  config,
+  onOpenHelp
+}: {
+  config: PolicyHelpConfig;
+  onOpenHelp: (config: PolicyHelpConfig) => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={`Learn more about ${config.label}`}
+      onClick={(event) => {
+        event.preventDefault();
+        onOpenHelp(config);
+      }}
+      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[color:var(--border)] bg-[color:var(--surface-muted)] text-[color:var(--brand-deep)] transition hover:-translate-y-0.5 hover:border-[color:var(--brand)] hover:bg-white"
+    >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 20 20"
+        className="h-4 w-4 fill-none stroke-current"
+      >
+        <circle cx="10" cy="10" r="7.25" strokeWidth="1.5" />
+        <path d="M10 8.1v4.4" strokeWidth="1.7" strokeLinecap="round" />
+        <circle cx="10" cy="5.7" r="0.9" fill="currentColor" stroke="none" />
+      </svg>
+    </button>
+  );
+}
+
 function PolicyToggleRow({
   config,
   checked,
@@ -280,7 +345,7 @@ function PolicyToggleRow({
   config: PolicyToggleConfig;
   checked: boolean;
   onChange: (checked: boolean) => void;
-  onOpenHelp: (config: PolicyToggleConfig) => void;
+  onOpenHelp: (config: PolicyHelpConfig) => void;
 }) {
   return (
     <label className="flex items-start gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-4 text-left">
@@ -297,25 +362,7 @@ function PolicyToggleRow({
       </span>
       <span className="flex min-w-0 flex-1 items-start justify-between gap-3">
         <span className="block pt-0.5 text-sm font-semibold text-slate-900">{config.label}</span>
-        <button
-          type="button"
-          aria-label={`Learn more about ${config.label}`}
-          onClick={(event) => {
-            event.preventDefault();
-            onOpenHelp(config);
-          }}
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[color:var(--border)] bg-[color:var(--surface-muted)] text-[color:var(--brand-deep)] transition hover:-translate-y-0.5 hover:border-[color:var(--brand)] hover:bg-white"
-        >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 20 20"
-            className="h-4 w-4 fill-none stroke-current"
-          >
-            <circle cx="10" cy="10" r="7.25" strokeWidth="1.5" />
-            <path d="M10 8.1v4.4" strokeWidth="1.7" strokeLinecap="round" />
-            <circle cx="10" cy="5.7" r="0.9" fill="currentColor" stroke="none" />
-          </svg>
-        </button>
+        <PolicyHelpButton config={config} onOpenHelp={onOpenHelp} />
       </span>
     </label>
   );
@@ -329,7 +376,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
   const [typeForm, setTypeForm] = useState<LeaveTypeFormState>(DEFAULT_TYPE_FORM_STATE);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [activeHelp, setActiveHelp] = useState<PolicyToggleConfig | null>(null);
+  const [activeHelp, setActiveHelp] = useState<PolicyHelpConfig | null>(null);
   const [pending, startTransition] = useTransition();
 
   const loadSettings = () => {
@@ -507,7 +554,13 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
         <div className="space-y-6">
           <div className="grid gap-4 md:grid-cols-3">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              <FormLabel required>Paid leaves per month</FormLabel>
+              <span className="flex items-center justify-between gap-3">
+                <FormLabel required>Paid leaves per month</FormLabel>
+                <PolicyHelpButton
+                  config={policyFieldHelp.paidLeavesPerMonth}
+                  onOpenHelp={setActiveHelp}
+                />
+              </span>
               <input
                 type="number"
                 min="0"
@@ -527,7 +580,13 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Carry forward limit
+              <span className="flex items-center justify-between gap-3">
+                <span>Carry forward limit</span>
+                <PolicyHelpButton
+                  config={policyFieldHelp.carryForwardLimit}
+                  onOpenHelp={setActiveHelp}
+                />
+              </span>
               <input
                 type="number"
                 min="0"
@@ -550,7 +609,13 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Yearly balance cap
+              <span className="flex items-center justify-between gap-3">
+                <span>Yearly balance cap</span>
+                <PolicyHelpButton
+                  config={policyFieldHelp.yearlyBalanceCap}
+                  onOpenHelp={setActiveHelp}
+                />
+              </span>
               <input
                 type="number"
                 min="0"
