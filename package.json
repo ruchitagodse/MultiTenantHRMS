@@ -21,7 +21,9 @@
     "scrum:backfill-sprint-points": "node --env-file=.env scripts/backfill-scrum-sprint-points.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui"
   },
   "dependencies": {
     "@prisma/client": "^6.6.0",
@@ -36,6 +38,7 @@
     "zod": "^3.24.4"
   },
   "devDependencies": {
+    "@playwright/test": "^1.60.0",
     "@types/node": "^22.15.17",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",

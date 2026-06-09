@@ -1,13 +1,11 @@
-import type { BurndownReport, ProjectWorkspace, VelocityReport } from '../workspace/scrum-workspace.types';
+import type { BurndownReport, ProjectWorkspace, Sprint, VelocityReport } from '../workspace/scrum-workspace.types';
 
 export type ScrumReportSectionId =
   | 'executive'
   | 'sprint_health'
   | 'burndown'
   | 'velocity'
-  | 'predictability'
-  | 'capacity'
-  | 'workload'
+  | 'team_load'
   | 'blockers'
   | 'forecast';
 
@@ -22,4 +20,5 @@ export type ScrumReportWorkspaceData = {
   workspace: ProjectWorkspace;
   velocityReport: VelocityReport | null;
   burndownReport: BurndownReport | null;
+  selectedSprint: Sprint | null;
 };

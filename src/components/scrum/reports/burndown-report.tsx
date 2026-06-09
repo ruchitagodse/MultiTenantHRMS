@@ -3,144 +3,244 @@
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
 import type { ScrumReportWorkspaceData } from './report-types';
+import { BurndownChart } from './burndown-chart';
+import { SprintReportHeader } from './sprint-report-header';
 
 type BurndownReportViewProps = ScrumReportWorkspaceData;
 
-export function BurndownReportView({ workspace, burndownReport }: BurndownReportViewProps) {
-  const activeSprint = workspace.activeSprint;
+export function BurndownReportView({
+  workspace,
+  burndownReport,
+  selectedSprint
+}: BurndownReportViewProps) {
+  const sprint = selectedSprint;
 
-  if (!activeSprint || !burndownReport) {
+  if (!sprint) {
     return (
-      <SectionCard title="Burndown" description="Ideal versus actual remaining scope through the sprint.">
+      <SectionCard
+        title="Burndown"
+        description="Ideal versus actual remaining scope through the sprint."
+      >
         <p className="text-sm text-[color:var(--text-muted)]">
-          Burndown data is available only when the project has an active sprint report context.
+          Select an active or completed sprint to review burndown.
         </p>
       </SectionCard>
     );
   }
 
+  if (!burndownReport || burndownReport.sprint.id !== sprint.id) {
+    return (
+      <div className="space-y-6">
+        <SprintReportHeader
+          reportLabel="Burndown"
+          sprint={sprint}
+          description={sprint.goal || 'No sprint goal recorded yet.'}
+          badge={{ label: 'Waiting for data', className: 'bg-slate-100 text-slate-700' }}
+        />
+        <SectionCard
+          title="Burndown unavailable"
+          description="Ideal versus actual remaining scope through the sprint."
+        >
+          <p className="text-sm text-[color:var(--text-muted)]">
+            Burndown data is not available for this sprint yet.
+          </p>
+        </SectionCard>
+      </div>
+    );
+  }
+
+  const sprintStories = workspace.stories.filter((story) => story.sprintId === sprint.id);
+  const sprintStoryKeys = new Set(sprintStories.map((story) => story.storyKey));
+  const sprintTasks = workspace.tasks.filter((task) => {
+    const storyKey = task.story?.storyKey ?? '';
+    return Boolean(storyKey && sprintStoryKeys.has(storyKey));
+  });
   const points = burndownReport.burndown.points;
-
-  if (points.length === 0) {
-    return (
-      <SectionCard title="Burndown" description="Ideal versus actual remaining scope through the sprint.">
-        <p className="text-sm text-[color:var(--text-muted)]">
-          Burndown checkpoints have not been recorded yet for this sprint.
-        </p>
-      </SectionCard>
-    );
-  }
-
-  const latestPoint = points[points.length - 1];
-  const initialPoint = points[0];
-  const scopeDelta = Number((latestPoint.actualRemaining - latestPoint.idealRemaining).toFixed(2));
+  const latestPoint = points.at(-1);
+  const scopeDelta = latestPoint
+    ? Number((latestPoint.actualRemaining - latestPoint.idealRemaining).toFixed(2))
+    : 0;
   const deliveryPercent =
     burndownReport.burndown.committedPoints > 0
       ? Number(
           (
-            (burndownReport.burndown.completedPoints / burndownReport.burndown.committedPoints) *
+            (burndownReport.burndown.completedPoints /
+              burndownReport.burndown.committedPoints) *
             100
           ).toFixed(1)
         )
       : 0;
+  const totalBurned = Math.max(
+    0,
+    burndownReport.burndown.committedPoints - (latestPoint?.actualRemaining ?? 0)
+  );
+  const changeTrend =
+    points.length >= 2
+      ? Number(
+          (
+            (latestPoint?.actualRemaining ?? 0) -
+            (points[points.length - 2]?.actualRemaining ?? 0)
+          ).toFixed(2)
+        )
+      : 0;
+  const gapToneClass =
+    scopeDelta > 0 ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700';
+  const tableBadgeClass =
+    scopeDelta > 0 ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700';
+  const gapWidening =
+    points.length >= 2 &&
+    latestPoint &&
+    points[points.length - 2] &&
+    latestPoint.actualRemaining - latestPoint.idealRemaining >
+      points[points.length - 2].actualRemaining - points[points.length - 2].idealRemaining;
+  const assignedRemainingHours = sprintTasks.reduce(
+    (sum, task) => sum + task.remainingEstimateHours,
+    0
+  );
+  const idleCapacityHours = Math.max(
+    0,
+    Math.round(sprint.capacityHours - assignedRemainingHours)
+  );
 
   return (
     <div className="space-y-6">
+      <SprintReportHeader
+        reportLabel="Burndown"
+        sprint={sprint}
+        description={sprint.goal || 'No sprint goal recorded yet.'}
+        badge={{
+          label: `Variance ${scopeDelta > 0 ? '+' : ''}${String(scopeDelta)} pts`,
+          className: gapToneClass
+        }}
+      />
+
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Planned"
           value={burndownReport.burndown.committedPoints}
-          hint="Committed sprint points at start"
+          hint="Committed at start"
           tone="brand"
         />
         <StatCard
-          label="Completed"
-          value={burndownReport.burndown.completedPoints}
-          hint="Points completed so far"
-          tone="success"
+          label="Burned Down"
+          value={totalBurned}
+          hint="Points burned"
+          tone={totalBurned > 0 ? 'success' : 'warning'}
         />
         <StatCard
           label="Remaining"
-          value={latestPoint.actualRemaining}
-          hint="Actual remaining points in the latest burndown point"
-          tone="neutral"
+          value={latestPoint ? latestPoint.actualRemaining : 0}
+          hint={changeTrend === 0 ? 'Unchanged' : changeTrend < 0 ? 'Burning down' : 'Scope increased'}
+          tone={latestPoint?.actualRemaining === 0 ? 'success' : 'neutral'}
         />
         <StatCard
-          label="Delivered"
+          label="Completion"
           value={`${String(deliveryPercent)}%`}
-          hint="Completed points vs committed sprint scope"
-          tone="warning"
+          hint="Vs committed"
+          tone={deliveryPercent >= 80 ? 'success' : 'warning'}
         />
-      </div>
-
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-        <SectionCard
-          title="Sprint burndown summary"
-          description="Dates, goal, and current burndown position for the active sprint."
-        >
-          <div className="space-y-3 text-sm text-[color:var(--text-muted)]">
-            <p className="text-base font-semibold text-slate-900">{burndownReport.sprint.name}</p>
-            <p>{burndownReport.sprint.goal || 'No sprint goal recorded yet.'}</p>
-            <p>
-              {formatDisplayDate(burndownReport.sprint.startDate)} to{' '}
-              {formatDisplayDate(burndownReport.sprint.endDate)}
-            </p>
-            <p>
-              Started at {initialPoint.actualRemaining} points and is now at {latestPoint.actualRemaining} points remaining.
-            </p>
-            <p>
-              Variance from ideal today: {scopeDelta > 0 ? '+' : ''}
-              {scopeDelta} points
-            </p>
-          </div>
-        </SectionCard>
-
-        <SectionCard title="Latest signal" description="Most recent daily burndown checkpoint.">
-          <div className="space-y-3 text-sm text-[color:var(--text-muted)]">
-            <p>
-              <span className="font-semibold text-slate-900">Date:</span> {latestPoint.date}
-            </p>
-            <p>
-              <span className="font-semibold text-slate-900">Ideal remaining:</span>{' '}
-              {latestPoint.idealRemaining}
-            </p>
-            <p>
-              <span className="font-semibold text-slate-900">Actual remaining:</span>{' '}
-              {latestPoint.actualRemaining}
-            </p>
-            <p>
-              <span className="font-semibold text-slate-900">Interpretation:</span>{' '}
-              {scopeDelta <= 0
-                ? 'Current actual line is at or ahead of the ideal trend.'
-                : 'Current actual line is behind the ideal trend and needs recovery.'}
-            </p>
-          </div>
-        </SectionCard>
       </div>
 
       <SectionCard
+        title="Burndown — ideal vs actual"
+        description="Current sprint trend with plain-language interpretation below the chart."
+        actions={
+          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${gapToneClass}`}>
+            {scopeDelta > 0
+              ? `+${String(scopeDelta)} variance`
+              : `${String(Math.abs(scopeDelta))} ahead`}
+          </span>
+        }
+        >
+        <div className="space-y-4">
+          <BurndownChart points={points} showHeaderCopy={false} />
+          <div className="rounded-2xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+            <p className="font-semibold">
+              By {formatDisplayDate(latestPoint?.date ?? sprint.endDate)} the sprint should be at{' '}
+              {latestPoint?.idealRemaining ?? 0} pts but sits at {latestPoint?.actualRemaining ?? 0}.
+            </p>
+            <p className="mt-2">
+              {scopeDelta > 0
+                ? `The gap widens daily${gapWidening ? '' : ' and remains elevated'}; recovery requires reassigning the idle ${String(idleCapacityHours)}h work capacity immediately.`
+                : 'The sprint is holding at or ahead of the expected burndown pace.'}
+            </p>
+          </div>
+        </div>
+      </SectionCard>
+
+      <SectionCard
         title="Daily burndown points"
-        description="Ideal versus actual remaining scope for each sprint day."
+        description="Per-day ideal versus actual remaining scope. The chart above is the at-a-glance view; expand for the day-by-day breakdown."
+        actions={
+          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${tableBadgeClass}`}>
+            {gapWidening ? 'Widening gap' : scopeDelta > 0 ? 'Off track' : 'On track'}
+          </span>
+        }
       >
-        <div className="space-y-3">
-          {burndownReport.burndown.points.map((point) => {
+        <details className="group">
+          <summary className="cursor-pointer select-none text-sm font-semibold text-slate-900 marker:text-[color:var(--text-soft)]">
+            Show day-by-day breakdown ({points.length} day{points.length === 1 ? '' : 's'})
+          </summary>
+          <div className="mt-4 space-y-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em]">
+            <span className="inline-flex items-center gap-2 rounded-full border border-sky-100 bg-sky-50 px-3 py-1 text-sky-700">
+              <span className="h-2.5 w-2.5 rounded-full bg-sky-300" />
+              Ideal
+            </span>
+            <span className="inline-flex items-center gap-2 rounded-full border border-rose-100 bg-rose-50 px-3 py-1 text-rose-700">
+              <span className="h-2.5 w-2.5 rounded-full border border-rose-500" />
+              Actual
+            </span>
+            <span className="text-[color:var(--text-muted)] normal-case tracking-normal">
+              Blue shows the planned remaining scope for that day; the pink outline shows what actually remained.
+            </span>
+          </div>
+          <div className="grid gap-3 px-2 text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)] md:grid-cols-[7rem_minmax(0,1fr)_4rem_4.5rem]">
+            <span>Date</span>
+            <span>Ideal vs actual</span>
+            <span className="text-right">Actual</span>
+            <span className="text-right">Variance</span>
+          </div>
+          {points.map((point) => {
             const variance = Number((point.actualRemaining - point.idealRemaining).toFixed(2));
+            const idealWidth =
+              burndownReport.burndown.committedPoints > 0
+                ? Math.max((point.idealRemaining / burndownReport.burndown.committedPoints) * 100, point.idealRemaining > 0 ? 3 : 0)
+                : 0;
+            const actualWidth =
+              burndownReport.burndown.committedPoints > 0
+                ? Math.max((point.actualRemaining / burndownReport.burndown.committedPoints) * 100, point.actualRemaining > 0 ? 3 : 0)
+                : 0;
+
             return (
               <div
                 key={point.date}
-                className="grid gap-3 rounded-2xl bg-slate-50 p-3 text-sm md:grid-cols-[8rem_1fr_1fr_1fr]"
+                className="grid items-center gap-3 rounded-2xl border border-slate-100 px-4 py-3 text-sm md:grid-cols-[7rem_minmax(0,1fr)_4rem_4.5rem]"
               >
-                <span className="text-[color:var(--text-muted)]">{point.date}</span>
-                <div className="rounded-full bg-white px-3 py-2">Ideal: {point.idealRemaining}</div>
-                <div className="rounded-full bg-white px-3 py-2">Actual: {point.actualRemaining}</div>
-                <div className="rounded-full bg-[color:var(--brand-soft)] px-3 py-2 text-[color:var(--brand-deep)]">
-                  Variance: {variance > 0 ? '+' : ''}
-                  {variance}
+                <span className="font-medium text-slate-900">
+                  {formatDisplayDate(point.date)}
+                </span>
+                <div className="relative h-5">
+                  <div className="absolute inset-y-1 left-0 right-0 rounded-full border border-rose-400/70 bg-white" />
+                  <div
+                    className="absolute inset-y-1 left-0 rounded-full bg-sky-300"
+                    style={{ width: `${String(idealWidth)}%` }}
+                  />
+                  <div
+                    className="absolute inset-y-0 left-0 rounded-full border border-rose-500"
+                    style={{ width: `${String(actualWidth)}%` }}
+                  />
                 </div>
+                <span className="text-right font-medium text-slate-900">{point.actualRemaining}</span>
+                <span className={`text-right font-semibold ${variance > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                  {variance > 0 ? '+' : ''}
+                  {variance.toFixed(2)}
+                </span>
               </div>
             );
           })}
-        </div>
+          </div>
+        </details>
       </SectionCard>
     </div>
   );
