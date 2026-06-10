@@ -202,6 +202,7 @@ export function useScrumWorkspace({
     ownership: 'all',
     assigneeProjectMemberId: '',
     priority: 'all',
+    status: 'all',
     blocked: 'all',
     due: 'all'
   });
@@ -326,6 +327,10 @@ export function useScrumWorkspace({
       }
 
       if (boardFilters.priority !== 'all' && task.priority !== boardFilters.priority) {
+        return false;
+      }
+
+      if (boardFilters.status !== 'all' && task.status !== boardFilters.status) {
         return false;
       }
 
