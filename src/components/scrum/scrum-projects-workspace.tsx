@@ -585,16 +585,20 @@ export function ScrumProjectsWorkspaceView({
             </div>
 
             <div
-              className={`grid gap-6 ${
+              className={`grid gap-6 transition-[grid-template-columns] duration-300 ease-in-out ${
                 isProjectSidebarCollapsed
                   ? 'xl:grid-cols-[5.5rem_minmax(0,1fr)]'
                   : 'xl:grid-cols-[18rem_minmax(0,1fr)]'
               }`}
             >
               <aside className="space-y-4 xl:sticky xl:top-6 xl:self-start">
-                <div className={`surface-card ${isProjectSidebarCollapsed ? 'p-3' : 'p-6'}`}>
+                <div
+                  className={`surface-card overflow-hidden transition-all duration-300 ease-in-out ${
+                    isProjectSidebarCollapsed ? 'p-3' : 'p-6'
+                  }`}
+                >
                   <div className="space-y-2">
-                    <div className="hidden xl:flex xl:justify-end">
+                    <div className="hidden xl:flex xl:justify-start">
                       <button
                         type="button"
                         className={`btn-secondary text-xs ${isProjectSidebarCollapsed ? 'w-10 px-0' : ''}`}
@@ -608,37 +612,58 @@ export function ScrumProjectsWorkspaceView({
                           setIsProjectSidebarCollapsed((current) => !current);
                         }}
                       >
-                        <span aria-hidden="true">{isProjectSidebarCollapsed ? '›' : '‹'}</span>
+                        <span aria-hidden="true">{isProjectSidebarCollapsed ? '>' : '<'}</span>
                         <span className={isProjectSidebarCollapsed ? 'xl:hidden' : ''}>
                           {isProjectSidebarCollapsed ? 'Expand' : 'Collapse'}
                         </span>
                       </button>
                     </div>
                     {projectSidebarItems.map((item) => (
-                      <Link
-                        key={item.mode}
-                        className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-sm font-semibold transition ${
-                          activeTabMode === item.mode
-                            ? 'border-[color:var(--brand)] bg-[color:var(--brand-soft)] text-[color:var(--brand-deep)]'
-                            : 'border-[color:var(--border)] bg-white text-[color:var(--text-muted)] hover:bg-slate-50'
-                        } ${isProjectSidebarCollapsed ? 'xl:justify-center xl:px-2' : 'justify-between'}`}
-                        href={`/ess/projects/${workspace.project.id}${item.suffix}`}
-                        title={isProjectSidebarCollapsed ? item.label : undefined}
-                      >
-                        <span
-                          className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border text-[11px] font-bold tracking-[0.12em] ${
+                      isProjectSidebarCollapsed ? (
+                        <Link
+                          key={item.mode}
+                          className={`mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border transition ${
                             activeTabMode === item.mode
-                              ? 'border-[color:var(--brand)] bg-white text-[color:var(--brand-deep)]'
-                              : 'border-[color:var(--border)] bg-slate-50 text-slate-600'
+                              ? 'border-[color:var(--brand)] bg-[color:var(--brand-soft)] text-[color:var(--brand-deep)]'
+                              : 'border-[color:var(--border)] bg-white text-[color:var(--text-muted)] hover:bg-slate-50'
                           }`}
+                          href={`/ess/projects/${workspace.project.id}${item.suffix}`}
+                          title={item.label}
+                          aria-label={item.label}
                         >
-                          {item.shortLabel}
-                        </span>
-                        <span className={isProjectSidebarCollapsed ? 'xl:hidden' : ''}>{item.label}</span>
-                        <span className={isProjectSidebarCollapsed ? 'hidden xl:inline' : ''} aria-hidden="true">
-                          &gt;
-                        </span>
-                      </Link>
+                          <span
+                            className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border text-[11px] font-bold tracking-[0.12em] ${
+                              activeTabMode === item.mode
+                                ? 'border-[color:var(--brand)] bg-white text-[color:var(--brand-deep)]'
+                                : 'border-[color:var(--border)] bg-slate-50 text-slate-600'
+                            }`}
+                          >
+                            {item.shortLabel}
+                          </span>
+                        </Link>
+                      ) : (
+                        <Link
+                          key={item.mode}
+                          className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-sm font-semibold transition ${
+                            activeTabMode === item.mode
+                              ? 'border-[color:var(--brand)] bg-[color:var(--brand-soft)] text-[color:var(--brand-deep)]'
+                              : 'border-[color:var(--border)] bg-white text-[color:var(--text-muted)] hover:bg-slate-50'
+                          } justify-between`}
+                          href={`/ess/projects/${workspace.project.id}${item.suffix}`}
+                        >
+                          <span
+                            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border text-[11px] font-bold tracking-[0.12em] ${
+                              activeTabMode === item.mode
+                                ? 'border-[color:var(--brand)] bg-white text-[color:var(--brand-deep)]'
+                                : 'border-[color:var(--border)] bg-slate-50 text-slate-600'
+                            }`}
+                          >
+                            {item.shortLabel}
+                          </span>
+                          <span>{item.label}</span>
+                          <span aria-hidden="true">&gt;</span>
+                        </Link>
+                      )
                     ))}
                   </div>
                 </div>
