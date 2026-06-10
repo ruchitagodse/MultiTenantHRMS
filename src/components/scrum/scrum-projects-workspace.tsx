@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { FormLabel, PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
@@ -12,8 +13,8 @@ import {
   priorityOptions,
   priorityPillClassName,
   projectSettingsHelpCopy,
-  projectTabs,
   roleOptions,
+  boardTaskStatusFilterOptions,
   storyBoardColumns,
   storyTypeOptions,
   stripHtml,
@@ -25,6 +26,16 @@ import type {
   ScrumProjectsWorkspaceProps,
   StoryBoardColumn,
 } from './workspace/scrum-workspace.types';
+
+const projectSidebarItems = [
+  { mode: 'detail', label: 'Overview', suffix: '', shortLabel: 'OV' },
+  { mode: 'settings', label: 'Settings', suffix: '/settings', shortLabel: 'ST' },
+  { mode: 'members', label: 'Members', suffix: '/members', shortLabel: 'MB' },
+  { mode: 'backlog', label: 'Backlog', suffix: '/backlog', shortLabel: 'BL' },
+  { mode: 'sprints', label: 'Sprints', suffix: '/sprints', shortLabel: 'SP' },
+  { mode: 'board', label: 'Board', suffix: '/board', shortLabel: 'BD' },
+  { mode: 'reports', label: 'Reports', suffix: '/reports', shortLabel: 'RP' }
+] as const;
 
 const readActivityString = (entry: ActivityEntry, key: string) => {
   const value = entry.metadata[key];
@@ -121,6 +132,18 @@ export function ScrumProjectsWorkspaceView({
   initialProjectId,
   mode = 'list'
 }: ScrumProjectsWorkspaceProps) {
+  const [isProjectSidebarCollapsed, setIsProjectSidebarCollapsed] = useState(() => {
+    if (typeof window === 'undefined') {
+      return false;
+    }
+
+    const storageKey = `scrum-project-sidebar-collapsed:${initialProjectId ?? 'global'}`;
+    try {
+      return window.localStorage.getItem(storageKey) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const {
     acceptanceCriteriaInputLineCount,
     acceptanceCriteriaLines,
@@ -328,10 +351,21 @@ export function ScrumProjectsWorkspaceView({
         workspace.permissions.canManageSprints ||
         workspace.currentMember)
   );
+  const boardStatusFilterLabel =
+    boardFilters.status === 'all' ? 'All statuses' : labelize(boardFilters.status);
   const composerCanEditStory = editingStoryId
     ? (composerStoryDetail?.permissions.canEditStory ??
       Boolean(workspace?.permissions.canManageBacklog))
     : Boolean(workspace?.permissions.canManageBacklog);
+
+  useEffect(() => {
+    const storageKey = `scrum-project-sidebar-collapsed:${initialProjectId ?? 'global'}`;
+    try {
+      window.localStorage.setItem(storageKey, String(isProjectSidebarCollapsed));
+    } catch {
+      // Ignore storage failures and keep the UI functional.
+    }
+  }, [initialProjectId, isProjectSidebarCollapsed]);
 
   return (
     <div className="space-y-6">
@@ -550,23 +584,86 @@ export function ScrumProjectsWorkspaceView({
               </div>
             </div>
 
-            <div className="grid gap-6 xl:grid-cols-[18rem_minmax(0,1fr)]">
+            <div
+              className={`grid gap-6 transition-[grid-template-columns] duration-300 ease-in-out ${
+                isProjectSidebarCollapsed
+                  ? 'xl:grid-cols-[5.5rem_minmax(0,1fr)]'
+                  : 'xl:grid-cols-[18rem_minmax(0,1fr)]'
+              }`}
+            >
               <aside className="space-y-4 xl:sticky xl:top-6 xl:self-start">
-                <div className="surface-card p-6">
+                <div
+                  className={`surface-card overflow-hidden transition-all duration-300 ease-in-out ${
+                    isProjectSidebarCollapsed ? 'p-3' : 'p-6'
+                  }`}
+                >
                   <div className="space-y-2">
-                    {projectTabs.map(([tabMode, label, suffix]) => (
-                      <Link
-                        key={tabMode}
-                        className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-semibold transition ${
-                          activeTabMode === tabMode
-                            ? 'border-[color:var(--brand)] bg-[color:var(--brand-soft)] text-[color:var(--brand-deep)]'
-                            : 'border-[color:var(--border)] bg-white text-[color:var(--text-muted)] hover:bg-slate-50'
-                        }`}
-                        href={`/ess/projects/${workspace.project.id}${suffix}`}
+                    <div className="hidden xl:flex xl:justify-start">
+                      <button
+                        type="button"
+                        className={`btn-secondary text-xs ${isProjectSidebarCollapsed ? 'w-10 px-0' : ''}`}
+                        aria-expanded={!isProjectSidebarCollapsed}
+                        aria-label={
+                          isProjectSidebarCollapsed
+                            ? 'Expand project navigation'
+                            : 'Collapse project navigation'
+                        }
+                        onClick={() => {
+                          setIsProjectSidebarCollapsed((current) => !current);
+                        }}
                       >
-                        <span>{label}</span>
-                        <span aria-hidden="true">&gt;</span>
-                      </Link>
+                        <span aria-hidden="true">{isProjectSidebarCollapsed ? '>' : '<'}</span>
+                        <span className={isProjectSidebarCollapsed ? 'xl:hidden' : ''}>
+                          {isProjectSidebarCollapsed ? 'Expand' : 'Collapse'}
+                        </span>
+                      </button>
+                    </div>
+                    {projectSidebarItems.map((item) => (
+                      isProjectSidebarCollapsed ? (
+                        <Link
+                          key={item.mode}
+                          className={`mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border transition ${
+                            activeTabMode === item.mode
+                              ? 'border-[color:var(--brand)] bg-[color:var(--brand-soft)] text-[color:var(--brand-deep)]'
+                              : 'border-[color:var(--border)] bg-white text-[color:var(--text-muted)] hover:bg-slate-50'
+                          }`}
+                          href={`/ess/projects/${workspace.project.id}${item.suffix}`}
+                          title={item.label}
+                          aria-label={item.label}
+                        >
+                          <span
+                            className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border text-[11px] font-bold tracking-[0.12em] ${
+                              activeTabMode === item.mode
+                                ? 'border-[color:var(--brand)] bg-white text-[color:var(--brand-deep)]'
+                                : 'border-[color:var(--border)] bg-slate-50 text-slate-600'
+                            }`}
+                          >
+                            {item.shortLabel}
+                          </span>
+                        </Link>
+                      ) : (
+                        <Link
+                          key={item.mode}
+                          className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-sm font-semibold transition ${
+                            activeTabMode === item.mode
+                              ? 'border-[color:var(--brand)] bg-[color:var(--brand-soft)] text-[color:var(--brand-deep)]'
+                              : 'border-[color:var(--border)] bg-white text-[color:var(--text-muted)] hover:bg-slate-50'
+                          } justify-between`}
+                          href={`/ess/projects/${workspace.project.id}${item.suffix}`}
+                        >
+                          <span
+                            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border text-[11px] font-bold tracking-[0.12em] ${
+                              activeTabMode === item.mode
+                                ? 'border-[color:var(--brand)] bg-white text-[color:var(--brand-deep)]'
+                                : 'border-[color:var(--border)] bg-slate-50 text-slate-600'
+                            }`}
+                          >
+                            {item.shortLabel}
+                          </span>
+                          <span>{item.label}</span>
+                          <span aria-hidden="true">&gt;</span>
+                        </Link>
+                      )
                     ))}
                   </div>
                 </div>
@@ -2510,6 +2607,28 @@ export function ScrumProjectsWorkspaceView({
                     ))}
                   </div>
                   <div className="surface-panel p-4">
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[color:var(--border)] bg-white/80 px-4 py-3">
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                          Matching tasks
+                        </p>
+                        <div className="mt-1 flex items-baseline gap-2">
+                          <span className="text-2xl font-semibold tracking-tight text-slate-900">
+                            {filteredBoardTasks.length}
+                          </span>
+                          <span className="text-sm text-[color:var(--text-muted)]">tasks</span>
+                        </div>
+                      </div>
+                      <span
+                        className={
+                          boardFilters.status === 'all'
+                            ? 'status-pill-neutral'
+                            : 'status-pill-brand'
+                        }
+                      >
+                        {boardStatusFilterLabel}
+                      </span>
+                    </div>
                     <div className="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-6">
                       <input
                         className="input-field"
@@ -2582,6 +2701,22 @@ export function ScrumProjectsWorkspaceView({
                         <option value="all">All due dates</option>
                         <option value="today">Due today</option>
                         <option value="overdue">Overdue</option>
+                      </select>
+                    </div>
+                    <div className="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-6">
+                      <select
+                        className="input-field xl:col-span-1"
+                        value={boardFilters.status}
+                        onChange={(event) =>
+                          { setBoardFilters((current) => ({ ...current, status: event.target.value })); }
+                        }
+                      >
+                        <option value="all">All statuses</option>
+                        {boardTaskStatusFilterOptions.map((status) => (
+                          <option key={status} value={status}>
+                            {labelize(status)}
+                          </option>
+                        ))}
                       </select>
                     </div>
                     <div className="mb-3 flex items-center justify-between gap-3">
