@@ -3,7 +3,7 @@
 
 **Module:** `asset-management`  
 **Project:** SaaSHRMS  
-**Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-resolution.md`, `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_ess-portal.md`, `04_PRD.md`
+**Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-resolution.md`, `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_vendor-master.md`, `module/ssot/05_SSOT_asset-category-master.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_ess-portal.md`, `04_PRD.md`
 
 ## 1. Purpose
 This module manages tenant-scoped company assets and employee asset allocation lifecycle.
@@ -19,6 +19,8 @@ It owns:
 It does not own:
 - employee source record creation or employment lifecycle
 - identity/session verification
+- canonical vendor identity or vendor master lifecycle
+- canonical asset category identity or category-driven code generation lifecycle
 - procurement, vendor purchase workflow, or accounting/depreciation workflows
 
 ## 2. v1 Scope
