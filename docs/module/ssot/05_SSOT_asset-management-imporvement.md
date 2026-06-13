@@ -59,18 +59,18 @@ Implementation checkpoints:
 - cross-tenant vendor validation enforced
 - historical assets remain readable
 
-### 3.2 Asset Category Master With Auto Code Generation
-**Status:** Approved for planning
+### 3.2 Asset Category Master With Auto Asset Tag Generation
+**Status:** Merged into canonical SSOT
 
 Summary:
 - asset category should move from free-text category entry to a tenant-scoped Asset Category Master
 - category master should define category name, category code, and generation template
-- asset tag/code should be generated automatically during asset creation based on category rules
+- asset tag should be generated automatically during asset creation based on category rules, with `asset_code` mirroring for compatibility
 
 Example:
 - `Mouse` -> category code `MOU`
 - template `UJB/{categoryCode}/{counter}`
-- generated code `UJB/MOU/0001`
+- generated asset tag `UJB/MOU/0001`
 
 Improvement scope:
 - category selection from master data
@@ -82,15 +82,14 @@ Linked document:
 - `module/ssot/05_SSOT_asset-category-master.md`
 
 Open decisions:
-- whether generated value applies to `assetCode`, `assetTag`, or both
-- whether manual override is allowed
-- whether category changes can ever regenerate existing asset codes
+- whether a future admin correction flow should allow any manual override
+- whether category changes can ever regenerate existing asset identifiers
 
 Implementation checkpoints:
 - category master module exists
 - asset create flow uses category selector
-- generated code is issued only on successful create transaction
-- concurrent create operations cannot produce duplicate codes
+- generated asset tag is issued only on successful create transaction
+- concurrent create operations cannot produce duplicate generated identifiers
 
 ### 3.3 Asset Details Drawer Enrichment
 **Status:** Approved for planning

@@ -46,8 +46,14 @@ const parseConditionStatus = (value: FormDataEntryValue | null) => {
   return parsed.data;
 };
 
-const parseNullableString = (value: FormDataEntryValue | null) =>
-  typeof value === 'string' ? value : null;
+const parseNullableString = (value: FormDataEntryValue | null) => {
+  if (typeof value !== 'string') {
+    return null;
+  }
+
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+};
 
 const parseNullableNumber = (value: FormDataEntryValue | null) => {
   if (typeof value !== 'string') {
@@ -204,8 +210,9 @@ export async function POST(request: NextRequest) {
     const assetName = formData.get('assetName');
     const assetTag = formData.get('assetTag');
     const itemType = formData.get('itemType');
-    const assetCategory = formData.get('assetCategory');
-    const assetCode = formData.get('assetCode');
+    const assetCategoryId = parseNullableString(formData.get('assetCategoryId'));
+    const assetCategory = parseNullableString(formData.get('assetCategory'));
+    const assetCode = parseNullableString(formData.get('assetCode'));
     const serialNumber = formData.get('serialNumber');
     const ownerName = formData.get('ownerName');
     const currentUserDisplayName = formData.get('currentUserDisplayName');
@@ -226,13 +233,15 @@ export async function POST(request: NextRequest) {
     const status = parseStatus(formData.get('status'));
     const procuredOn = formData.get('procuredOn');
 
+    const hasCategoryMaster = Boolean(assetCategoryId);
+
     if (typeof assetName !== 'string' || assetName.trim().length < 2) {
       throw new ValidationError('Asset name is required');
     }
-    if (typeof assetCategory !== 'string' || assetCategory.trim().length < 2) {
+    if (!hasCategoryMaster && (typeof assetCategory !== 'string' || assetCategory.trim().length < 2)) {
       throw new ValidationError('Asset category is required');
     }
-    if (typeof assetCode !== 'string' || assetCode.trim().length < 2) {
+    if (!hasCategoryMaster && (typeof assetCode !== 'string' || assetCode.trim().length < 2)) {
       throw new ValidationError('Asset code is required');
     }
 
@@ -242,6 +251,7 @@ export async function POST(request: NextRequest) {
         assetName,
         assetTag: parseNullableString(assetTag),
         itemType: parseNullableString(itemType),
+        assetCategoryId,
         assetCategory,
         assetCode,
         serialNumber: parseNullableString(serialNumber),

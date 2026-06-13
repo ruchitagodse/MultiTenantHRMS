@@ -75,6 +75,15 @@ const parseBooleanLike = (value: FormDataEntryValue | null) => {
   return undefined;
 };
 
+const parseNullableString = (value: FormDataEntryValue | null) => {
+  if (typeof value !== 'string') {
+    return null;
+  }
+
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+};
+
 const getImageFiles = (formData: FormData) =>
   [...formData.entries()]
     .filter(([key, value]) => (key === 'images' || key === 'images[]') && value instanceof File)
@@ -184,56 +193,60 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         : undefined;
 
     const assetName = formData.get('assetName');
-    const assetTag = formData.get('assetTag');
-    const itemType = formData.get('itemType');
-    const assetCategory = formData.get('assetCategory');
-    const assetCode = formData.get('assetCode');
-    const serialNumber = formData.get('serialNumber');
-    const ownerName = formData.get('ownerName');
-    const currentUserDisplayName = formData.get('currentUserDisplayName');
-    const previousUserDisplayName = formData.get('previousUserDisplayName');
-    const manufacturer = formData.get('manufacturer');
-    const model = formData.get('model');
-    const color = formData.get('color');
+    const assetTag = parseNullableString(formData.get('assetTag'));
+    const itemType = parseNullableString(formData.get('itemType'));
+    const assetCategoryIdRaw = formData.get('assetCategoryId');
+    const assetCategoryId =
+      typeof assetCategoryIdRaw === 'string'
+        ? parseNullableString(assetCategoryIdRaw)
+        : undefined;
+    const assetCategory = parseNullableString(formData.get('assetCategory'));
+    const assetCode = parseNullableString(formData.get('assetCode'));
+    const serialNumber = parseNullableString(formData.get('serialNumber'));
+    const ownerName = parseNullableString(formData.get('ownerName'));
+    const currentUserDisplayName = parseNullableString(formData.get('currentUserDisplayName'));
+    const previousUserDisplayName = parseNullableString(formData.get('previousUserDisplayName'));
+    const manufacturer = parseNullableString(formData.get('manufacturer'));
+    const model = parseNullableString(formData.get('model'));
+    const color = parseNullableString(formData.get('color'));
     const conditionStatus = parseConditionStatus(formData.get('conditionStatus'));
-    const contents = formData.get('contents');
-    const specifications = formData.get('specifications');
+    const contents = parseNullableString(formData.get('contents'));
+    const specifications = parseNullableString(formData.get('specifications'));
     const purchaseOrRentalPrice = parseNullableNumber(formData.get('purchaseOrRentalPrice'));
     const isRental = parseBooleanLike(formData.get('isRental'));
-    const orderNumber = formData.get('orderNumber');
-    const vendorDetails = formData.get('vendorDetails');
-    const remarks = formData.get('remarks');
+    const orderNumber = parseNullableString(formData.get('orderNumber'));
+    const vendorDetails = parseNullableString(formData.get('vendorDetails'));
+    const remarks = parseNullableString(formData.get('remarks'));
     const assignableToEmployee = parseBooleanLike(formData.get('assignableToEmployee'));
-    const description = formData.get('description');
+    const description = parseNullableString(formData.get('description'));
 
     const asset = await updateAsset(
       {
         tenantId: tenant.tenantId,
         assetId,
         assetName: typeof assetName === 'string' ? assetName : undefined,
-        assetTag: typeof assetTag === 'string' ? assetTag : undefined,
-        itemType: typeof itemType === 'string' ? itemType : undefined,
-        assetCategory: typeof assetCategory === 'string' ? assetCategory : undefined,
-        assetCode: typeof assetCode === 'string' ? assetCode : undefined,
-        serialNumber: typeof serialNumber === 'string' ? serialNumber : undefined,
-        ownerName: typeof ownerName === 'string' ? ownerName : undefined,
-        currentUserDisplayName:
-          typeof currentUserDisplayName === 'string' ? currentUserDisplayName : undefined,
-        previousUserDisplayName:
-          typeof previousUserDisplayName === 'string' ? previousUserDisplayName : undefined,
-        manufacturer: typeof manufacturer === 'string' ? manufacturer : undefined,
-        model: typeof model === 'string' ? model : undefined,
-        color: typeof color === 'string' ? color : undefined,
+        assetTag,
+        itemType,
+        assetCategoryId,
+        assetCategory,
+        assetCode,
+        serialNumber,
+        ownerName,
+        currentUserDisplayName,
+        previousUserDisplayName,
+        manufacturer,
+        model,
+        color,
         conditionStatus,
-        contents: typeof contents === 'string' ? contents : undefined,
-        specifications: typeof specifications === 'string' ? specifications : undefined,
+        contents,
+        specifications,
         purchaseOrRentalPrice,
         isRental,
-        orderNumber: typeof orderNumber === 'string' ? orderNumber : undefined,
-        vendorDetails: typeof vendorDetails === 'string' ? vendorDetails : undefined,
-        remarks: typeof remarks === 'string' ? remarks : undefined,
+        orderNumber,
+        vendorDetails,
+        remarks,
         assignableToEmployee,
-        description: typeof description === 'string' ? description : undefined,
+        description,
         status,
         procuredOn:
           typeof procuredOn === 'string'

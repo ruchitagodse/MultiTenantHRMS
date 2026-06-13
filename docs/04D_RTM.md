@@ -20,7 +20,7 @@
 | FR-010 | reporting summaries | reports | `module/ssot/05_SSOT_reports.md` | unit, integration, e2e |
 | FR-011 | auditability | shared-platform + each privileged module | cross-cutting + module SSOTs | integration |
 | FR-012 | Scrum project execution, backlog, sprints, boards, task tracking, capacity, and Scrum reports | scrum-task-management | `module/ssot/05_SSOT_scrum-task-management.md` | unit, integration, e2e |
-| FR-013 | tenant asset master, employee allocation lifecycle, and ESS asset visibility | asset-management, employees, ess-portal | `module/ssot/05_SSOT_asset-management.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_ess-portal.md` | unit, integration, e2e |
+| FR-013 | tenant asset category governance, asset master, employee allocation lifecycle, and ESS asset visibility | asset-category-master, asset-management, employees, ess-portal | `module/ssot/05_SSOT_asset-category-master.md`, `module/ssot/05_SSOT_asset-management.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_ess-portal.md` | unit, integration, e2e |
 | FR-014 | tenant helpdesk ticketing with categories, priorities, attachments, timeline, role-based routing, and in-app/email notifications | helpdesk, notifications, email-templates | `module/ssot/05_SSOT_helpdesk.md`, `module/ssot/05_SSOT_notifications.md` | unit, integration, e2e |
 
 ## RTM Rules

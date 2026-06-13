@@ -452,6 +452,7 @@ model Tenant {
   employeePayslips           EmployeePayslip[]
   tenantDocuments            TenantDocument[]
   assets                     Asset[]
+  assetCategories            AssetCategory[]
   assetImages                AssetImage[]
   employeeAssetAllocations   EmployeeAssetAllocation[]
   employeeAssetEvents        EmployeeAssetEvent[]
@@ -1535,52 +1536,79 @@ model TenantDocument {
   @@map("tenant_documents")
 }
 
-model Asset {
-  id            String      @id @default(cuid())
-  tenantId      String      @map("tenant_id")
-  assetTag      String?     @map("asset_tag")
-  assetName     String      @map("asset_name")
-  itemType      String?     @map("item_type")
-  assetCategory String      @map("asset_category")
-  assetCode     String      @map("asset_code")
-  serialNumber  String?     @map("serial_number")
-  ownerName     String?     @map("owner_name")
-  currentUserDisplayName  String?               @map("current_user_display_name")
-  previousUserDisplayName String?               @map("previous_user_display_name")
-  manufacturer  String?     @map("manufacturer")
-  model         String?     @map("model")
-  color         String?     @map("color")
-  contents      String?     @map("contents")
-  specifications String?    @map("specifications")
-  conditionStatus AssetConditionStatus @default(unknown) @map("condition_status")
-  purchaseOrRentalPrice Decimal? @map("purchase_or_rental_price") @db.Decimal(12, 2)
-  isRental      Boolean     @default(false) @map("is_rental")
-  orderNumber   String?     @map("order_number")
-  vendorDetails String?     @map("vendor_details")
-  remarks       String?     @map("remarks")
-  assignableToEmployee Boolean @default(true) @map("assignable_to_employee")
-  description   String?     @map("description")
-  status        AssetStatus @default(available)
-  procuredOn    DateTime?   @map("procured_on")
-  disposedAt    DateTime?   @map("disposed_at")
-  disposalReason String?    @map("disposal_reason")
-  archivedAt    DateTime?   @map("archived_at")
-  createdAt     DateTime    @default(now()) @map("created_at")
-  updatedAt     DateTime    @updatedAt @map("updated_at")
+model AssetCategory {
+  id                 String    @id @default(cuid())
+  tenantId           String    @map("tenant_id")
+  categoryName       String    @map("category_name")
+  categoryCode       String    @map("category_code")
+  generationTemplate String    @map("generation_template")
+  counterNextValue   Int       @default(1) @map("counter_next_value")
+  counterPadding     Int       @default(4) @map("counter_padding")
+  description        String?   @map("description")
+  isActive           Boolean   @default(true) @map("is_active")
+  archivedAt         DateTime? @map("archived_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
 
-  tenant      Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  images      AssetImage[]
-  allocations EmployeeAssetAllocation[]
-  spaceAllocations AssetSpaceAllocation[]
-  events      EmployeeAssetEvent[]
-  maintenanceEvents AssetMaintenanceEvent[]
-  disposals   AssetDisposal[]
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  assets Asset[]
+
+  @@unique([tenantId, categoryName])
+  @@unique([tenantId, categoryCode])
+  @@index([tenantId, isActive, updatedAt])
+  @@index([tenantId, archivedAt, createdAt])
+  @@map("asset_categories")
+}
+
+model Asset {
+  id                     String      @id @default(cuid())
+  tenantId               String      @map("tenant_id")
+  assetTag               String?     @map("asset_tag")
+  assetName              String      @map("asset_name")
+  itemType               String?     @map("item_type")
+  assetCategoryId        String?     @map("asset_category_id")
+  assetCategory          String      @map("asset_category")
+  assetCode              String      @map("asset_code")
+  serialNumber           String?     @map("serial_number")
+  ownerName              String?     @map("owner_name")
+  currentUserDisplayName String?     @map("current_user_display_name")
+  previousUserDisplayName String?    @map("previous_user_display_name")
+  manufacturer           String?     @map("manufacturer")
+  model                  String?     @map("model")
+  color                  String?     @map("color")
+  contents               String?     @map("contents")
+  specifications         String?     @map("specifications")
+  conditionStatus        AssetConditionStatus @default(unknown) @map("condition_status")
+  purchaseOrRentalPrice  Decimal?    @map("purchase_or_rental_price") @db.Decimal(12, 2)
+  isRental               Boolean     @default(false) @map("is_rental")
+  orderNumber            String?     @map("order_number")
+  vendorDetails          String?     @map("vendor_details")
+  remarks                String?     @map("remarks")
+  assignableToEmployee   Boolean     @default(true) @map("assignable_to_employee")
+  description            String?     @map("description")
+  status                 AssetStatus @default(available)
+  procuredOn             DateTime?   @map("procured_on")
+  disposedAt             DateTime?   @map("disposed_at")
+  disposalReason         String?     @map("disposal_reason")
+  archivedAt             DateTime?   @map("archived_at")
+  createdAt              DateTime    @default(now()) @map("created_at")
+  updatedAt              DateTime    @updatedAt @map("updated_at")
+
+  tenant             Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  assetCategoryRecord AssetCategory?           @relation(fields: [assetCategoryId], references: [id], onDelete: SetNull)
+  images             AssetImage[]
+  allocations        EmployeeAssetAllocation[]
+  spaceAllocations   AssetSpaceAllocation[]
+  events             EmployeeAssetEvent[]
+  maintenanceEvents  AssetMaintenanceEvent[]
+  disposals          AssetDisposal[]
 
   @@unique([tenantId, assetTag])
   @@unique([tenantId, assetCode])
   @@unique([tenantId, serialNumber])
   @@index([tenantId, status, updatedAt])
   @@index([tenantId, itemType, assetCategory])
+  @@index([tenantId, assetCategoryId, updatedAt])
   @@index([tenantId, conditionStatus, updatedAt])
   @@index([tenantId, archivedAt, createdAt])
   @@map("assets")

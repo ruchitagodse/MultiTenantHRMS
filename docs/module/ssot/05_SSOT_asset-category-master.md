@@ -1,18 +1,18 @@
 # SSOT - asset-category-master Module
-## Status: Proposed
+## Status: In Progress (Implemented Locally, Live Backfill Pending)
 
 **Module:** `asset-category-master`  
 **Project:** SaaSHRMS  
 **Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-resolution.md`, `module/ssot/05_SSOT_tenant-settings.md`, `04_PRD.md`
 
 ## 1. Purpose
-This module manages tenant-scoped asset category master records and category-driven asset code/tag generation rules.
+This module manages tenant-scoped asset category master records and category-driven asset tag generation rules.
 
 It owns:
 - canonical asset category records for each tenant
 - category name and category code governance
-- category-level code/tag generation templates
-- category-level running counter rules for generated asset identifiers
+- category-level generation templates
+- category-level running counter rules for generated asset tags
 - validation and lifecycle of active vs archived categories
 
 It does not own:
@@ -28,7 +28,7 @@ Asset Category Master in v1 supports:
 - tenant-admin category creation
 - tenant-admin category update
 - tenant-admin category archive/restore
-- auto-generation rules for asset code/tag during asset creation
+- auto-generation rules for asset tags during asset creation
 - downstream category selection from Asset Master
 
 Tenant/admin behavior:
@@ -82,7 +82,8 @@ Required indexes for scale:
 - `(tenant_id, archived_at)` on `asset_categories`
 
 Minimum downstream asset rules:
-- assets may continue to preserve denormalized display values such as `asset_category` and generated `asset_code`
+- assets may continue to preserve denormalized display values such as `asset_category` and generated `asset_tag`
+- `asset_code` may mirror `asset_tag` for backward compatibility while `asset_tag` remains the user-facing identifier
 - canonical category relationship for governed categories must be stored as `asset_category_id`
 
 ## 4. Interface Contracts
@@ -125,7 +126,8 @@ Required UI surfaces:
 
 Downstream integration contract:
 - asset-management must use category master as the source of truth for governed category selection
-- generated asset code/tag must be allocated only on successful asset creation transaction
+- generated asset tag must be allocated only on successful asset creation transaction
+- `asset_code` should mirror the generated asset tag for compatibility, but the UI should treat asset tag as the canonical display value
 - category archive must not invalidate historical asset records already linked to that category
 - archived categories must not be selectable for new asset creation by default
 
@@ -138,7 +140,7 @@ Downstream integration contract:
 - implementation may support fixed literals such as `UJB/` before placeholders
 - counter must be maintained per category per tenant
 - counter must advance only after successful asset creation commit
-- counter allocation must be transactional to prevent duplicate generated codes under concurrency
+- counter allocation must be transactional to prevent duplicate generated asset tags under concurrency
 - archived categories must not be selectable for new assets
 - archived categories may remain visible on historical asset records
 - duplicate category creation by case-only variation must be rejected
@@ -176,7 +178,7 @@ Audit events required for:
 - archived category is not selectable for new asset creation
 - archived category remains visible on historical linked records
 - tenant admin can restore archived category
-- asset module can generate code from category template on create
+- asset module can generate asset tag from category template on create
 - concurrent asset creates under same category do not produce duplicate generated identifiers
 - counter advances only after successful asset creation transaction
 - legacy assets with free-text category and manual code remain readable during transition
@@ -191,9 +193,8 @@ Asset-category-master code must own canonical category identity and category-dri
   - required placeholder support: `{categoryCode}`, `{counter}`
   - optional future placeholders: `{year}`, `{month}`, `{tenantCode}`
 - generate identifiers during asset create transaction, not at category selection time
-- if both `asset_tag` and `asset_code` exist downstream, product decision must define whether:
-  - both receive the same generated value, or
-  - one is canonical and the other is derived/read-only
+- current implementation uses `asset_tag` as the canonical user-facing identifier and mirrors the generated value into `asset_code` for compatibility with legacy reads, imports, and exports
+- do not silently rewrite historical asset identifiers during category backfill
 - recommended migration path:
   - Phase 1: introduce `asset_categories` and nullable `assets.asset_category_id`
   - Phase 2: backfill common free-text categories into master
