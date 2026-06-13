@@ -1,0 +1,18 @@
+{
+  "mode": "dry-run",
+  "generatedAt": "2026-06-12T10:58:42.533Z",
+  "tenants": [
+    {
+      "tenantId": "cmp27ofpx0005uugg6acdg6ux",
+      "tenantName": "karuyaki",
+      "tenantSlug": "karuyaki",
+      "scannedAssets": 0,
+      "legacyCategories": 0,
+      "categoriesCreated": 0,
+      "categoriesReused": 0,
+      "assetsLinked": 0,
+      "assetsSkipped": 0,
+      "categoryMappings": []
+    }
+  ]
+}

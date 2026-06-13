@@ -99,6 +99,7 @@ const STATUS_VALUES: LeaveRequestStatus[] = ['approved', 'pending', 'declined', 
 
 const EXCEL_EPOCH = Date.UTC(1899, 11, 30);
 const DAY_MS = 86_400_000;
+const IMPORT_TIME_ZONE = 'Asia/Kolkata';
 
 const xmlEscape = (value: string) =>
   value
@@ -113,6 +114,37 @@ const formatIsoDate = (date: Date) => date.toISOString().slice(0, 10);
 const getCurrentLeaveYear = () => new Date().getUTCFullYear();
 
 const normalizeCode = (value: string | null | undefined) => (value ?? '').trim().toUpperCase();
+
+const createDateOnlyUtc = (year: number, monthIndex: number, day: number) =>
+  new Date(Date.UTC(year, monthIndex, day, 12));
+
+const normalizeDateOnly = (date: Date) =>
+  createDateOnlyUtc(
+    Number(
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: IMPORT_TIME_ZONE,
+        year: 'numeric'
+      })
+        .formatToParts(date)
+        .find((part) => part.type === 'year')?.value ?? date.getUTCFullYear()
+    ),
+    Number(
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: IMPORT_TIME_ZONE,
+        month: '2-digit'
+      })
+        .formatToParts(date)
+        .find((part) => part.type === 'month')?.value ?? String(date.getUTCMonth() + 1)
+    ) - 1,
+    Number(
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: IMPORT_TIME_ZONE,
+        day: '2-digit'
+      })
+        .formatToParts(date)
+        .find((part) => part.type === 'day')?.value ?? String(date.getUTCDate())
+    )
+  );
 
 const normalizeMaybeString = (value: unknown) => {
   if (typeof value !== 'string') {
@@ -152,13 +184,29 @@ const columnIndexFromLetters = (letters: string) =>
 const getExcelDateFromSerial = (serial: number) => {
   const days = Math.floor(serial);
   const fractional = serial - days;
-  const adjustedDays = days > 59 ? days - 1 : days;
-  return new Date(EXCEL_EPOCH + adjustedDays * DAY_MS + Math.round(fractional * DAY_MS));
+  // EXCEL_EPOCH already accounts for Excel's 1900 date-system offset.
+  const date = new Date(EXCEL_EPOCH + days * DAY_MS + Math.round(fractional * DAY_MS));
+  return normalizeDateOnly(date);
+};
+
+const MONTH_NAME_TO_INDEX: Record<string, number> = {
+  jan: 0,
+  feb: 1,
+  mar: 2,
+  apr: 3,
+  may: 4,
+  jun: 5,
+  jul: 6,
+  aug: 7,
+  sep: 8,
+  oct: 9,
+  nov: 10,
+  dec: 11
 };
 
 const tryParseDate = (value: unknown): Date | null => {
   if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    return value;
+    return normalizeDateOnly(value);
   }
 
   if (typeof value === 'number' && Number.isFinite(value)) {
@@ -182,7 +230,11 @@ const tryParseDate = (value: unknown): Date | null => {
 
   const isoMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (isoMatch) {
-    const date = new Date(Date.UTC(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3])));
+    const date = createDateOnlyUtc(
+      Number(isoMatch[1]),
+      Number(isoMatch[2]) - 1,
+      Number(isoMatch[3])
+    );
     return Number.isNaN(date.getTime()) ? null : date;
   }
 
@@ -191,17 +243,33 @@ const tryParseDate = (value: unknown): Date | null => {
     const first = Number(slashMatch[1]);
     const second = Number(slashMatch[2]);
     const year = Number(slashMatch[3].length === 2 ? `20${slashMatch[3]}` : slashMatch[3]);
-    const maybeMonthFirst = new Date(Date.UTC(year, first - 1, second));
+    const maybeMonthFirst = createDateOnlyUtc(year, first - 1, second);
     if (!Number.isNaN(maybeMonthFirst.getTime()) && maybeMonthFirst.getUTCMonth() === first - 1) {
       return maybeMonthFirst;
     }
 
-    const maybeDayFirst = new Date(Date.UTC(year, second - 1, first));
+    const maybeDayFirst = createDateOnlyUtc(year, second - 1, first);
     return Number.isNaN(maybeDayFirst.getTime()) ? null : maybeDayFirst;
   }
 
+  const monthNameMatch = raw.match(/^(\d{1,2})[-/ ]([A-Za-z]{3})[-/ ](\d{2,4})$/);
+  if (monthNameMatch) {
+    const day = Number(monthNameMatch[1]);
+    const monthIndex = MONTH_NAME_TO_INDEX[monthNameMatch[2].toLowerCase()];
+    const year = Number(
+      monthNameMatch[3].length === 2 ? `20${monthNameMatch[3]}` : monthNameMatch[3]
+    );
+
+    if (Number.isInteger(monthIndex)) {
+      const date = createDateOnlyUtc(year, monthIndex, day);
+      if (!Number.isNaN(date.getTime()) && date.getUTCMonth() === monthIndex) {
+        return date;
+      }
+    }
+  }
+
   const parsed = new Date(raw);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
+  return Number.isNaN(parsed.getTime()) ? null : normalizeDateOnly(parsed);
 };
 
 const crc32Table = (() => {

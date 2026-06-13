@@ -92,6 +92,9 @@ export async function POST(request: NextRequest) {
     const formData = await request.formData();
     const modeValue = formData.get('mode');
     const mode = modeValue === 'apply' ? 'apply' : 'preview';
+    const importModeValue = formData.get('importMode');
+    const importMode =
+      importModeValue === 'legacy_csv' ? 'legacy_csv' : 'standard';
     const file = formData.get('file');
     if (!(file instanceof File)) {
       throw new ValidationError('CSV file is required');
@@ -110,11 +113,11 @@ export async function POST(request: NextRequest) {
     }
 
     if (mode === 'apply') {
-      const result = await applyAssetImport(tenant.tenantId, session, importRows);
+      const result = await applyAssetImport(tenant.tenantId, session, importRows, importMode);
       return NextResponse.json(result);
     }
 
-    const preview = await previewAssetImport(tenant.tenantId, session, importRows);
+    const preview = await previewAssetImport(tenant.tenantId, session, importRows, importMode);
     return NextResponse.json(preview);
   } catch (error) {
     return toErrorResponse(error);

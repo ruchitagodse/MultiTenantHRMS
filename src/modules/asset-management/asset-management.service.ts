@@ -1,5 +1,10 @@
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import type { TenantScopedSession } from '@/modules/auth-session/types';
+import {
+  reserveNextAssetCategoryIdentifier,
+  assetCategoryUtils
+} from '@/modules/asset-categories';
 import { prisma } from '@/shared/db/prisma';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
@@ -33,8 +38,9 @@ const createAssetSchema = z.object({
   assetName: z.string().trim().min(2).max(160),
   assetTag: z.string().trim().min(2).max(80).optional().nullable(),
   itemType: z.string().trim().min(2).max(120).optional().nullable(),
-  assetCategory: z.string().trim().min(2).max(120),
-  assetCode: z.string().trim().min(2).max(80),
+  assetCategoryId: assetCategoryUtils.assetCategoryIdSchema.optional().nullable(),
+  assetCategory: z.string().trim().min(2).max(120).optional().nullable(),
+  assetCode: z.string().trim().min(2).max(80).optional().nullable(),
   serialNumber: z.string().trim().max(120).optional().nullable(),
   ownerName: z.string().trim().max(160).optional().nullable(),
   currentUserDisplayName: z.string().trim().max(160).optional().nullable(),
@@ -75,8 +81,9 @@ const updateAssetSchema = z.object({
   assetName: z.string().trim().min(2).max(160).optional(),
   assetTag: z.string().trim().min(2).max(80).optional().nullable(),
   itemType: z.string().trim().min(2).max(120).optional().nullable(),
-  assetCategory: z.string().trim().min(2).max(120).optional(),
-  assetCode: z.string().trim().min(2).max(80).optional(),
+  assetCategoryId: assetCategoryUtils.assetCategoryIdSchema.optional().nullable(),
+  assetCategory: z.string().trim().min(2).max(120).optional().nullable(),
+  assetCode: z.string().trim().min(2).max(80).optional().nullable(),
   serialNumber: z.string().trim().max(120).optional().nullable(),
   ownerName: z.string().trim().max(160).optional().nullable(),
   currentUserDisplayName: z.string().trim().max(160).optional().nullable(),
@@ -205,6 +212,8 @@ type AssetImportRow = {
   values: Record<string, string | null | undefined>;
 };
 
+type AssetImportMode = 'standard' | 'legacy_csv';
+
 type AssetImportPreviewRow = {
   rowNumber: number;
   action: 'create' | 'update' | 'skip';
@@ -301,6 +310,194 @@ const normalizeLegacyStatus = (value: string | null | undefined): z.infer<typeof
     return 'archived';
   }
   return 'available';
+};
+
+const LEGACY_CATEGORY_GENERATION_TEMPLATE = '{categoryCode}/{counter}';
+const LEGACY_CATEGORY_COUNTER_PADDING = 4;
+
+const buildLegacyCategoryCodeCandidate = (categoryName: string, suffix: number) => {
+  const baseCode = assetCategoryUtils.normalizeCategoryCode(categoryName.replace(/\s+/g, '-'));
+  const normalizedBaseCode = baseCode || 'CATEGORY';
+  const suffixText = suffix > 0 ? `-${String(suffix + 1)}` : '';
+  const candidate = `${normalizedBaseCode}${suffixText}`.slice(0, 32);
+  return candidate.replace(/-+$/g, '') || 'CATEGORY';
+};
+
+const resolveLegacyAssetCategory = async (
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  categoryName: string
+) => {
+  const normalizedCategoryName = assetCategoryUtils.normalizeCategoryName(categoryName);
+
+  const existingByName = await tx.assetCategory.findFirst({
+    where: {
+      tenantId,
+      categoryName: {
+        equals: normalizedCategoryName,
+        mode: 'insensitive'
+      }
+    }
+  });
+
+  if (existingByName) {
+    return existingByName;
+  }
+
+  for (let suffix = 0; suffix < 20; suffix += 1) {
+    const candidateCode = buildLegacyCategoryCodeCandidate(normalizedCategoryName, suffix);
+    const existingByCode = await tx.assetCategory.findFirst({
+      where: {
+        tenantId,
+        categoryCode: {
+          equals: candidateCode,
+          mode: 'insensitive'
+        }
+      }
+    });
+
+    if (existingByCode) {
+      return existingByCode;
+    }
+
+    try {
+      return await tx.assetCategory.create({
+        data: {
+          tenantId,
+          categoryName: normalizedCategoryName,
+          categoryCode: candidateCode,
+          generationTemplate: LEGACY_CATEGORY_GENERATION_TEMPLATE,
+          counterNextValue: 1,
+          counterPadding: LEGACY_CATEGORY_COUNTER_PADDING,
+          description: null
+        }
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  throw new ConflictError('Unable to create asset category for legacy import');
+};
+
+const resolveAssetImportRecord = async (
+  tenantId: string,
+  importCode: string,
+  tx?: Prisma.TransactionClient
+) => {
+  const db = tx ?? prisma;
+  return db.asset.findFirst({
+    where: {
+      tenantId,
+      OR: [
+        {
+          assetCode: {
+            equals: importCode,
+            mode: 'insensitive'
+          }
+        },
+        {
+          assetTag: {
+            equals: importCode,
+            mode: 'insensitive'
+          }
+        }
+      ]
+    },
+    select: {
+      id: true,
+      assetTag: true,
+      assetCode: true
+    }
+    });
+};
+
+const resolveImportedEmployee = async (
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  values: Record<string, string | null | undefined>
+) => {
+  const allocatedEmployeeCode =
+    normalizeLegacyCell(values['Allocated Employee Code']) ??
+    normalizeLegacyCell(values.allocatedEmployeeCode);
+  const allocatedEmail =
+    normalizeLegacyCell(values['Allocated Email']) ?? normalizeLegacyCell(values.allocatedEmail);
+  const allocatedTo =
+    normalizeLegacyCell(values['Allocated To']) ?? normalizeLegacyCell(values.currentUserDisplayName);
+
+  if (allocatedEmployeeCode) {
+    const byCode = await tx.employee.findFirst({
+      where: {
+        tenantId,
+        employeeCode: {
+          equals: allocatedEmployeeCode,
+          mode: 'insensitive'
+        }
+      },
+      select: {
+        id: true,
+        displayName: true,
+        email: true,
+        employeeCode: true
+      }
+    });
+
+    if (byCode) {
+      return byCode;
+    }
+  }
+
+  if (allocatedEmail) {
+    const byEmail = await tx.employee.findFirst({
+      where: {
+        tenantId,
+        email: {
+          equals: allocatedEmail,
+          mode: 'insensitive'
+        }
+      },
+      select: {
+        id: true,
+        displayName: true,
+        email: true,
+        employeeCode: true
+      }
+    });
+
+    if (byEmail) {
+      return byEmail;
+    }
+  }
+
+  if (allocatedTo) {
+    const matches = await tx.employee.findMany({
+      where: {
+        tenantId,
+        displayName: {
+          equals: allocatedTo,
+          mode: 'insensitive'
+        }
+      },
+      select: {
+        id: true,
+        displayName: true,
+        email: true,
+        employeeCode: true
+      }
+    });
+
+    if (matches.length === 1) {
+      return matches[0];
+    }
+  }
+
+  return null;
 };
 
 const normalizeLegacyConditionStatus = (
@@ -439,6 +636,7 @@ const formatAsset = (asset: {
   assetTag: string | null;
   assetName: string;
   itemType: string | null;
+  assetCategoryId: string | null;
   assetCategory: string;
   assetCode: string;
   serialNumber: string | null;
@@ -502,6 +700,7 @@ const formatAsset = (asset: {
   assetTag: asset.assetTag,
   assetName: asset.assetName,
   itemType: asset.itemType,
+  assetCategoryId: asset.assetCategoryId,
   assetCategory: asset.assetCategory,
   assetCode: asset.assetCode,
   serialNumber: asset.serialNumber,
@@ -572,6 +771,7 @@ const formatAllocation = (allocation: {
   updatedAt: Date;
   asset?: {
     id: string;
+    assetCategoryId: string | null;
     assetName: string;
     assetCategory: string;
     assetCode: string;
@@ -613,6 +813,7 @@ const formatAllocation = (allocation: {
   asset: allocation.asset
     ? {
         id: allocation.asset.id,
+        assetCategoryId: allocation.asset.assetCategoryId,
         assetName: allocation.asset.assetName,
         assetCategory: allocation.asset.assetCategory,
         assetCode: allocation.asset.assetCode,
@@ -1289,48 +1490,74 @@ export const createAsset = async (
   ensureTenantAdmin(parsed.tenantId, session);
   assertImageLimit(parsed.images.length);
 
-  const assetTag = normalizeCode(parsed.assetTag ?? parsed.assetCode);
-  const assetCode = normalizeCode(parsed.assetCode);
   const serialNumber = normalizeValue(parsed.serialNumber);
   const status =
     parsed.status === 'archived'
       ? 'available'
       : normalizeAssetStatus(parsed.status);
 
-  const duplicate = await prisma.asset.findFirst({
-    where: {
-      tenantId: parsed.tenantId,
-      archivedAt: null,
-      OR: [
-        { assetTag: { equals: assetTag, mode: 'insensitive' } },
-        { assetCode: { equals: assetCode, mode: 'insensitive' } },
-        ...(serialNumber
-          ? [{ serialNumber: { equals: serialNumber, mode: 'insensitive' as const } }]
-          : [])
-      ]
-    },
-    select: { id: true, assetTag: true, assetCode: true, serialNumber: true }
-  });
-
-  if (duplicate) {
-    if ((duplicate.assetTag ?? '').toLowerCase() === assetTag.toLowerCase()) {
-      throw new ConflictError('Asset tag already exists for this tenant');
-    }
-    if (duplicate.assetCode.toLowerCase() === assetCode.toLowerCase()) {
-      throw new ConflictError('Asset code already exists for this tenant');
-    }
-    throw new ConflictError('Asset serial number already exists for this tenant');
-  }
-
   const asset = await prisma.$transaction(async (tx) => {
+    const nextAssetCategoryId =
+      parsed.assetCategoryId === undefined ? null : parsed.assetCategoryId;
+    let resolvedAssetCategoryId: string | null = null;
+    let resolvedAssetCategory = parsed.assetCategory?.trim() ?? null;
+    let resolvedAssetCode = parsed.assetCode ? normalizeCode(parsed.assetCode) : null;
+    let resolvedAssetTag = parsed.assetTag ? normalizeCode(parsed.assetTag) : null;
+
+    if (nextAssetCategoryId) {
+      const categoryAllocation = await reserveNextAssetCategoryIdentifier(
+        tx,
+        parsed.tenantId,
+        nextAssetCategoryId
+      );
+      resolvedAssetCategoryId = categoryAllocation.assetCategoryId;
+      resolvedAssetCategory = categoryAllocation.assetCategoryName;
+      resolvedAssetCode = categoryAllocation.generatedAssetCode;
+      resolvedAssetTag = categoryAllocation.generatedAssetCode;
+    } else {
+      if (!resolvedAssetCategory || !resolvedAssetCode) {
+        throw new ValidationError(
+          'Asset category and asset tag are required when no category master is selected'
+        );
+      }
+
+      resolvedAssetTag = normalizeCode(parsed.assetTag ?? resolvedAssetCode);
+
+      const duplicate = await tx.asset.findFirst({
+        where: {
+          tenantId: parsed.tenantId,
+          archivedAt: null,
+          OR: [
+            { assetTag: { equals: resolvedAssetTag, mode: 'insensitive' } },
+            { assetCode: { equals: resolvedAssetCode, mode: 'insensitive' } },
+            ...(serialNumber
+              ? [{ serialNumber: { equals: serialNumber, mode: 'insensitive' as const } }]
+              : [])
+          ]
+        },
+        select: { id: true, assetTag: true, assetCode: true, serialNumber: true }
+      });
+
+      if (duplicate) {
+        if ((duplicate.assetTag ?? '').toLowerCase() === resolvedAssetTag.toLowerCase()) {
+          throw new ConflictError('Asset tag already exists for this tenant');
+        }
+        if (duplicate.assetCode.toLowerCase() === resolvedAssetCode.toLowerCase()) {
+          throw new ConflictError('Asset tag already exists for this tenant');
+        }
+        throw new ConflictError('Asset serial number already exists for this tenant');
+      }
+    }
+
     const created = await tx.asset.create({
       data: {
         tenantId: parsed.tenantId,
-        assetTag,
+        assetCategoryId: resolvedAssetCategoryId,
+        assetTag: resolvedAssetTag,
         assetName: parsed.assetName.trim(),
         itemType: normalizeValue(parsed.itemType),
-        assetCategory: parsed.assetCategory.trim(),
-        assetCode,
+        assetCategory: resolvedAssetCategory,
+        assetCode: resolvedAssetCode,
         serialNumber,
         ownerName: normalizeValue(parsed.ownerName),
         currentUserDisplayName: normalizeValue(parsed.currentUserDisplayName),
@@ -1427,11 +1654,26 @@ export const updateAsset = async (
     throw new NotFoundError('Asset', parsed.assetId);
   }
 
+  if (
+    asset.assetCategoryId &&
+    parsed.assetCategoryId !== undefined &&
+    parsed.assetCategoryId !== asset.assetCategoryId
+  ) {
+    throw new ValidationError('Governed asset categories are locked to preserve identifiers');
+  }
+
+  const nextAssetCategoryId =
+    parsed.assetCategoryId === undefined ? asset.assetCategoryId : parsed.assetCategoryId;
+  const nextAssetCode =
+    parsed.assetCode === undefined || parsed.assetCode === null
+      ? asset.assetCode
+      : normalizeCode(parsed.assetCode);
   const nextAssetTag =
     parsed.assetTag === undefined
       ? asset.assetTag
-      : normalizeCode(parsed.assetTag ?? parsed.assetCode ?? asset.assetCode);
-  const nextAssetCode = parsed.assetCode ? normalizeCode(parsed.assetCode) : asset.assetCode;
+      : parsed.assetTag === null
+        ? nextAssetCode
+        : normalizeCode(parsed.assetTag);
   const nextSerialNumber =
     parsed.serialNumber === undefined
       ? asset.serialNumber
@@ -1440,6 +1682,40 @@ export const updateAsset = async (
 
   if (nextStatus === 'archived') {
     throw new ValidationError('Use archive endpoint to archive an asset');
+  }
+
+  let nextAssetCategory = asset.assetCategory;
+  if (!asset.assetCategoryId && nextAssetCategoryId) {
+    const category = await prisma.assetCategory.findFirst({
+      where: {
+        id: nextAssetCategoryId,
+        tenantId: parsed.tenantId,
+        isActive: true,
+        archivedAt: null
+      },
+      select: {
+        id: true,
+        categoryName: true
+      }
+    });
+
+    if (!category) {
+      throw new NotFoundError('Asset category', nextAssetCategoryId);
+    }
+
+    nextAssetCategory = category.categoryName;
+  } else if (asset.assetCategoryId) {
+    nextAssetCategory = asset.assetCategory;
+  } else if (parsed.assetCategory !== undefined) {
+    nextAssetCategory = parsed.assetCategory?.trim() ?? '';
+  }
+
+  if (asset.assetCategoryId && parsed.assetCode !== undefined && nextAssetCode !== asset.assetCode) {
+    throw new ValidationError('Governed asset tag is locked to preserve identifiers');
+  }
+
+  if (asset.assetCategoryId && parsed.assetTag !== undefined && nextAssetTag !== asset.assetTag) {
+    throw new ValidationError('Governed asset tag is locked to preserve identifiers');
   }
 
   const duplicate = await prisma.asset.findFirst({
@@ -1464,7 +1740,7 @@ export const updateAsset = async (
       throw new ConflictError('Asset tag already exists for this tenant');
     }
     if (duplicate.assetCode.toLowerCase() === nextAssetCode.toLowerCase()) {
-      throw new ConflictError('Asset code already exists for this tenant');
+      throw new ConflictError('Asset tag already exists for this tenant');
     }
     throw new ConflictError('Asset serial number already exists for this tenant');
   }
@@ -1513,7 +1789,8 @@ export const updateAsset = async (
         assetName: parsed.assetName?.trim() ?? asset.assetName,
         itemType:
           parsed.itemType === undefined ? asset.itemType : normalizeValue(parsed.itemType),
-        assetCategory: parsed.assetCategory?.trim() ?? asset.assetCategory,
+        assetCategoryId: nextAssetCategoryId,
+        assetCategory: nextAssetCategory,
         assetCode: nextAssetCode,
         serialNumber: nextSerialNumber,
         ownerName:
@@ -2463,21 +2740,342 @@ const buildAssetImportPreview = async (
   };
 };
 
+const buildLegacyAssetImportPreview = async (
+  rows: AssetImportRow[],
+  tenantId: string
+): Promise<AssetImportPreview> => {
+  const issues: AssetImportIssue[] = [];
+  const normalizedRows = rows
+    .map((row) => {
+      const assetName = normalizeLegacyCell(row.values.Asset) ?? normalizeLegacyCell(row.values.assetName);
+      const assetCategory =
+        normalizeLegacyCell(row.values.Category) ?? normalizeLegacyCell(row.values.assetCategory);
+      const assetCodeRaw =
+        normalizeLegacyCell(row.values['Asset Tag']) ?? normalizeLegacyCell(row.values.Code) ??
+        normalizeLegacyCell(row.values.assetCode);
+      const assetCode = assetCodeRaw ? normalizeCode(assetCodeRaw) : null;
+      const serialNumber = normalizeLegacyCell(row.values.Serial) ?? normalizeLegacyCell(row.values.serialNumber);
+      const currentUserDisplayName =
+        normalizeLegacyCell(row.values['Allocated To']) ??
+        normalizeLegacyCell(row.values.currentUserDisplayName);
+      const status = normalizeLegacyStatus(row.values.Status ?? row.values.status);
+
+      if (!assetName) {
+        issues.push({
+          rowNumber: row.rowNumber,
+          field: 'Asset',
+          message: 'Asset name is required'
+        });
+      }
+
+      if (!assetCategory) {
+        issues.push({
+          rowNumber: row.rowNumber,
+          field: 'Category',
+          message: 'Asset category is required'
+        });
+      }
+
+      if (!assetCode) {
+        issues.push({
+          rowNumber: row.rowNumber,
+          field: 'Code',
+          message: 'Asset tag is required'
+        });
+      }
+
+      return {
+        rowNumber: row.rowNumber,
+        assetTag: assetCode,
+        assetName,
+        itemType: assetCategory,
+        assetCategory,
+        assetCode: assetCode ?? '',
+        serialNumber,
+        ownerName: null,
+        currentUserDisplayName,
+        previousUserDisplayName: null,
+        manufacturer: null,
+        model: null,
+        color: null,
+        conditionStatus: 'unknown' as const,
+        contents: null,
+        specifications: null,
+        purchaseOrRentalPrice: null,
+        isRental: false,
+        orderNumber: null,
+        vendorDetails: null,
+        remarks: null,
+        description: null,
+        status,
+        procuredOn: null,
+        assignableToEmployee: true
+      };
+    })
+    .filter((row) => row.assetTag || row.assetName || row.assetCategory);
+
+  const importCodes = normalizedRows
+    .map((row) => row.assetCode)
+    .filter((value): value is string => Boolean(value));
+  const existingAssets = importCodes.length
+    ? await prisma.asset.findMany({
+        where: {
+          tenantId,
+          OR: [
+            {
+              assetCode: {
+                in: importCodes
+              }
+            },
+            {
+              assetTag: {
+                in: importCodes
+              }
+            }
+          ]
+        },
+        select: {
+          id: true,
+          assetCode: true,
+          assetTag: true
+        }
+      })
+    : [];
+  const existingByCode = new Map(
+    existingAssets.flatMap((asset) => {
+      const keys: Array<readonly [string, string]> = [];
+      if (asset.assetCode) {
+        keys.push([asset.assetCode.toUpperCase(), asset.id]);
+      }
+      if (asset.assetTag) {
+        keys.push([asset.assetTag.toUpperCase(), asset.id]);
+      }
+      return keys;
+    })
+  );
+
+  const previewRows: AssetImportPreviewRow[] = normalizedRows.map((row) => {
+    const hasIssue = issues.some((issue) => issue.rowNumber === row.rowNumber);
+    const action = hasIssue
+      ? 'skip'
+      : existingByCode.has(row.assetCode.toUpperCase())
+        ? 'update'
+        : 'create';
+
+    return {
+      rowNumber: row.rowNumber,
+      action,
+      assetTag: row.assetTag,
+      assetName: row.assetName,
+      status: row.status,
+      itemType: row.itemType,
+      assetCategory: row.assetCategory,
+      conditionStatus: row.conditionStatus
+    };
+  });
+
+  return {
+    summary: {
+      totalRows: rows.length,
+      validRows: previewRows.filter((row) => row.action !== 'skip').length,
+      createRows: previewRows.filter((row) => row.action === 'create').length,
+      updateRows: previewRows.filter((row) => row.action === 'update').length,
+      skippedRows: previewRows.filter((row) => row.action === 'skip').length,
+      errorCount: issues.length
+    },
+    issues,
+    rows: previewRows
+  };
+};
+
 export const previewAssetImport = async (
+  tenantId: string,
+  session: TenantScopedSession,
+  rows: AssetImportRow[],
+  importMode: AssetImportMode = 'standard'
+) => {
+  ensureTenantAdmin(tenantId, session);
+  if (importMode === 'legacy_csv') {
+    return buildLegacyAssetImportPreview(rows, tenantId);
+  }
+
+  return buildAssetImportPreview(rows, tenantId);
+};
+
+const applyLegacyAssetImport = async (
   tenantId: string,
   session: TenantScopedSession,
   rows: AssetImportRow[]
 ) => {
-  ensureTenantAdmin(tenantId, session);
-  return buildAssetImportPreview(rows, tenantId);
+  const preview = await buildLegacyAssetImportPreview(rows, tenantId);
+
+  if (preview.issues.length > 0) {
+    throw new ValidationError('Resolve import errors before apply');
+  }
+
+  const normalizedRows = rows
+    .map((row) => {
+      const assetName = normalizeLegacyCell(row.values.Asset);
+      const assetCategory = normalizeLegacyCell(row.values.Category);
+      const assetCodeRaw =
+        normalizeLegacyCell(row.values['Asset Tag']) ?? normalizeLegacyCell(row.values.Code);
+      const assetCode = assetCodeRaw ? normalizeCode(assetCodeRaw) : null;
+
+      if (!assetName || !assetCategory || !assetCode) {
+        return null;
+      }
+
+      const allocatedEmployeeCode =
+        normalizeLegacyCell(row.values['Allocated Employee Code']) ??
+        normalizeLegacyCell(row.values.allocatedEmployeeCode);
+      const allocatedEmail =
+        normalizeLegacyCell(row.values['Allocated Email']) ?? normalizeLegacyCell(row.values.allocatedEmail);
+
+      return {
+        rowNumber: row.rowNumber,
+        assetName,
+        assetCategory,
+        assetTag: assetCode,
+        assetCode,
+        serialNumber: normalizeLegacyCell(row.values.Serial),
+        currentUserDisplayName: normalizeLegacyCell(row.values['Allocated To']),
+        allocatedEmployeeCode,
+        allocatedEmail,
+        allocationDate:
+          parseLooseDateOrNull(row.values['Allocation Date'] ?? row.values.allocationDate) ?? null,
+        status: normalizeAssetStatus(normalizeLegacyStatus(row.values.Status))
+      };
+    })
+    .filter((row): row is NonNullable<typeof row> => Boolean(row));
+
+  let appliedRows = 0;
+
+  await prisma.$transaction(async (tx) => {
+    for (const row of normalizedRows) {
+      const assetCategoryRecord = await resolveLegacyAssetCategory(tx, tenantId, row.assetCategory);
+      const existingAsset = await resolveAssetImportRecord(tenantId, row.assetCode, tx);
+      const employee = await resolveImportedEmployee(tx, tenantId, {
+        'Allocated Employee Code': row.allocatedEmployeeCode,
+        'Allocated Email': row.allocatedEmail,
+        'Allocated To': row.currentUserDisplayName
+      });
+      const currentAllocation = existingAsset
+        ? await tx.employeeAssetAllocation.findFirst({
+            where: {
+              tenantId,
+              assetId: existingAsset.id,
+              status: 'active'
+            },
+            select: {
+              id: true,
+              employeeId: true
+            }
+          })
+        : null;
+      const importedAllocationDate = row.allocationDate ?? new Date();
+
+      if (existingAsset) {
+        await tx.asset.update({
+          where: {
+            id: existingAsset.id
+          },
+          data: {
+            assetName: row.assetName,
+            assetTag: row.assetTag,
+            assetCategoryId: assetCategoryRecord.id,
+            assetCategory: assetCategoryRecord.categoryName,
+            assetCode: row.assetCode,
+            serialNumber: row.serialNumber,
+            currentUserDisplayName: employee ? null : row.currentUserDisplayName,
+            status: row.status
+          }
+        });
+      } else {
+        await tx.asset.create({
+          data: {
+            tenantId,
+            assetName: row.assetName,
+            assetTag: row.assetTag,
+            assetCategoryId: assetCategoryRecord.id,
+            assetCategory: assetCategoryRecord.categoryName,
+            assetCode: row.assetCode,
+            serialNumber: row.serialNumber,
+            currentUserDisplayName: employee ? null : row.currentUserDisplayName,
+            status: row.status,
+            assignableToEmployee: true
+          }
+        });
+      }
+
+      const assetRecord = existingAsset
+        ? await tx.asset.findFirst({
+            where: {
+              id: existingAsset.id,
+              tenantId
+            },
+            select: {
+              id: true
+            }
+          })
+        : await tx.asset.findFirst({
+            where: {
+              tenantId,
+              assetCode: row.assetCode
+            },
+            select: {
+              id: true
+            }
+          });
+
+      if (
+        employee &&
+        assetRecord &&
+        (!currentAllocation || currentAllocation.employeeId === employee.id)
+      ) {
+        if (!currentAllocation) {
+          await tx.employeeAssetAllocation.create({
+            data: {
+              tenantId,
+              assetId: assetRecord.id,
+              employeeId: employee.id,
+              allocatedByMembershipId: session.membershipId,
+              allocationDate: importedAllocationDate,
+              status: 'active'
+            }
+          });
+        }
+
+        await tx.asset.update({
+          where: { id: assetRecord.id },
+          data: {
+            status: 'allocated',
+            currentUserDisplayName: null
+          }
+        });
+      }
+
+      appliedRows += 1;
+    }
+  });
+
+  return {
+    appliedRows,
+    createdOrUpdatedRows: appliedRows,
+    preview
+  };
 };
 
 export const applyAssetImport = async (
   tenantId: string,
   session: TenantScopedSession,
-  rows: AssetImportRow[]
+  rows: AssetImportRow[],
+  importMode: AssetImportMode = 'standard'
 ) => {
   ensureTenantAdmin(tenantId, session);
+  if (importMode === 'legacy_csv') {
+    return applyLegacyAssetImport(tenantId, session, rows);
+  }
+
   const preview = await buildAssetImportPreview(rows, tenantId);
 
   if (preview.issues.length > 0) {

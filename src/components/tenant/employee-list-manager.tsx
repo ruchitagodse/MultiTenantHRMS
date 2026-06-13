@@ -567,20 +567,6 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
           <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                className="btn-secondary"
-                onClick={() => {
-                  setHeaderLoading('import');
-                  setStatusMessage('Employee import is not configured yet.');
-                  setTimeout(() => {
-                    setHeaderLoading(null);
-                  }, 500);
-                }}
-                disabled={headerLoading !== null}
-              >
-              {headerLoading === 'import' ? 'Loading...' : 'Import'}
-            </button>
-              <button
-                type="button"
                 onClick={() => {
                   downloadCsv();
                 }}

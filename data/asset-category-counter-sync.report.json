@@ -1,0 +1,106 @@
+{
+  "mode": "apply",
+  "generatedAt": "2026-06-12T11:07:49.544Z",
+  "tenants": [
+    {
+      "tenantId": "cmp27ofpx0005uugg6acdg6ux",
+      "tenantName": "karuyaki",
+      "tenantSlug": "karuyaki",
+      "categoriesScanned": 10,
+      "categoriesWithAssets": 9,
+      "categoriesUpdated": 9,
+      "categoryReports": [
+        {
+          "categoryId": "cmqaswtes000bvrzwp93tjiys",
+          "categoryName": "Chair",
+          "categoryCode": "CHAIR",
+          "assetCount": 18,
+          "currentCounterNextValue": 1,
+          "derivedNextCounter": 19,
+          "nextCounter": 19,
+          "changed": true
+        },
+        {
+          "categoryId": "cmqaswtua000hvrzwicpoyvdt",
+          "categoryName": "Charger",
+          "categoryCode": "CHARGER",
+          "assetCount": 15,
+          "currentCounterNextValue": 1,
+          "derivedNextCounter": 16,
+          "nextCounter": 16,
+          "changed": true
+        },
+        {
+          "categoryId": "cmqaswtgo000fvrzwylnvyqu0",
+          "categoryName": "Foot Table",
+          "categoryCode": "FOOT-TABLE",
+          "assetCount": 1,
+          "currentCounterNextValue": 1,
+          "derivedNextCounter": 2,
+          "nextCounter": 2,
+          "changed": true
+        },
+        {
+          "categoryId": "cmqaswt4z0009vrzwykagpz1q",
+          "categoryName": "Headset",
+          "categoryCode": "HEADSET",
+          "assetCount": 16,
+          "currentCounterNextValue": 1,
+          "derivedNextCounter": 17,
+          "nextCounter": 17,
+          "changed": true
+        },
+        {
+          "categoryId": "cmqaswt1h0003vrzwodinpm3s",
+          "categoryName": "Laptop",
+          "categoryCode": "LAPTOP",
+          "assetCount": 34,
+          "currentCounterNextValue": 1,
+          "derivedNextCounter": 35,
+          "nextCounter": 35,
+          "changed": true
+        },
+        {
+          "categoryId": "cmqaswt400007vrzwzcaa1ty6",
+          "categoryName": "Mouse",
+          "categoryCode": "MOUSE",
+          "assetCount": 16,
+          "currentCounterNextValue": 1,
+          "derivedNextCounter": 17,
+          "nextCounter": 17,
+          "changed": true
+        },
+        {
+          "categoryId": "cmqaswtg4000dvrzwrkn9b402",
+          "categoryName": "Side Table",
+          "categoryCode": "SIDE-TABLE",
+          "assetCount": 2,
+          "currentCounterNextValue": 1,
+          "derivedNextCounter": 3,
+          "nextCounter": 3,
+          "changed": true
+        },
+        {
+          "categoryId": "cmqaswt3g0005vrzwg075dutm",
+          "categoryName": "Table",
+          "categoryCode": "TABLE",
+          "assetCount": 13,
+          "currentCounterNextValue": 1,
+          "derivedNextCounter": 14,
+          "nextCounter": 14,
+          "changed": true
+        },
+        {
+          "categoryId": "cmqaswu2v000jvrzwfqawjad6",
+          "categoryName": "Table fan",
+          "categoryCode": "TABLE-FAN",
+          "assetCount": 1,
+          "currentCounterNextValue": 1,
+          "derivedNextCounter": 2,
+          "nextCounter": 2,
+          "changed": true
+        }
+      ]
+    }
+  ]
+}

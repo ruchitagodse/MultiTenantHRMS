@@ -1,9 +1,9 @@
 # SSOT - asset-management Module
-## Status: In Progress (Canonical Status Model Active)
+## Status: In Progress (Migration-Safe Asset Category Rollout Active)
 
 **Module:** `asset-management`  
 **Project:** SaaSHRMS  
-**Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-resolution.md`, `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_ess-portal.md`, `04_PRD.md`
+**Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-resolution.md`, `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_vendor-master.md`, `module/ssot/05_SSOT_asset-category-master.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_ess-portal.md`, `04_PRD.md`
 
 ## 1. Purpose
 This module manages tenant-scoped company assets and employee asset allocation lifecycle.
@@ -19,6 +19,8 @@ It owns:
 It does not own:
 - employee source record creation or employment lifecycle
 - identity/session verification
+- canonical vendor identity or vendor master lifecycle
+- canonical asset category identity or category-driven asset tag generation lifecycle
 - procurement, vendor purchase workflow, or accounting/depreciation workflows
 
 ## 2. v1 Scope
@@ -47,6 +49,7 @@ Tenant/admin side behavior:
 - HR can use live search in asset master (type-to-filter without mandatory apply click for search text)
 - HR can manage common spaces from a dedicated drawer (list existing, create new, archive with warning)
 - HR asset create/edit drawer enforces required assignment flow (`Individual` or `Common space`)
+- HR asset create/edit drawer uses asset category master for governed assets and shows the generated asset tag as a disabled input
 - HR can import legacy asset-master CSV records through preview/apply flow
 - HR can run controlled owner-mapping and allocation onboarding scripts after master import
 
@@ -73,7 +76,9 @@ Minimum `assets` fields:
 - `tenant_id`
 - `asset_name`
 - `asset_category`
-- `asset_code` (human-readable ID / serial / tag)
+- `asset_tag` (canonical generated identifier)
+- `asset_code` (legacy-compatible mirror / import-export compatibility)
+- `asset_category_id` (nullable governed category link)
 - `serial_number` (optional, if separate from code)
 - `description`
 - `status`
@@ -143,6 +148,7 @@ Minimum status values for `employee_asset_allocations`:
 - `cancelled`
 
 Required uniqueness constraints:
+- unique active `asset_tag` per `tenant_id`
 - unique active `asset_code` per `tenant_id`
 - unique active `serial_number` per `tenant_id` when serial exists
 - at most one active allocation per asset at a time
@@ -206,7 +212,7 @@ Required UI surfaces:
 - employee detail tab `Assets` at `/app/employees/[employeeId]`
 - ESS profile tab `Assets` at `/ess/profile`
 - asset-master table columns include at least:
-  - asset identity (`asset_name`, `asset_code`, category)
+  - asset identity (`asset_name`, `asset_tag`, category, with `asset_code` retained for compatibility)
   - current status
   - current allocation snapshot (employee/common-space + allocation date) when allocated
   - image count
@@ -256,11 +262,13 @@ Required UI surfaces:
 - deallocation must set allocation status to `returned` and stamp `actual_return_date`
 - asset history must remain immutable after event creation
 - archived assets cannot receive new allocations
+- governed assets must preserve the generated asset tag and must not silently rewrite historical codes during category backfill
+- legacy assets may retain free-text category values until they are explicitly mapped through approved migration/backfill
 - ESS user can only view own assets and own history
 - unresolved legacy owner names must not auto-create allocations; keep those assets unallocated until explicit override mapping is approved
 
 ## 6. Failure Cases
-- duplicate `asset_code` or serial conflict per tenant -> conflict
+- duplicate `asset_tag` or `asset_code` or serial conflict per tenant -> conflict
 - cross-tenant asset or employee lookup -> not found
 - uploading unsupported image type or oversized image -> validation error
 - exceeding max image count per asset -> conflict/validation error
@@ -287,10 +295,11 @@ Audit events required for:
 - asset released from common space
 
 ## 8. Tests Required
-- tenant admin can create asset with valid unique code
+- tenant admin can create asset with valid unique asset tag
 - tenant admin can create asset with multiple images in one request
 - tenant admin can add/remove/reorder images on existing asset
-- duplicate asset code is rejected per tenant
+- duplicate asset tag is rejected per tenant
+- asset create flow mirrors generated asset tag into asset code for compatibility
 - tenant admin can update and archive asset
 - tenant admin can restore archived asset
 - archived asset cannot be edited until restored
@@ -326,7 +335,9 @@ Asset-management code must follow this contract and remain compatible with emplo
 - prefer soft-archive (`archived_at`) over hard delete for compliance and historical references
 - enforce idempotency keys on allocate/replace/deallocate write endpoints to avoid duplicate actions from retries
 - include optimistic concurrency guard (`updated_at` or version column) for high-contention asset updates
-- keep category initially free-text with optional future migration to `asset_categories` lookup table if tenants demand governed catalogs
+- use `asset_categories` as the governed category source of truth for new assets
+- preserve legacy free-text category values on historical rows until approved backfill maps them
+- mirror generated asset tag into `asset_code` for compatibility with existing exports, imports, and legacy views
 - design API contracts so future employee-initiated request/return workflows can be added without breaking v1 admin-driven lifecycle
 - legacy migration execution order:
   - Phase 1: import asset master only (no allocation rows written)
@@ -341,3 +352,5 @@ Asset-management code must follow this contract and remain compatible with emplo
   - `npm run assets:owners:map`
   - `npm run assets:owners:prepare`
   - `npm run assets:owners:apply`
+  - `npm run assets:categories:backfill`
+  - `npm run assets:categories:sync-counters`

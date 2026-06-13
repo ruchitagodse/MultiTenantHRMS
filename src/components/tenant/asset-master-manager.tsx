@@ -5,6 +5,7 @@ import { useCallback, useDeferredValue, useEffect, useRef, useState, useTransiti
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
+import { AssetCategoryMasterManager } from '@/components/tenant/asset-category-master-manager';
 
 type AssetImage = {
   id: string;
@@ -42,6 +43,7 @@ type Asset = {
   assetTag: string | null;
   assetName: string;
   itemType: string | null;
+  assetCategoryId: string | null;
   assetCategory: string;
   assetCode: string;
   serialNumber: string | null;
@@ -90,6 +92,22 @@ type Asset = {
   images: AssetImage[];
 };
 
+type AssetCategory = {
+  id: string;
+  tenantId: string;
+  categoryName: string;
+  categoryCode: string;
+  generationTemplate: string;
+  counterNextValue: number;
+  counterPadding: number;
+  description: string | null;
+  isActive: boolean;
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  nextGeneratedAssetCode: string;
+};
+
 type AssetAllocationHistoryItem = {
   id: string;
   allocationDate: string;
@@ -126,6 +144,8 @@ type AssetSummary = {
 type AssetMasterManagerProps = {
   initialResponse?: AssetsResponse | null;
 };
+
+type AssetImportMode = 'standard' | 'legacy_csv';
 
 type AssetImportIssue = {
   rowNumber: number;
@@ -186,7 +206,6 @@ type AssetSpace = {
 };
 
 type DrawerAssignmentTarget = 'individual' | 'common_space';
-
 type AssetFilterState = {
   status: 'all' | AssetStatus;
   holder: 'all' | 'employee' | 'space' | 'unallocated';
@@ -327,6 +346,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [showHelp, setShowHelp] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [spaceDrawerOpen, setSpaceDrawerOpen] = useState(false);
+  const [assetCategoryDrawerOpen, setAssetCategoryDrawerOpen] = useState(false);
   const [reopenAssetDrawerAfterSpace, setReopenAssetDrawerAfterSpace] = useState(false);
   const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
   const [editingHasEmployeeAllocation, setEditingHasEmployeeAllocation] = useState(false);
@@ -342,7 +362,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [assetTag, setAssetTag] = useState('');
   const [itemType, setItemType] = useState('');
   const [assetCategory, setAssetCategory] = useState('');
-  const [assetCode, setAssetCode] = useState('');
+  const [assetCategoryId, setAssetCategoryId] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
   const [ownerName, setOwnerName] = useState('');
   const [manufacturer, setManufacturer] = useState('');
@@ -388,16 +408,22 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [assetSpaces, setAssetSpaces] = useState<AssetSpace[]>([]);
+  const [assetCategories, setAssetCategories] = useState<AssetCategory[]>([]);
   const activeAssetSpaces = assetSpaces.filter((space) => !space.archivedAt && space.isActive);
   const archivedAssetSpacesCount = assetSpaces.filter((space) => Boolean(space.archivedAt)).length;
+  const activeAssetCategories = assetCategories.filter(
+    (category) => category.isActive && !category.archivedAt
+  );
+  const selectedAssetCategory = assetCategories.find((category) => category.id === assetCategoryId) ?? null;
   const [assetsTableLoading, setAssetsTableLoading] = useState(false);
   const [toolbarActionLoading, setToolbarActionLoading] = useState<
     'refresh' | 'export' | 'import' | null
   >(null);
   const [filterActionLoading, setFilterActionLoading] = useState<'apply' | 'reset' | null>(null);
   const [pending, startTransition] = useTransition();
+  const importModeRef = useRef<AssetImportMode>('standard');
 
-  const handleImportFile = (file: File) => {
+  const handleImportFile = (file: File, importMode: AssetImportMode) => {
     setStatusMessage(null);
     setError(null);
     setToolbarActionLoading('import');
@@ -405,6 +431,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       try {
         const previewData = new FormData();
         previewData.set('mode', 'preview');
+        previewData.set('importMode', importMode);
         previewData.set('file', file);
         const preview = await requestUpload<AssetImportPreviewResponse>(
           '/api/tenant/assets/import',
@@ -427,25 +454,36 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         }
 
         const proceed = window.confirm(
-          'Import preview ready: ' +
+          (importMode === 'legacy_csv' ? 'Migration' : 'Import') +
+            ' preview ready: ' +
             String(preview.summary.createRows) +
             ' create, ' +
             String(preview.summary.updateRows) +
             ' update. Apply now?'
         );
         if (!proceed) {
-          setStatusMessage('Import preview completed. Apply skipped.');
+          setStatusMessage(
+            importMode === 'legacy_csv'
+              ? 'Migration preview completed. Apply skipped.'
+              : 'Import preview completed. Apply skipped.'
+          );
           return;
         }
 
         const applyData = new FormData();
         applyData.set('mode', 'apply');
+        applyData.set('importMode', importMode);
         applyData.set('file', file);
         const result = await requestUpload<{ appliedRows: number }>(
           '/api/tenant/assets/import',
           applyData
         );
-        setStatusMessage('Import applied for ' + String(result.appliedRows) + ' rows.');
+        setStatusMessage(
+          (importMode === 'legacy_csv' ? 'Migration' : 'Import') +
+            ' applied for ' +
+            String(result.appliedRows) +
+            ' rows.'
+        );
         setPage(1);
         loadAssets({ page: 1 });
         loadSummary();
@@ -545,6 +583,31 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     });
   }, [startTransition]);
 
+  const loadAssetCategories = useCallback(() => {
+    startTransition(async () => {
+      try {
+        const response = await requestJson<{ assetCategories: AssetCategory[] }>(
+          '/api/tenant/asset-categories?includeArchived=1'
+        );
+        setAssetCategories(response.assetCategories);
+      } catch {
+        // Keep current category list visible if refresh fails.
+      }
+    });
+  }, [startTransition]);
+
+  const selectAssetCategory = (nextCategoryId: string) => {
+    setAssetCategoryId(nextCategoryId);
+    const nextCategory = assetCategories.find((category) => category.id === nextCategoryId) ?? null;
+    if (nextCategory) {
+      setAssetCategory(nextCategory.categoryName);
+      setAssetTag(nextCategory.nextGeneratedAssetCode);
+    } else {
+      setAssetCategory('');
+      setAssetTag('');
+    }
+  };
+
   const loadLifecycleData = useCallback((assetId: string) => {
     startTransition(async () => {
       setLifecycleLoading(true);
@@ -596,6 +659,10 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   }, [loadAssetSpaces]);
 
   useEffect(() => {
+    loadAssetCategories();
+  }, [loadAssetCategories]);
+
+  useEffect(() => {
     const previews = newImages.map((file) => ({
       id: file.name + '-' + String(file.lastModified) + '-' + String(file.size),
       url: URL.createObjectURL(file),
@@ -623,7 +690,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setAssetTag('');
     setItemType('');
     setAssetCategory('');
-    setAssetCode('');
+    setAssetCategoryId('');
     setSerialNumber('');
     setOwnerName('');
     setManufacturer('');
@@ -670,6 +737,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     closeHistoryDrawer();
     closeLifecycleDrawer();
     resetForm();
+    if (activeAssetCategories.length > 0) {
+      selectAssetCategory(activeAssetCategories[0].id);
+    }
     setDrawerOpen(true);
   };
 
@@ -686,10 +756,20 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setAssignmentTarget(asset.currentSpaceAllocation ? 'common_space' : 'individual');
     setSelectedDrawerSpaceId(asset.currentSpaceAllocation?.assetSpace.id ?? '');
     setAssetName(asset.assetName);
-    setAssetTag(asset.assetTag ?? '');
+    setAssetTag(asset.assetTag ?? asset.assetCode);
     setItemType(asset.itemType ?? '');
     setAssetCategory(asset.assetCategory);
-    setAssetCode(asset.assetCode);
+    const matchedCategory =
+      assetCategories.find(
+        (category) =>
+          category.id === asset.assetCategoryId ||
+          category.categoryName.toLowerCase() === asset.assetCategory.toLowerCase()
+      ) ?? null;
+    if (matchedCategory) {
+      selectAssetCategory(matchedCategory.id);
+    } else {
+      setAssetCategoryId(asset.assetCategoryId ?? '');
+    }
     setSerialNumber(asset.serialNumber ?? '');
     setOwnerName(asset.ownerName ?? '');
     setManufacturer(asset.manufacturer ?? '');
@@ -724,14 +804,24 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       return;
     }
 
+    if (!assetCategoryId) {
+      setError('Select an asset category master to continue.');
+      return;
+    }
+    if (!assetTag.trim()) {
+      setError('Asset tag is required.');
+      return;
+    }
+
     startTransition(async () => {
       try {
         const formData = new FormData();
         formData.set('assetName', assetName);
         formData.set('assetTag', assetTag);
         formData.set('itemType', itemType);
-        formData.set('assetCategory', assetCategory);
-        formData.set('assetCode', assetCode);
+        formData.set('assetCode', assetTag);
+        formData.set('assetCategoryId', assetCategoryId);
+        formData.set('assetCategory', selectedAssetCategory?.categoryName ?? assetCategory);
         formData.set('serialNumber', serialNumber);
         formData.set('ownerName', ownerName);
         formData.set('manufacturer', manufacturer);
@@ -880,6 +970,16 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     closeHistoryDrawer();
     closeLifecycleDrawer();
     setSpaceDrawerOpen(true);
+  };
+
+  const openAssetCategoryDrawer = () => {
+    setStatusMessage(null);
+    setError(null);
+    setAssetCategoryDrawerOpen(true);
+  };
+
+  const closeAssetCategoryDrawer = () => {
+    setAssetCategoryDrawerOpen(false);
   };
 
   const submitCommonSpace = () => {
@@ -1203,19 +1303,34 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setPage(1);
   };
 
+  const escapeCsvCell = (value: string) => `"${value.replaceAll('"', '""')}"`;
+
   const buildCsvRows = (rowsSource: Asset[]) => {
     return [
-      ['Asset', 'Category', 'Code', 'Serial', 'Status', 'Allocated To', 'Allocation Date', 'Images'].join(','),
+      [
+        'Asset',
+        'Category',
+        'Asset Tag',
+        'Serial',
+        'Status',
+        'Allocated To',
+        'Allocated Employee Code',
+        'Allocated Email',
+        'Allocation Date',
+        'Images'
+      ].join(','),
       ...rowsSource.map((asset) =>
         [
-          `"${asset.assetName.replaceAll('"', '""')}"`,
-          `"${asset.assetCategory.replaceAll('"', '""')}"`,
-          `"${asset.assetCode.replaceAll('"', '""')}"`,
-          `"${(asset.serialNumber ?? '').replaceAll('"', '""')}"`,
-          `"${asset.status}"`,
-          `"${(asset.currentAllocation?.employee.displayName ?? '').replaceAll('"', '""')}"`,
-          `"${asset.currentAllocation?.allocationDate.slice(0, 10) ?? ''}"`,
-          `"${String(asset.images.length)}"`
+          escapeCsvCell(asset.assetName),
+          escapeCsvCell(asset.assetCategory),
+          escapeCsvCell(asset.assetTag ?? asset.assetCode),
+          escapeCsvCell(asset.serialNumber ?? ''),
+          escapeCsvCell(asset.status),
+          escapeCsvCell(asset.currentAllocation?.employee.displayName ?? asset.currentUserDisplayName ?? ''),
+          escapeCsvCell(asset.currentAllocation?.employee.employeeCode ?? ''),
+          escapeCsvCell(asset.currentAllocation?.employee.email ?? ''),
+          escapeCsvCell(asset.currentAllocation?.allocationDate.slice(0, 10) ?? ''),
+          escapeCsvCell(String(asset.images.length))
         ].join(',')
       )
     ];
@@ -1328,6 +1443,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             <button
               type="button"
               onClick={() => {
+                importModeRef.current = 'standard';
                 importInputRef.current?.click();
               }}
               className="btn-secondary"
@@ -1338,11 +1454,31 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             <button
               type="button"
               onClick={() => {
+                importModeRef.current = 'legacy_csv';
+                importInputRef.current?.click();
+              }}
+              className="btn-secondary"
+              disabled={toolbarActionLoading !== null || assetsTableLoading}
+            >
+              {toolbarActionLoading === 'import' ? 'Migrating...' : 'Migrate Legacy CSV'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 openCommonSpaceDrawer();
               }}
               className="btn-secondary"
             >
-              common space
+              Common Space
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                openAssetCategoryDrawer();
+              }}
+              className="btn-secondary"
+            >
+              Asset Category Master
             </button>
             <button
               type="button"
@@ -1361,8 +1497,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 if (file) {
-                  handleImportFile(file);
+                  handleImportFile(file, importModeRef.current);
                 }
+                importModeRef.current = 'standard';
                 event.currentTarget.value = '';
               }}
             />
@@ -1490,7 +1627,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   <th className="px-4 py-3 font-semibold">Sr</th>
                   <th className="px-4 py-3 font-semibold">Asset</th>
                   <th className="px-4 py-3 font-semibold">Category</th>
-                  <th className="px-4 py-3 font-semibold">Code / Serial</th>
+                  <th className="px-4 py-3 font-semibold">Asset Tag / Serial</th>
                   <th className="px-4 py-3 font-semibold">Status</th>
                   <th className="px-4 py-3 font-semibold">Allocated to</th>
                   <th className="px-4 py-3 font-semibold">Images</th>
@@ -1558,7 +1695,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       </td>
                       <td className="px-4 py-4">{asset.assetCategory}</td>
                       <td className="px-4 py-4">
-                        <p>{asset.assetCode}</p>
+                        <p>{asset.assetTag ?? asset.assetCode}</p>
                         <p className="text-xs text-[color:var(--text-muted)]">
                           {asset.serialNumber ?? 'No serial'}
                         </p>
@@ -2164,6 +2301,45 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         </>
       ) : null}
 
+      {assetCategoryDrawerOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close asset category drawer"
+            className="app-drawer-backdrop"
+            onClick={() => {
+              closeAssetCategoryDrawer();
+            }}
+          />
+          <aside className="fixed inset-y-0 right-0 z-50 w-full max-w-4xl overflow-y-auto border-r bg-white px-6 py-6 shadow-2xl sm:px-8">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Asset category master</p>
+                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                  Manage asset categories
+                </h2>
+                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                  Define category codes and keep the asset master consistent during migration.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  closeAssetCategoryDrawer();
+                }}
+                className="btn-secondary !px-4 !py-2"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="mt-8">
+              <AssetCategoryMasterManager initialCategories={assetCategories} />
+            </div>
+          </aside>
+        </>
+      ) : null}
+
       {spaceDrawerOpen ? (
         <>
           <button
@@ -2394,8 +2570,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             </div>
 
             <div className="mt-8 space-y-5">
-              <div className="grid gap-4 md:grid-cols-2">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              <div className="grid gap-4">
+                <label className="grid gap-2 self-start text-sm text-[color:var(--text-muted)] min-w-0">
                   <FormLabel required>Asset name</FormLabel>
                   <input
                     value={assetName}
@@ -2406,31 +2582,53 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     placeholder="MacBook Pro 14"
                   />
                 </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  <FormLabel required>Category</FormLabel>
-                  <input
-                    value={assetCategory}
-                    onChange={(event) => {
-                      setAssetCategory(event.target.value);
-                    }}
-                    className="control-input"
-                    placeholder="Laptop"
-                  />
-                </label>
+                <div className="grid gap-4 min-w-0">
+                  {editingAssetId && assetCategoryId ? (
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)] min-w-0">
+                      <FormLabel required>Asset category master</FormLabel>
+                      <div className="control-input cursor-not-allowed truncate bg-slate-50">
+                        {selectedAssetCategory?.categoryName ?? assetCategory}
+                      </div>
+                      <p className="text-xs text-[color:var(--text-muted)]">
+                        The category master is locked for this asset so the generated identifier
+                        stays stable.
+                      </p>
+                    </label>
+                  ) : (
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)] min-w-0">
+                      <FormLabel required>Asset category master</FormLabel>
+                      <select
+                        value={assetCategoryId}
+                        onChange={(event) => {
+                          selectAssetCategory(event.target.value);
+                        }}
+                        className="control-input"
+                      >
+                        <option value="">Select a category</option>
+                        {activeAssetCategories.map((category) => (
+                          <option key={category.id} value={category.id}>
+                            {category.categoryName} ({category.categoryCode})
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-xs text-[color:var(--text-muted)]">
+                        The asset tag will be generated from the selected category master.
+                      </p>
+                    </label>
+                  )}
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)] min-w-0">
+                    <FormLabel>Generated asset tag</FormLabel>
+                    <input
+                      value={assetTag}
+                      className="control-input cursor-not-allowed bg-slate-50"
+                      disabled
+                      placeholder="Select a category"
+                    />
+                  </label>
+                </div>
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Asset tag
-                  <input
-                    value={assetTag}
-                    onChange={(event) => {
-                      setAssetTag(event.target.value);
-                    }}
-                    className="control-input"
-                    placeholder="UJB/LAP/001"
-                  />
-                </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Item type
                   <input
@@ -2440,20 +2638,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     }}
                     className="control-input"
                     placeholder="Electronic Item"
-                  />
-                </label>
-              </div>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  <FormLabel required>Asset code</FormLabel>
-                  <input
-                    value={assetCode}
-                    onChange={(event) => {
-                      setAssetCode(event.target.value);
-                    }}
-                    className="control-input"
-                    placeholder="LAP-2026-014"
                   />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
