@@ -51,6 +51,7 @@ Tenant/admin side behavior:
 - HR asset create/edit drawer enforces required assignment flow (`Individual` or `Common space`)
 - HR asset create/edit drawer uses asset category master for governed assets and shows the generated asset tag as a disabled input
 - HR can import legacy asset-master CSV records through preview/apply flow
+- HR can import vendor-aware asset CSV records through preview/apply flow using optional `Vendor`, `Vendor Name`, `Vendor Code`, or `Vendor ID` columns
 - HR can run controlled owner-mapping and allocation onboarding scripts after master import
 
 ESS side behavior:
@@ -354,3 +355,4 @@ Asset-management code must follow this contract and remain compatible with emplo
   - `npm run assets:owners:apply`
   - `npm run assets:categories:backfill`
   - `npm run assets:categories:sync-counters`
+  - `npm run assets:categories:cleanup`

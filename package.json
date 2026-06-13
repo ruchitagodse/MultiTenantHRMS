@@ -17,6 +17,8 @@
     "assets:master:import": "node --env-file=.env scripts/import-assets-master.mjs",
     "assets:categories:backfill": "node --env-file=.env scripts/backfill-asset-categories.mjs",
     "assets:categories:sync-counters": "node --env-file=.env scripts/sync-asset-category-counters.mjs",
+    "assets:categories:cleanup": "node --env-file=.env scripts/cleanup-governed-asset-identifiers.mjs",
+    "assets:vendors:map-from-excel": "node --env-file=.env scripts/map-asset-vendors-from-excel.mjs",
     "assets:owners:map": "node --env-file=.env scripts/map-asset-owners.mjs",
     "assets:owners:prepare": "node scripts/prepare-asset-owner-overrides.mjs",
     "assets:owners:apply": "node --env-file=.env scripts/apply-asset-allocations-from-mapping.mjs",

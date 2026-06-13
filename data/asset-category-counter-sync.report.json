@@ -1,104 +1,122 @@
 {
-  "mode": "apply",
-  "generatedAt": "2026-06-12T11:07:49.544Z",
+  "mode": "dry-run",
+  "generatedAt": "2026-06-13T11:32:27.879Z",
   "tenants": [
+    {
+      "tenantId": "cmp27nk7j0002uuggtprw8t5w",
+      "tenantName": "UJUSTBE",
+      "tenantSlug": "ujustbe",
+      "categoriesScanned": 0,
+      "categoriesWithAssets": 0,
+      "categoriesUpdated": 0,
+      "categoryReports": []
+    },
+    {
+      "tenantId": "cmpc9kxdy000cvrvc62xw693q",
+      "tenantName": "erm",
+      "tenantSlug": "erm-hr",
+      "categoriesScanned": 0,
+      "categoriesWithAssets": 0,
+      "categoriesUpdated": 0,
+      "categoryReports": []
+    },
     {
       "tenantId": "cmp27ofpx0005uugg6acdg6ux",
       "tenantName": "karuyaki",
       "tenantSlug": "karuyaki",
-      "categoriesScanned": 10,
+      "categoriesScanned": 9,
       "categoriesWithAssets": 9,
-      "categoriesUpdated": 9,
+      "categoriesUpdated": 0,
       "categoryReports": [
         {
-          "categoryId": "cmqaswtes000bvrzwp93tjiys",
+          "categoryId": "cmqbxq1hz0001vr4clqzbvpa8",
           "categoryName": "Chair",
           "categoryCode": "CHAIR",
           "assetCount": 18,
-          "currentCounterNextValue": 1,
+          "currentCounterNextValue": 19,
           "derivedNextCounter": 19,
           "nextCounter": 19,
-          "changed": true
+          "changed": false
         },
         {
-          "categoryId": "cmqaswtua000hvrzwicpoyvdt",
+          "categoryId": "cmqbxq49u0003vr4cmsym9kbh",
           "categoryName": "Charger",
           "categoryCode": "CHARGER",
           "assetCount": 15,
-          "currentCounterNextValue": 1,
+          "currentCounterNextValue": 16,
           "derivedNextCounter": 16,
           "nextCounter": 16,
-          "changed": true
+          "changed": false
         },
         {
-          "categoryId": "cmqaswtgo000fvrzwylnvyqu0",
+          "categoryId": "cmqbxq6fn0005vr4c0ctsfc2o",
           "categoryName": "Foot Table",
           "categoryCode": "FOOT-TABLE",
           "assetCount": 1,
-          "currentCounterNextValue": 1,
+          "currentCounterNextValue": 2,
           "derivedNextCounter": 2,
           "nextCounter": 2,
-          "changed": true
+          "changed": false
         },
         {
-          "categoryId": "cmqaswt4z0009vrzwykagpz1q",
+          "categoryId": "cmqbxq6ka0007vr4cdqycbiog",
           "categoryName": "Headset",
           "categoryCode": "HEADSET",
           "assetCount": 16,
-          "currentCounterNextValue": 1,
+          "currentCounterNextValue": 17,
           "derivedNextCounter": 17,
           "nextCounter": 17,
-          "changed": true
+          "changed": false
         },
         {
-          "categoryId": "cmqaswt1h0003vrzwodinpm3s",
+          "categoryId": "cmqbxq9mi0009vr4ckryj6bti",
           "categoryName": "Laptop",
           "categoryCode": "LAPTOP",
           "assetCount": 34,
-          "currentCounterNextValue": 1,
+          "currentCounterNextValue": 35,
           "derivedNextCounter": 35,
           "nextCounter": 35,
-          "changed": true
+          "changed": false
         },
         {
-          "categoryId": "cmqaswt400007vrzwzcaa1ty6",
+          "categoryId": "cmqbxqd9m000bvr4czwcjjdwj",
           "categoryName": "Mouse",
           "categoryCode": "MOUSE",
           "assetCount": 16,
-          "currentCounterNextValue": 1,
+          "currentCounterNextValue": 17,
           "derivedNextCounter": 17,
           "nextCounter": 17,
-          "changed": true
+          "changed": false
         },
         {
-          "categoryId": "cmqaswtg4000dvrzwrkn9b402",
+          "categoryId": "cmqbxqebj000dvr4c33de40da",
           "categoryName": "Side Table",
           "categoryCode": "SIDE-TABLE",
           "assetCount": 2,
-          "currentCounterNextValue": 1,
+          "currentCounterNextValue": 3,
           "derivedNextCounter": 3,
           "nextCounter": 3,
-          "changed": true
+          "changed": false
         },
         {
-          "categoryId": "cmqaswt3g0005vrzwg075dutm",
+          "categoryId": "cmqbxqej6000fvr4cntrbs1sk",
           "categoryName": "Table",
           "categoryCode": "TABLE",
           "assetCount": 13,
-          "currentCounterNextValue": 1,
+          "currentCounterNextValue": 14,
           "derivedNextCounter": 14,
           "nextCounter": 14,
-          "changed": true
+          "changed": false
         },
         {
-          "categoryId": "cmqaswu2v000jvrzwfqawjad6",
+          "categoryId": "cmqbxqfr7000hvr4c53l0x38q",
           "categoryName": "Table fan",
           "categoryCode": "TABLE-FAN",
           "assetCount": 1,
-          "currentCounterNextValue": 1,
+          "currentCounterNextValue": 2,
           "derivedNextCounter": 2,
           "nextCounter": 2,
-          "changed": true
+          "changed": false
         }
       ]
     }

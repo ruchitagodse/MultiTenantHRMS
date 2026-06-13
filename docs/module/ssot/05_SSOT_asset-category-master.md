@@ -201,3 +201,4 @@ Asset-category-master code must own canonical category identity and category-dri
   - Phase 3: switch new asset create/edit UI to category selector
   - Phase 4: enable transactional code generation for new assets
   - Phase 5: preserve historical manual codes as issued
+  - Phase 6: run governed asset identifier cleanup to align `asset_tag` and `asset_code` for governed rows
