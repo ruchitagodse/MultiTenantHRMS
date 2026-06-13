@@ -47,12 +47,17 @@ type Asset = {
   assetCategory: string;
   assetCode: string;
   serialNumber: string | null;
-  ownerName: string | null;
   currentUserDisplayName: string | null;
   previousUserDisplayName: string | null;
   manufacturer: string | null;
   model: string | null;
   color: string | null;
+  vendorId: string | null;
+  vendor: {
+    id: string;
+    vendorName: string;
+    vendorCode: string | null;
+  } | null;
   conditionStatus: AssetConditionStatus;
   contents: string | null;
   specifications: string | null;
@@ -106,6 +111,16 @@ type AssetCategory = {
   createdAt: string;
   updatedAt: string;
   nextGeneratedAssetCode: string;
+};
+
+type Vendor = {
+  id: string;
+  tenantId: string;
+  vendorName: string;
+  vendorCode: string | null;
+  isActive: boolean;
+  archivedAt: string | null;
+  usageCount: number;
 };
 
 type AssetAllocationHistoryItem = {
@@ -209,6 +224,7 @@ type DrawerAssignmentTarget = 'individual' | 'common_space';
 type AssetFilterState = {
   status: 'all' | AssetStatus;
   holder: 'all' | 'employee' | 'space' | 'unallocated';
+  vendorId: string;
   search: string;
   sortBy: 'updatedAt' | 'assetName' | 'status';
   sortDirection: 'asc' | 'desc';
@@ -217,6 +233,7 @@ type AssetFilterState = {
 const DEFAULT_ASSET_FILTERS: AssetFilterState = {
   status: 'all',
   holder: 'all',
+  vendorId: 'all',
   search: '',
   sortBy: 'updatedAt',
   sortDirection: 'desc'
@@ -364,9 +381,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [assetCategory, setAssetCategory] = useState('');
   const [assetCategoryId, setAssetCategoryId] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
-  const [ownerName, setOwnerName] = useState('');
   const [manufacturer, setManufacturer] = useState('');
   const [model, setModel] = useState('');
+  const [vendorId, setVendorId] = useState('');
   const [conditionStatus, setConditionStatus] = useState<AssetConditionStatus>('unknown');
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState<AssetStatus>('available');
@@ -409,11 +426,19 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [error, setError] = useState<string | null>(null);
   const [assetSpaces, setAssetSpaces] = useState<AssetSpace[]>([]);
   const [assetCategories, setAssetCategories] = useState<AssetCategory[]>([]);
+  const [vendors, setVendors] = useState<Vendor[]>([]);
   const activeAssetSpaces = assetSpaces.filter((space) => !space.archivedAt && space.isActive);
   const archivedAssetSpacesCount = assetSpaces.filter((space) => Boolean(space.archivedAt)).length;
   const activeAssetCategories = assetCategories.filter(
     (category) => category.isActive && !category.archivedAt
   );
+  const activeVendors = vendors.filter((vendor) => vendor.isActive && !vendor.archivedAt);
+  const selectedArchivedVendor = vendors.find(
+    (vendor) => vendor.id === vendorId && (!vendor.isActive || Boolean(vendor.archivedAt))
+  );
+  const vendorOptions = selectedArchivedVendor
+    ? [...activeVendors.filter((vendor) => vendor.id !== selectedArchivedVendor.id), selectedArchivedVendor]
+    : activeVendors;
   const selectedAssetCategory = assetCategories.find((category) => category.id === assetCategoryId) ?? null;
   const [assetsTableLoading, setAssetsTableLoading] = useState(false);
   const [toolbarActionLoading, setToolbarActionLoading] = useState<
@@ -499,6 +524,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     page?: number;
     status?: 'all' | AssetStatus;
     holder?: 'all' | 'employee' | 'space' | 'unallocated';
+    vendorId?: string;
     search?: string;
     sortBy?: 'updatedAt' | 'assetName' | 'status';
     sortDirection?: 'asc' | 'desc';
@@ -506,6 +532,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     const nextPage = overrides?.page ?? page;
     const nextStatus = overrides?.status ?? filters.status;
     const nextHolder = overrides?.holder ?? filters.holder;
+    const nextVendorId = overrides?.vendorId ?? filters.vendorId;
     const nextSearch = overrides?.search ?? deferredSearch;
     const nextSortBy = overrides?.sortBy ?? filters.sortBy;
     const nextSortDirection = overrides?.sortDirection ?? filters.sortDirection;
@@ -517,6 +544,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         const query = new URLSearchParams({
           status: nextStatus,
           holder: nextHolder,
+          vendorId: nextVendorId,
           page: String(nextPage),
           pageSize: String(pageSize),
           sortBy: nextSortBy,
@@ -537,7 +565,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         setFilterActionLoading(null);
       }
     })();
-  }, [deferredSearch, filters.holder, filters.sortBy, filters.sortDirection, filters.status, page, pageSize]);
+  }, [deferredSearch, filters.holder, filters.sortBy, filters.sortDirection, filters.status, filters.vendorId, page, pageSize]);
 
   const loadSummary = useCallback(() => {
     startTransition(async () => {
@@ -596,12 +624,30 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     });
   }, [startTransition]);
 
-  const selectAssetCategory = (nextCategoryId: string) => {
+  const loadVendors = useCallback(() => {
+    startTransition(async () => {
+      try {
+        const response = await requestJson<{ vendors: Vendor[] }>('/api/tenant/vendors?includeArchived=1');
+        setVendors(response.vendors);
+      } catch {
+        // Keep the current vendor list visible if refresh fails.
+      }
+    });
+  }, [startTransition]);
+
+  const selectAssetCategory = (
+    nextCategoryId: string,
+    options?: {
+      preserveAssetTag?: boolean;
+    }
+  ) => {
     setAssetCategoryId(nextCategoryId);
     const nextCategory = assetCategories.find((category) => category.id === nextCategoryId) ?? null;
     if (nextCategory) {
       setAssetCategory(nextCategory.categoryName);
-      setAssetTag(nextCategory.nextGeneratedAssetCode);
+      if (!options?.preserveAssetTag) {
+        setAssetTag(nextCategory.nextGeneratedAssetCode);
+      }
     } else {
       setAssetCategory('');
       setAssetTag('');
@@ -642,6 +688,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       page === 1 &&
       filters.status === 'all' &&
       filters.holder === 'all' &&
+      filters.vendorId === 'all' &&
       filters.sortBy === 'updatedAt' &&
       filters.sortDirection === 'desc' &&
       deferredSearch.trim().length === 0
@@ -652,7 +699,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     }
 
     loadAssets();
-  }, [deferredSearch, filters.holder, filters.sortBy, filters.sortDirection, filters.status, loadAssets, loadSummary, page, skipInitialLoad]);
+  }, [deferredSearch, filters.holder, filters.sortBy, filters.sortDirection, filters.status, filters.vendorId, loadAssets, loadSummary, page, skipInitialLoad]);
 
   useEffect(() => {
     loadAssetSpaces();
@@ -661,6 +708,10 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   useEffect(() => {
     loadAssetCategories();
   }, [loadAssetCategories]);
+
+  useEffect(() => {
+    loadVendors();
+  }, [loadVendors]);
 
   useEffect(() => {
     const previews = newImages.map((file) => ({
@@ -692,9 +743,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setAssetCategory('');
     setAssetCategoryId('');
     setSerialNumber('');
-    setOwnerName('');
     setManufacturer('');
     setModel('');
+    setVendorId('');
     setConditionStatus('unknown');
     setDescription('');
     setStatus('available');
@@ -766,14 +817,14 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           category.categoryName.toLowerCase() === asset.assetCategory.toLowerCase()
       ) ?? null;
     if (matchedCategory) {
-      selectAssetCategory(matchedCategory.id);
+      selectAssetCategory(matchedCategory.id, { preserveAssetTag: true });
     } else {
       setAssetCategoryId(asset.assetCategoryId ?? '');
     }
     setSerialNumber(asset.serialNumber ?? '');
-    setOwnerName(asset.ownerName ?? '');
     setManufacturer(asset.manufacturer ?? '');
     setModel(asset.model ?? '');
+    setVendorId(asset.vendorId ?? '');
     setConditionStatus(asset.conditionStatus);
     setDescription(asset.description || '');
     setStatus(asset.status === 'archived' ? 'available' : normalizeDisplayStatus(asset.status));
@@ -823,9 +874,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         formData.set('assetCategoryId', assetCategoryId);
         formData.set('assetCategory', selectedAssetCategory?.categoryName ?? assetCategory);
         formData.set('serialNumber', serialNumber);
-        formData.set('ownerName', ownerName);
         formData.set('manufacturer', manufacturer);
         formData.set('model', model);
+        formData.set('vendorId', vendorId);
         formData.set('conditionStatus', conditionStatus);
         formData.set('description', description);
         formData.set('status', status);
@@ -1282,6 +1333,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setFilters({
       status: draftFilters.status,
       holder: draftFilters.holder,
+      vendorId: draftFilters.vendorId,
       search: draftFilters.search,
       sortBy: draftFilters.sortBy,
       sortDirection: draftFilters.sortDirection
@@ -1310,6 +1362,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       [
         'Asset',
         'Category',
+        'Vendor',
         'Asset Tag',
         'Serial',
         'Status',
@@ -1323,6 +1376,12 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         [
           escapeCsvCell(asset.assetName),
           escapeCsvCell(asset.assetCategory),
+          escapeCsvCell(
+            asset.vendor
+              ? asset.vendor.vendorName +
+                (asset.vendor.vendorCode ? ' (' + asset.vendor.vendorCode + ')' : '')
+              : ''
+          ),
           escapeCsvCell(asset.assetTag ?? asset.assetCode),
           escapeCsvCell(asset.serialNumber ?? ''),
           escapeCsvCell(asset.status),
@@ -1359,6 +1418,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           const query = new URLSearchParams({
             status: filters.status,
             holder: filters.holder,
+            vendorId: filters.vendorId,
             page: String(nextPage),
             pageSize: '1000',
             sortBy: filters.sortBy,
@@ -1471,6 +1531,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             >
               Common Space
             </button>
+            <p className="w-full text-xs leading-6 text-[color:var(--text-muted)]">
+              Import template columns include Asset Tag, Asset Description, Asset type, and optional vendor fields such as Vendor, Vendor Name, Vendor Code, and Vendor ID.
+            </p>
             <button
               type="button"
               onClick={() => {
@@ -1536,6 +1599,23 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
               className="control-input"
               placeholder="Search assets"
             />
+            <select
+              value={draftFilters.vendorId}
+              onChange={(event) => {
+                const nextVendorId = event.target.value;
+                setDraftFilters((current) => ({ ...current, vendorId: nextVendorId }));
+              }}
+              className="control-input"
+            >
+              <option value="all">All vendors</option>
+              {vendors.map((vendor) => (
+                <option key={vendor.id} value={vendor.id}>
+                  {vendor.vendorName}
+                  {vendor.vendorCode ? ' (' + vendor.vendorCode + ')' : ''}
+                  {vendor.archivedAt || !vendor.isActive ? ' [Archived]' : ''}
+                </option>
+              ))}
+            </select>
             <select
               value={draftFilters.status}
               onChange={(event) => {
@@ -1627,6 +1707,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   <th className="px-4 py-3 font-semibold">Sr</th>
                   <th className="px-4 py-3 font-semibold">Asset</th>
                   <th className="px-4 py-3 font-semibold">Category</th>
+                  <th className="px-4 py-3 font-semibold">Vendor</th>
                   <th className="px-4 py-3 font-semibold">Asset Tag / Serial</th>
                   <th className="px-4 py-3 font-semibold">Status</th>
                   <th className="px-4 py-3 font-semibold">Allocated to</th>
@@ -1653,6 +1734,10 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                         </td>
                         <td className="px-4 py-4">
                           <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
+                          <div className="mt-2 h-3 w-16 animate-pulse rounded bg-slate-100" />
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
                           <div className="mt-2 h-3 w-20 animate-pulse rounded bg-slate-100" />
                         </td>
                         <td className="px-4 py-4">
@@ -1675,7 +1760,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     ))
                   ) : assets.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="px-4 py-6 text-[color:var(--text-muted)]">
+                      <td colSpan={9} className="px-4 py-6 text-[color:var(--text-muted)]">
                         No assets found.
                       </td>
                     </tr>
@@ -1694,6 +1779,18 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                         </p>
                       </td>
                       <td className="px-4 py-4">{asset.assetCategory}</td>
+                      <td className="px-4 py-4">
+                        {asset.vendor ? (
+                          <>
+                            <p className="font-medium text-slate-900">{asset.vendor.vendorName}</p>
+                            <p className="text-xs text-[color:var(--text-muted)]">
+                              {asset.vendor.vendorCode ?? 'No vendor code'}
+                            </p>
+                          </>
+                        ) : (
+                          <span className="text-[color:var(--text-muted)]">No vendor</span>
+                        )}
+                      </td>
                       <td className="px-4 py-4">
                         <p>{asset.assetTag ?? asset.assetCode}</p>
                         <p className="text-xs text-[color:var(--text-muted)]">
@@ -2655,17 +2752,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Owner
-                  <input
-                    value={ownerName}
-                    onChange={(event) => {
-                      setOwnerName(event.target.value);
-                    }}
-                    className="control-input"
-                    placeholder="UJustBe"
-                  />
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Condition
                   <select
                     value={conditionStatus}
@@ -2705,6 +2791,36 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     placeholder="Latitude"
                   />
                 </label>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Vendor
+                  <select
+                    value={vendorId}
+                    onChange={(event) => {
+                      setVendorId(event.target.value);
+                    }}
+                    className="control-input"
+                  >
+                    <option value="">No vendor selected</option>
+                    {vendorOptions.map((vendor) => (
+                      <option key={vendor.id} value={vendor.id}>
+                        {vendor.vendorName}
+                        {vendor.vendorCode ? ` (${vendor.vendorCode})` : ''}
+                        {vendor.archivedAt || !vendor.isActive ? ' [Archived]' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="rounded-xl border border-dashed border-[color:var(--border)] px-4 py-3 text-sm text-[color:var(--text-muted)]">
+                  <p className="font-medium text-slate-900">Vendor rules</p>
+                  <p className="mt-2">
+                    Select the canonical vendor record for this asset. Active vendors can be
+                    assigned to new assets. Archived vendors remain visible for historical edits
+                    only.
+                  </p>
+                </div>
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">

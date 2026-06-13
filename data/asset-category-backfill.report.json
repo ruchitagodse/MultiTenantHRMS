@@ -1,7 +1,31 @@
 {
   "mode": "dry-run",
-  "generatedAt": "2026-06-12T10:58:42.533Z",
+  "generatedAt": "2026-06-13T11:32:17.761Z",
   "tenants": [
+    {
+      "tenantId": "cmp27nk7j0002uuggtprw8t5w",
+      "tenantName": "UJUSTBE",
+      "tenantSlug": "ujustbe",
+      "scannedAssets": 0,
+      "legacyCategories": 0,
+      "categoriesCreated": 0,
+      "categoriesReused": 0,
+      "assetsLinked": 0,
+      "assetsSkipped": 0,
+      "categoryMappings": []
+    },
+    {
+      "tenantId": "cmpc9kxdy000cvrvc62xw693q",
+      "tenantName": "erm",
+      "tenantSlug": "erm-hr",
+      "scannedAssets": 0,
+      "legacyCategories": 0,
+      "categoriesCreated": 0,
+      "categoriesReused": 0,
+      "assetsLinked": 0,
+      "assetsSkipped": 0,
+      "categoryMappings": []
+    },
     {
       "tenantId": "cmp27ofpx0005uugg6acdg6ux",
       "tenantName": "karuyaki",

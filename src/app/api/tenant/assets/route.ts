@@ -55,6 +55,9 @@ const parseNullableString = (value: FormDataEntryValue | null) => {
   return trimmed.length > 0 ? trimmed : null;
 };
 
+const parseOptionalNullableString = (formData: FormData, key: string) =>
+  formData.has(key) ? parseNullableString(formData.get(key)) : undefined;
+
 const parseNullableNumber = (value: FormDataEntryValue | null) => {
   if (typeof value !== 'string') {
     return null;
@@ -104,6 +107,7 @@ export async function GET(request: NextRequest) {
     const sortByParam = request.nextUrl.searchParams.get('sortBy');
     const sortDirectionParam = request.nextUrl.searchParams.get('sortDirection');
     const holderParam = request.nextUrl.searchParams.get('holder');
+    const vendorIdParam = request.nextUrl.searchParams.get('vendorId');
     const parsedStatus = assetManagementUtils.assetStatusSchema.safeParse(statusParam);
     const statusFilter =
       statusParam === 'all'
@@ -125,10 +129,15 @@ export async function GET(request: NextRequest) {
       holderParam === 'all'
         ? holderParam
         : 'all';
+    const vendorId =
+      typeof vendorIdParam === 'string' && vendorIdParam.trim().length > 0 && vendorIdParam !== 'all'
+        ? vendorIdParam.trim()
+        : undefined;
 
     const { assets, pageInfo } = await listAssetsPage(tenant.tenantId, session, {
       status: statusFilter,
       holder,
+      vendorId,
       search: searchParam ?? undefined,
       page: Number.isFinite(pageParam) ? pageParam : 1,
       pageSize: Number.isFinite(pageSizeParam) ? pageSizeParam : 10,
@@ -214,12 +223,12 @@ export async function POST(request: NextRequest) {
     const assetCategory = parseNullableString(formData.get('assetCategory'));
     const assetCode = parseNullableString(formData.get('assetCode'));
     const serialNumber = formData.get('serialNumber');
-    const ownerName = formData.get('ownerName');
     const currentUserDisplayName = formData.get('currentUserDisplayName');
     const previousUserDisplayName = formData.get('previousUserDisplayName');
     const manufacturer = formData.get('manufacturer');
     const model = formData.get('model');
     const color = formData.get('color');
+    const vendorId = parseOptionalNullableString(formData, 'vendorId');
     const conditionStatus = parseConditionStatus(formData.get('conditionStatus'));
     const contents = formData.get('contents');
     const specifications = formData.get('specifications');
@@ -255,12 +264,12 @@ export async function POST(request: NextRequest) {
         assetCategory,
         assetCode,
         serialNumber: parseNullableString(serialNumber),
-        ownerName: parseNullableString(ownerName),
         currentUserDisplayName: parseNullableString(currentUserDisplayName),
         previousUserDisplayName: parseNullableString(previousUserDisplayName),
         manufacturer: parseNullableString(manufacturer),
         model: parseNullableString(model),
         color: parseNullableString(color),
+        vendorId,
         conditionStatus,
         contents: parseNullableString(contents),
         specifications: parseNullableString(specifications),

@@ -451,6 +451,7 @@ model Tenant {
   employeeDocumentEvents     EmployeeDocumentEvent[]
   employeePayslips           EmployeePayslip[]
   tenantDocuments            TenantDocument[]
+  vendors                    Vendor[]
   assets                     Asset[]
   assetCategories            AssetCategory[]
   assetImages                AssetImage[]
@@ -1570,7 +1571,6 @@ model Asset {
   assetCategory          String      @map("asset_category")
   assetCode              String      @map("asset_code")
   serialNumber           String?     @map("serial_number")
-  ownerName              String?     @map("owner_name")
   currentUserDisplayName String?     @map("current_user_display_name")
   previousUserDisplayName String?    @map("previous_user_display_name")
   manufacturer           String?     @map("manufacturer")
@@ -1582,6 +1582,7 @@ model Asset {
   purchaseOrRentalPrice  Decimal?    @map("purchase_or_rental_price") @db.Decimal(12, 2)
   isRental               Boolean     @default(false) @map("is_rental")
   orderNumber            String?     @map("order_number")
+  vendorId               String?     @map("vendor_id")
   vendorDetails          String?     @map("vendor_details")
   remarks                String?     @map("remarks")
   assignableToEmployee   Boolean     @default(true) @map("assignable_to_employee")
@@ -1596,6 +1597,7 @@ model Asset {
 
   tenant             Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   assetCategoryRecord AssetCategory?           @relation(fields: [assetCategoryId], references: [id], onDelete: SetNull)
+  vendor             Vendor?                   @relation(fields: [vendorId], references: [id], onDelete: SetNull)
   images             AssetImage[]
   allocations        EmployeeAssetAllocation[]
   spaceAllocations   AssetSpaceAllocation[]
@@ -1609,9 +1611,43 @@ model Asset {
   @@index([tenantId, status, updatedAt])
   @@index([tenantId, itemType, assetCategory])
   @@index([tenantId, assetCategoryId, updatedAt])
+  @@index([tenantId, vendorId, updatedAt])
   @@index([tenantId, conditionStatus, updatedAt])
   @@index([tenantId, archivedAt, createdAt])
   @@map("assets")
+}
+
+model Vendor {
+  id            String   @id @default(cuid())
+  tenantId      String   @map("tenant_id")
+  vendorName    String   @map("vendor_name")
+  vendorCode    String?  @map("vendor_code")
+  contactPerson String?  @map("contact_person")
+  email         String?  @map("email")
+  phone         String?  @map("phone")
+  addressLine1  String?  @map("address_line_1")
+  addressLine2  String?  @map("address_line_2")
+  city          String?  @map("city")
+  state         String?  @map("state")
+  postalCode    String?  @map("postal_code")
+  country       String?  @map("country")
+  taxId         String?  @map("tax_id")
+  website       String?  @map("website")
+  notes         String?  @map("notes")
+  isActive      Boolean  @default(true) @map("is_active")
+  archivedAt    DateTime? @map("archived_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  assets Asset[]
+
+  @@unique([tenantId, vendorName])
+  @@unique([tenantId, vendorCode])
+  @@index([tenantId, vendorName])
+  @@index([tenantId, isActive, updatedAt])
+  @@index([tenantId, archivedAt])
+  @@map("vendors")
 }
 
 model AssetImage {

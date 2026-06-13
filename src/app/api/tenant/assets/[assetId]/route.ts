@@ -84,6 +84,9 @@ const parseNullableString = (value: FormDataEntryValue | null) => {
   return trimmed.length > 0 ? trimmed : null;
 };
 
+const parseOptionalNullableString = (formData: FormData, key: string) =>
+  formData.has(key) ? parseNullableString(formData.get(key)) : undefined;
+
 const getImageFiles = (formData: FormData) =>
   [...formData.entries()]
     .filter(([key, value]) => (key === 'images' || key === 'images[]') && value instanceof File)
@@ -203,12 +206,12 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     const assetCategory = parseNullableString(formData.get('assetCategory'));
     const assetCode = parseNullableString(formData.get('assetCode'));
     const serialNumber = parseNullableString(formData.get('serialNumber'));
-    const ownerName = parseNullableString(formData.get('ownerName'));
     const currentUserDisplayName = parseNullableString(formData.get('currentUserDisplayName'));
     const previousUserDisplayName = parseNullableString(formData.get('previousUserDisplayName'));
     const manufacturer = parseNullableString(formData.get('manufacturer'));
     const model = parseNullableString(formData.get('model'));
     const color = parseNullableString(formData.get('color'));
+    const vendorId = parseOptionalNullableString(formData, 'vendorId');
     const conditionStatus = parseConditionStatus(formData.get('conditionStatus'));
     const contents = parseNullableString(formData.get('contents'));
     const specifications = parseNullableString(formData.get('specifications'));
@@ -231,12 +234,12 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         assetCategory,
         assetCode,
         serialNumber,
-        ownerName,
         currentUserDisplayName,
         previousUserDisplayName,
         manufacturer,
         model,
         color,
+        vendorId,
         conditionStatus,
         contents,
         specifications,

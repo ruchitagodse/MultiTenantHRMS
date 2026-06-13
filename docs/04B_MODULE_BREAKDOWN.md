@@ -45,10 +45,11 @@ Document ownership split for v1:
 18. `notification-preferences`
 19. `hr-documents`
 20. `asset-category-master`
-21. `asset-management`
-22. `reports`
-23. `scrum-task-management`
-24. `helpdesk`
+21. `vendor-master`
+22. `asset-management`
+23. `reports`
+24. `scrum-task-management`
+25. `helpdesk`
 
 ### Experience Workspaces
 25. `ess-portal`
@@ -79,10 +80,11 @@ Document ownership split for v1:
 20. subscription-billing
 21. hr-documents
 22. asset-category-master
-23. asset-management
-24. reports
-25. scrum-task-management
-26. helpdesk
+23. vendor-master
+24. asset-management
+25. reports
+26. scrum-task-management
+27. helpdesk
 
 ## 2A. Capability To Module Mapping
 
@@ -162,6 +164,7 @@ Document ownership split for v1:
 | Holidays | `holidays` |
 | Helpdesk Categories | `helpdesk` |
 | Asset Category Master | `asset-category-master` |
+| Vendor Master | `vendor-master` |
 | Asset Master | `asset-management` |
 | Notification Preferences | `notification-preferences` |
 | Subscription | `subscription-billing` |
