@@ -52,7 +52,7 @@ Tenant/admin side behavior:
 - HR asset create/edit drawer uses asset category master for governed assets and shows the generated asset tag as a disabled input
 - HR can import legacy asset-master CSV records through preview/apply flow
 - HR can import vendor-aware asset CSV records through preview/apply flow using optional `Vendor`, `Vendor Name`, `Vendor Code`, or `Vendor ID` columns
-- HR can run controlled owner-mapping and allocation onboarding scripts after master import
+- HR can run controlled vendor-mapping and allocation onboarding scripts after master import
 
 ESS side behavior:
 - employee can view currently assigned assets
@@ -344,7 +344,7 @@ Asset-management code must follow this contract and remain compatible with emplo
   - Phase 1: import asset master only (no allocation rows written)
   - Phase 2: map current-owner names against tenant employees
   - Phase 3: apply allocations for matched/override-resolved rows only
-  - unresolved rows remain unallocated with legacy owner text preserved
+  - unresolved rows remain unallocated until manually reviewed
 - canonical status migration completion:
   - tenant `karuyaki` (`cmp27ofpx0005uugg6acdg6ux`) normalized on May 29, 2026
   - legacy status rows after normalization: `0`

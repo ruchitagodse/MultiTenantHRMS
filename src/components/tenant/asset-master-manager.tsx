@@ -58,11 +58,35 @@ type Asset = {
     vendorName: string;
     vendorCode: string | null;
   } | null;
+  rentalVendorId?: string | null;
+  rentalVendor?: {
+    id: string;
+    vendorName: string;
+    vendorCode: string | null;
+  } | null;
+  amcVendorId?: string | null;
+  amcVendor?: {
+    id: string;
+    vendorName: string;
+    vendorCode: string | null;
+  } | null;
   conditionStatus: AssetConditionStatus;
   contents: string | null;
   specifications: string | null;
   purchaseOrRentalPrice: number | null;
+  warrantyCost?: number | null;
+  isWarranty?: boolean;
+  warrantyDueDate?: string | null;
   isRental: boolean;
+  rentalStartDate?: string | null;
+  rentalEndDate?: string | null;
+  rentalBillingCycle?: 'monthly' | 'yearly' | null;
+  rentalAmount?: number | null;
+  isAmc?: boolean;
+  amcStartDate?: string | null;
+  amcEndDate?: string | null;
+  amcBillingCycle?: 'monthly' | 'yearly' | null;
+  amcAmount?: number | null;
   orderNumber: string | null;
   vendorDetails: string | null;
   remarks: string | null;
@@ -75,6 +99,44 @@ type Asset = {
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  rentalContracts?: Array<{
+    id: string;
+    tenantId: string;
+    assetId: string;
+    vendorId: string | null;
+    vendor: {
+      id: string;
+      vendorName: string;
+      vendorCode: string | null;
+    } | null;
+    startDate: string;
+    endDate: string | null;
+    billingCycle: 'monthly' | 'yearly';
+    amount: number | null;
+    isActive: boolean;
+    endedAt: string | null;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+  amcContracts?: Array<{
+    id: string;
+    tenantId: string;
+    assetId: string;
+    vendorId: string | null;
+    vendor: {
+      id: string;
+      vendorName: string;
+      vendorCode: string | null;
+    } | null;
+    startDate: string;
+    endDate: string | null;
+    billingCycle: 'monthly' | 'yearly';
+    amount: number | null;
+    isActive: boolean;
+    endedAt: string | null;
+    createdAt: string;
+    updatedAt: string;
+  }>;
   currentAllocation: {
     id: string;
     allocationDate: string;
@@ -221,10 +283,14 @@ type AssetSpace = {
 };
 
 type DrawerAssignmentTarget = 'individual' | 'common_space';
+type AssetTriStateFilter = 'all' | 'yes' | 'no';
 type AssetFilterState = {
   status: 'all' | AssetStatus;
   holder: 'all' | 'employee' | 'space' | 'unallocated';
   vendorId: string;
+  hasWarranty: AssetTriStateFilter;
+  hasRental: AssetTriStateFilter;
+  hasAmc: AssetTriStateFilter;
   search: string;
   sortBy: 'updatedAt' | 'assetName' | 'status';
   sortDirection: 'asc' | 'desc';
@@ -234,10 +300,24 @@ const DEFAULT_ASSET_FILTERS: AssetFilterState = {
   status: 'all',
   holder: 'all',
   vendorId: 'all',
+  hasWarranty: 'all',
+  hasRental: 'all',
+  hasAmc: 'all',
   search: '',
   sortBy: 'updatedAt',
   sortDirection: 'desc'
 };
+
+const areAssetFiltersEqual = (left: AssetFilterState, right: AssetFilterState) =>
+  left.status === right.status &&
+  left.holder === right.holder &&
+  left.vendorId === right.vendorId &&
+  left.hasWarranty === right.hasWarranty &&
+  left.hasRental === right.hasRental &&
+  left.hasAmc === right.hasAmc &&
+  left.search === right.search &&
+  left.sortBy === right.sortBy &&
+  left.sortDirection === right.sortDirection;
 
 const STATUS_CHANGE_OPTIONS: Array<{
   value: CanonicalAssetStatus;
@@ -384,6 +464,22 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [manufacturer, setManufacturer] = useState('');
   const [model, setModel] = useState('');
   const [vendorId, setVendorId] = useState('');
+  const [purchaseOrRentalPrice, setPurchaseOrRentalPrice] = useState('');
+  const [warrantyCost, setWarrantyCost] = useState('');
+  const [isWarranty, setIsWarranty] = useState(false);
+  const [warrantyDueDate, setWarrantyDueDate] = useState('');
+  const [isRental, setIsRental] = useState(false);
+  const [rentalVendorId, setRentalVendorId] = useState('');
+  const [rentalStartDate, setRentalStartDate] = useState('');
+  const [rentalEndDate, setRentalEndDate] = useState('');
+  const [rentalBillingCycle, setRentalBillingCycle] = useState<'monthly' | 'yearly' | ''>('');
+  const [rentalAmount, setRentalAmount] = useState('');
+  const [isAmc, setIsAmc] = useState(false);
+  const [amcVendorId, setAmcVendorId] = useState('');
+  const [amcStartDate, setAmcStartDate] = useState('');
+  const [amcEndDate, setAmcEndDate] = useState('');
+  const [amcBillingCycle, setAmcBillingCycle] = useState<'monthly' | 'yearly' | ''>('');
+  const [amcAmount, setAmcAmount] = useState('');
   const [conditionStatus, setConditionStatus] = useState<AssetConditionStatus>('unknown');
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState<AssetStatus>('available');
@@ -401,9 +497,11 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     Array<AssetImage & { markedForRemoval: boolean }>
   >([]);
   const deferredSearch = useDeferredValue(filters.search);
+  const [editingAssetRecord, setEditingAssetRecord] = useState<Asset | null>(null);
   const [historyForAsset, setHistoryForAsset] = useState<Asset | null>(null);
   const [historyItems, setHistoryItems] = useState<AssetAllocationHistoryItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [drawerLoading, setDrawerLoading] = useState(false);
   const [lifecycleAsset, setLifecycleAsset] = useState<Asset | null>(null);
   const [lifecycleLoading, setLifecycleLoading] = useState(false);
   const [lifecycleStatus, setLifecycleStatus] = useState<AssetStatus>('available');
@@ -433,12 +531,20 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     (category) => category.isActive && !category.archivedAt
   );
   const activeVendors = vendors.filter((vendor) => vendor.isActive && !vendor.archivedAt);
-  const selectedArchivedVendor = vendors.find(
-    (vendor) => vendor.id === vendorId && (!vendor.isActive || Boolean(vendor.archivedAt))
-  );
-  const vendorOptions = selectedArchivedVendor
-    ? [...activeVendors.filter((vendor) => vendor.id !== selectedArchivedVendor.id), selectedArchivedVendor]
-    : activeVendors;
+  const getVendorOptions = (selectedVendorId: string) => {
+    const selectedArchivedVendor = vendors.find(
+      (vendor) => vendor.id === selectedVendorId && (!vendor.isActive || Boolean(vendor.archivedAt))
+    );
+    return selectedArchivedVendor
+      ? [
+          ...activeVendors.filter((vendor) => vendor.id !== selectedArchivedVendor.id),
+          selectedArchivedVendor
+        ]
+      : activeVendors;
+  };
+  const vendorOptions = getVendorOptions(vendorId);
+  const rentalVendorOptions = getVendorOptions(rentalVendorId);
+  const amcVendorOptions = getVendorOptions(amcVendorId);
   const selectedAssetCategory = assetCategories.find((category) => category.id === assetCategoryId) ?? null;
   const [assetsTableLoading, setAssetsTableLoading] = useState(false);
   const [toolbarActionLoading, setToolbarActionLoading] = useState<
@@ -447,6 +553,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [filterActionLoading, setFilterActionLoading] = useState<'apply' | 'reset' | null>(null);
   const [pending, startTransition] = useTransition();
   const importModeRef = useRef<AssetImportMode>('standard');
+  const lastAssetsQueryRef = useRef<string>('');
+  const assetsLoadRequestRef = useRef(0);
 
   const handleImportFile = (file: File, importMode: AssetImportMode) => {
     setStatusMessage(null);
@@ -525,14 +633,22 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     status?: 'all' | AssetStatus;
     holder?: 'all' | 'employee' | 'space' | 'unallocated';
     vendorId?: string;
+    hasWarranty?: AssetTriStateFilter;
+    hasRental?: AssetTriStateFilter;
+    hasAmc?: AssetTriStateFilter;
     search?: string;
     sortBy?: 'updatedAt' | 'assetName' | 'status';
     sortDirection?: 'asc' | 'desc';
   }) => {
+    const requestId = assetsLoadRequestRef.current + 1;
+    assetsLoadRequestRef.current = requestId;
     const nextPage = overrides?.page ?? page;
     const nextStatus = overrides?.status ?? filters.status;
     const nextHolder = overrides?.holder ?? filters.holder;
     const nextVendorId = overrides?.vendorId ?? filters.vendorId;
+    const nextHasWarranty = overrides?.hasWarranty ?? filters.hasWarranty;
+    const nextHasRental = overrides?.hasRental ?? filters.hasRental;
+    const nextHasAmc = overrides?.hasAmc ?? filters.hasAmc;
     const nextSearch = overrides?.search ?? deferredSearch;
     const nextSortBy = overrides?.sortBy ?? filters.sortBy;
     const nextSortDirection = overrides?.sortDirection ?? filters.sortDirection;
@@ -545,6 +661,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           status: nextStatus,
           holder: nextHolder,
           vendorId: nextVendorId,
+          hasWarranty: nextHasWarranty,
+          hasRental: nextHasRental,
+          hasAmc: nextHasAmc,
           page: String(nextPage),
           pageSize: String(pageSize),
           sortBy: nextSortBy,
@@ -555,17 +674,38 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         }
 
         const response = await requestJson<AssetsResponse>(`/api/tenant/assets?${query.toString()}`);
+        if (requestId !== assetsLoadRequestRef.current) {
+          return;
+        }
         setAssets(response.assets);
         setPageInfo(response.pageInfo);
       } catch (loadError) {
+        if (requestId !== assetsLoadRequestRef.current) {
+          return;
+        }
         setError(loadError instanceof Error ? loadError.message : 'Unable to load assets');
       } finally {
+        if (requestId !== assetsLoadRequestRef.current) {
+          return;
+        }
         setAssetsTableLoading(false);
         setToolbarActionLoading((current) => (current === 'refresh' ? null : current));
         setFilterActionLoading(null);
       }
     })();
-  }, [deferredSearch, filters.holder, filters.sortBy, filters.sortDirection, filters.status, filters.vendorId, page, pageSize]);
+  }, [
+    deferredSearch,
+    filters.holder,
+    filters.hasAmc,
+    filters.hasRental,
+    filters.hasWarranty,
+    filters.sortBy,
+    filters.sortDirection,
+    filters.status,
+    filters.vendorId,
+    page,
+    pageSize
+  ]);
 
   const loadSummary = useCallback(() => {
     startTransition(async () => {
@@ -683,12 +823,34 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   }, [startTransition]);
 
   useEffect(() => {
+    const currentQuerySignature = JSON.stringify({
+      page,
+      status: filters.status,
+      holder: filters.holder,
+      vendorId: filters.vendorId,
+      hasWarranty: filters.hasWarranty,
+      hasRental: filters.hasRental,
+      hasAmc: filters.hasAmc,
+      search: deferredSearch.trim(),
+      sortBy: filters.sortBy,
+      sortDirection: filters.sortDirection
+    });
+
+    if (currentQuerySignature === lastAssetsQueryRef.current) {
+      setFilterActionLoading(null);
+      return;
+    }
+    lastAssetsQueryRef.current = currentQuerySignature;
+
     if (
       skipInitialLoad &&
       page === 1 &&
       filters.status === 'all' &&
       filters.holder === 'all' &&
       filters.vendorId === 'all' &&
+      filters.hasWarranty === 'all' &&
+      filters.hasRental === 'all' &&
+      filters.hasAmc === 'all' &&
       filters.sortBy === 'updatedAt' &&
       filters.sortDirection === 'desc' &&
       deferredSearch.trim().length === 0
@@ -699,7 +861,21 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     }
 
     loadAssets();
-  }, [deferredSearch, filters.holder, filters.sortBy, filters.sortDirection, filters.status, filters.vendorId, loadAssets, loadSummary, page, skipInitialLoad]);
+  }, [
+    deferredSearch,
+    filters.holder,
+    filters.hasAmc,
+    filters.hasRental,
+    filters.hasWarranty,
+    filters.sortBy,
+    filters.sortDirection,
+    filters.status,
+    filters.vendorId,
+    loadAssets,
+    loadSummary,
+    page,
+    skipInitialLoad
+  ]);
 
   useEffect(() => {
     loadAssetSpaces();
@@ -746,12 +922,30 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setManufacturer('');
     setModel('');
     setVendorId('');
+    setPurchaseOrRentalPrice('');
+    setWarrantyCost('');
+    setIsWarranty(false);
+    setWarrantyDueDate('');
+    setIsRental(false);
+    setRentalVendorId('');
+    setRentalStartDate('');
+    setRentalEndDate('');
+    setRentalBillingCycle('');
+    setRentalAmount('');
+    setIsAmc(false);
+    setAmcVendorId('');
+    setAmcStartDate('');
+    setAmcEndDate('');
+    setAmcBillingCycle('');
+    setAmcAmount('');
     setConditionStatus('unknown');
     setDescription('');
     setStatus('available');
     setProcuredOn('');
     setNewImages([]);
     setExistingImages([]);
+    setEditingAssetRecord(null);
+    setDrawerLoading(false);
     setDrawerOpen(false);
   };
 
@@ -794,44 +988,77 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setDrawerOpen(true);
   };
 
-  const openEditDrawer = (asset: Asset) => {
+  const openEditDrawer = async (assetId: string) => {
     setStatusMessage(null);
     setError(null);
     setSpaceDrawerOpen(false);
     closeHistoryDrawer();
     closeLifecycleDrawer();
-    setEditingAssetId(asset.id);
-    setEditingHasEmployeeAllocation(Boolean(asset.currentAllocation));
-    setEditingSpaceAllocationId(asset.currentSpaceAllocation?.id ?? null);
-    setEditingSpaceId(asset.currentSpaceAllocation?.assetSpace.id ?? null);
-    setAssignmentTarget(asset.currentSpaceAllocation ? 'common_space' : 'individual');
-    setSelectedDrawerSpaceId(asset.currentSpaceAllocation?.assetSpace.id ?? '');
-    setAssetName(asset.assetName);
-    setAssetTag(asset.assetTag ?? asset.assetCode);
-    setItemType(asset.itemType ?? '');
-    setAssetCategory(asset.assetCategory);
-    const matchedCategory =
-      assetCategories.find(
-        (category) =>
-          category.id === asset.assetCategoryId ||
-          category.categoryName.toLowerCase() === asset.assetCategory.toLowerCase()
-      ) ?? null;
-    if (matchedCategory) {
-      selectAssetCategory(matchedCategory.id, { preserveAssetTag: true });
-    } else {
-      setAssetCategoryId(asset.assetCategoryId ?? '');
-    }
-    setSerialNumber(asset.serialNumber ?? '');
-    setManufacturer(asset.manufacturer ?? '');
-    setModel(asset.model ?? '');
-    setVendorId(asset.vendorId ?? '');
-    setConditionStatus(asset.conditionStatus);
-    setDescription(asset.description || '');
-    setStatus(asset.status === 'archived' ? 'available' : normalizeDisplayStatus(asset.status));
-    setProcuredOn(asset.procuredOn ? asset.procuredOn.slice(0, 10) : '');
-    setNewImages([]);
-    setExistingImages(asset.images.map((image) => ({ ...image, markedForRemoval: false })));
     setDrawerOpen(true);
+    setEditingAssetRecord(null);
+    setDrawerLoading(true);
+
+    try {
+      const response = await requestJson<{ asset: Asset }>(`/api/tenant/assets/${assetId}`);
+      const asset = response.asset;
+      setEditingAssetRecord(asset);
+      setEditingAssetId(asset.id);
+      setEditingHasEmployeeAllocation(Boolean(asset.currentAllocation));
+      setEditingSpaceAllocationId(asset.currentSpaceAllocation?.id ?? null);
+      setEditingSpaceId(asset.currentSpaceAllocation?.assetSpace.id ?? null);
+      setAssignmentTarget(asset.currentSpaceAllocation ? 'common_space' : 'individual');
+      setSelectedDrawerSpaceId(asset.currentSpaceAllocation?.assetSpace.id ?? '');
+      setAssetName(asset.assetName);
+      setAssetTag(asset.assetTag ?? asset.assetCode);
+      setItemType(asset.itemType ?? '');
+      setAssetCategory(asset.assetCategory);
+      const matchedCategory =
+        assetCategories.find(
+          (category) =>
+            category.id === asset.assetCategoryId ||
+            category.categoryName.toLowerCase() === asset.assetCategory.toLowerCase()
+        ) ?? null;
+      if (matchedCategory) {
+        selectAssetCategory(matchedCategory.id, { preserveAssetTag: true });
+      } else {
+        setAssetCategoryId(asset.assetCategoryId ?? '');
+      }
+      setSerialNumber(asset.serialNumber ?? '');
+      setManufacturer(asset.manufacturer ?? '');
+      setModel(asset.model ?? '');
+      setVendorId(asset.vendorId ?? '');
+      setPurchaseOrRentalPrice(asset.purchaseOrRentalPrice == null ? '' : String(asset.purchaseOrRentalPrice));
+      setWarrantyCost(asset.warrantyCost == null ? '' : String(asset.warrantyCost));
+      setIsWarranty(asset.isWarranty ?? false);
+      setWarrantyDueDate(asset.warrantyDueDate ? asset.warrantyDueDate.slice(0, 10) : '');
+      setIsRental(asset.isRental);
+      setRentalVendorId(asset.rentalVendorId ?? '');
+      setRentalStartDate(asset.rentalStartDate ? asset.rentalStartDate.slice(0, 10) : '');
+      setRentalEndDate(asset.rentalEndDate ? asset.rentalEndDate.slice(0, 10) : '');
+      setRentalBillingCycle(asset.rentalBillingCycle ?? '');
+      setRentalAmount(
+        asset.rentalAmount === null || asset.rentalAmount === undefined ? '' : String(asset.rentalAmount)
+      );
+      setIsAmc(Boolean(asset.isAmc));
+      setAmcVendorId(asset.amcVendorId ?? '');
+      setAmcStartDate(asset.amcStartDate ? asset.amcStartDate.slice(0, 10) : '');
+      setAmcEndDate(asset.amcEndDate ? asset.amcEndDate.slice(0, 10) : '');
+      setAmcBillingCycle(asset.amcBillingCycle ?? '');
+      setAmcAmount(
+        asset.amcAmount === null || asset.amcAmount === undefined ? '' : String(asset.amcAmount)
+      );
+      setConditionStatus(asset.conditionStatus);
+      setDescription(asset.description || '');
+      setStatus(asset.status === 'archived' ? 'available' : normalizeDisplayStatus(asset.status));
+      setProcuredOn(asset.procuredOn ? asset.procuredOn.slice(0, 10) : '');
+      setNewImages([]);
+      setExistingImages(asset.images.map((image) => ({ ...image, markedForRemoval: false })));
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Unable to load asset details');
+      setDrawerOpen(false);
+    } finally {
+      setDrawerLoading(false);
+    }
   };
 
   const submitAsset = () => {
@@ -863,6 +1090,32 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       setError('Asset tag is required.');
       return;
     }
+    if (isWarranty && !warrantyDueDate) {
+      setError('Warranty due date is required when warranty is enabled.');
+      return;
+    }
+    if (isRental && isAmc) {
+      setError('Rental and AMC cannot both be enabled at the same time.');
+      return;
+    }
+    if (
+      isRental &&
+      (!rentalVendorId ||
+        !rentalStartDate ||
+        !rentalEndDate ||
+        !rentalBillingCycle ||
+        !rentalAmount.trim())
+    ) {
+      setError('Rental requires vendor, start date, end date, billing cycle, and amount.');
+      return;
+    }
+    if (
+      isAmc &&
+      (!amcVendorId || !amcStartDate || !amcEndDate || !amcBillingCycle || !amcAmount.trim())
+    ) {
+      setError('AMC requires vendor, start date, end date, billing cycle, and amount.');
+      return;
+    }
 
     startTransition(async () => {
       try {
@@ -877,6 +1130,22 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         formData.set('manufacturer', manufacturer);
         formData.set('model', model);
         formData.set('vendorId', vendorId);
+        formData.set('purchaseOrRentalPrice', purchaseOrRentalPrice);
+        formData.set('warrantyCost', warrantyCost);
+        formData.set('isWarranty', String(isWarranty));
+        formData.set('warrantyDueDate', warrantyDueDate);
+        formData.set('isRental', String(isRental));
+        formData.set('rentalVendorId', rentalVendorId);
+        formData.set('rentalStartDate', rentalStartDate);
+        formData.set('rentalEndDate', rentalEndDate);
+        formData.set('rentalBillingCycle', rentalBillingCycle);
+        formData.set('rentalAmount', rentalAmount);
+        formData.set('isAmc', String(isAmc));
+        formData.set('amcVendorId', amcVendorId);
+        formData.set('amcStartDate', amcStartDate);
+        formData.set('amcEndDate', amcEndDate);
+        formData.set('amcBillingCycle', amcBillingCycle);
+        formData.set('amcAmount', amcAmount);
         formData.set('conditionStatus', conditionStatus);
         formData.set('description', description);
         formData.set('status', status);
@@ -1327,6 +1596,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   };
 
   const applyFilters = () => {
+    if (page === 1 && areAssetFiltersEqual(filters, draftFilters)) {
+      return;
+    }
     setStatusMessage(null);
     setFilterActionLoading('apply');
     setPage(1);
@@ -1334,6 +1606,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       status: draftFilters.status,
       holder: draftFilters.holder,
       vendorId: draftFilters.vendorId,
+      hasWarranty: draftFilters.hasWarranty,
+      hasRental: draftFilters.hasRental,
+      hasAmc: draftFilters.hasAmc,
       search: draftFilters.search,
       sortBy: draftFilters.sortBy,
       sortDirection: draftFilters.sortDirection
@@ -1419,6 +1694,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             status: filters.status,
             holder: filters.holder,
             vendorId: filters.vendorId,
+            hasWarranty: filters.hasWarranty,
+            hasRental: filters.hasRental,
+            hasAmc: filters.hasAmc,
             page: String(nextPage),
             pageSize: '1000',
             sortBy: filters.sortBy,
@@ -1588,93 +1866,159 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           ) : null}
 
           <div className="filter-bar">
-            <input
-              value={draftFilters.search}
-              onChange={(event) => {
-                const nextSearch = event.target.value;
-                setDraftFilters((current) => ({ ...current, search: nextSearch }));
-                setPage(1);
-                setFilters((current) => ({ ...current, search: nextSearch }));
-              }}
-              className="control-input"
-              placeholder="Search assets"
-            />
-            <select
-              value={draftFilters.vendorId}
-              onChange={(event) => {
-                const nextVendorId = event.target.value;
-                setDraftFilters((current) => ({ ...current, vendorId: nextVendorId }));
-              }}
-              className="control-input"
-            >
-              <option value="all">All vendors</option>
-              {vendors.map((vendor) => (
-                <option key={vendor.id} value={vendor.id}>
-                  {vendor.vendorName}
-                  {vendor.vendorCode ? ' (' + vendor.vendorCode + ')' : ''}
-                  {vendor.archivedAt || !vendor.isActive ? ' [Archived]' : ''}
-                </option>
-              ))}
-            </select>
-            <select
-              value={draftFilters.status}
-              onChange={(event) => {
-                const nextFilter = event.target.value as 'all' | AssetStatus;
-                setDraftFilters((current) => ({ ...current, status: nextFilter }));
-              }}
-              className="control-input"
-            >
-              <option value="all">All statuses</option>
-              <option value="available">Available</option>
-              <option value="allocated">Allocated</option>
-              <option value="under_maintenance">Under maintenance</option>
-              <option value="retired">Retired</option>
-              <option value="disposed">Disposed</option>
-              <option value="archived">Archived</option>
-            </select>
-            <select
-              value={pageSizeMode === 'custom' ? 'custom' : String(pageSize)}
-              onChange={(event) => {
-                const value = event.target.value;
-                if (value === 'custom') {
-                  setPageSizeMode('custom');
-                  return;
-                }
-                setPageSizeMode('preset');
-                applyPageSize(Number(value));
-              }}
-              className="control-input min-w-[10rem]"
-              title="Rows per page"
-            >
-              {PAGE_SIZE_OPTIONS.map((option) => (
-                <option key={option} value={option}>
-                  Show {option}
-                </option>
-              ))}
-              <option value="custom">Custom</option>
-            </select>
-            {pageSizeMode === 'custom' ? (
+            <label className="space-y-1">
+              <FormLabel>Search</FormLabel>
               <input
-                type="number"
-                min={1}
-                max={1000}
-                value={customPageSize}
+                value={draftFilters.search}
                 onChange={(event) => {
-                  setCustomPageSize(event.target.value);
+                  const nextSearch = event.target.value;
+                  setDraftFilters((current) => ({ ...current, search: nextSearch }));
+                  setPage(1);
+                  setFilters((current) => ({ ...current, search: nextSearch }));
                 }}
-                onBlur={() => {
-                  applyPageSize(Number(customPageSize));
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    applyPageSize(Number(customPageSize));
-                  }
-                }}
-                className="control-input w-28"
-                placeholder="1-1000"
-                title="Custom rows per page"
+                className="control-input"
+                placeholder="Search assets"
               />
+            </label>
+            <label className="space-y-1">
+              <FormLabel>Vendor</FormLabel>
+              <select
+                value={draftFilters.vendorId}
+                onChange={(event) => {
+                  const nextVendorId = event.target.value;
+                  setDraftFilters((current) => ({ ...current, vendorId: nextVendorId }));
+                }}
+                className="control-input"
+              >
+                <option value="all">All vendors</option>
+                {vendors.map((vendor) => (
+                  <option key={vendor.id} value={vendor.id}>
+                    {vendor.vendorName}
+                    {vendor.vendorCode ? ' (' + vendor.vendorCode + ')' : ''}
+                    {vendor.archivedAt || !vendor.isActive ? ' [Archived]' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <FormLabel>Status</FormLabel>
+              <select
+                value={draftFilters.status}
+                onChange={(event) => {
+                  const nextFilter = event.target.value as 'all' | AssetStatus;
+                  setDraftFilters((current) => ({ ...current, status: nextFilter }));
+                }}
+                className="control-input"
+              >
+                <option value="all">All statuses</option>
+                <option value="available">Available</option>
+                <option value="allocated">Allocated</option>
+                <option value="under_maintenance">Under maintenance</option>
+                <option value="retired">Retired</option>
+                <option value="disposed">Disposed</option>
+                <option value="archived">Archived</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <FormLabel>Warranty</FormLabel>
+              <select
+                value={draftFilters.hasWarranty}
+                onChange={(event) => {
+                  setDraftFilters((current) => ({
+                    ...current,
+                    hasWarranty: event.target.value as AssetTriStateFilter
+                  }));
+                }}
+                className="control-input"
+              >
+                <option value="all">All assets</option>
+                <option value="yes">Warranty only</option>
+                <option value="no">No warranty</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <FormLabel>Rental</FormLabel>
+              <select
+                value={draftFilters.hasRental}
+                onChange={(event) => {
+                  setDraftFilters((current) => ({
+                    ...current,
+                    hasRental: event.target.value as AssetTriStateFilter
+                  }));
+                }}
+                className="control-input"
+              >
+                <option value="all">All assets</option>
+                <option value="yes">Rental only</option>
+                <option value="no">No rental</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <FormLabel>AMC</FormLabel>
+              <select
+                value={draftFilters.hasAmc}
+                onChange={(event) => {
+                  setDraftFilters((current) => ({
+                    ...current,
+                    hasAmc: event.target.value as AssetTriStateFilter
+                  }));
+                }}
+                className="control-input"
+              >
+                <option value="all">All assets</option>
+                <option value="yes">AMC only</option>
+                <option value="no">No AMC</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <FormLabel>Rows per page</FormLabel>
+              <select
+                value={pageSizeMode === 'custom' ? 'custom' : String(pageSize)}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (value === 'custom') {
+                    setPageSizeMode('custom');
+                    return;
+                  }
+                  setPageSizeMode('preset');
+                  applyPageSize(Number(value));
+                }}
+                className="control-input min-w-[10rem]"
+                title="Rows per page"
+              >
+                {PAGE_SIZE_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    Show {option}
+                  </option>
+                ))}
+                <option value="custom">Custom</option>
+              </select>
+            </label>
+            {pageSizeMode === 'custom' ? (
+              <label className="space-y-1">
+                <FormLabel>Custom rows</FormLabel>
+                <input
+                  type="number"
+                  min={1}
+                  max={1000}
+                  value={customPageSize}
+                  onChange={(event) => {
+                    setCustomPageSize(event.target.value);
+                  }}
+                  onBlur={() => {
+                    applyPageSize(Number(customPageSize));
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      applyPageSize(Number(customPageSize));
+                    }
+                  }}
+                  className="control-input w-28"
+                  placeholder="1-1000"
+                  title="Custom rows per page"
+                />
+              </label>
             ) : null}
           </div>
 
@@ -1685,7 +2029,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 applyFilters();
               }}
               className="btn-primary"
-              disabled={assetsTableLoading || filterActionLoading !== null}
+              disabled={filterActionLoading === 'apply'}
             >
               {filterActionLoading === 'apply' ? 'Applying...' : 'Apply filters'}
             </button>
@@ -1695,6 +2039,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 resetFilters();
               }}
               className="btn-secondary"
+              disabled={filterActionLoading === 'reset'}
             >
               Reset
             </button>
@@ -1710,6 +2055,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   <th className="px-4 py-3 font-semibold">Vendor</th>
                   <th className="px-4 py-3 font-semibold">Asset Tag / Serial</th>
                   <th className="px-4 py-3 font-semibold">Status</th>
+                  <th className="px-4 py-3 font-semibold">Badges</th>
                   <th className="px-4 py-3 font-semibold">Allocated to</th>
                   <th className="px-4 py-3 font-semibold">Images</th>
                   <th className="px-4 py-3 font-semibold">Action</th>
@@ -1759,8 +2105,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       </tr>
                     ))
                   ) : assets.length === 0 ? (
-                    <tr>
-                      <td colSpan={9} className="px-4 py-6 text-[color:var(--text-muted)]">
+                  <tr>
+                      <td colSpan={10} className="px-4 py-6 text-[color:var(--text-muted)]">
                         No assets found.
                       </td>
                     </tr>
@@ -1813,6 +2159,20 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                         </span>
                       </td>
                       <td className="px-4 py-4">
+                        <div className="flex flex-wrap gap-2">
+                          {asset.isWarranty ? (
+                            <span className="status-pill-success">Warranty</span>
+                          ) : null}
+                          {asset.isRental ? (
+                            <span className="status-pill-brand">Rental</span>
+                          ) : null}
+                          {asset.isAmc ? <span className="status-pill-warning">AMC</span> : null}
+                          {!asset.isWarranty && !asset.isRental && !asset.isAmc ? (
+                            <span className="text-[color:var(--text-muted)]">None</span>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td className="px-4 py-4">
                         {asset.currentAllocation ? (
                           <>
                             <p className="font-medium text-slate-900">
@@ -1852,7 +2212,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                           <button
                             type="button"
                             onClick={() => {
-                              openEditDrawer(asset);
+                              void openEditDrawer(asset.id);
                             }}
                             className="btn-secondary !rounded-full !px-4 !py-2"
                             disabled={asset.status === 'archived'}
@@ -2654,6 +3014,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
                   Manage asset information and upload one or more images for identification.
                 </p>
+                {drawerLoading ? (
+                  <p className="mt-3 text-sm font-medium text-slate-700">Loading asset details...</p>
+                ) : null}
               </div>
               <button
                 type="button"
@@ -2821,6 +3184,373 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     only.
                   </p>
                 </div>
+              </div>
+
+              <div className="space-y-4 rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">
+                      Financial <span className="text-[color:var(--danger)]">*</span>
+                    </p>
+                    <p className="text-xs text-[color:var(--text-muted)]">
+                      Keep the asset cost and warranty amount visible in one place.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <FormLabel>Cost</FormLabel>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={purchaseOrRentalPrice}
+                      onChange={(event) => {
+                        setPurchaseOrRentalPrice(event.target.value);
+                      }}
+                      className="control-input"
+                      placeholder="0.00"
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <FormLabel>Warranty Cost</FormLabel>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={warrantyCost}
+                      onChange={(event) => {
+                        setWarrantyCost(event.target.value);
+                      }}
+                      className="control-input"
+                      placeholder="0.00"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="space-y-4 rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">
+                    Warranty <span className="text-[color:var(--danger)]">*</span>
+                  </p>
+                  <p className="text-xs text-[color:var(--text-muted)]">
+                    Show warranty details only when the asset is covered.
+                  </p>
+                </div>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <FormLabel>Is Warranty</FormLabel>
+                    <select
+                      value={isWarranty ? 'yes' : 'no'}
+                      onChange={(event) => {
+                        setIsWarranty(event.target.value === 'yes');
+                      }}
+                      className="control-input"
+                    >
+                      <option value="no">No</option>
+                      <option value="yes">Yes</option>
+                    </select>
+                  </label>
+                  {isWarranty ? (
+                    <div className="rounded-xl border border-dashed border-[color:var(--border)] px-4 py-3 text-sm text-[color:var(--text-muted)]">
+                      Warranty date becomes required below.
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-dashed border-[color:var(--border)] px-4 py-3 text-sm text-[color:var(--text-muted)]">
+                      Warranty date stays hidden until warranty is enabled.
+                    </div>
+                  )}
+                </div>
+                {isWarranty ? (
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <FormLabel required>Warranty Due Date</FormLabel>
+                    <input
+                      type="date"
+                      value={warrantyDueDate}
+                      onChange={(event) => {
+                        setWarrantyDueDate(event.target.value);
+                      }}
+                      className="control-input"
+                    />
+                  </label>
+                ) : null}
+              </div>
+
+              <div className="space-y-4 rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">
+                    Rental <span className="text-[color:var(--danger)]">*</span>
+                  </p>
+                  <p className="text-xs text-[color:var(--text-muted)]">
+                    Track rental vendors and active contract history separately.
+                  </p>
+                </div>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <FormLabel>Is Rental</FormLabel>
+                    <select
+                      value={isRental ? 'yes' : 'no'}
+                      onChange={(event) => {
+                        setIsRental(event.target.value === 'yes');
+                      }}
+                      className="control-input"
+                    >
+                      <option value="no">No</option>
+                      <option value="yes">Yes</option>
+                    </select>
+                  </label>
+                  <div className="rounded-xl border border-dashed border-[color:var(--border)] px-4 py-3 text-sm text-[color:var(--text-muted)]">
+                    Rental and AMC can only be active one at a time.
+                  </div>
+                </div>
+                {isRental ? (
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Vendor</FormLabel>
+                      <select
+                        value={rentalVendorId}
+                        onChange={(event) => {
+                          setRentalVendorId(event.target.value);
+                        }}
+                        className="control-input"
+                      >
+                        <option value="">Select a vendor</option>
+                        {rentalVendorOptions.map((vendor) => (
+                          <option key={vendor.id} value={vendor.id}>
+                            {vendor.vendorName}
+                            {vendor.vendorCode ? ` (${vendor.vendorCode})` : ''}
+                            {vendor.archivedAt || !vendor.isActive ? ' [Archived]' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Billing Cycle</FormLabel>
+                      <select
+                        value={rentalBillingCycle}
+                        onChange={(event) => {
+                          setRentalBillingCycle(event.target.value as 'monthly' | 'yearly' | '');
+                        }}
+                        className="control-input"
+                      >
+                        <option value="">Select cycle</option>
+                        <option value="monthly">Monthly</option>
+                        <option value="yearly">Yearly</option>
+                      </select>
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Start Date</FormLabel>
+                      <input
+                        type="date"
+                        value={rentalStartDate}
+                        onChange={(event) => {
+                          setRentalStartDate(event.target.value);
+                        }}
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>End Date</FormLabel>
+                      <input
+                        type="date"
+                        value={rentalEndDate}
+                        onChange={(event) => {
+                          setRentalEndDate(event.target.value);
+                        }}
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                      <FormLabel required>Rental Amount</FormLabel>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={rentalAmount}
+                        onChange={(event) => {
+                          setRentalAmount(event.target.value);
+                        }}
+                        className="control-input"
+                        placeholder="0.00"
+                      />
+                    </label>
+                  </div>
+                ) : null}
+                {editingAssetRecord?.rentalContracts?.length ? (
+                  <div className="table-shell overflow-x-auto">
+                    <table className="min-w-full text-sm">
+                      <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
+                        <tr>
+                          <th className="px-4 py-3 font-semibold">Vendor</th>
+                          <th className="px-4 py-3 font-semibold">Start</th>
+                          <th className="px-4 py-3 font-semibold">End</th>
+                          <th className="px-4 py-3 font-semibold">Cycle</th>
+                          <th className="px-4 py-3 font-semibold">Amount</th>
+                          <th className="px-4 py-3 font-semibold">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {editingAssetRecord.rentalContracts.map((contract) => (
+                          <tr key={contract.id} className="border-t border-[color:var(--border)]">
+                            <td className="px-4 py-4">
+                              {contract.vendor?.vendorName ?? contract.vendorId}
+                            </td>
+                            <td className="px-4 py-4">{formatDisplayDate(contract.startDate)}</td>
+                            <td className="px-4 py-4">
+                              {contract.endDate ? formatDisplayDate(contract.endDate) : '-'}
+                            </td>
+                            <td className="px-4 py-4">{contract.billingCycle}</td>
+                            <td className="px-4 py-4">
+                              {contract.amount === null ? '-' : String(contract.amount)}
+                            </td>
+                            <td className="px-4 py-4">
+                              {contract.isActive ? 'Active' : 'Expired'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="space-y-4 rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">
+                    AMC <span className="text-[color:var(--danger)]">*</span>
+                  </p>
+                  <p className="text-xs text-[color:var(--text-muted)]">
+                    Keep AMC contracts separate from rentals for cleaner history tracking.
+                  </p>
+                </div>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <FormLabel>Is AMC</FormLabel>
+                    <select
+                      value={isAmc ? 'yes' : 'no'}
+                      onChange={(event) => {
+                        setIsAmc(event.target.value === 'yes');
+                      }}
+                      className="control-input"
+                    >
+                      <option value="no">No</option>
+                      <option value="yes">Yes</option>
+                    </select>
+                  </label>
+                  <div className="rounded-xl border border-dashed border-[color:var(--border)] px-4 py-3 text-sm text-[color:var(--text-muted)]">
+                    AMC and rental are mutually exclusive active modes.
+                  </div>
+                </div>
+                {isAmc ? (
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Vendor</FormLabel>
+                      <select
+                        value={amcVendorId}
+                        onChange={(event) => {
+                          setAmcVendorId(event.target.value);
+                        }}
+                        className="control-input"
+                      >
+                        <option value="">Select a vendor</option>
+                        {amcVendorOptions.map((vendor) => (
+                          <option key={vendor.id} value={vendor.id}>
+                            {vendor.vendorName}
+                            {vendor.vendorCode ? ` (${vendor.vendorCode})` : ''}
+                            {vendor.archivedAt || !vendor.isActive ? ' [Archived]' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Billing Cycle</FormLabel>
+                      <select
+                        value={amcBillingCycle}
+                        onChange={(event) => {
+                          setAmcBillingCycle(event.target.value as 'monthly' | 'yearly' | '');
+                        }}
+                        className="control-input"
+                      >
+                        <option value="">Select cycle</option>
+                        <option value="monthly">Monthly</option>
+                        <option value="yearly">Yearly</option>
+                      </select>
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Start Date</FormLabel>
+                      <input
+                        type="date"
+                        value={amcStartDate}
+                        onChange={(event) => {
+                          setAmcStartDate(event.target.value);
+                        }}
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>End Date</FormLabel>
+                      <input
+                        type="date"
+                        value={amcEndDate}
+                        onChange={(event) => {
+                          setAmcEndDate(event.target.value);
+                        }}
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                      <FormLabel required>AMC Amount</FormLabel>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={amcAmount}
+                        onChange={(event) => {
+                          setAmcAmount(event.target.value);
+                        }}
+                        className="control-input"
+                        placeholder="0.00"
+                      />
+                    </label>
+                  </div>
+                ) : null}
+                {editingAssetRecord?.amcContracts?.length ? (
+                  <div className="table-shell overflow-x-auto">
+                    <table className="min-w-full text-sm">
+                      <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
+                        <tr>
+                          <th className="px-4 py-3 font-semibold">Vendor</th>
+                          <th className="px-4 py-3 font-semibold">Start</th>
+                          <th className="px-4 py-3 font-semibold">End</th>
+                          <th className="px-4 py-3 font-semibold">Cycle</th>
+                          <th className="px-4 py-3 font-semibold">Amount</th>
+                          <th className="px-4 py-3 font-semibold">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {editingAssetRecord.amcContracts.map((contract) => (
+                          <tr key={contract.id} className="border-t border-[color:var(--border)]">
+                            <td className="px-4 py-4">
+                              {contract.vendor?.vendorName ?? contract.vendorId}
+                            </td>
+                            <td className="px-4 py-4">{formatDisplayDate(contract.startDate)}</td>
+                            <td className="px-4 py-4">
+                              {contract.endDate ? formatDisplayDate(contract.endDate) : '-'}
+                            </td>
+                            <td className="px-4 py-4">{contract.billingCycle}</td>
+                            <td className="px-4 py-4">
+                              {contract.amount === null ? '-' : String(contract.amount)}
+                            </td>
+                            <td className="px-4 py-4">
+                              {contract.isActive ? 'Active' : 'Expired'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : null}
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">

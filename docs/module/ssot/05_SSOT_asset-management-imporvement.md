@@ -39,11 +39,12 @@ Suggested workflow:
 Summary:
 - vendor identity should move from free-text asset entry to a tenant-scoped Vendor Master
 - asset-management should reference vendor records instead of relying only on free-text `vendorDetails`
+- legacy owner text has been removed from the asset model; vendor master is now the only vendor identity source
 
 Improvement scope:
 - add Vendor Master dependency for asset create/edit flows
 - support vendor selection from master data
-- preserve legacy `vendorDetails` during migration
+- preserve `vendorDetails` only as vendor notes where needed
 - allow downstream rental and AMC sections to use vendor references
 
 Linked document:
@@ -127,11 +128,14 @@ Business-rule direction:
 - if `Is AMC = Yes`, vendor, dates, billing cycle, and amount should be required
 - rental and AMC vendor should come from Vendor Master where possible
 - expired rental/AMC periods should remain visible historically
+- `Cost` reuses the existing `purchaseOrRentalPrice` field
+- rental and AMC are stored as separate current-state + history records
+- rental and AMC are mutually exclusive as active commercial modes for the same asset
+- existing assets are not auto backfilled into the new warranty/rental/AMC fields
 
 Open decisions:
 - clarify meaning of `Warranty Cost` vs extended warranty amount
-- whether `Is Rental` and `Is AMC` can both be enabled for the same asset
-- whether rental/AMC stay as single current fields in v1 or later become repeatable contract-history records
+- whether `Warranty Cost` should be treated as the purchase of warranty coverage or an audit-only amount
 
 Implementation checkpoints:
 - drawer sections are structured and readable
