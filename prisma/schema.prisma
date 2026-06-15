@@ -262,6 +262,9 @@ enum AssetMaintenanceEventType {
   repair
   inspection
   issue_logged
+  audit
+  sent_to_repair
+  received_from_repair
   issue_resolved
 }
 
@@ -462,12 +465,15 @@ model Tenant {
   assetImages                AssetImage[]
   employeeAssetAllocations   EmployeeAssetAllocation[]
   employeeAssetEvents        EmployeeAssetEvent[]
+  employeeAssetEventImages    EmployeeAssetEventImage[]
   assetSpaces                AssetSpace[]
   assetSpaceAllocations      AssetSpaceAllocation[]
   assetMaintenanceEvents     AssetMaintenanceEvent[]
+  assetMaintenanceEventImages AssetMaintenanceEventImage[]
   assetRentalContracts       AssetRentalContract[]
   assetAmcContracts          AssetAmcContract[]
   assetDisposals             AssetDisposal[]
+  assetDisposalImages        AssetDisposalImage[]
   notifications              Notification[]
   notificationRecipients     NotificationRecipient[]
   notificationPreferences    NotificationPreference[]
@@ -595,8 +601,11 @@ model Membership {
   assetAllocations             EmployeeAssetAllocation[]  @relation("EmployeeAssetAllocationAllocatedByMembership")
   assetSpaceAllocations        AssetSpaceAllocation[]     @relation("AssetSpaceAllocationAllocatedByMembership")
   assetEvents                  EmployeeAssetEvent[]       @relation("EmployeeAssetEventActorMembership")
+  assetEventImages             EmployeeAssetEventImage[]  @relation("EmployeeAssetEventImageUploadedByMembership")
   assetMaintenanceEvents       AssetMaintenanceEvent[]    @relation("AssetMaintenanceEventActorMembership")
+  assetMaintenanceEventImages  AssetMaintenanceEventImage[] @relation("AssetMaintenanceEventImageUploadedByMembership")
   approvedAssetDisposals       AssetDisposal[]            @relation("AssetDisposalApprovedByMembership")
+  assetDisposalImages          AssetDisposalImage[]       @relation("AssetDisposalImageUploadedByMembership")
   createdScrumProjects         ScrumProject[]             @relation("ScrumProjectCreatedByMembership")
   scrumProjectMembers          ScrumProjectMember[]
   createdScrumStories          ScrumStory[]               @relation("ScrumStoryCreatedByMembership")
@@ -1670,6 +1679,7 @@ model Vendor {
   assets Asset[]
   rentalAssets Asset[] @relation("AssetRentalVendor")
   amcAssets Asset[] @relation("AssetAmcVendor")
+  maintenanceEvents AssetMaintenanceEvent[]
   rentalContracts AssetRentalContract[]
   amcContracts AssetAmcContract[]
 
@@ -1794,12 +1804,35 @@ model EmployeeAssetEvent {
   employee        Employee?                @relation(fields: [employeeId], references: [id], onDelete: SetNull)
   allocation      EmployeeAssetAllocation? @relation(fields: [allocationId], references: [id], onDelete: SetNull)
   actorMembership Membership               @relation("EmployeeAssetEventActorMembership", fields: [actorMembershipId], references: [id], onDelete: Restrict)
+  images          EmployeeAssetEventImage[]
 
   @@index([tenantId, assetId, eventAt])
   @@index([tenantId, employeeId, eventAt])
   @@index([tenantId, allocationId, eventAt])
   @@index([actorMembershipId])
   @@map("employee_asset_events")
+}
+
+model EmployeeAssetEventImage {
+  id                    String   @id @default(cuid())
+  tenantId              String   @map("tenant_id")
+  employeeAssetEventId  String   @map("employee_asset_event_id")
+  uploadedByMembershipId String  @map("uploaded_by_membership_id")
+  fileName              String   @map("file_name")
+  fileUrl               String   @map("file_url")
+  storagePath           String   @map("storage_path")
+  mimeType              String?  @map("mime_type")
+  fileSizeBytes         Int      @map("file_size_bytes")
+  sortOrder             Int      @default(0) @map("sort_order")
+  createdAt             DateTime @default(now()) @map("created_at")
+
+  tenant          Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  event           EmployeeAssetEvent @relation(fields: [employeeAssetEventId], references: [id], onDelete: Cascade)
+  uploadedByMembership Membership   @relation("EmployeeAssetEventImageUploadedByMembership", fields: [uploadedByMembershipId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, employeeAssetEventId, sortOrder])
+  @@index([uploadedByMembershipId])
+  @@map("employee_asset_event_images")
 }
 
 model AssetMaintenanceEvent {
@@ -1809,6 +1842,7 @@ model AssetMaintenanceEvent {
   eventDate         DateTime                  @map("event_date")
   eventType         AssetMaintenanceEventType @map("event_type")
   notes             String?                   @map("notes")
+  vendorId          String?                   @map("vendor_id")
   vendorDetails     String?                   @map("vendor_details")
   costAmount        Decimal?                  @map("cost_amount") @db.Decimal(12, 2)
   actorMembershipId String                    @map("actor_membership_id")
@@ -1816,12 +1850,37 @@ model AssetMaintenanceEvent {
 
   tenant          Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   asset           Asset      @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  vendor          Vendor?    @relation(fields: [vendorId], references: [id], onDelete: SetNull)
   actorMembership Membership @relation("AssetMaintenanceEventActorMembership", fields: [actorMembershipId], references: [id], onDelete: Restrict)
+  images          AssetMaintenanceEventImage[]
 
   @@index([tenantId, assetId, eventDate])
   @@index([tenantId, eventType, eventDate])
+  @@index([tenantId, vendorId, eventDate])
   @@index([actorMembershipId])
   @@map("asset_maintenance_events")
+}
+
+model AssetMaintenanceEventImage {
+  id                    String   @id @default(cuid())
+  tenantId              String   @map("tenant_id")
+  assetMaintenanceEventId String  @map("asset_maintenance_event_id")
+  uploadedByMembershipId String  @map("uploaded_by_membership_id")
+  fileName              String   @map("file_name")
+  fileUrl               String   @map("file_url")
+  storagePath           String   @map("storage_path")
+  mimeType              String?  @map("mime_type")
+  fileSizeBytes         Int      @map("file_size_bytes")
+  sortOrder             Int      @default(0) @map("sort_order")
+  createdAt             DateTime @default(now()) @map("created_at")
+
+  tenant          Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  maintenanceEvent AssetMaintenanceEvent @relation(fields: [assetMaintenanceEventId], references: [id], onDelete: Cascade)
+  uploadedByMembership Membership   @relation("AssetMaintenanceEventImageUploadedByMembership", fields: [uploadedByMembershipId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, assetMaintenanceEventId, sortOrder])
+  @@index([uploadedByMembershipId])
+  @@map("asset_maintenance_event_images")
 }
 
 model AssetDisposal {
@@ -1838,10 +1897,33 @@ model AssetDisposal {
   tenant               Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   asset                Asset      @relation(fields: [assetId], references: [id], onDelete: Cascade)
   approvedByMembership Membership @relation("AssetDisposalApprovedByMembership", fields: [approvedByMembershipId], references: [id], onDelete: Restrict)
+  images               AssetDisposalImage[]
 
   @@index([tenantId, assetId, disposalDate])
   @@index([approvedByMembershipId])
   @@map("asset_disposals")
+}
+
+model AssetDisposalImage {
+  id                    String   @id @default(cuid())
+  tenantId              String   @map("tenant_id")
+  assetDisposalId       String   @map("asset_disposal_id")
+  uploadedByMembershipId String  @map("uploaded_by_membership_id")
+  fileName              String   @map("file_name")
+  fileUrl               String   @map("file_url")
+  storagePath           String   @map("storage_path")
+  mimeType              String?  @map("mime_type")
+  fileSizeBytes         Int      @map("file_size_bytes")
+  sortOrder             Int      @default(0) @map("sort_order")
+  createdAt             DateTime @default(now()) @map("created_at")
+
+  tenant          Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  disposal        AssetDisposal @relation(fields: [assetDisposalId], references: [id], onDelete: Cascade)
+  uploadedByMembership Membership @relation("AssetDisposalImageUploadedByMembership", fields: [uploadedByMembershipId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, assetDisposalId, sortOrder])
+  @@index([uploadedByMembershipId])
+  @@map("asset_disposal_images")
 }
 
 model AssetSpace {

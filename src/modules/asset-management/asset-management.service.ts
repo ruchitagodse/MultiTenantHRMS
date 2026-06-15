@@ -5,6 +5,7 @@ import {
   reserveNextAssetCategoryIdentifier,
   assetCategoryUtils
 } from '@/modules/asset-categories';
+import { getFirebaseAdminStorage } from '@/modules/auth-session/firebase-admin';
 import { prisma } from '@/shared/db/prisma';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
@@ -31,6 +32,35 @@ const assetMaintenanceEventTypeSchema = z.enum([
   'repair',
   'inspection',
   'issue_logged',
+  'audit',
+  'sent_to_repair',
+  'received_from_repair',
+  'issue_resolved'
+]);
+
+const assetLifecycleImageSchema = z.object({
+  fileName: z.string().trim().min(1).max(200),
+  fileUrl: z.string().url(),
+  storagePath: z.string().trim().min(1).max(360),
+  mimeType: z.string().trim().max(120).optional().nullable(),
+  fileSizeBytes: z.coerce.number().int().min(1).max(10_000_000)
+});
+
+type MaintenanceEventType = z.infer<typeof assetMaintenanceEventTypeSchema>;
+
+const maintenanceEventVendorRequiredTypes = new Set<MaintenanceEventType>([
+  'sent_to_repair',
+  'received_from_repair'
+]);
+const maintenanceEventCostRequiredTypes = new Set<MaintenanceEventType>(['received_from_repair']);
+const maintenanceEventVendorAllowedTypes = new Set<MaintenanceEventType>([
+  'sent_to_repair',
+  'received_from_repair',
+  'issue_resolved'
+]);
+const maintenanceEventCostAllowedTypes = new Set<MaintenanceEventType>([
+  'sent_to_repair',
+  'received_from_repair',
   'issue_resolved'
 ]);
 
@@ -214,7 +244,8 @@ const changeAssetStatusSchema = z.object({
   tenantId: z.string().min(1),
   assetId: z.string().min(1),
   status: assetStatusSchema,
-  notes: z.string().trim().max(400).optional().nullable()
+  notes: z.string().trim().max(400).optional().nullable(),
+  images: z.array(assetLifecycleImageSchema).max(10).optional().default([])
 });
 
 const createMaintenanceEventSchema = z.object({
@@ -223,8 +254,10 @@ const createMaintenanceEventSchema = z.object({
   eventDate: z.string().datetime().optional().nullable(),
   eventType: assetMaintenanceEventTypeSchema,
   notes: z.string().trim().max(2000).optional().nullable(),
+  vendorId: z.string().trim().min(1).optional().nullable(),
   vendorDetails: z.string().trim().max(400).optional().nullable(),
-  costAmount: z.coerce.number().min(0).max(999_999_999).optional().nullable()
+  costAmount: z.coerce.number().min(0).max(999_999_999).optional().nullable(),
+  images: z.array(assetLifecycleImageSchema).max(10).optional().default([])
 });
 
 const createAssetDisposalSchema = z.object({
@@ -233,7 +266,14 @@ const createAssetDisposalSchema = z.object({
   disposalDate: z.string().datetime().optional().nullable(),
   disposalMethod: z.string().trim().min(2).max(160),
   disposalReason: z.string().trim().min(2).max(400),
-  remarks: z.string().trim().max(600).optional().nullable()
+  remarks: z.string().trim().max(600).optional().nullable(),
+  images: z.array(assetLifecycleImageSchema).max(10).optional().default([])
+});
+
+const deleteLifecycleEventSchema = z.object({
+  tenantId: z.string().min(1),
+  assetId: z.string().min(1),
+  eventId: z.string().min(1)
 });
 
 type AssetImportRow = {
@@ -390,6 +430,21 @@ const extractImportedVendorReference = (values: Record<string, string | null | u
     vendorCode: vendorCodeValue ?? parsedDisplay.vendorCode,
     vendorName: vendorNameValue ?? parsedDisplay.vendorName
   };
+};
+
+const deleteLifecycleStoragePaths = async (storagePaths: string[]) => {
+  if (storagePaths.length === 0) {
+    return;
+  }
+
+  const bucket = getFirebaseAdminStorage().bucket();
+  await Promise.all(
+    storagePaths.map(async (storagePath) => {
+      await bucket.file(storagePath).delete({
+        ignoreNotFound: true
+      });
+    })
+  );
 };
 
 const resolveImportedVendorReference = async (
@@ -1048,6 +1103,26 @@ const formatAssetImage = (image: {
   updatedAt: image.updatedAt.toISOString()
 });
 
+const formatLifecycleImage = (image: {
+  id: string;
+  fileName: string;
+  fileUrl: string;
+  storagePath: string;
+  mimeType: string | null;
+  fileSizeBytes: number;
+  sortOrder: number;
+  createdAt: Date;
+}) => ({
+  id: image.id,
+  fileName: image.fileName,
+  fileUrl: image.fileUrl,
+  storagePath: image.storagePath,
+  mimeType: image.mimeType,
+  fileSizeBytes: image.fileSizeBytes,
+  sortOrder: image.sortOrder,
+  createdAt: image.createdAt.toISOString()
+});
+
 type AssetCommercialContract = {
   id: string;
   tenantId: string;
@@ -1067,6 +1142,21 @@ type AssetCommercialContract = {
     vendorCode: string | null;
   } | null;
 };
+
+type MaintenanceEventVendor = {
+  id: string;
+  vendorName: string;
+  vendorCode: string | null;
+};
+
+const formatVendorReference = (vendor: MaintenanceEventVendor | null | undefined) =>
+  vendor
+    ? {
+        id: vendor.id,
+        vendorName: vendor.vendorName,
+        vendorCode: vendor.vendorCode
+      }
+    : null;
 
 const formatCommercialContract = (contract: AssetCommercialContract) => ({
   id: contract.id,
@@ -1089,6 +1179,32 @@ const formatCommercialContract = (contract: AssetCommercialContract) => ({
   createdAt: contract.createdAt.toISOString(),
   updatedAt: contract.updatedAt.toISOString()
 });
+
+const validateMaintenanceEventSelection = ({
+  eventType,
+  vendorId,
+  costAmount
+}: {
+  eventType: z.infer<typeof assetMaintenanceEventTypeSchema>;
+  vendorId: string | null;
+  costAmount: number | null;
+}) => {
+  if (maintenanceEventVendorRequiredTypes.has(eventType) && !vendorId) {
+    throw new ValidationError('Vendor selection is required for this maintenance event type');
+  }
+
+  if (maintenanceEventCostRequiredTypes.has(eventType) && costAmount === null) {
+    throw new ValidationError('Cost amount is required for this maintenance event type');
+  }
+
+  if (!maintenanceEventVendorAllowedTypes.has(eventType) && vendorId) {
+    throw new ValidationError('Vendor selection is not allowed for this maintenance event type');
+  }
+
+  if (!maintenanceEventCostAllowedTypes.has(eventType) && costAmount !== null) {
+    throw new ValidationError('Cost amount is not allowed for this maintenance event type');
+  }
+};
 
 const formatAsset = (asset: {
   id: string;
@@ -3191,7 +3307,7 @@ export const changeAssetStatus = async (
       }
     });
 
-    await tx.employeeAssetEvent.create({
+    const statusEvent = await tx.employeeAssetEvent.create({
       data: {
         tenantId: parsed.tenantId,
         assetId: asset.id,
@@ -3204,6 +3320,22 @@ export const changeAssetStatus = async (
         }
       }
     });
+
+    if (parsed.images.length > 0) {
+      await tx.employeeAssetEventImage.createMany({
+        data: parsed.images.map((image, index) => ({
+          tenantId: parsed.tenantId,
+          employeeAssetEventId: statusEvent.id,
+          uploadedByMembershipId: session.membershipId,
+          fileName: image.fileName.trim(),
+          fileUrl: image.fileUrl,
+          storagePath: image.storagePath,
+          mimeType: normalizeValue(image.mimeType),
+          fileSizeBytes: image.fileSizeBytes,
+          sortOrder: index
+        }))
+      });
+    }
 
     return next;
   });
@@ -3246,6 +3378,11 @@ export const listAssetStatusEvents = async (
       assetId,
       eventType: 'status_changed'
     },
+    include: {
+      images: {
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+      }
+    },
     orderBy: [{ createdAt: 'desc' }]
   });
 
@@ -3268,6 +3405,7 @@ export const listAssetStatusEvents = async (
       nextStatus,
       notes,
       actorMembershipId: event.actorMembershipId,
+      images: event.images.map(formatLifecycleImage),
       createdAt: event.createdAt.toISOString()
     };
   });
@@ -3297,6 +3435,18 @@ export const listAssetMaintenanceEvents = async (
       tenantId,
       assetId
     },
+    include: {
+      vendor: {
+        select: {
+          id: true,
+          vendorName: true,
+          vendorCode: true
+        }
+      },
+      images: {
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+      }
+    },
     orderBy: [{ eventDate: 'desc' }, { createdAt: 'desc' }]
   });
 
@@ -3307,9 +3457,12 @@ export const listAssetMaintenanceEvents = async (
     eventDate: event.eventDate.toISOString(),
     eventType: event.eventType,
     notes: event.notes,
+    vendorId: event.vendorId,
+    vendor: formatVendorReference(event.vendor),
     vendorDetails: event.vendorDetails,
     costAmount: event.costAmount ? Number(event.costAmount.toString()) : null,
     actorMembershipId: event.actorMembershipId,
+    images: event.images.map(formatLifecycleImage),
     createdAt: event.createdAt.toISOString()
   }));
 };
@@ -3337,6 +3490,38 @@ export const createAssetMaintenanceEvent = async (
     throw new NotFoundError('Asset', parsed.assetId);
   }
 
+  const activeEmployeeAllocation = await prisma.employeeAssetAllocation.findFirst({
+    where: {
+      tenantId: parsed.tenantId,
+      assetId: asset.id,
+      status: 'active'
+    },
+    select: { id: true }
+  });
+  const activeSpaceAllocation = await prisma.assetSpaceAllocation.findFirst({
+    where: {
+      tenantId: parsed.tenantId,
+      assetId: asset.id,
+      status: 'active'
+    },
+    select: { id: true }
+  });
+  const hasActiveHolderAllocation = Boolean(activeEmployeeAllocation || activeSpaceAllocation);
+  const returnStatusFromAllocation = hasActiveHolderAllocation ? 'allocated' : 'available';
+
+  const resolvedVendorId = await resolveVendorReference(
+    parsed.tenantId,
+    parsed.vendorId ?? null
+  );
+  validateMaintenanceEventSelection({
+    eventType: parsed.eventType,
+    vendorId: resolvedVendorId,
+    costAmount:
+      parsed.costAmount === null || parsed.costAmount === undefined
+        ? null
+        : parsed.costAmount
+  });
+
   const created = await prisma.$transaction(async (tx) => {
     const event = await tx.assetMaintenanceEvent.create({
       data: {
@@ -3345,6 +3530,7 @@ export const createAssetMaintenanceEvent = async (
         eventDate: parseDateOrNull(parsed.eventDate) ?? new Date(),
         eventType: parsed.eventType,
         notes: normalizeValue(parsed.notes),
+        vendorId: resolvedVendorId,
         vendorDetails: normalizeValue(parsed.vendorDetails),
         costAmount:
           parsed.costAmount === null || parsed.costAmount === undefined
@@ -3354,6 +3540,22 @@ export const createAssetMaintenanceEvent = async (
       }
     });
 
+    if (parsed.images.length > 0) {
+      await tx.assetMaintenanceEventImage.createMany({
+        data: parsed.images.map((image, index) => ({
+          tenantId: parsed.tenantId,
+          assetMaintenanceEventId: event.id,
+          uploadedByMembershipId: session.membershipId,
+          fileName: image.fileName.trim(),
+          fileUrl: image.fileUrl,
+          storagePath: image.storagePath,
+          mimeType: normalizeValue(image.mimeType),
+          fileSizeBytes: image.fileSizeBytes,
+          sortOrder: index
+        }))
+      });
+    }
+
     if (parsed.eventType === 'issue_logged' || parsed.eventType === 'repair') {
       await tx.asset.update({
         where: { id: parsed.assetId },
@@ -3361,9 +3563,30 @@ export const createAssetMaintenanceEvent = async (
           status: 'under_maintenance'
         }
       });
+    } else if (parsed.eventType === 'issue_resolved' || parsed.eventType === 'received_from_repair') {
+      await tx.asset.update({
+        where: { id: parsed.assetId },
+        data: {
+          status: returnStatusFromAllocation
+        }
+      });
     }
 
-    return event;
+    return tx.assetMaintenanceEvent.findUniqueOrThrow({
+      where: { id: event.id },
+      include: {
+        vendor: {
+          select: {
+            id: true,
+            vendorName: true,
+            vendorCode: true
+          }
+        },
+        images: {
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+        }
+      }
+    });
   });
 
   logger.info({
@@ -3383,9 +3606,12 @@ export const createAssetMaintenanceEvent = async (
     eventDate: created.eventDate.toISOString(),
     eventType: created.eventType,
     notes: created.notes,
+    vendorId: created.vendorId,
+    vendor: formatVendorReference(created.vendor),
     vendorDetails: created.vendorDetails,
     costAmount: created.costAmount ? Number(created.costAmount.toString()) : null,
     actorMembershipId: created.actorMembershipId,
+    images: created.images.map(formatLifecycleImage),
     createdAt: created.createdAt.toISOString()
   };
 };
@@ -3414,6 +3640,11 @@ export const listAssetDisposals = async (
       tenantId,
       assetId
     },
+    include: {
+      images: {
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+      }
+    },
     orderBy: [{ disposalDate: 'desc' }, { createdAt: 'desc' }]
   });
 
@@ -3426,6 +3657,7 @@ export const listAssetDisposals = async (
     disposalReason: disposal.disposalReason,
     approvedByMembershipId: disposal.approvedByMembershipId,
     remarks: disposal.remarks,
+    images: disposal.images.map(formatLifecycleImage),
     createdAt: disposal.createdAt.toISOString()
   }));
 };
@@ -3479,6 +3711,22 @@ export const createAssetDisposal = async (
       }
     });
 
+    if (parsed.images.length > 0) {
+      await tx.assetDisposalImage.createMany({
+        data: parsed.images.map((image, index) => ({
+          tenantId: parsed.tenantId,
+          assetDisposalId: disposal.id,
+          uploadedByMembershipId: session.membershipId,
+          fileName: image.fileName.trim(),
+          fileUrl: image.fileUrl,
+          storagePath: image.storagePath,
+          mimeType: normalizeValue(image.mimeType),
+          fileSizeBytes: image.fileSizeBytes,
+          sortOrder: index
+        }))
+      });
+    }
+
     const updatedAsset = await tx.asset.update({
       where: { id: parsed.assetId },
       data: {
@@ -3530,10 +3778,176 @@ export const createAssetDisposal = async (
       disposalReason: result.disposal.disposalReason,
       approvedByMembershipId: result.disposal.approvedByMembershipId,
       remarks: result.disposal.remarks,
+      images: parsed.images.map((image, index) =>
+        formatLifecycleImage({
+          id: `${result.disposal.id}:${String(index)}`,
+          fileName: image.fileName,
+          fileUrl: image.fileUrl,
+          storagePath: image.storagePath,
+          mimeType: image.mimeType ?? null,
+          fileSizeBytes: image.fileSizeBytes,
+          sortOrder: index,
+          createdAt: result.disposal.createdAt
+        })
+      ),
       createdAt: result.disposal.createdAt.toISOString()
     },
     asset: formatAsset(result.updatedAsset)
   };
+};
+
+export const deleteAssetStatusEvent = async (
+  input: z.input<typeof deleteLifecycleEventSchema>,
+  session: TenantScopedSession
+) => {
+  const parsed = deleteLifecycleEventSchema.parse(input);
+  ensureTenantAdmin(parsed.tenantId, session);
+
+  const event = await prisma.employeeAssetEvent.findFirst({
+    where: {
+      id: parsed.eventId,
+      tenantId: parsed.tenantId,
+      assetId: parsed.assetId,
+      eventType: 'status_changed'
+    },
+    include: {
+      images: true
+    }
+  });
+
+  if (!event) {
+    throw new NotFoundError('Status history event', parsed.eventId);
+  }
+
+  const storagePaths = event.images.map((image) => image.storagePath);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.employeeAssetEventImage.deleteMany({
+      where: {
+        tenantId: parsed.tenantId,
+        employeeAssetEventId: event.id
+      }
+    });
+    await tx.employeeAssetEvent.delete({
+      where: {
+        id: event.id
+      }
+    });
+  });
+
+  await deleteLifecycleStoragePaths(storagePaths);
+
+  logger.info({
+    service: 'asset-management',
+    auditEvent: true,
+    message: 'Asset status event deleted',
+    tenantId: parsed.tenantId,
+    actorUserId: session.userId,
+    assetId: parsed.assetId,
+    eventId: event.id
+  });
+};
+
+export const deleteAssetMaintenanceEvent = async (
+  input: z.input<typeof deleteLifecycleEventSchema>,
+  session: TenantScopedSession
+) => {
+  const parsed = deleteLifecycleEventSchema.parse(input);
+  ensureTenantAdmin(parsed.tenantId, session);
+
+  const event = await prisma.assetMaintenanceEvent.findFirst({
+    where: {
+      id: parsed.eventId,
+      tenantId: parsed.tenantId,
+      assetId: parsed.assetId
+    },
+    include: {
+      images: true
+    }
+  });
+
+  if (!event) {
+    throw new NotFoundError('Maintenance event', parsed.eventId);
+  }
+
+  const storagePaths = event.images.map((image) => image.storagePath);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.assetMaintenanceEventImage.deleteMany({
+      where: {
+        tenantId: parsed.tenantId,
+        assetMaintenanceEventId: event.id
+      }
+    });
+    await tx.assetMaintenanceEvent.delete({
+      where: {
+        id: event.id
+      }
+    });
+  });
+
+  await deleteLifecycleStoragePaths(storagePaths);
+
+  logger.info({
+    service: 'asset-management',
+    auditEvent: true,
+    message: 'Asset maintenance event deleted',
+    tenantId: parsed.tenantId,
+    actorUserId: session.userId,
+    assetId: parsed.assetId,
+    eventId: event.id
+  });
+};
+
+export const deleteAssetDisposalEvent = async (
+  input: z.input<typeof deleteLifecycleEventSchema>,
+  session: TenantScopedSession
+) => {
+  const parsed = deleteLifecycleEventSchema.parse(input);
+  ensureTenantAdmin(parsed.tenantId, session);
+
+  const event = await prisma.assetDisposal.findFirst({
+    where: {
+      id: parsed.eventId,
+      tenantId: parsed.tenantId,
+      assetId: parsed.assetId
+    },
+    include: {
+      images: true
+    }
+  });
+
+  if (!event) {
+    throw new NotFoundError('Disposal record', parsed.eventId);
+  }
+
+  const storagePaths = event.images.map((image) => image.storagePath);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.assetDisposalImage.deleteMany({
+      where: {
+        tenantId: parsed.tenantId,
+        assetDisposalId: event.id
+      }
+    });
+    await tx.assetDisposal.delete({
+      where: {
+        id: event.id
+      }
+    });
+  });
+
+  await deleteLifecycleStoragePaths(storagePaths);
+
+  logger.info({
+    service: 'asset-management',
+    auditEvent: true,
+    message: 'Asset disposal deleted',
+    tenantId: parsed.tenantId,
+    actorUserId: session.userId,
+    assetId: parsed.assetId,
+    eventId: event.id
+  });
 };
 
 const buildAssetImportPreview = async (
