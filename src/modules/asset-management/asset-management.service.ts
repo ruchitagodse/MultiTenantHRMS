@@ -5,6 +5,7 @@ import {
   reserveNextAssetCategoryIdentifier,
   assetCategoryUtils
 } from '@/modules/asset-categories';
+import { getFirebaseAdminStorage } from '@/modules/auth-session/firebase-admin';
 import { prisma } from '@/shared/db/prisma';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
@@ -26,10 +27,40 @@ const assetStatusSchema = z.enum([
 
 const allocationStatusSchema = z.enum(['active', 'returned', 'replaced', 'cancelled']);
 const assetConditionStatusSchema = z.enum(['working', 'repaired', 'not_working', 'unknown']);
+const assetBillingCycleSchema = z.enum(['monthly', 'yearly']);
 const assetMaintenanceEventTypeSchema = z.enum([
   'repair',
   'inspection',
   'issue_logged',
+  'audit',
+  'sent_to_repair',
+  'received_from_repair',
+  'issue_resolved'
+]);
+
+const assetLifecycleImageSchema = z.object({
+  fileName: z.string().trim().min(1).max(200),
+  fileUrl: z.string().url(),
+  storagePath: z.string().trim().min(1).max(360),
+  mimeType: z.string().trim().max(120).optional().nullable(),
+  fileSizeBytes: z.coerce.number().int().min(1).max(10_000_000)
+});
+
+type MaintenanceEventType = z.infer<typeof assetMaintenanceEventTypeSchema>;
+
+const maintenanceEventVendorRequiredTypes = new Set<MaintenanceEventType>([
+  'sent_to_repair',
+  'received_from_repair'
+]);
+const maintenanceEventCostRequiredTypes = new Set<MaintenanceEventType>(['received_from_repair']);
+const maintenanceEventVendorAllowedTypes = new Set<MaintenanceEventType>([
+  'sent_to_repair',
+  'received_from_repair',
+  'issue_resolved'
+]);
+const maintenanceEventCostAllowedTypes = new Set<MaintenanceEventType>([
+  'sent_to_repair',
+  'received_from_repair',
   'issue_resolved'
 ]);
 
@@ -52,7 +83,21 @@ const createAssetSchema = z.object({
   contents: z.string().trim().max(400).optional().nullable(),
   specifications: z.string().trim().max(1500).optional().nullable(),
   purchaseOrRentalPrice: z.coerce.number().min(0).max(999_999_999).optional().nullable(),
+  warrantyCost: z.coerce.number().min(0).max(999_999_999).optional().nullable(),
+  isWarranty: z.boolean().optional().default(false),
+  warrantyDueDate: z.string().datetime().optional().nullable(),
   isRental: z.boolean().optional().default(false),
+  rentalVendorId: z.string().trim().min(1).optional().nullable(),
+  rentalStartDate: z.string().datetime().optional().nullable(),
+  rentalEndDate: z.string().datetime().optional().nullable(),
+  rentalBillingCycle: assetBillingCycleSchema.optional().nullable(),
+  rentalAmount: z.coerce.number().min(0).max(999_999_999).optional().nullable(),
+  isAmc: z.boolean().optional().default(false),
+  amcVendorId: z.string().trim().min(1).optional().nullable(),
+  amcStartDate: z.string().datetime().optional().nullable(),
+  amcEndDate: z.string().datetime().optional().nullable(),
+  amcBillingCycle: assetBillingCycleSchema.optional().nullable(),
+  amcAmount: z.coerce.number().min(0).max(999_999_999).optional().nullable(),
   orderNumber: z.string().trim().max(120).optional().nullable(),
   vendorDetails: z.string().trim().max(400).optional().nullable(),
   remarks: z.string().trim().max(600).optional().nullable(),
@@ -95,7 +140,21 @@ const updateAssetSchema = z.object({
   contents: z.string().trim().max(400).optional().nullable(),
   specifications: z.string().trim().max(1500).optional().nullable(),
   purchaseOrRentalPrice: z.coerce.number().min(0).max(999_999_999).optional().nullable(),
+  warrantyCost: z.coerce.number().min(0).max(999_999_999).optional().nullable(),
+  isWarranty: z.boolean().optional(),
+  warrantyDueDate: z.string().datetime().optional().nullable(),
   isRental: z.boolean().optional(),
+  rentalVendorId: z.string().trim().min(1).optional().nullable(),
+  rentalStartDate: z.string().datetime().optional().nullable(),
+  rentalEndDate: z.string().datetime().optional().nullable(),
+  rentalBillingCycle: assetBillingCycleSchema.optional().nullable(),
+  rentalAmount: z.coerce.number().min(0).max(999_999_999).optional().nullable(),
+  isAmc: z.boolean().optional(),
+  amcVendorId: z.string().trim().min(1).optional().nullable(),
+  amcStartDate: z.string().datetime().optional().nullable(),
+  amcEndDate: z.string().datetime().optional().nullable(),
+  amcBillingCycle: assetBillingCycleSchema.optional().nullable(),
+  amcAmount: z.coerce.number().min(0).max(999_999_999).optional().nullable(),
   orderNumber: z.string().trim().max(120).optional().nullable(),
   vendorDetails: z.string().trim().max(400).optional().nullable(),
   remarks: z.string().trim().max(600).optional().nullable(),
@@ -185,7 +244,8 @@ const changeAssetStatusSchema = z.object({
   tenantId: z.string().min(1),
   assetId: z.string().min(1),
   status: assetStatusSchema,
-  notes: z.string().trim().max(400).optional().nullable()
+  notes: z.string().trim().max(400).optional().nullable(),
+  images: z.array(assetLifecycleImageSchema).max(10).optional().default([])
 });
 
 const createMaintenanceEventSchema = z.object({
@@ -194,8 +254,10 @@ const createMaintenanceEventSchema = z.object({
   eventDate: z.string().datetime().optional().nullable(),
   eventType: assetMaintenanceEventTypeSchema,
   notes: z.string().trim().max(2000).optional().nullable(),
+  vendorId: z.string().trim().min(1).optional().nullable(),
   vendorDetails: z.string().trim().max(400).optional().nullable(),
-  costAmount: z.coerce.number().min(0).max(999_999_999).optional().nullable()
+  costAmount: z.coerce.number().min(0).max(999_999_999).optional().nullable(),
+  images: z.array(assetLifecycleImageSchema).max(10).optional().default([])
 });
 
 const createAssetDisposalSchema = z.object({
@@ -204,7 +266,14 @@ const createAssetDisposalSchema = z.object({
   disposalDate: z.string().datetime().optional().nullable(),
   disposalMethod: z.string().trim().min(2).max(160),
   disposalReason: z.string().trim().min(2).max(400),
-  remarks: z.string().trim().max(600).optional().nullable()
+  remarks: z.string().trim().max(600).optional().nullable(),
+  images: z.array(assetLifecycleImageSchema).max(10).optional().default([])
+});
+
+const deleteLifecycleEventSchema = z.object({
+  tenantId: z.string().min(1),
+  assetId: z.string().min(1),
+  eventId: z.string().min(1)
 });
 
 type AssetImportRow = {
@@ -361,6 +430,21 @@ const extractImportedVendorReference = (values: Record<string, string | null | u
     vendorCode: vendorCodeValue ?? parsedDisplay.vendorCode,
     vendorName: vendorNameValue ?? parsedDisplay.vendorName
   };
+};
+
+const deleteLifecycleStoragePaths = async (storagePaths: string[]) => {
+  if (storagePaths.length === 0) {
+    return;
+  }
+
+  const bucket = getFirebaseAdminStorage().bucket();
+  await Promise.all(
+    storagePaths.map(async (storagePath) => {
+      await bucket.file(storagePath).delete({
+        ignoreNotFound: true
+      });
+    })
+  );
 };
 
 const resolveImportedVendorReference = async (
@@ -823,6 +907,178 @@ const parseDateOrNull = (value: string | null | undefined) => {
   return parsed;
 };
 
+const normalizeMaybeDate = (value: string | Date | null | undefined) => {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (value === null) {
+    return null;
+  }
+  return typeof value === 'string' ? parseDateOrNull(value) : value;
+};
+
+const normalizeCommercialSnapshot = (input: {
+  enabled: boolean;
+  vendorId: string | null;
+  startDate: Date | null;
+  endDate: Date | null;
+  billingCycle: z.infer<typeof assetBillingCycleSchema> | null;
+  amount: number | null;
+}) => ({
+  enabled: input.enabled,
+  vendorId: input.enabled ? input.vendorId : null,
+  startDate: input.enabled ? input.startDate : null,
+  endDate: input.enabled ? input.endDate : null,
+  billingCycle: input.enabled ? input.billingCycle : null,
+  amount: input.enabled ? input.amount : null
+});
+
+const commercialSnapshotEquals = (
+  left: ReturnType<typeof normalizeCommercialSnapshot>,
+  right: ReturnType<typeof normalizeCommercialSnapshot>
+) =>
+  left.enabled === right.enabled &&
+  left.vendorId === right.vendorId &&
+  left.startDate?.toISOString() === right.startDate?.toISOString() &&
+  left.endDate?.toISOString() === right.endDate?.toISOString() &&
+  left.billingCycle === right.billingCycle &&
+  left.amount === right.amount;
+
+const syncCommercialContractHistory = async (
+  tx: Prisma.TransactionClient,
+  params: {
+    tenantId: string;
+    assetId: string;
+    contractType: 'rental' | 'amc';
+    next: ReturnType<typeof normalizeCommercialSnapshot>;
+    currentContract?: AssetCommercialContract | null;
+  }
+) => {
+  const activeContract = params.currentContract ?? null;
+  const snapshotChanged = !activeContract
+    ? params.next.enabled
+    : !commercialSnapshotEquals(
+        normalizeCommercialSnapshot({
+          enabled: activeContract.isActive,
+          vendorId: activeContract.vendorId,
+          startDate: activeContract.startDate,
+          endDate: activeContract.endDate,
+          billingCycle: activeContract.billingCycle,
+          amount: activeContract.amount === null ? null : Number(activeContract.amount.toString())
+        }),
+        params.next
+      );
+
+  if (!params.next.enabled) {
+    if (activeContract?.isActive) {
+      if (params.contractType === 'rental') {
+        await tx.assetRentalContract.update({
+          where: { id: activeContract.id },
+          data: {
+            isActive: false,
+            endedAt: new Date()
+          }
+        });
+      } else {
+        await tx.assetAmcContract.update({
+          where: { id: activeContract.id },
+          data: {
+            isActive: false,
+            endedAt: new Date()
+          }
+        });
+      }
+    }
+    return;
+  }
+
+  if (activeContract?.isActive && !snapshotChanged) {
+    return;
+  }
+
+  if (activeContract?.isActive) {
+    if (params.contractType === 'rental') {
+      await tx.assetRentalContract.update({
+        where: { id: activeContract.id },
+        data: {
+          isActive: false,
+          endedAt: new Date()
+        }
+      });
+    } else {
+      await tx.assetAmcContract.update({
+        where: { id: activeContract.id },
+        data: {
+          isActive: false,
+          endedAt: new Date()
+        }
+      });
+    }
+  }
+
+  const startDate = params.next.startDate ?? new Date();
+  const endDate = params.next.endDate ?? startDate;
+
+  const createData = {
+    tenantId: params.tenantId,
+    assetId: params.assetId,
+    vendorId: params.next.vendorId,
+    startDate,
+    endDate,
+    billingCycle: params.next.billingCycle ?? 'monthly',
+    amount: params.next.amount,
+    isActive: true,
+    endedAt: null
+  };
+
+  if (params.contractType === 'rental') {
+    await tx.assetRentalContract.create({
+      data: createData
+    });
+  } else {
+    await tx.assetAmcContract.create({
+      data: createData
+    });
+  }
+};
+
+const validateCommercialSelections = (params: {
+  isRental: boolean;
+  isAmc: boolean;
+  rentalVendorId: string | null;
+  rentalStartDate: Date | null;
+  rentalEndDate: Date | null;
+  rentalBillingCycle: z.infer<typeof assetBillingCycleSchema> | null;
+  rentalAmount: number | null;
+  amcVendorId: string | null;
+  amcStartDate: Date | null;
+  amcEndDate: Date | null;
+  amcBillingCycle: z.infer<typeof assetBillingCycleSchema> | null;
+  amcAmount: number | null;
+  warrantyDueDate: Date | null;
+  isWarranty: boolean;
+}) => {
+  if (params.isRental && params.isAmc) {
+    throw new ValidationError('Rental and AMC cannot both be active at the same time');
+  }
+
+  if (params.isWarranty && !params.warrantyDueDate) {
+    throw new ValidationError('Warranty due date is required when warranty is enabled');
+  }
+
+  if (params.isRental) {
+    if (!params.rentalVendorId || !params.rentalStartDate || !params.rentalEndDate || !params.rentalBillingCycle || params.rentalAmount === null) {
+      throw new ValidationError('Rental vendor, start date, end date, billing cycle, and amount are required when rental is enabled');
+    }
+  }
+
+  if (params.isAmc) {
+    if (!params.amcVendorId || !params.amcStartDate || !params.amcEndDate || !params.amcBillingCycle || params.amcAmount === null) {
+      throw new ValidationError('AMC vendor, start date, end date, billing cycle, and amount are required when AMC is enabled');
+    }
+  }
+};
+
 const formatAssetImage = (image: {
   id: string;
   fileName: string;
@@ -847,6 +1103,109 @@ const formatAssetImage = (image: {
   updatedAt: image.updatedAt.toISOString()
 });
 
+const formatLifecycleImage = (image: {
+  id: string;
+  fileName: string;
+  fileUrl: string;
+  storagePath: string;
+  mimeType: string | null;
+  fileSizeBytes: number;
+  sortOrder: number;
+  createdAt: Date;
+}) => ({
+  id: image.id,
+  fileName: image.fileName,
+  fileUrl: image.fileUrl,
+  storagePath: image.storagePath,
+  mimeType: image.mimeType,
+  fileSizeBytes: image.fileSizeBytes,
+  sortOrder: image.sortOrder,
+  createdAt: image.createdAt.toISOString()
+});
+
+type AssetCommercialContract = {
+  id: string;
+  tenantId: string;
+  assetId: string;
+  vendorId: string | null;
+  startDate: Date;
+  endDate: Date | null;
+  billingCycle: z.infer<typeof assetBillingCycleSchema>;
+  amount: { toString(): string } | null;
+  isActive: boolean;
+  endedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+  vendor?: {
+    id: string;
+    vendorName: string;
+    vendorCode: string | null;
+  } | null;
+};
+
+type MaintenanceEventVendor = {
+  id: string;
+  vendorName: string;
+  vendorCode: string | null;
+};
+
+const formatVendorReference = (vendor: MaintenanceEventVendor | null | undefined) =>
+  vendor
+    ? {
+        id: vendor.id,
+        vendorName: vendor.vendorName,
+        vendorCode: vendor.vendorCode
+      }
+    : null;
+
+const formatCommercialContract = (contract: AssetCommercialContract) => ({
+  id: contract.id,
+  tenantId: contract.tenantId,
+  assetId: contract.assetId,
+  vendorId: contract.vendorId,
+  vendor: contract.vendor
+    ? {
+        id: contract.vendor.id,
+        vendorName: contract.vendor.vendorName,
+        vendorCode: contract.vendor.vendorCode
+      }
+    : null,
+  startDate: contract.startDate.toISOString(),
+  endDate: contract.endDate?.toISOString() ?? null,
+  billingCycle: contract.billingCycle,
+  amount: contract.amount === null ? null : Number(contract.amount.toString()),
+  isActive: contract.isActive,
+  endedAt: contract.endedAt?.toISOString() ?? null,
+  createdAt: contract.createdAt.toISOString(),
+  updatedAt: contract.updatedAt.toISOString()
+});
+
+const validateMaintenanceEventSelection = ({
+  eventType,
+  vendorId,
+  costAmount
+}: {
+  eventType: z.infer<typeof assetMaintenanceEventTypeSchema>;
+  vendorId: string | null;
+  costAmount: number | null;
+}) => {
+  if (maintenanceEventVendorRequiredTypes.has(eventType) && !vendorId) {
+    throw new ValidationError('Vendor selection is required for this maintenance event type');
+  }
+
+  if (maintenanceEventCostRequiredTypes.has(eventType) && costAmount === null) {
+    throw new ValidationError('Cost amount is required for this maintenance event type');
+  }
+
+  if (!maintenanceEventVendorAllowedTypes.has(eventType) && vendorId) {
+    throw new ValidationError('Vendor selection is not allowed for this maintenance event type');
+  }
+
+  if (!maintenanceEventCostAllowedTypes.has(eventType) && costAmount !== null) {
+    throw new ValidationError('Cost amount is not allowed for this maintenance event type');
+  }
+};
+
 const formatAsset = (asset: {
   id: string;
   tenantId: string;
@@ -863,11 +1222,25 @@ const formatAsset = (asset: {
   model: string | null;
   color: string | null;
   vendorId: string | null;
+  rentalVendorId: string | null;
+  amcVendorId: string | null;
   conditionStatus: z.infer<typeof assetConditionStatusSchema>;
   contents: string | null;
   specifications: string | null;
   purchaseOrRentalPrice: { toString(): string } | null;
+  warrantyCost: { toString(): string } | null;
+  isWarranty: boolean;
+  warrantyDueDate: Date | null;
   isRental: boolean;
+  rentalStartDate: Date | null;
+  rentalEndDate: Date | null;
+  rentalBillingCycle: z.infer<typeof assetBillingCycleSchema> | null;
+  rentalAmount: { toString(): string } | null;
+  isAmc: boolean;
+  amcStartDate: Date | null;
+  amcEndDate: Date | null;
+  amcBillingCycle: z.infer<typeof assetBillingCycleSchema> | null;
+  amcAmount: { toString(): string } | null;
   orderNumber: string | null;
   vendorDetails: string | null;
   remarks: string | null;
@@ -881,6 +1254,16 @@ const formatAsset = (asset: {
   createdAt: Date;
   updatedAt: Date;
   vendor?: {
+    id: string;
+    vendorName: string;
+    vendorCode: string | null;
+  } | null;
+  rentalVendor?: {
+    id: string;
+    vendorName: string;
+    vendorCode: string | null;
+  } | null;
+  amcVendor?: {
     id: string;
     vendorName: string;
     vendorCode: string | null;
@@ -916,6 +1299,8 @@ const formatAsset = (asset: {
     createdAt: Date;
     updatedAt: Date;
   }>;
+  rentalContracts?: AssetCommercialContract[];
+  amcContracts?: AssetCommercialContract[];
 }) => ({
   id: asset.id,
   tenantId: asset.tenantId,
@@ -932,6 +1317,8 @@ const formatAsset = (asset: {
   model: asset.model,
   color: asset.color,
   vendorId: asset.vendorId,
+  rentalVendorId: asset.rentalVendorId,
+  amcVendorId: asset.amcVendorId,
   vendor: asset.vendor
     ? {
         id: asset.vendor.id,
@@ -939,11 +1326,38 @@ const formatAsset = (asset: {
         vendorCode: asset.vendor.vendorCode
       }
     : null,
+  rentalVendor: asset.rentalVendor
+    ? {
+        id: asset.rentalVendor.id,
+        vendorName: asset.rentalVendor.vendorName,
+        vendorCode: asset.rentalVendor.vendorCode
+      }
+    : null,
+  amcVendor: asset.amcVendor
+    ? {
+        id: asset.amcVendor.id,
+        vendorName: asset.amcVendor.vendorName,
+        vendorCode: asset.amcVendor.vendorCode
+      }
+    : null,
   conditionStatus: asset.conditionStatus,
   contents: asset.contents,
   specifications: asset.specifications,
-  purchaseOrRentalPrice: asset.purchaseOrRentalPrice ? Number(asset.purchaseOrRentalPrice.toString()) : null,
+  purchaseOrRentalPrice:
+    asset.purchaseOrRentalPrice === null ? null : Number(asset.purchaseOrRentalPrice.toString()),
+  warrantyCost: asset.warrantyCost === null ? null : Number(asset.warrantyCost.toString()),
+  isWarranty: asset.isWarranty,
+  warrantyDueDate: asset.warrantyDueDate?.toISOString() ?? null,
   isRental: asset.isRental,
+  rentalStartDate: asset.rentalStartDate?.toISOString() ?? null,
+  rentalEndDate: asset.rentalEndDate?.toISOString() ?? null,
+  rentalBillingCycle: asset.rentalBillingCycle,
+  rentalAmount: asset.rentalAmount === null ? null : Number(asset.rentalAmount.toString()),
+  isAmc: asset.isAmc,
+  amcStartDate: asset.amcStartDate?.toISOString() ?? null,
+  amcEndDate: asset.amcEndDate?.toISOString() ?? null,
+  amcBillingCycle: asset.amcBillingCycle,
+  amcAmount: asset.amcAmount === null ? null : Number(asset.amcAmount.toString()),
   orderNumber: asset.orderNumber,
   vendorDetails: asset.vendorDetails,
   remarks: asset.remarks,
@@ -956,6 +1370,8 @@ const formatAsset = (asset: {
   archivedAt: asset.archivedAt?.toISOString() ?? null,
   createdAt: asset.createdAt.toISOString(),
   updatedAt: asset.updatedAt.toISOString(),
+  rentalContracts: (asset.rentalContracts ?? []).map(formatCommercialContract),
+  amcContracts: (asset.amcContracts ?? []).map(formatCommercialContract),
   currentAllocation:
     asset.allocations && asset.allocations.length > 0
       ? {
@@ -1349,6 +1765,39 @@ type ListAssetsFilter = {
   search?: string;
   sortBy?: 'updatedAt' | 'assetName' | 'status';
   sortDirection?: 'asc' | 'desc';
+  hasWarranty?: 'all' | 'yes' | 'no';
+  hasRental?: 'all' | 'yes' | 'no';
+  hasAmc?: 'all' | 'yes' | 'no';
+};
+
+const resolveCommercialFlagsWhere = (filter: ListAssetsFilter): Prisma.AssetWhereInput => {
+  const conditions: Prisma.AssetWhereInput[] = [];
+
+  if (filter.hasWarranty === 'yes') {
+    conditions.push({ isWarranty: true });
+  } else if (filter.hasWarranty === 'no') {
+    conditions.push({ isWarranty: false });
+  }
+
+  if (filter.hasRental === 'yes') {
+    conditions.push({ isRental: true });
+  } else if (filter.hasRental === 'no') {
+    conditions.push({ isRental: false });
+  }
+
+  if (filter.hasAmc === 'yes') {
+    conditions.push({ isAmc: true });
+  } else if (filter.hasAmc === 'no') {
+    conditions.push({ isAmc: false });
+  }
+
+  if (conditions.length === 0) {
+    return {};
+  }
+
+  return {
+    AND: conditions
+  };
 };
 
 const resolveHolderWhere = (holder: NonNullable<ListAssetsFilter['holder']>) => {
@@ -1409,6 +1858,7 @@ export const listAssetsWithFilter = async (
   const searchTerm = normalizeValue(filter.search);
   const sortBy = filter.sortBy ?? 'updatedAt';
   const sortDirection = filter.sortDirection ?? 'desc';
+  const commercialFlagsWhere = resolveCommercialFlagsWhere(filter);
   const orderBy =
     sortBy === 'assetName'
       ? [{ assetName: sortDirection }]
@@ -1420,6 +1870,7 @@ export const listAssetsWithFilter = async (
         ? {
             tenantId,
             ...resolveHolderWhere(holder),
+            ...commercialFlagsWhere,
             ...(vendorId ? { vendorId } : {}),
             ...(searchTerm
               ? {
@@ -1442,6 +1893,7 @@ export const listAssetsWithFilter = async (
             tenantId,
             archivedAt: { not: null as Date | null },
             ...resolveHolderWhere(holder),
+            ...commercialFlagsWhere,
             ...(vendorId ? { vendorId } : {}),
             ...(searchTerm
               ? {
@@ -1464,6 +1916,7 @@ export const listAssetsWithFilter = async (
             archivedAt: null as Date | null,
             status,
             ...resolveHolderWhere(holder),
+            ...commercialFlagsWhere,
             ...(vendorId ? { vendorId } : {}),
             ...(searchTerm
               ? {
@@ -1545,6 +1998,7 @@ export const listAssetsPage = async (
   const searchTerm = normalizeValue(filter.search);
   const sortBy = filter.sortBy ?? 'updatedAt';
   const sortDirection = filter.sortDirection ?? 'desc';
+  const commercialFlagsWhere = resolveCommercialFlagsWhere(filter);
   const orderBy =
     sortBy === 'assetName'
       ? [{ assetName: sortDirection }]
@@ -1556,6 +2010,7 @@ export const listAssetsPage = async (
         ? {
             tenantId,
             ...resolveHolderWhere(holder),
+            ...commercialFlagsWhere,
             ...(vendorId ? { vendorId } : {}),
             ...(searchTerm
               ? {
@@ -1573,6 +2028,7 @@ export const listAssetsPage = async (
             tenantId,
             archivedAt: { not: null as Date | null },
             ...resolveHolderWhere(holder),
+            ...commercialFlagsWhere,
             ...(vendorId ? { vendorId } : {}),
             ...(searchTerm
               ? {
@@ -1590,6 +2046,7 @@ export const listAssetsPage = async (
             archivedAt: null as Date | null,
             status,
             ...resolveHolderWhere(holder),
+            ...commercialFlagsWhere,
             ...(vendorId ? { vendorId } : {}),
             ...(searchTerm
               ? {
@@ -1637,14 +2094,14 @@ export const listAssetsPage = async (
                 id: true,
                 name: true,
                 code: true
-              }
             }
           }
-        },
-        vendor: {
-          select: {
-            id: true,
-            vendorName: true,
+        }
+      },
+      vendor: {
+        select: {
+          id: true,
+          vendorName: true,
             vendorCode: true
           }
         },
@@ -1707,6 +2164,50 @@ export const getAssetById = async (
           vendorCode: true
         }
       },
+      rentalVendor: {
+        select: {
+          id: true,
+          vendorName: true,
+          vendorCode: true
+        }
+      },
+      amcVendor: {
+        select: {
+          id: true,
+          vendorName: true,
+          vendorCode: true
+        }
+      },
+      rentalContracts: {
+        where: {
+          tenantId
+        },
+        include: {
+          vendor: {
+            select: {
+              id: true,
+              vendorName: true,
+              vendorCode: true
+            }
+          }
+        },
+        orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }]
+      },
+      amcContracts: {
+        where: {
+          tenantId
+        },
+        include: {
+          vendor: {
+            select: {
+              id: true,
+              vendorName: true,
+              vendorCode: true
+            }
+          }
+        },
+        orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }]
+      },
       spaceAllocations: {
         where: { status: 'active' },
         orderBy: [{ allocationDate: 'desc' }],
@@ -1747,6 +2248,41 @@ export const createAsset = async (
     parsed.status === 'archived'
       ? 'available'
       : normalizeAssetStatus(parsed.status);
+  const isWarranty = parsed.isWarranty;
+  const isRental = parsed.isRental;
+  const isAmc = parsed.isAmc;
+  const warrantyDueDate = normalizeMaybeDate(parsed.warrantyDueDate) ?? null;
+  const rentalStartDate = normalizeMaybeDate(parsed.rentalStartDate) ?? null;
+  const rentalEndDate = normalizeMaybeDate(parsed.rentalEndDate) ?? null;
+  const amcStartDate = normalizeMaybeDate(parsed.amcStartDate) ?? null;
+  const amcEndDate = normalizeMaybeDate(parsed.amcEndDate) ?? null;
+  const rentalVendorId = normalizeValue(parsed.rentalVendorId);
+  const amcVendorId = normalizeValue(parsed.amcVendorId);
+  const rentalBillingCycle = parsed.rentalBillingCycle ?? null;
+  const amcBillingCycle = parsed.amcBillingCycle ?? null;
+  const warrantyCost =
+    parsed.warrantyCost === null || parsed.warrantyCost === undefined ? null : parsed.warrantyCost;
+  const rentalAmount =
+    parsed.rentalAmount === null || parsed.rentalAmount === undefined ? null : parsed.rentalAmount;
+  const amcAmount =
+    parsed.amcAmount === null || parsed.amcAmount === undefined ? null : parsed.amcAmount;
+
+  validateCommercialSelections({
+    isWarranty,
+    isRental,
+    isAmc,
+    warrantyDueDate,
+    rentalVendorId,
+    rentalStartDate,
+    rentalEndDate,
+    rentalBillingCycle,
+    rentalAmount,
+    amcVendorId,
+    amcStartDate,
+    amcEndDate,
+    amcBillingCycle,
+    amcAmount
+  });
 
   const asset = await prisma.$transaction(async (tx) => {
     const nextAssetCategoryId =
@@ -1825,7 +2361,21 @@ export const createAsset = async (
           parsed.purchaseOrRentalPrice === null || parsed.purchaseOrRentalPrice === undefined
             ? null
             : parsed.purchaseOrRentalPrice,
-        isRental: parsed.isRental,
+        warrantyCost,
+        isWarranty,
+        warrantyDueDate,
+        isRental,
+        rentalVendorId: isRental ? rentalVendorId : null,
+        rentalStartDate: isRental ? rentalStartDate : null,
+        rentalEndDate: isRental ? rentalEndDate : null,
+        rentalBillingCycle: isRental ? rentalBillingCycle : null,
+        rentalAmount: isRental ? rentalAmount : null,
+        isAmc,
+        amcVendorId: isAmc ? amcVendorId : null,
+        amcStartDate: isAmc ? amcStartDate : null,
+        amcEndDate: isAmc ? amcEndDate : null,
+        amcBillingCycle: isAmc ? amcBillingCycle : null,
+        amcAmount: isAmc ? amcAmount : null,
         orderNumber: normalizeValue(parsed.orderNumber),
         vendorId: resolvedVendorId,
         vendorDetails: normalizeValue(parsed.vendorDetails),
@@ -1836,6 +2386,38 @@ export const createAsset = async (
         procuredOn: parseDateOrNull(parsed.procuredOn)
       }
     });
+
+    if (isRental) {
+      await tx.assetRentalContract.create({
+        data: {
+          tenantId: parsed.tenantId,
+          assetId: created.id,
+          vendorId: rentalVendorId as string,
+          startDate: rentalStartDate as Date,
+          endDate: rentalEndDate as Date,
+          billingCycle: rentalBillingCycle as z.infer<typeof assetBillingCycleSchema>,
+          amount: rentalAmount,
+          isActive: true,
+          endedAt: null
+        }
+      });
+    }
+
+    if (isAmc) {
+      await tx.assetAmcContract.create({
+        data: {
+          tenantId: parsed.tenantId,
+          assetId: created.id,
+          vendorId: amcVendorId as string,
+          startDate: amcStartDate as Date,
+          endDate: amcEndDate as Date,
+          billingCycle: amcBillingCycle as z.infer<typeof assetBillingCycleSchema>,
+          amount: amcAmount,
+          isActive: true,
+          endedAt: null
+        }
+      });
+    }
 
     if (parsed.images.length > 0) {
       await tx.assetImage.createMany({
@@ -1872,6 +2454,50 @@ export const createAsset = async (
             vendorCode: true
           }
         },
+        rentalVendor: {
+          select: {
+            id: true,
+            vendorName: true,
+            vendorCode: true
+          }
+        },
+        amcVendor: {
+          select: {
+            id: true,
+            vendorName: true,
+            vendorCode: true
+          }
+        },
+        rentalContracts: {
+          where: {
+            tenantId: parsed.tenantId
+          },
+          include: {
+            vendor: {
+              select: {
+                id: true,
+                vendorName: true,
+                vendorCode: true
+              }
+            }
+          },
+          orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }]
+        },
+        amcContracts: {
+          where: {
+            tenantId: parsed.tenantId
+          },
+          include: {
+            vendor: {
+              select: {
+                id: true,
+                vendorName: true,
+                vendorCode: true
+              }
+            }
+          },
+          orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }]
+        },
         images: {
           orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
         }
@@ -1905,6 +2531,32 @@ export const updateAsset = async (
       archivedAt: null
     },
     include: {
+      rentalVendor: {
+        select: {
+          id: true,
+          vendorName: true,
+          vendorCode: true
+        }
+      },
+      amcVendor: {
+        select: {
+          id: true,
+          vendorName: true,
+          vendorCode: true
+        }
+      },
+      rentalContracts: {
+        where: {
+          tenantId: parsed.tenantId
+        },
+        orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }]
+      },
+      amcContracts: {
+        where: {
+          tenantId: parsed.tenantId
+        },
+        orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }]
+      },
       images: {
         orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
       }
@@ -1949,6 +2601,80 @@ export const updateAsset = async (
     parsed.vendorId === undefined
       ? asset.vendorId
       : await resolveVendorReference(parsed.tenantId, parsed.vendorId, asset.vendorId);
+  const nextIsWarranty = parsed.isWarranty === undefined ? asset.isWarranty : parsed.isWarranty;
+  const nextWarrantyCost =
+    parsed.warrantyCost === undefined
+      ? asset.warrantyCost === null
+        ? null
+        : Number(asset.warrantyCost.toString())
+      : parsed.warrantyCost === null
+        ? null
+        : parsed.warrantyCost;
+  const nextWarrantyDueDate =
+    parsed.warrantyDueDate === undefined
+      ? asset.warrantyDueDate ?? null
+      : parseDateOrNull(parsed.warrantyDueDate);
+  const nextIsRental = parsed.isRental === undefined ? asset.isRental : parsed.isRental;
+  const nextRentalVendorId =
+    parsed.rentalVendorId === undefined
+      ? asset.rentalVendorId
+      : normalizeValue(parsed.rentalVendorId);
+  const nextRentalStartDate =
+    parsed.rentalStartDate === undefined
+      ? asset.rentalStartDate ?? null
+      : parseDateOrNull(parsed.rentalStartDate);
+  const nextRentalEndDate =
+    parsed.rentalEndDate === undefined
+      ? asset.rentalEndDate ?? null
+      : parseDateOrNull(parsed.rentalEndDate);
+  const nextRentalBillingCycle =
+    parsed.rentalBillingCycle === undefined ? asset.rentalBillingCycle : parsed.rentalBillingCycle;
+  const nextRentalAmount =
+    parsed.rentalAmount === undefined
+      ? asset.rentalAmount === null
+        ? null
+        : Number(asset.rentalAmount.toString())
+      : parsed.rentalAmount === null
+        ? null
+        : parsed.rentalAmount;
+  const nextIsAmc = parsed.isAmc === undefined ? asset.isAmc : parsed.isAmc;
+  const nextAmcVendorId =
+    parsed.amcVendorId === undefined
+      ? asset.amcVendorId
+      : normalizeValue(parsed.amcVendorId);
+  const nextAmcStartDate =
+    parsed.amcStartDate === undefined
+      ? asset.amcStartDate ?? null
+      : parseDateOrNull(parsed.amcStartDate);
+  const nextAmcEndDate =
+    parsed.amcEndDate === undefined ? asset.amcEndDate ?? null : parseDateOrNull(parsed.amcEndDate);
+  const nextAmcBillingCycle =
+    parsed.amcBillingCycle === undefined ? asset.amcBillingCycle : parsed.amcBillingCycle;
+  const nextAmcAmount =
+    parsed.amcAmount === undefined
+      ? asset.amcAmount === null
+        ? null
+        : Number(asset.amcAmount.toString())
+      : parsed.amcAmount === null
+        ? null
+        : parsed.amcAmount;
+
+  validateCommercialSelections({
+    isWarranty: nextIsWarranty,
+    isRental: nextIsRental,
+    isAmc: nextIsAmc,
+    warrantyDueDate: nextWarrantyDueDate,
+    rentalVendorId: nextIsRental ? nextRentalVendorId : null,
+    rentalStartDate: nextIsRental ? nextRentalStartDate : null,
+    rentalEndDate: nextIsRental ? nextRentalEndDate : null,
+    rentalBillingCycle: nextIsRental ? nextRentalBillingCycle : null,
+    rentalAmount: nextIsRental ? nextRentalAmount : null,
+    amcVendorId: nextIsAmc ? nextAmcVendorId : null,
+    amcStartDate: nextIsAmc ? nextAmcStartDate : null,
+    amcEndDate: nextIsAmc ? nextAmcEndDate : null,
+    amcBillingCycle: nextIsAmc ? nextAmcBillingCycle : null,
+    amcAmount: nextIsAmc ? nextAmcAmount : null
+  });
 
   if (nextStatus === 'archived') {
     throw new ValidationError('Use archive endpoint to archive an asset');
@@ -2105,7 +2831,21 @@ export const updateAsset = async (
           parsed.purchaseOrRentalPrice === undefined
             ? asset.purchaseOrRentalPrice
             : parsed.purchaseOrRentalPrice,
-        isRental: parsed.isRental === undefined ? asset.isRental : parsed.isRental,
+        warrantyCost: nextWarrantyCost,
+        isWarranty: nextIsWarranty,
+        warrantyDueDate: nextIsWarranty ? nextWarrantyDueDate : null,
+        isRental: nextIsRental,
+        rentalVendorId: nextIsRental ? nextRentalVendorId : null,
+        rentalStartDate: nextIsRental ? nextRentalStartDate : null,
+        rentalEndDate: nextIsRental ? nextRentalEndDate : null,
+        rentalBillingCycle: nextIsRental ? nextRentalBillingCycle : null,
+        rentalAmount: nextIsRental ? nextRentalAmount : null,
+        isAmc: nextIsAmc,
+        amcVendorId: nextIsAmc ? nextAmcVendorId : null,
+        amcStartDate: nextIsAmc ? nextAmcStartDate : null,
+        amcEndDate: nextIsAmc ? nextAmcEndDate : null,
+        amcBillingCycle: nextIsAmc ? nextAmcBillingCycle : null,
+        amcAmount: nextIsAmc ? nextAmcAmount : null,
         orderNumber:
           parsed.orderNumber === undefined
             ? asset.orderNumber
@@ -2130,6 +2870,36 @@ export const updateAsset = async (
             ? asset.procuredOn
             : parseDateOrNull(parsed.procuredOn)
       }
+    });
+
+    await syncCommercialContractHistory(tx, {
+      tenantId: parsed.tenantId,
+      assetId: asset.id,
+      contractType: 'rental',
+      next: normalizeCommercialSnapshot({
+        enabled: nextIsRental,
+        vendorId: nextIsRental ? nextRentalVendorId : null,
+        startDate: nextIsRental ? nextRentalStartDate : null,
+        endDate: nextIsRental ? nextRentalEndDate : null,
+        billingCycle: nextIsRental ? nextRentalBillingCycle : null,
+        amount: nextIsRental ? nextRentalAmount : null
+      }),
+      currentContract: asset.rentalContracts.find((contract) => contract.isActive) ?? null
+    });
+
+    await syncCommercialContractHistory(tx, {
+      tenantId: parsed.tenantId,
+      assetId: asset.id,
+      contractType: 'amc',
+      next: normalizeCommercialSnapshot({
+        enabled: nextIsAmc,
+        vendorId: nextIsAmc ? nextAmcVendorId : null,
+        startDate: nextIsAmc ? nextAmcStartDate : null,
+        endDate: nextIsAmc ? nextAmcEndDate : null,
+        billingCycle: nextIsAmc ? nextAmcBillingCycle : null,
+        amount: nextIsAmc ? nextAmcAmount : null
+      }),
+      currentContract: asset.amcContracts.find((contract) => contract.isActive) ?? null
     });
 
     if (removeImageIds.size > 0) {
@@ -2267,6 +3037,50 @@ export const updateAsset = async (
             vendorName: true,
             vendorCode: true
           }
+        },
+        rentalVendor: {
+          select: {
+            id: true,
+            vendorName: true,
+            vendorCode: true
+          }
+        },
+        amcVendor: {
+          select: {
+            id: true,
+            vendorName: true,
+            vendorCode: true
+          }
+        },
+        rentalContracts: {
+          where: {
+            tenantId: parsed.tenantId
+          },
+          include: {
+            vendor: {
+              select: {
+                id: true,
+                vendorName: true,
+                vendorCode: true
+              }
+            }
+          },
+          orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }]
+        },
+        amcContracts: {
+          where: {
+            tenantId: parsed.tenantId
+          },
+          include: {
+            vendor: {
+              select: {
+                id: true,
+                vendorName: true,
+                vendorCode: true
+              }
+            }
+          },
+          orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }]
         },
         images: {
           orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
@@ -2493,7 +3307,7 @@ export const changeAssetStatus = async (
       }
     });
 
-    await tx.employeeAssetEvent.create({
+    const statusEvent = await tx.employeeAssetEvent.create({
       data: {
         tenantId: parsed.tenantId,
         assetId: asset.id,
@@ -2506,6 +3320,22 @@ export const changeAssetStatus = async (
         }
       }
     });
+
+    if (parsed.images.length > 0) {
+      await tx.employeeAssetEventImage.createMany({
+        data: parsed.images.map((image, index) => ({
+          tenantId: parsed.tenantId,
+          employeeAssetEventId: statusEvent.id,
+          uploadedByMembershipId: session.membershipId,
+          fileName: image.fileName.trim(),
+          fileUrl: image.fileUrl,
+          storagePath: image.storagePath,
+          mimeType: normalizeValue(image.mimeType),
+          fileSizeBytes: image.fileSizeBytes,
+          sortOrder: index
+        }))
+      });
+    }
 
     return next;
   });
@@ -2548,6 +3378,11 @@ export const listAssetStatusEvents = async (
       assetId,
       eventType: 'status_changed'
     },
+    include: {
+      images: {
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+      }
+    },
     orderBy: [{ createdAt: 'desc' }]
   });
 
@@ -2570,6 +3405,7 @@ export const listAssetStatusEvents = async (
       nextStatus,
       notes,
       actorMembershipId: event.actorMembershipId,
+      images: event.images.map(formatLifecycleImage),
       createdAt: event.createdAt.toISOString()
     };
   });
@@ -2599,6 +3435,18 @@ export const listAssetMaintenanceEvents = async (
       tenantId,
       assetId
     },
+    include: {
+      vendor: {
+        select: {
+          id: true,
+          vendorName: true,
+          vendorCode: true
+        }
+      },
+      images: {
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+      }
+    },
     orderBy: [{ eventDate: 'desc' }, { createdAt: 'desc' }]
   });
 
@@ -2609,9 +3457,12 @@ export const listAssetMaintenanceEvents = async (
     eventDate: event.eventDate.toISOString(),
     eventType: event.eventType,
     notes: event.notes,
+    vendorId: event.vendorId,
+    vendor: formatVendorReference(event.vendor),
     vendorDetails: event.vendorDetails,
     costAmount: event.costAmount ? Number(event.costAmount.toString()) : null,
     actorMembershipId: event.actorMembershipId,
+    images: event.images.map(formatLifecycleImage),
     createdAt: event.createdAt.toISOString()
   }));
 };
@@ -2639,6 +3490,38 @@ export const createAssetMaintenanceEvent = async (
     throw new NotFoundError('Asset', parsed.assetId);
   }
 
+  const activeEmployeeAllocation = await prisma.employeeAssetAllocation.findFirst({
+    where: {
+      tenantId: parsed.tenantId,
+      assetId: asset.id,
+      status: 'active'
+    },
+    select: { id: true }
+  });
+  const activeSpaceAllocation = await prisma.assetSpaceAllocation.findFirst({
+    where: {
+      tenantId: parsed.tenantId,
+      assetId: asset.id,
+      status: 'active'
+    },
+    select: { id: true }
+  });
+  const hasActiveHolderAllocation = Boolean(activeEmployeeAllocation || activeSpaceAllocation);
+  const returnStatusFromAllocation = hasActiveHolderAllocation ? 'allocated' : 'available';
+
+  const resolvedVendorId = await resolveVendorReference(
+    parsed.tenantId,
+    parsed.vendorId ?? null
+  );
+  validateMaintenanceEventSelection({
+    eventType: parsed.eventType,
+    vendorId: resolvedVendorId,
+    costAmount:
+      parsed.costAmount === null || parsed.costAmount === undefined
+        ? null
+        : parsed.costAmount
+  });
+
   const created = await prisma.$transaction(async (tx) => {
     const event = await tx.assetMaintenanceEvent.create({
       data: {
@@ -2647,6 +3530,7 @@ export const createAssetMaintenanceEvent = async (
         eventDate: parseDateOrNull(parsed.eventDate) ?? new Date(),
         eventType: parsed.eventType,
         notes: normalizeValue(parsed.notes),
+        vendorId: resolvedVendorId,
         vendorDetails: normalizeValue(parsed.vendorDetails),
         costAmount:
           parsed.costAmount === null || parsed.costAmount === undefined
@@ -2656,6 +3540,22 @@ export const createAssetMaintenanceEvent = async (
       }
     });
 
+    if (parsed.images.length > 0) {
+      await tx.assetMaintenanceEventImage.createMany({
+        data: parsed.images.map((image, index) => ({
+          tenantId: parsed.tenantId,
+          assetMaintenanceEventId: event.id,
+          uploadedByMembershipId: session.membershipId,
+          fileName: image.fileName.trim(),
+          fileUrl: image.fileUrl,
+          storagePath: image.storagePath,
+          mimeType: normalizeValue(image.mimeType),
+          fileSizeBytes: image.fileSizeBytes,
+          sortOrder: index
+        }))
+      });
+    }
+
     if (parsed.eventType === 'issue_logged' || parsed.eventType === 'repair') {
       await tx.asset.update({
         where: { id: parsed.assetId },
@@ -2663,9 +3563,30 @@ export const createAssetMaintenanceEvent = async (
           status: 'under_maintenance'
         }
       });
+    } else if (parsed.eventType === 'issue_resolved' || parsed.eventType === 'received_from_repair') {
+      await tx.asset.update({
+        where: { id: parsed.assetId },
+        data: {
+          status: returnStatusFromAllocation
+        }
+      });
     }
 
-    return event;
+    return tx.assetMaintenanceEvent.findUniqueOrThrow({
+      where: { id: event.id },
+      include: {
+        vendor: {
+          select: {
+            id: true,
+            vendorName: true,
+            vendorCode: true
+          }
+        },
+        images: {
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+        }
+      }
+    });
   });
 
   logger.info({
@@ -2685,9 +3606,12 @@ export const createAssetMaintenanceEvent = async (
     eventDate: created.eventDate.toISOString(),
     eventType: created.eventType,
     notes: created.notes,
+    vendorId: created.vendorId,
+    vendor: formatVendorReference(created.vendor),
     vendorDetails: created.vendorDetails,
     costAmount: created.costAmount ? Number(created.costAmount.toString()) : null,
     actorMembershipId: created.actorMembershipId,
+    images: created.images.map(formatLifecycleImage),
     createdAt: created.createdAt.toISOString()
   };
 };
@@ -2716,6 +3640,11 @@ export const listAssetDisposals = async (
       tenantId,
       assetId
     },
+    include: {
+      images: {
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+      }
+    },
     orderBy: [{ disposalDate: 'desc' }, { createdAt: 'desc' }]
   });
 
@@ -2728,6 +3657,7 @@ export const listAssetDisposals = async (
     disposalReason: disposal.disposalReason,
     approvedByMembershipId: disposal.approvedByMembershipId,
     remarks: disposal.remarks,
+    images: disposal.images.map(formatLifecycleImage),
     createdAt: disposal.createdAt.toISOString()
   }));
 };
@@ -2781,6 +3711,22 @@ export const createAssetDisposal = async (
       }
     });
 
+    if (parsed.images.length > 0) {
+      await tx.assetDisposalImage.createMany({
+        data: parsed.images.map((image, index) => ({
+          tenantId: parsed.tenantId,
+          assetDisposalId: disposal.id,
+          uploadedByMembershipId: session.membershipId,
+          fileName: image.fileName.trim(),
+          fileUrl: image.fileUrl,
+          storagePath: image.storagePath,
+          mimeType: normalizeValue(image.mimeType),
+          fileSizeBytes: image.fileSizeBytes,
+          sortOrder: index
+        }))
+      });
+    }
+
     const updatedAsset = await tx.asset.update({
       where: { id: parsed.assetId },
       data: {
@@ -2832,10 +3778,176 @@ export const createAssetDisposal = async (
       disposalReason: result.disposal.disposalReason,
       approvedByMembershipId: result.disposal.approvedByMembershipId,
       remarks: result.disposal.remarks,
+      images: parsed.images.map((image, index) =>
+        formatLifecycleImage({
+          id: `${result.disposal.id}:${String(index)}`,
+          fileName: image.fileName,
+          fileUrl: image.fileUrl,
+          storagePath: image.storagePath,
+          mimeType: image.mimeType ?? null,
+          fileSizeBytes: image.fileSizeBytes,
+          sortOrder: index,
+          createdAt: result.disposal.createdAt
+        })
+      ),
       createdAt: result.disposal.createdAt.toISOString()
     },
     asset: formatAsset(result.updatedAsset)
   };
+};
+
+export const deleteAssetStatusEvent = async (
+  input: z.input<typeof deleteLifecycleEventSchema>,
+  session: TenantScopedSession
+) => {
+  const parsed = deleteLifecycleEventSchema.parse(input);
+  ensureTenantAdmin(parsed.tenantId, session);
+
+  const event = await prisma.employeeAssetEvent.findFirst({
+    where: {
+      id: parsed.eventId,
+      tenantId: parsed.tenantId,
+      assetId: parsed.assetId,
+      eventType: 'status_changed'
+    },
+    include: {
+      images: true
+    }
+  });
+
+  if (!event) {
+    throw new NotFoundError('Status history event', parsed.eventId);
+  }
+
+  const storagePaths = event.images.map((image) => image.storagePath);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.employeeAssetEventImage.deleteMany({
+      where: {
+        tenantId: parsed.tenantId,
+        employeeAssetEventId: event.id
+      }
+    });
+    await tx.employeeAssetEvent.delete({
+      where: {
+        id: event.id
+      }
+    });
+  });
+
+  await deleteLifecycleStoragePaths(storagePaths);
+
+  logger.info({
+    service: 'asset-management',
+    auditEvent: true,
+    message: 'Asset status event deleted',
+    tenantId: parsed.tenantId,
+    actorUserId: session.userId,
+    assetId: parsed.assetId,
+    eventId: event.id
+  });
+};
+
+export const deleteAssetMaintenanceEvent = async (
+  input: z.input<typeof deleteLifecycleEventSchema>,
+  session: TenantScopedSession
+) => {
+  const parsed = deleteLifecycleEventSchema.parse(input);
+  ensureTenantAdmin(parsed.tenantId, session);
+
+  const event = await prisma.assetMaintenanceEvent.findFirst({
+    where: {
+      id: parsed.eventId,
+      tenantId: parsed.tenantId,
+      assetId: parsed.assetId
+    },
+    include: {
+      images: true
+    }
+  });
+
+  if (!event) {
+    throw new NotFoundError('Maintenance event', parsed.eventId);
+  }
+
+  const storagePaths = event.images.map((image) => image.storagePath);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.assetMaintenanceEventImage.deleteMany({
+      where: {
+        tenantId: parsed.tenantId,
+        assetMaintenanceEventId: event.id
+      }
+    });
+    await tx.assetMaintenanceEvent.delete({
+      where: {
+        id: event.id
+      }
+    });
+  });
+
+  await deleteLifecycleStoragePaths(storagePaths);
+
+  logger.info({
+    service: 'asset-management',
+    auditEvent: true,
+    message: 'Asset maintenance event deleted',
+    tenantId: parsed.tenantId,
+    actorUserId: session.userId,
+    assetId: parsed.assetId,
+    eventId: event.id
+  });
+};
+
+export const deleteAssetDisposalEvent = async (
+  input: z.input<typeof deleteLifecycleEventSchema>,
+  session: TenantScopedSession
+) => {
+  const parsed = deleteLifecycleEventSchema.parse(input);
+  ensureTenantAdmin(parsed.tenantId, session);
+
+  const event = await prisma.assetDisposal.findFirst({
+    where: {
+      id: parsed.eventId,
+      tenantId: parsed.tenantId,
+      assetId: parsed.assetId
+    },
+    include: {
+      images: true
+    }
+  });
+
+  if (!event) {
+    throw new NotFoundError('Disposal record', parsed.eventId);
+  }
+
+  const storagePaths = event.images.map((image) => image.storagePath);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.assetDisposalImage.deleteMany({
+      where: {
+        tenantId: parsed.tenantId,
+        assetDisposalId: event.id
+      }
+    });
+    await tx.assetDisposal.delete({
+      where: {
+        id: event.id
+      }
+    });
+  });
+
+  await deleteLifecycleStoragePaths(storagePaths);
+
+  logger.info({
+    service: 'asset-management',
+    auditEvent: true,
+    message: 'Asset disposal deleted',
+    tenantId: parsed.tenantId,
+    actorUserId: session.userId,
+    assetId: parsed.assetId,
+    eventId: event.id
+  });
 };
 
 const buildAssetImportPreview = async (
@@ -4333,6 +5445,7 @@ export const getEssMyAssetWorkspace = async (session: TenantScopedSession) => {
 export const assetManagementUtils = {
   assetStatusSchema,
   assetConditionStatusSchema,
+  assetBillingCycleSchema,
   assetMaintenanceEventTypeSchema,
   assetSpaceAllocationStatusSchema,
   allocateAssetSchema,

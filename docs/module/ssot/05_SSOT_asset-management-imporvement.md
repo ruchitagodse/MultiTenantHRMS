@@ -39,11 +39,12 @@ Suggested workflow:
 Summary:
 - vendor identity should move from free-text asset entry to a tenant-scoped Vendor Master
 - asset-management should reference vendor records instead of relying only on free-text `vendorDetails`
+- legacy owner text has been removed from the asset model; vendor master is now the only vendor identity source
 
 Improvement scope:
 - add Vendor Master dependency for asset create/edit flows
 - support vendor selection from master data
-- preserve legacy `vendorDetails` during migration
+- preserve `vendorDetails` only as vendor notes where needed
 - allow downstream rental and AMC sections to use vendor references
 
 Linked document:
@@ -127,11 +128,14 @@ Business-rule direction:
 - if `Is AMC = Yes`, vendor, dates, billing cycle, and amount should be required
 - rental and AMC vendor should come from Vendor Master where possible
 - expired rental/AMC periods should remain visible historically
+- `Cost` reuses the existing `purchaseOrRentalPrice` field
+- rental and AMC are stored as separate current-state + history records
+- rental and AMC are mutually exclusive as active commercial modes for the same asset
+- existing assets are not auto backfilled into the new warranty/rental/AMC fields
 
 Open decisions:
 - clarify meaning of `Warranty Cost` vs extended warranty amount
-- whether `Is Rental` and `Is AMC` can both be enabled for the same asset
-- whether rental/AMC stay as single current fields in v1 or later become repeatable contract-history records
+- whether `Warranty Cost` should be treated as the purchase of warranty coverage or an audit-only amount
 
 Implementation checkpoints:
 - drawer sections are structured and readable
@@ -140,12 +144,13 @@ Implementation checkpoints:
 - vendor references align with Vendor Master
 
 ### 3.4 Asset Lifecycle Enhancement
-**Status:** Approved for planning
+**Status:** Implemented in workspace
 
 Summary:
 - the Asset Lifecycle area should be expanded to support a richer event-driven operational history
 - lifecycle records should support more event types, multiple image uploads, clearer table structure, and a more consistent full-width layout
 - status update section should also support multiple image uploads
+- lifecycle tables should stay visible while add-entry actions open a focused side drawer
 
 Requested event types:
 - `Issue logged`
@@ -163,6 +168,9 @@ Improvement scope:
 - allow lifecycle/maintenance log entries to display uploaded images
 - allow status update log entries to display uploaded images
 - allow users to click lifecycle images and open them in a larger preview
+- keep `Add entry` controls below each table while `Expand/Collapse` remains in the section header
+- allow permanent deletion of lifecycle log records with corresponding bucket image cleanup
+- restore asset status from allocation state when maintenance is resolved
 
 Recommended UX direction:
 - keep all lifecycle sections visually aligned
@@ -182,11 +190,13 @@ Business-rule direction:
 - event type values should be controlled from a fixed list
 - `Received from repair` should be the canonical label spelling
 - lifecycle images should remain visible historically for audit/evidence use
+- `Issue logged` should move the asset to `under_maintenance`
+- `Issue resolved` and `Received from repair` should return the asset to `allocated` when an active allocation exists, otherwise `available`
+- lifecycle record deletion should permanently remove stored evidence from the bucket
 
 Open decisions:
 - whether lifecycle images are optional for all event types or required for specific events such as `Audit` or `Sent to repair`
 - whether status update images are optional for all status changes or required for selected transitions
-- whether `Issue resolved` should also trigger asset status updates automatically or remain only a lifecycle log event
 - whether vendor and cost should be part of every lifecycle event schema or only certain event types
 - whether lifecycle evidence images should be editable/removable after upload or treated as immutable audit evidence
 
@@ -199,6 +209,10 @@ Implementation checkpoints:
 - lifecycle log tables show uploaded images
 - status update log table shows uploaded images
 - clicking lifecycle images opens a large preview
+- lifecycle table headers control collapse/expand
+- add-entry actions sit below each lifecycle table
+- lifecycle record deletion removes both the row and its uploaded images
+- maintenance resolution restores the asset to the current allocation state
 
 ### 3.5 Employee Asset Allocation and Deallocation Evidence
 **Status:** Approved for planning

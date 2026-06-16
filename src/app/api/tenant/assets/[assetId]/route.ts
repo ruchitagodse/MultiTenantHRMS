@@ -61,6 +61,38 @@ const parseNullableNumber = (value: FormDataEntryValue | null) => {
   return parsed;
 };
 
+const parseNullableDate = (value: FormDataEntryValue | null) => {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new ValidationError('Invalid date value');
+  }
+  return parsed.toISOString();
+};
+
+const parseOptionalNullableDate = (formData: FormData, key: string) =>
+  formData.has(key) ? parseNullableDate(formData.get(key)) : undefined;
+
+const parseOptionalBillingCycle = (formData: FormData, key: string) => {
+  if (!formData.has(key)) {
+    return undefined;
+  }
+  const value = parseNullableString(formData.get(key));
+  if (value === null) {
+    return null;
+  }
+  if (value === 'monthly' || value === 'yearly') {
+    return value;
+  }
+  throw new ValidationError('Invalid billing cycle');
+};
+
 const parseBooleanLike = (value: FormDataEntryValue | null) => {
   if (typeof value !== 'string') {
     return undefined;
@@ -216,7 +248,21 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     const contents = parseNullableString(formData.get('contents'));
     const specifications = parseNullableString(formData.get('specifications'));
     const purchaseOrRentalPrice = parseNullableNumber(formData.get('purchaseOrRentalPrice'));
+    const warrantyCost = parseNullableNumber(formData.get('warrantyCost'));
+    const isWarranty = parseBooleanLike(formData.get('isWarranty'));
+    const warrantyDueDate = parseOptionalNullableDate(formData, 'warrantyDueDate');
     const isRental = parseBooleanLike(formData.get('isRental'));
+    const rentalVendorId = parseOptionalNullableString(formData, 'rentalVendorId');
+    const rentalStartDate = parseOptionalNullableDate(formData, 'rentalStartDate');
+    const rentalEndDate = parseOptionalNullableDate(formData, 'rentalEndDate');
+    const rentalBillingCycle = parseOptionalBillingCycle(formData, 'rentalBillingCycle');
+    const rentalAmount = parseNullableNumber(formData.get('rentalAmount'));
+    const isAmc = parseBooleanLike(formData.get('isAmc'));
+    const amcVendorId = parseOptionalNullableString(formData, 'amcVendorId');
+    const amcStartDate = parseOptionalNullableDate(formData, 'amcStartDate');
+    const amcEndDate = parseOptionalNullableDate(formData, 'amcEndDate');
+    const amcBillingCycle = parseOptionalBillingCycle(formData, 'amcBillingCycle');
+    const amcAmount = parseNullableNumber(formData.get('amcAmount'));
     const orderNumber = parseNullableString(formData.get('orderNumber'));
     const vendorDetails = parseNullableString(formData.get('vendorDetails'));
     const remarks = parseNullableString(formData.get('remarks'));
@@ -244,7 +290,21 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         contents,
         specifications,
         purchaseOrRentalPrice,
+        warrantyCost,
+        isWarranty,
+        warrantyDueDate,
         isRental,
+        rentalVendorId,
+        rentalStartDate,
+        rentalEndDate,
+        rentalBillingCycle,
+        rentalAmount,
+        isAmc,
+        amcVendorId,
+        amcStartDate,
+        amcEndDate,
+        amcBillingCycle,
+        amcAmount,
         orderNumber,
         vendorDetails,
         remarks,

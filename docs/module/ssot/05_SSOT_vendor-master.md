@@ -170,7 +170,7 @@ Audit events required for:
 - archived vendor remains visible on historical linked records
 - tenant admin can restore archived vendor
 - asset module can store and read valid `vendor_id` reference
-- legacy asset records with free-text vendor details remain readable during transition
+- legacy asset records are expected to be relinked to vendor master before the owner field removal cutover
 
 ## 9. SSOT Rule
 Vendor-master code must own canonical vendor identity for tenant-scoped business records. Downstream modules may reference vendors but must not redefine vendor identity rules outside this contract.
@@ -179,9 +179,8 @@ Vendor-master code must own canonical vendor identity for tenant-scoped business
 - prefer soft archive using `archived_at`
 - enforce tenant-scoped case-insensitive uniqueness for `vendor_name`
 - expose vendor selector contracts optimized for downstream lookup components
-- keep migration path explicit:
-  - Phase 1: introduce `vendors` and nullable `assets.vendor_id`
-  - Phase 2: backfill obvious free-text matches into vendor master
-  - Phase 3: switch asset create/edit UI to vendor selector
-  - Phase 4: retain `vendorDetails` only for legacy text or rename it to vendor notes if approved
+- migration path for asset/vendor linkage is now complete:
+  - `assets.vendor_id` is the canonical reference
+  - legacy owner text is no longer part of the asset model
+  - use vendor master records for all new and existing asset links
 - if usage count is shown in UI, compute from downstream references instead of duplicating mutable counters unless performance requires materialization
