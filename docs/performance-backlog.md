@@ -1,4 +1,4 @@
-# Performance Module — Development Backlog (Jira)
+﻿# Performance Module — Development Backlog (Jira)
 
 > **Source of truth:** the performance SSOT family — `module/ssot/05_SSOT_performance.md` (overview/spine), `-contribution` (Scrum-fed Contribution), `-attributes` (Alignment/Teamwork/Enhancement/Empowerment), `-dashboards` (role surfaces).
 > **How to use:** each `PERF-*` heading = one Jira **Story**; the **Tasks** become **Sub-tasks** (hours = original estimate); **Acceptance Criteria** and **Test cases** paste into the story. Every story must satisfy the Invariants below — they are not restated per story.
