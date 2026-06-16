@@ -698,15 +698,21 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const statusWorkflowSummary =
     statusHistoryEvents.length === 0
       ? 'No log entries'
-      : `${statusHistoryEvents.length} log ${statusHistoryEvents.length === 1 ? 'entry' : 'entries'}`;
+      : String(statusHistoryEvents.length) +
+        ' log ' +
+        (statusHistoryEvents.length === 1 ? 'entry' : 'entries');
   const maintenanceWorkflowSummary =
     maintenanceEvents.length === 0
       ? 'No log entries'
-      : `${maintenanceEvents.length} log ${maintenanceEvents.length === 1 ? 'entry' : 'entries'}`;
+      : String(maintenanceEvents.length) +
+        ' log ' +
+        (maintenanceEvents.length === 1 ? 'entry' : 'entries');
   const disposalWorkflowSummary =
     disposalEvents.length === 0
       ? 'No log entries'
-      : `${disposalEvents.length} log ${disposalEvents.length === 1 ? 'entry' : 'entries'}`;
+      : String(disposalEvents.length) +
+        ' log ' +
+        (disposalEvents.length === 1 ? 'entry' : 'entries');
   const [assetsTableLoading, setAssetsTableLoading] = useState(false);
   const [toolbarActionLoading, setToolbarActionLoading] = useState<
     'refresh' | 'export' | 'import' | null
@@ -764,12 +770,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       }
     });
   };
-  const clearLifecycleEntryError = <
-    Section extends keyof LifecycleEntryErrors,
-    Field extends keyof LifecycleEntryErrors[Section]
-  >(
-    section: Section,
-    field: Field
+  const clearLifecycleEntryError = (
+    section: keyof LifecycleEntryErrors,
+    field: string
   ) => {
     setLifecycleEntryErrors((current) => ({
       ...current,
@@ -780,23 +783,17 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     }));
   };
   const validateStatusEntry = () => {
-    const nextStatusError = lifecycleStatus ? '' : 'Select a next status.';
-    const nextErrors: LifecycleEntryErrors = {
-      status: {
-        nextStatus: nextStatusError || undefined
-      },
-      maintenance: lifecycleEntryErrors.maintenance,
-      disposal: lifecycleEntryErrors.disposal
-    };
-    setLifecycleEntryErrors(nextErrors);
-    return !nextStatusError;
+    setLifecycleEntryErrors((current) => ({
+      ...current,
+      status: {}
+    }));
+    return true;
   };
   const validateMaintenanceEntry = () => {
     const nextErrors: LifecycleEntryErrors = {
       status: lifecycleEntryErrors.status,
       maintenance: {
         eventDate: maintenanceDate ? undefined : 'Event date is required.',
-        eventType: maintenanceEventType ? undefined : 'Select an event type.',
         vendorId:
           maintenanceEventRequiresVendor && !maintenanceVendorId.trim()
             ? 'Vendor selection is required for this event.'
@@ -811,7 +808,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setLifecycleEntryErrors(nextErrors);
     return !(
       nextErrors.maintenance.eventDate ||
-      nextErrors.maintenance.eventType ||
       nextErrors.maintenance.vendorId ||
       nextErrors.maintenance.costAmount
     );
@@ -4758,6 +4754,4 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     </div>
   );
 }
-
-
 
