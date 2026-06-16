@@ -1,7 +1,15 @@
 'use client';
 
 import Image from 'next/image';
-import { useCallback, useDeferredValue, useEffect, useRef, useState, useTransition } from 'react';
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition
+} from 'react';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
@@ -58,11 +66,35 @@ type Asset = {
     vendorName: string;
     vendorCode: string | null;
   } | null;
+  rentalVendorId?: string | null;
+  rentalVendor?: {
+    id: string;
+    vendorName: string;
+    vendorCode: string | null;
+  } | null;
+  amcVendorId?: string | null;
+  amcVendor?: {
+    id: string;
+    vendorName: string;
+    vendorCode: string | null;
+  } | null;
   conditionStatus: AssetConditionStatus;
   contents: string | null;
   specifications: string | null;
   purchaseOrRentalPrice: number | null;
+  warrantyCost?: number | null;
+  isWarranty?: boolean;
+  warrantyDueDate?: string | null;
   isRental: boolean;
+  rentalStartDate?: string | null;
+  rentalEndDate?: string | null;
+  rentalBillingCycle?: 'monthly' | 'yearly' | null;
+  rentalAmount?: number | null;
+  isAmc?: boolean;
+  amcStartDate?: string | null;
+  amcEndDate?: string | null;
+  amcBillingCycle?: 'monthly' | 'yearly' | null;
+  amcAmount?: number | null;
   orderNumber: string | null;
   vendorDetails: string | null;
   remarks: string | null;
@@ -75,6 +107,44 @@ type Asset = {
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  rentalContracts?: Array<{
+    id: string;
+    tenantId: string;
+    assetId: string;
+    vendorId: string | null;
+    vendor: {
+      id: string;
+      vendorName: string;
+      vendorCode: string | null;
+    } | null;
+    startDate: string;
+    endDate: string | null;
+    billingCycle: 'monthly' | 'yearly';
+    amount: number | null;
+    isActive: boolean;
+    endedAt: string | null;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+  amcContracts?: Array<{
+    id: string;
+    tenantId: string;
+    assetId: string;
+    vendorId: string | null;
+    vendor: {
+      id: string;
+      vendorName: string;
+      vendorCode: string | null;
+    } | null;
+    startDate: string;
+    endDate: string | null;
+    billingCycle: 'monthly' | 'yearly';
+    amount: number | null;
+    isActive: boolean;
+    endedAt: string | null;
+    createdAt: string;
+    updatedAt: string;
+  }>;
   currentAllocation: {
     id: string;
     allocationDate: string;
@@ -180,13 +250,81 @@ type AssetImportPreviewResponse = {
   issues: AssetImportIssue[];
 };
 
+type LifecycleImage = {
+  id: string;
+  fileName: string;
+  fileUrl: string;
+  storagePath: string;
+  mimeType: string | null;
+  fileSizeBytes: number;
+  sortOrder: number;
+  createdAt: string;
+};
+
+type DraftLifecycleImagePreview = {
+  id: string;
+  fileName: string;
+  previewUrl: string;
+  fileSizeBytes: number;
+};
+
+type LifecycleEntryErrors = {
+  status: {
+    nextStatus?: string;
+  };
+  maintenance: {
+    eventDate?: string;
+    eventType?: string;
+    vendorId?: string;
+    costAmount?: string;
+  };
+  disposal: {
+    disposalDate?: string;
+    disposalMethod?: string;
+    disposalReason?: string;
+  };
+};
+
+type LifecycleDeleteTarget =
+  | {
+    type: 'status';
+    eventId: string;
+    label: string;
+  }
+  | {
+    type: 'maintenance';
+    eventId: string;
+    label: string;
+  }
+  | {
+    type: 'disposal';
+    eventId: string;
+    label: string;
+  };
+
+type AssetLifecycleEventType =
+  | 'issue_logged'
+  | 'audit'
+  | 'sent_to_repair'
+  | 'received_from_repair'
+  | 'issue_resolved'
+  | 'repair'
+  | 'inspection';
+
 type AssetMaintenanceEvent = {
   id: string;
   eventDate: string;
-  eventType: 'repair' | 'inspection' | 'issue_logged' | 'issue_resolved';
+  eventType: AssetLifecycleEventType;
   notes: string | null;
+  vendorId: string | null;
+  vendor: {
+    id: string;
+    vendorName: string;
+    vendorCode: string | null;
+  } | null;
   vendorDetails: string | null;
   costAmount: number | null;
+  images: LifecycleImage[];
   createdAt: string;
 };
 
@@ -196,6 +334,7 @@ type AssetDisposalEvent = {
   disposalMethod: string;
   disposalReason: string;
   remarks: string | null;
+  images: LifecycleImage[];
   createdAt: string;
 };
 
@@ -204,6 +343,7 @@ type AssetStatusHistoryEvent = {
   previousStatus: string | null;
   nextStatus: string | null;
   notes: string | null;
+  images: LifecycleImage[];
   createdAt: string;
 };
 
@@ -221,10 +361,14 @@ type AssetSpace = {
 };
 
 type DrawerAssignmentTarget = 'individual' | 'common_space';
+type AssetTriStateFilter = 'all' | 'yes' | 'no';
 type AssetFilterState = {
   status: 'all' | AssetStatus;
   holder: 'all' | 'employee' | 'space' | 'unallocated';
   vendorId: string;
+  hasWarranty: AssetTriStateFilter;
+  hasRental: AssetTriStateFilter;
+  hasAmc: AssetTriStateFilter;
   search: string;
   sortBy: 'updatedAt' | 'assetName' | 'status';
   sortDirection: 'asc' | 'desc';
@@ -234,21 +378,35 @@ const DEFAULT_ASSET_FILTERS: AssetFilterState = {
   status: 'all',
   holder: 'all',
   vendorId: 'all',
+  hasWarranty: 'all',
+  hasRental: 'all',
+  hasAmc: 'all',
   search: '',
   sortBy: 'updatedAt',
   sortDirection: 'desc'
 };
 
+const areAssetFiltersEqual = (left: AssetFilterState, right: AssetFilterState) =>
+  left.status === right.status &&
+  left.holder === right.holder &&
+  left.vendorId === right.vendorId &&
+  left.hasWarranty === right.hasWarranty &&
+  left.hasRental === right.hasRental &&
+  left.hasAmc === right.hasAmc &&
+  left.search === right.search &&
+  left.sortBy === right.sortBy &&
+  left.sortDirection === right.sortDirection;
+
 const STATUS_CHANGE_OPTIONS: Array<{
   value: CanonicalAssetStatus;
   label: string;
 }> = [
-  { value: 'available', label: 'Available' },
-  { value: 'allocated', label: 'Allocated' },
-  { value: 'under_maintenance', label: 'Under maintenance' },
-  { value: 'retired', label: 'Retired' },
-  { value: 'disposed', label: 'Disposed' }
-];
+    { value: 'available', label: 'Available' },
+    { value: 'allocated', label: 'Allocated' },
+    { value: 'under_maintenance', label: 'Under maintenance' },
+    { value: 'retired', label: 'Retired' },
+    { value: 'disposed', label: 'Disposed' }
+  ];
 
 const normalizeDisplayStatus = (value: AssetStatus): AssetStatus => {
   if (value === 'in_use') {
@@ -340,6 +498,34 @@ const formatFileSize = (size: number) => {
   return (size / (1024 * 1024)).toFixed(1) + ' MB';
 };
 
+const useFilePreviews = (files: File[]) => {
+  const previews = useMemo<DraftLifecycleImagePreview[]>(
+    () =>
+      files.map((file, index) => ({
+        id: [
+          file.name,
+          String(file.size),
+          String(file.lastModified),
+          String(index)
+        ].join('-'),
+        fileName: file.name,
+        previewUrl: URL.createObjectURL(file),
+        fileSizeBytes: file.size
+      })),
+    [files]
+  );
+
+  useEffect(() => {
+    return () => {
+      previews.forEach((preview) => {
+        URL.revokeObjectURL(preview.previewUrl);
+      });
+    };
+  }, [previews]);
+
+  return previews;
+};
+
 export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps) {
   const PAGE_SIZE_OPTIONS = [10, 30, 50] as const;
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -384,6 +570,22 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [manufacturer, setManufacturer] = useState('');
   const [model, setModel] = useState('');
   const [vendorId, setVendorId] = useState('');
+  const [purchaseOrRentalPrice, setPurchaseOrRentalPrice] = useState('');
+  const [warrantyCost, setWarrantyCost] = useState('');
+  const [isWarranty, setIsWarranty] = useState(false);
+  const [warrantyDueDate, setWarrantyDueDate] = useState('');
+  const [isRental, setIsRental] = useState(false);
+  const [rentalVendorId, setRentalVendorId] = useState('');
+  const [rentalStartDate, setRentalStartDate] = useState('');
+  const [rentalEndDate, setRentalEndDate] = useState('');
+  const [rentalBillingCycle, setRentalBillingCycle] = useState<'monthly' | 'yearly' | ''>('');
+  const [rentalAmount, setRentalAmount] = useState('');
+  const [isAmc, setIsAmc] = useState(false);
+  const [amcVendorId, setAmcVendorId] = useState('');
+  const [amcStartDate, setAmcStartDate] = useState('');
+  const [amcEndDate, setAmcEndDate] = useState('');
+  const [amcBillingCycle, setAmcBillingCycle] = useState<'monthly' | 'yearly' | ''>('');
+  const [amcAmount, setAmcAmount] = useState('');
   const [conditionStatus, setConditionStatus] = useState<AssetConditionStatus>('unknown');
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState<AssetStatus>('available');
@@ -401,27 +603,49 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     Array<AssetImage & { markedForRemoval: boolean }>
   >([]);
   const deferredSearch = useDeferredValue(filters.search);
+  const [editingAssetRecord, setEditingAssetRecord] = useState<Asset | null>(null);
   const [historyForAsset, setHistoryForAsset] = useState<Asset | null>(null);
   const [historyItems, setHistoryItems] = useState<AssetAllocationHistoryItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [drawerLoading, setDrawerLoading] = useState(false);
   const [lifecycleAsset, setLifecycleAsset] = useState<Asset | null>(null);
   const [lifecycleLoading, setLifecycleLoading] = useState(false);
   const [lifecycleStatus, setLifecycleStatus] = useState<AssetStatus>('available');
   const [lifecycleStatusNotes, setLifecycleStatusNotes] = useState('');
+  const [lifecycleStatusImages, setLifecycleStatusImages] = useState<File[]>([]);
+  const [selectedDraftLifecycleImage, setSelectedDraftLifecycleImage] =
+    useState<DraftLifecycleImagePreview | null>(null);
   const [maintenanceDate, setMaintenanceDate] = useState(new Date().toISOString().slice(0, 10));
   const [maintenanceEventType, setMaintenanceEventType] = useState<
-    'repair' | 'inspection' | 'issue_logged' | 'issue_resolved'
-  >('inspection');
+    AssetLifecycleEventType
+  >('issue_logged');
   const [maintenanceNotes, setMaintenanceNotes] = useState('');
-  const [maintenanceVendor, setMaintenanceVendor] = useState('');
+  const [maintenanceVendorId, setMaintenanceVendorId] = useState('');
   const [maintenanceCost, setMaintenanceCost] = useState('');
+  const [maintenanceImages, setMaintenanceImages] = useState<File[]>([]);
   const [maintenanceEvents, setMaintenanceEvents] = useState<AssetMaintenanceEvent[]>([]);
   const [disposalDate, setDisposalDate] = useState(new Date().toISOString().slice(0, 10));
   const [disposalMethod, setDisposalMethod] = useState('');
   const [disposalReason, setDisposalReason] = useState('');
   const [disposalRemarks, setDisposalRemarks] = useState('');
+  const [disposalImages, setDisposalImages] = useState<File[]>([]);
   const [disposalEvents, setDisposalEvents] = useState<AssetDisposalEvent[]>([]);
   const [statusHistoryEvents, setStatusHistoryEvents] = useState<AssetStatusHistoryEvent[]>([]);
+  const [selectedLifecycleImage, setSelectedLifecycleImage] = useState<LifecycleImage | null>(null);
+  const [lifecycleEntryDrawerMode, setLifecycleEntryDrawerMode] = useState<
+    'status' | 'maintenance' | 'disposal' | null
+  >(null);
+  const [statusLifecycleSectionOpen, setStatusLifecycleSectionOpen] = useState(false);
+  const [maintenanceLifecycleSectionOpen, setMaintenanceLifecycleSectionOpen] = useState(false);
+  const [disposalLifecycleSectionOpen, setDisposalLifecycleSectionOpen] = useState(false);
+  const [lifecycleEntryErrors, setLifecycleEntryErrors] = useState<LifecycleEntryErrors>({
+    status: {},
+    maintenance: {},
+    disposal: {}
+  });
+  const [lifecycleDeleteTarget, setLifecycleDeleteTarget] = useState<LifecycleDeleteTarget | null>(
+    null
+  );
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [assetSpaces, setAssetSpaces] = useState<AssetSpace[]>([]);
@@ -433,13 +657,56 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     (category) => category.isActive && !category.archivedAt
   );
   const activeVendors = vendors.filter((vendor) => vendor.isActive && !vendor.archivedAt);
-  const selectedArchivedVendor = vendors.find(
-    (vendor) => vendor.id === vendorId && (!vendor.isActive || Boolean(vendor.archivedAt))
-  );
-  const vendorOptions = selectedArchivedVendor
-    ? [...activeVendors.filter((vendor) => vendor.id !== selectedArchivedVendor.id), selectedArchivedVendor]
-    : activeVendors;
+  const getVendorOptions = (selectedVendorId: string) => {
+    const selectedArchivedVendor = vendors.find(
+      (vendor) => vendor.id === selectedVendorId && (!vendor.isActive || Boolean(vendor.archivedAt))
+    );
+    return selectedArchivedVendor
+      ? [
+        ...activeVendors.filter((vendor) => vendor.id !== selectedArchivedVendor.id),
+        selectedArchivedVendor
+      ]
+      : activeVendors;
+  };
+  const vendorOptions = getVendorOptions(vendorId);
+  const rentalVendorOptions = getVendorOptions(rentalVendorId);
+  const amcVendorOptions = getVendorOptions(amcVendorId);
+  const maintenanceVendorOptions = getVendorOptions(maintenanceVendorId);
+  const maintenanceEventRequiresVendor =
+    maintenanceEventType === 'sent_to_repair' || maintenanceEventType === 'received_from_repair';
+  const maintenanceEventAllowsVendor =
+    maintenanceEventRequiresVendor || maintenanceEventType === 'issue_resolved';
+  const maintenanceEventRequiresCost = maintenanceEventType === 'received_from_repair';
+  const maintenanceEventAllowsCost =
+    maintenanceEventType === 'sent_to_repair' ||
+    maintenanceEventType === 'received_from_repair' ||
+    maintenanceEventType === 'issue_resolved';
+  const maintenanceEventNotesLabel =
+    maintenanceEventType === 'issue_resolved'
+      ? 'Resolution notes'
+      : maintenanceEventType === 'audit'
+        ? 'Audit notes'
+        : maintenanceEventType === 'sent_to_repair'
+          ? 'Repair handoff notes'
+          : maintenanceEventType === 'received_from_repair'
+            ? 'Repair receipt notes'
+            : 'Notes';
+  const lifecycleStatusImagePreviews = useFilePreviews(lifecycleStatusImages);
+  const maintenanceImagePreviews = useFilePreviews(maintenanceImages);
+  const disposalImagePreviews = useFilePreviews(disposalImages);
   const selectedAssetCategory = assetCategories.find((category) => category.id === assetCategoryId) ?? null;
+  const statusWorkflowSummary =
+    statusHistoryEvents.length === 0
+      ? 'No log entries'
+      : `${statusHistoryEvents.length} log ${statusHistoryEvents.length === 1 ? 'entry' : 'entries'}`;
+  const maintenanceWorkflowSummary =
+    maintenanceEvents.length === 0
+      ? 'No log entries'
+      : `${maintenanceEvents.length} log ${maintenanceEvents.length === 1 ? 'entry' : 'entries'}`;
+  const disposalWorkflowSummary =
+    disposalEvents.length === 0
+      ? 'No log entries'
+      : `${disposalEvents.length} log ${disposalEvents.length === 1 ? 'entry' : 'entries'}`;
   const [assetsTableLoading, setAssetsTableLoading] = useState(false);
   const [toolbarActionLoading, setToolbarActionLoading] = useState<
     'refresh' | 'export' | 'import' | null
@@ -447,6 +714,546 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [filterActionLoading, setFilterActionLoading] = useState<'apply' | 'reset' | null>(null);
   const [pending, startTransition] = useTransition();
   const importModeRef = useRef<AssetImportMode>('standard');
+  const lastAssetsQueryRef = useRef<string>('');
+  const assetsLoadRequestRef = useRef(0);
+  const openLifecycleEntryDrawer = (mode: 'status' | 'maintenance' | 'disposal') => {
+    setLifecycleEntryErrors({
+      status: {},
+      maintenance: {},
+      disposal: {}
+    });
+    setLifecycleEntryDrawerMode(mode);
+  };
+  const closeLifecycleEntryDrawer = () => {
+    setLifecycleEntryDrawerMode(null);
+    setLifecycleEntryErrors({
+      status: {},
+      maintenance: {},
+      disposal: {}
+    });
+  };
+  const openLifecycleDeleteConfirm = (target: LifecycleDeleteTarget) => {
+    setLifecycleDeleteTarget(target);
+  };
+  const closeLifecycleDeleteConfirm = () => {
+    setLifecycleDeleteTarget(null);
+  };
+  const deleteLifecycleEntry = () => {
+    if (!lifecycleAsset || !lifecycleDeleteTarget) {
+      return;
+    }
+
+    setStatusMessage(null);
+    setError(null);
+    startTransition(async () => {
+      try {
+        const endpoint =
+          lifecycleDeleteTarget.type === 'status'
+            ? `/api/tenant/assets/${lifecycleAsset.id}/status?eventId=${encodeURIComponent(lifecycleDeleteTarget.eventId)}`
+            : lifecycleDeleteTarget.type === 'maintenance'
+              ? `/api/tenant/assets/${lifecycleAsset.id}/maintenance?eventId=${encodeURIComponent(lifecycleDeleteTarget.eventId)}`
+              : `/api/tenant/assets/${lifecycleAsset.id}/disposal?eventId=${encodeURIComponent(lifecycleDeleteTarget.eventId)}`;
+        await requestJson<{ ok: true }>(endpoint, {
+          method: 'DELETE'
+        });
+        setStatusMessage('Lifecycle record deleted permanently.');
+        closeLifecycleDeleteConfirm();
+        loadLifecycleData(lifecycleAsset.id);
+      } catch (deleteError) {
+        setError(deleteError instanceof Error ? deleteError.message : 'Unable to delete record');
+      }
+    });
+  };
+  const clearLifecycleEntryError = <
+    Section extends keyof LifecycleEntryErrors,
+    Field extends keyof LifecycleEntryErrors[Section]
+  >(
+    section: Section,
+    field: Field
+  ) => {
+    setLifecycleEntryErrors((current) => ({
+      ...current,
+      [section]: {
+        ...current[section],
+        [field]: undefined
+      }
+    }));
+  };
+  const validateStatusEntry = () => {
+    const nextStatusError = lifecycleStatus ? '' : 'Select a next status.';
+    const nextErrors: LifecycleEntryErrors = {
+      status: {
+        nextStatus: nextStatusError || undefined
+      },
+      maintenance: lifecycleEntryErrors.maintenance,
+      disposal: lifecycleEntryErrors.disposal
+    };
+    setLifecycleEntryErrors(nextErrors);
+    return !nextStatusError;
+  };
+  const validateMaintenanceEntry = () => {
+    const nextErrors: LifecycleEntryErrors = {
+      status: lifecycleEntryErrors.status,
+      maintenance: {
+        eventDate: maintenanceDate ? undefined : 'Event date is required.',
+        eventType: maintenanceEventType ? undefined : 'Select an event type.',
+        vendorId:
+          maintenanceEventRequiresVendor && !maintenanceVendorId.trim()
+            ? 'Vendor selection is required for this event.'
+            : undefined,
+        costAmount:
+          maintenanceEventRequiresCost && !maintenanceCost.trim()
+            ? 'Cost amount is required for this event.'
+            : undefined
+      },
+      disposal: lifecycleEntryErrors.disposal
+    };
+    setLifecycleEntryErrors(nextErrors);
+    return !(
+      nextErrors.maintenance.eventDate ||
+      nextErrors.maintenance.eventType ||
+      nextErrors.maintenance.vendorId ||
+      nextErrors.maintenance.costAmount
+    );
+  };
+  const validateDisposalEntry = () => {
+    const nextErrors: LifecycleEntryErrors = {
+      status: lifecycleEntryErrors.status,
+      maintenance: lifecycleEntryErrors.maintenance,
+      disposal: {
+        disposalDate: disposalDate ? undefined : 'Disposal date is required.',
+        disposalMethod: disposalMethod.trim() ? undefined : 'Disposal method is required.',
+        disposalReason: disposalReason.trim() ? undefined : 'Disposal reason is required.'
+      }
+    };
+    setLifecycleEntryErrors(nextErrors);
+    return !(
+      nextErrors.disposal.disposalDate ||
+      nextErrors.disposal.disposalMethod ||
+      nextErrors.disposal.disposalReason
+    );
+  };
+  const renderLifecycleEntryDrawerContent = () => {
+    if (!lifecycleEntryDrawerMode) {
+      return null;
+    }
+
+    const title =
+      lifecycleEntryDrawerMode === 'status'
+        ? 'Add status update'
+        : lifecycleEntryDrawerMode === 'maintenance'
+          ? 'Add maintenance entry'
+          : 'Record disposal';
+    const description =
+      lifecycleEntryDrawerMode === 'status'
+        ? 'Capture the operational status change and attach evidence images.'
+        : lifecycleEntryDrawerMode === 'maintenance'
+          ? 'Log repair, audit, and issue-handling events with supporting images.'
+          : 'Capture end-of-life details and attach any evidence images.';
+
+    return (
+      <>
+        <button
+          type="button"
+          aria-label="Close lifecycle entry drawer"
+          className="fixed inset-0 z-[70] bg-slate-950/35"
+          onClick={closeLifecycleEntryDrawer}
+        />
+        <aside className="fixed inset-y-0 right-0 z-[75] w-full max-w-2xl overflow-y-auto border-l border-[color:var(--border-soft)] bg-white px-6 py-6 shadow-2xl sm:px-8">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="section-label">Asset lifecycle entry</p>
+              <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">{title}</h2>
+              <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">{description}</p>
+            </div>
+            <button
+              type="button"
+              onClick={closeLifecycleEntryDrawer}
+              className="btn-secondary !px-4 !py-2"
+            >
+              Close
+            </button>
+          </div>
+          <div className="mt-8">
+            {lifecycleEntryDrawerMode === 'status' ? (
+              <div className="grid gap-6">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <span className="flex items-center gap-1">
+                    Next status
+                    <span className="text-red-600">*</span>
+                  </span>
+                  <select
+                    value={lifecycleStatus}
+                    onChange={(event) => {
+                      setLifecycleStatus(event.target.value as AssetStatus);
+                      clearLifecycleEntryError('status', 'nextStatus');
+                    }}
+                    className={`control-input ${lifecycleEntryErrors.status.nextStatus ? 'border-red-500 focus:border-red-500' : ''}`}
+                    required
+                  >
+                    {STATUS_CHANGE_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  {lifecycleEntryErrors.status.nextStatus ? (
+                    <span className="text-xs text-red-600">{lifecycleEntryErrors.status.nextStatus}</span>
+                  ) : null}
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Notes
+                  <textarea
+                    value={lifecycleStatusNotes}
+                    onChange={(event) => {
+                      setLifecycleStatusNotes(event.target.value);
+                    }}
+                    className="control-input min-h-20"
+                    placeholder="Optional status update notes"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Evidence images
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    multiple
+                    className="control-input"
+                    onChange={(event) => {
+                      const selectedFiles = Array.from(event.target.files ?? []);
+                      if (selectedFiles.length > 0) {
+                        setLifecycleStatusImages((current) => [...current, ...selectedFiles]);
+                      }
+                      event.currentTarget.value = '';
+                    }}
+                  />
+                </label>
+                {renderDraftImageTray(lifecycleStatusImagePreviews, (index) => {
+                  setLifecycleStatusImages((current) =>
+                    current.filter((_, currentIndex) => currentIndex !== index)
+                  );
+                })}
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (validateStatusEntry()) {
+                        changeLifecycleStatus();
+                      }
+                    }}
+                    disabled={pending}
+                    className="btn-primary"
+                  >
+                    {pending ? 'Saving...' : 'Update status'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLifecycleStatusImages([]);
+                    }}
+                    disabled={pending || lifecycleStatusImages.length === 0}
+                    className="btn-secondary"
+                  >
+                    Clear images
+                  </button>
+                </div>
+              </div>
+            ) : lifecycleEntryDrawerMode === 'maintenance' ? (
+              <div className="grid gap-6">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <span className="flex items-center gap-1">
+                    Event date
+                    <span className="text-red-600">*</span>
+                  </span>
+                  <input
+                    type="date"
+                    value={maintenanceDate}
+                    onChange={(event) => {
+                      setMaintenanceDate(event.target.value);
+                      clearLifecycleEntryError('maintenance', 'eventDate');
+                    }}
+                    className={`control-input ${lifecycleEntryErrors.maintenance.eventDate ? 'border-red-500 focus:border-red-500' : ''}`}
+                  />
+                  {lifecycleEntryErrors.maintenance.eventDate ? (
+                    <span className="text-xs text-red-600">{lifecycleEntryErrors.maintenance.eventDate}</span>
+                  ) : null}
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <span className="flex items-center gap-1">
+                    Event type
+                    <span className="text-red-600">*</span>
+                  </span>
+                  <select
+                    value={maintenanceEventType}
+                    onChange={(event) => {
+                      setMaintenanceEventType(event.target.value as AssetLifecycleEventType);
+                      clearLifecycleEntryError('maintenance', 'eventType');
+                    }}
+                    className={`control-input ${lifecycleEntryErrors.maintenance.eventType ? 'border-red-500 focus:border-red-500' : ''}`}
+                    required
+                  >
+                    <option value="issue_logged">Issue logged</option>
+                    <option value="audit">Audit</option>
+                    <option value="sent_to_repair">Sent to repair</option>
+                    <option value="received_from_repair">Received from repair</option>
+                    <option value="issue_resolved">Issue resolved</option>
+                  </select>
+                  {lifecycleEntryErrors.maintenance.eventType ? (
+                    <span className="text-xs text-red-600">{lifecycleEntryErrors.maintenance.eventType}</span>
+                  ) : null}
+                </label>
+                {maintenanceEventAllowsVendor ? (
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <span className="flex items-center gap-1">
+                      Vendor master
+                      {maintenanceEventRequiresVendor ? <span className="text-red-600">*</span> : null}
+                    </span>
+                    <select
+                      value={maintenanceVendorId}
+                      onChange={(event) => {
+                        setMaintenanceVendorId(event.target.value);
+                        clearLifecycleEntryError('maintenance', 'vendorId');
+                      }}
+                      className={`control-input ${lifecycleEntryErrors.maintenance.vendorId ? 'border-red-500 focus:border-red-500' : ''}`}
+                      required={maintenanceEventRequiresVendor}
+                    >
+                      <option value="">
+                        {maintenanceEventRequiresVendor ? 'Select vendor' : 'Optional vendor'}
+                      </option>
+                      {maintenanceVendorOptions.map((vendor) => (
+                        <option key={vendor.id} value={vendor.id}>
+                          {vendor.vendorName}
+                          {vendor.vendorCode ? ` (${vendor.vendorCode})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    {lifecycleEntryErrors.maintenance.vendorId ? (
+                      <span className="text-xs text-red-600">{lifecycleEntryErrors.maintenance.vendorId}</span>
+                    ) : maintenanceEventRequiresVendor ? (
+                      <span className="text-xs text-[color:var(--text-muted)]">
+                        Vendor selection is required for this lifecycle event.
+                      </span>
+                    ) : null}
+                  </label>
+                ) : null}
+                {maintenanceEventAllowsCost ? (
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <span className="flex items-center gap-1">
+                      Cost amount
+                      {maintenanceEventRequiresCost ? <span className="text-red-600">*</span> : null}
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={maintenanceCost}
+                      onChange={(event) => {
+                        setMaintenanceCost(event.target.value);
+                        clearLifecycleEntryError('maintenance', 'costAmount');
+                      }}
+                      className={`control-input ${lifecycleEntryErrors.maintenance.costAmount ? 'border-red-500 focus:border-red-500' : ''}`}
+                      placeholder={
+                        maintenanceEventRequiresCost
+                          ? 'Required repair cost'
+                          : 'Optional repair cost'
+                      }
+                      required={maintenanceEventRequiresCost}
+                    />
+                    {lifecycleEntryErrors.maintenance.costAmount ? (
+                      <span className="text-xs text-red-600">{lifecycleEntryErrors.maintenance.costAmount}</span>
+                    ) : maintenanceEventRequiresCost ? (
+                      <span className="text-xs text-[color:var(--text-muted)]">
+                        Cost amount is required for this lifecycle event.
+                      </span>
+                    ) : null}
+                  </label>
+                ) : null}
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  {maintenanceEventNotesLabel}
+                  <textarea
+                    value={maintenanceNotes}
+                    onChange={(event) => {
+                      setMaintenanceNotes(event.target.value);
+                    }}
+                    className="control-input min-h-20"
+                    placeholder={
+                      maintenanceEventType === 'issue_resolved'
+                        ? 'Resolution summary'
+                        : maintenanceEventType === 'audit'
+                          ? 'Audit findings'
+                          : maintenanceEventType === 'sent_to_repair'
+                            ? 'Handoff remarks'
+                            : maintenanceEventType === 'received_from_repair'
+                              ? 'Receipt remarks'
+                              : 'Maintenance remarks'
+                    }
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Evidence images
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    multiple
+                    className="control-input"
+                    onChange={(event) => {
+                      const selectedFiles = Array.from(event.target.files ?? []);
+                      if (selectedFiles.length > 0) {
+                        setMaintenanceImages((current) => [...current, ...selectedFiles]);
+                      }
+                      event.currentTarget.value = '';
+                    }}
+                  />
+                </label>
+                {renderDraftImageTray(maintenanceImagePreviews, (index) => {
+                  setMaintenanceImages((current) =>
+                    current.filter((_, currentIndex) => currentIndex !== index)
+                  );
+                })}
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (validateMaintenanceEntry()) {
+                        addMaintenanceEvent();
+                      }
+                    }}
+                    disabled={pending}
+                    className="btn-primary"
+                  >
+                    {pending ? 'Saving...' : 'Add maintenance entry'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMaintenanceImages([]);
+                    }}
+                    disabled={pending || maintenanceImages.length === 0}
+                    className="btn-secondary"
+                  >
+                    Clear images
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="grid gap-6">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <span className="flex items-center gap-1">
+                    Disposal date
+                    <span className="text-red-600">*</span>
+                  </span>
+                  <input
+                    type="date"
+                    value={disposalDate}
+                    onChange={(event) => {
+                      setDisposalDate(event.target.value);
+                      clearLifecycleEntryError('disposal', 'disposalDate');
+                    }}
+                    className={`control-input ${lifecycleEntryErrors.disposal.disposalDate ? 'border-red-500 focus:border-red-500' : ''}`}
+                  />
+                  {lifecycleEntryErrors.disposal.disposalDate ? (
+                    <span className="text-xs text-red-600">{lifecycleEntryErrors.disposal.disposalDate}</span>
+                  ) : null}
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <span className="flex items-center gap-1">
+                    Disposal method
+                    <span className="text-red-600">*</span>
+                  </span>
+                  <input
+                    value={disposalMethod}
+                    onChange={(event) => {
+                      setDisposalMethod(event.target.value);
+                      clearLifecycleEntryError('disposal', 'disposalMethod');
+                    }}
+                    className={`control-input ${lifecycleEntryErrors.disposal.disposalMethod ? 'border-red-500 focus:border-red-500' : ''}`}
+                    placeholder="Sale, scrap, recycling, etc."
+                  />
+                  {lifecycleEntryErrors.disposal.disposalMethod ? (
+                    <span className="text-xs text-red-600">{lifecycleEntryErrors.disposal.disposalMethod}</span>
+                  ) : null}
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <span className="flex items-center gap-1">
+                    Disposal reason
+                    <span className="text-red-600">*</span>
+                  </span>
+                  <input
+                    value={disposalReason}
+                    onChange={(event) => {
+                      setDisposalReason(event.target.value);
+                      clearLifecycleEntryError('disposal', 'disposalReason');
+                    }}
+                    className={`control-input ${lifecycleEntryErrors.disposal.disposalReason ? 'border-red-500 focus:border-red-500' : ''}`}
+                    placeholder="Reason for disposal"
+                  />
+                  {lifecycleEntryErrors.disposal.disposalReason ? (
+                    <span className="text-xs text-red-600">{lifecycleEntryErrors.disposal.disposalReason}</span>
+                  ) : null}
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Remarks
+                  <textarea
+                    value={disposalRemarks}
+                    onChange={(event) => {
+                      setDisposalRemarks(event.target.value);
+                    }}
+                    className="control-input min-h-20"
+                    placeholder="Optional disposal remarks"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Evidence images
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    multiple
+                    className="control-input"
+                    onChange={(event) => {
+                      const selectedFiles = Array.from(event.target.files ?? []);
+                      if (selectedFiles.length > 0) {
+                        setDisposalImages((current) => [...current, ...selectedFiles]);
+                      }
+                      event.currentTarget.value = '';
+                    }}
+                  />
+                </label>
+                {renderDraftImageTray(disposalImagePreviews, (index) => {
+                  setDisposalImages((current) =>
+                    current.filter((_, currentIndex) => currentIndex !== index)
+                  );
+                })}
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (validateDisposalEntry()) {
+                        addDisposalEvent();
+                      }
+                    }}
+                    disabled={pending}
+                    className="btn-accent"
+                  >
+                    {pending ? 'Saving...' : 'Record disposal'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDisposalImages([]);
+                    }}
+                    disabled={pending || disposalImages.length === 0}
+                    className="btn-secondary"
+                  >
+                    Clear images
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </aside>
+      </>
+    );
+  };
 
   const handleImportFile = (file: File, importMode: AssetImportMode) => {
     setStatusMessage(null);
@@ -467,24 +1274,24 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           const firstIssue = preview.issues[0];
           setError(
             'Import preview found ' +
-              String(preview.summary.errorCount) +
-              ' issue(s). First: row ' +
-              String(firstIssue.rowNumber) +
-              ' ' +
-              firstIssue.field +
-              ' - ' +
-              firstIssue.message
+            String(preview.summary.errorCount) +
+            ' issue(s). First: row ' +
+            String(firstIssue.rowNumber) +
+            ' ' +
+            firstIssue.field +
+            ' - ' +
+            firstIssue.message
           );
           return;
         }
 
         const proceed = window.confirm(
           (importMode === 'legacy_csv' ? 'Migration' : 'Import') +
-            ' preview ready: ' +
-            String(preview.summary.createRows) +
-            ' create, ' +
-            String(preview.summary.updateRows) +
-            ' update. Apply now?'
+          ' preview ready: ' +
+          String(preview.summary.createRows) +
+          ' create, ' +
+          String(preview.summary.updateRows) +
+          ' update. Apply now?'
         );
         if (!proceed) {
           setStatusMessage(
@@ -505,9 +1312,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         );
         setStatusMessage(
           (importMode === 'legacy_csv' ? 'Migration' : 'Import') +
-            ' applied for ' +
-            String(result.appliedRows) +
-            ' rows.'
+          ' applied for ' +
+          String(result.appliedRows) +
+          ' rows.'
         );
         setPage(1);
         loadAssets({ page: 1 });
@@ -525,14 +1332,22 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     status?: 'all' | AssetStatus;
     holder?: 'all' | 'employee' | 'space' | 'unallocated';
     vendorId?: string;
+    hasWarranty?: AssetTriStateFilter;
+    hasRental?: AssetTriStateFilter;
+    hasAmc?: AssetTriStateFilter;
     search?: string;
     sortBy?: 'updatedAt' | 'assetName' | 'status';
     sortDirection?: 'asc' | 'desc';
   }) => {
+    const requestId = assetsLoadRequestRef.current + 1;
+    assetsLoadRequestRef.current = requestId;
     const nextPage = overrides?.page ?? page;
     const nextStatus = overrides?.status ?? filters.status;
     const nextHolder = overrides?.holder ?? filters.holder;
     const nextVendorId = overrides?.vendorId ?? filters.vendorId;
+    const nextHasWarranty = overrides?.hasWarranty ?? filters.hasWarranty;
+    const nextHasRental = overrides?.hasRental ?? filters.hasRental;
+    const nextHasAmc = overrides?.hasAmc ?? filters.hasAmc;
     const nextSearch = overrides?.search ?? deferredSearch;
     const nextSortBy = overrides?.sortBy ?? filters.sortBy;
     const nextSortDirection = overrides?.sortDirection ?? filters.sortDirection;
@@ -545,6 +1360,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           status: nextStatus,
           holder: nextHolder,
           vendorId: nextVendorId,
+          hasWarranty: nextHasWarranty,
+          hasRental: nextHasRental,
+          hasAmc: nextHasAmc,
           page: String(nextPage),
           pageSize: String(pageSize),
           sortBy: nextSortBy,
@@ -555,17 +1373,38 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         }
 
         const response = await requestJson<AssetsResponse>(`/api/tenant/assets?${query.toString()}`);
+        if (requestId !== assetsLoadRequestRef.current) {
+          return;
+        }
         setAssets(response.assets);
         setPageInfo(response.pageInfo);
       } catch (loadError) {
+        if (requestId !== assetsLoadRequestRef.current) {
+          return;
+        }
         setError(loadError instanceof Error ? loadError.message : 'Unable to load assets');
       } finally {
+        if (requestId !== assetsLoadRequestRef.current) {
+          return;
+        }
         setAssetsTableLoading(false);
         setToolbarActionLoading((current) => (current === 'refresh' ? null : current));
         setFilterActionLoading(null);
       }
     })();
-  }, [deferredSearch, filters.holder, filters.sortBy, filters.sortDirection, filters.status, filters.vendorId, page, pageSize]);
+  }, [
+    deferredSearch,
+    filters.holder,
+    filters.hasAmc,
+    filters.hasRental,
+    filters.hasWarranty,
+    filters.sortBy,
+    filters.sortDirection,
+    filters.status,
+    filters.vendorId,
+    page,
+    pageSize
+  ]);
 
   const loadSummary = useCallback(() => {
     startTransition(async () => {
@@ -683,12 +1522,34 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   }, [startTransition]);
 
   useEffect(() => {
+    const currentQuerySignature = JSON.stringify({
+      page,
+      status: filters.status,
+      holder: filters.holder,
+      vendorId: filters.vendorId,
+      hasWarranty: filters.hasWarranty,
+      hasRental: filters.hasRental,
+      hasAmc: filters.hasAmc,
+      search: deferredSearch.trim(),
+      sortBy: filters.sortBy,
+      sortDirection: filters.sortDirection
+    });
+
+    if (currentQuerySignature === lastAssetsQueryRef.current) {
+      setFilterActionLoading(null);
+      return;
+    }
+    lastAssetsQueryRef.current = currentQuerySignature;
+
     if (
       skipInitialLoad &&
       page === 1 &&
       filters.status === 'all' &&
       filters.holder === 'all' &&
       filters.vendorId === 'all' &&
+      filters.hasWarranty === 'all' &&
+      filters.hasRental === 'all' &&
+      filters.hasAmc === 'all' &&
       filters.sortBy === 'updatedAt' &&
       filters.sortDirection === 'desc' &&
       deferredSearch.trim().length === 0
@@ -699,7 +1560,21 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     }
 
     loadAssets();
-  }, [deferredSearch, filters.holder, filters.sortBy, filters.sortDirection, filters.status, filters.vendorId, loadAssets, loadSummary, page, skipInitialLoad]);
+  }, [
+    deferredSearch,
+    filters.holder,
+    filters.hasAmc,
+    filters.hasRental,
+    filters.hasWarranty,
+    filters.sortBy,
+    filters.sortDirection,
+    filters.status,
+    filters.vendorId,
+    loadAssets,
+    loadSummary,
+    page,
+    skipInitialLoad
+  ]);
 
   useEffect(() => {
     loadAssetSpaces();
@@ -746,12 +1621,30 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setManufacturer('');
     setModel('');
     setVendorId('');
+    setPurchaseOrRentalPrice('');
+    setWarrantyCost('');
+    setIsWarranty(false);
+    setWarrantyDueDate('');
+    setIsRental(false);
+    setRentalVendorId('');
+    setRentalStartDate('');
+    setRentalEndDate('');
+    setRentalBillingCycle('');
+    setRentalAmount('');
+    setIsAmc(false);
+    setAmcVendorId('');
+    setAmcStartDate('');
+    setAmcEndDate('');
+    setAmcBillingCycle('');
+    setAmcAmount('');
     setConditionStatus('unknown');
     setDescription('');
     setStatus('available');
     setProcuredOn('');
     setNewImages([]);
     setExistingImages([]);
+    setEditingAssetRecord(null);
+    setDrawerLoading(false);
     setDrawerOpen(false);
   };
 
@@ -779,6 +1672,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setMaintenanceEvents([]);
     setDisposalEvents([]);
     setLifecycleLoading(false);
+    setSelectedDraftLifecycleImage(null);
+    setLifecycleEntryDrawerMode(null);
   };
 
   const openCreateDrawer = () => {
@@ -794,44 +1689,77 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setDrawerOpen(true);
   };
 
-  const openEditDrawer = (asset: Asset) => {
+  const openEditDrawer = async (assetId: string) => {
     setStatusMessage(null);
     setError(null);
     setSpaceDrawerOpen(false);
     closeHistoryDrawer();
     closeLifecycleDrawer();
-    setEditingAssetId(asset.id);
-    setEditingHasEmployeeAllocation(Boolean(asset.currentAllocation));
-    setEditingSpaceAllocationId(asset.currentSpaceAllocation?.id ?? null);
-    setEditingSpaceId(asset.currentSpaceAllocation?.assetSpace.id ?? null);
-    setAssignmentTarget(asset.currentSpaceAllocation ? 'common_space' : 'individual');
-    setSelectedDrawerSpaceId(asset.currentSpaceAllocation?.assetSpace.id ?? '');
-    setAssetName(asset.assetName);
-    setAssetTag(asset.assetTag ?? asset.assetCode);
-    setItemType(asset.itemType ?? '');
-    setAssetCategory(asset.assetCategory);
-    const matchedCategory =
-      assetCategories.find(
-        (category) =>
-          category.id === asset.assetCategoryId ||
-          category.categoryName.toLowerCase() === asset.assetCategory.toLowerCase()
-      ) ?? null;
-    if (matchedCategory) {
-      selectAssetCategory(matchedCategory.id, { preserveAssetTag: true });
-    } else {
-      setAssetCategoryId(asset.assetCategoryId ?? '');
-    }
-    setSerialNumber(asset.serialNumber ?? '');
-    setManufacturer(asset.manufacturer ?? '');
-    setModel(asset.model ?? '');
-    setVendorId(asset.vendorId ?? '');
-    setConditionStatus(asset.conditionStatus);
-    setDescription(asset.description || '');
-    setStatus(asset.status === 'archived' ? 'available' : normalizeDisplayStatus(asset.status));
-    setProcuredOn(asset.procuredOn ? asset.procuredOn.slice(0, 10) : '');
-    setNewImages([]);
-    setExistingImages(asset.images.map((image) => ({ ...image, markedForRemoval: false })));
     setDrawerOpen(true);
+    setEditingAssetRecord(null);
+    setDrawerLoading(true);
+
+    try {
+      const response = await requestJson<{ asset: Asset }>(`/api/tenant/assets/${assetId}`);
+      const asset = response.asset;
+      setEditingAssetRecord(asset);
+      setEditingAssetId(asset.id);
+      setEditingHasEmployeeAllocation(Boolean(asset.currentAllocation));
+      setEditingSpaceAllocationId(asset.currentSpaceAllocation?.id ?? null);
+      setEditingSpaceId(asset.currentSpaceAllocation?.assetSpace.id ?? null);
+      setAssignmentTarget(asset.currentSpaceAllocation ? 'common_space' : 'individual');
+      setSelectedDrawerSpaceId(asset.currentSpaceAllocation?.assetSpace.id ?? '');
+      setAssetName(asset.assetName);
+      setAssetTag(asset.assetTag ?? asset.assetCode);
+      setItemType(asset.itemType ?? '');
+      setAssetCategory(asset.assetCategory);
+      const matchedCategory =
+        assetCategories.find(
+          (category) =>
+            category.id === asset.assetCategoryId ||
+            category.categoryName.toLowerCase() === asset.assetCategory.toLowerCase()
+        ) ?? null;
+      if (matchedCategory) {
+        selectAssetCategory(matchedCategory.id, { preserveAssetTag: true });
+      } else {
+        setAssetCategoryId(asset.assetCategoryId ?? '');
+      }
+      setSerialNumber(asset.serialNumber ?? '');
+      setManufacturer(asset.manufacturer ?? '');
+      setModel(asset.model ?? '');
+      setVendorId(asset.vendorId ?? '');
+      setPurchaseOrRentalPrice(asset.purchaseOrRentalPrice == null ? '' : String(asset.purchaseOrRentalPrice));
+      setWarrantyCost(asset.warrantyCost == null ? '' : String(asset.warrantyCost));
+      setIsWarranty(asset.isWarranty ?? false);
+      setWarrantyDueDate(asset.warrantyDueDate ? asset.warrantyDueDate.slice(0, 10) : '');
+      setIsRental(asset.isRental);
+      setRentalVendorId(asset.rentalVendorId ?? '');
+      setRentalStartDate(asset.rentalStartDate ? asset.rentalStartDate.slice(0, 10) : '');
+      setRentalEndDate(asset.rentalEndDate ? asset.rentalEndDate.slice(0, 10) : '');
+      setRentalBillingCycle(asset.rentalBillingCycle ?? '');
+      setRentalAmount(
+        asset.rentalAmount === null || asset.rentalAmount === undefined ? '' : String(asset.rentalAmount)
+      );
+      setIsAmc(Boolean(asset.isAmc));
+      setAmcVendorId(asset.amcVendorId ?? '');
+      setAmcStartDate(asset.amcStartDate ? asset.amcStartDate.slice(0, 10) : '');
+      setAmcEndDate(asset.amcEndDate ? asset.amcEndDate.slice(0, 10) : '');
+      setAmcBillingCycle(asset.amcBillingCycle ?? '');
+      setAmcAmount(
+        asset.amcAmount === null || asset.amcAmount === undefined ? '' : String(asset.amcAmount)
+      );
+      setConditionStatus(asset.conditionStatus);
+      setDescription(asset.description || '');
+      setStatus(asset.status === 'archived' ? 'available' : normalizeDisplayStatus(asset.status));
+      setProcuredOn(asset.procuredOn ? asset.procuredOn.slice(0, 10) : '');
+      setNewImages([]);
+      setExistingImages(asset.images.map((image) => ({ ...image, markedForRemoval: false })));
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Unable to load asset details');
+      setDrawerOpen(false);
+    } finally {
+      setDrawerLoading(false);
+    }
   };
 
   const submitAsset = () => {
@@ -863,6 +1791,32 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       setError('Asset tag is required.');
       return;
     }
+    if (isWarranty && !warrantyDueDate) {
+      setError('Warranty due date is required when warranty is enabled.');
+      return;
+    }
+    if (isRental && isAmc) {
+      setError('Rental and AMC cannot both be enabled at the same time.');
+      return;
+    }
+    if (
+      isRental &&
+      (!rentalVendorId ||
+        !rentalStartDate ||
+        !rentalEndDate ||
+        !rentalBillingCycle ||
+        !rentalAmount.trim())
+    ) {
+      setError('Rental requires vendor, start date, end date, billing cycle, and amount.');
+      return;
+    }
+    if (
+      isAmc &&
+      (!amcVendorId || !amcStartDate || !amcEndDate || !amcBillingCycle || !amcAmount.trim())
+    ) {
+      setError('AMC requires vendor, start date, end date, billing cycle, and amount.');
+      return;
+    }
 
     startTransition(async () => {
       try {
@@ -877,6 +1831,22 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         formData.set('manufacturer', manufacturer);
         formData.set('model', model);
         formData.set('vendorId', vendorId);
+        formData.set('purchaseOrRentalPrice', purchaseOrRentalPrice);
+        formData.set('warrantyCost', warrantyCost);
+        formData.set('isWarranty', String(isWarranty));
+        formData.set('warrantyDueDate', warrantyDueDate);
+        formData.set('isRental', String(isRental));
+        formData.set('rentalVendorId', rentalVendorId);
+        formData.set('rentalStartDate', rentalStartDate);
+        formData.set('rentalEndDate', rentalEndDate);
+        formData.set('rentalBillingCycle', rentalBillingCycle);
+        formData.set('rentalAmount', rentalAmount);
+        formData.set('isAmc', String(isAmc));
+        formData.set('amcVendorId', amcVendorId);
+        formData.set('amcStartDate', amcStartDate);
+        formData.set('amcEndDate', amcEndDate);
+        formData.set('amcBillingCycle', amcBillingCycle);
+        formData.set('amcAmount', amcAmount);
         formData.set('conditionStatus', conditionStatus);
         formData.set('description', description);
         formData.set('status', status);
@@ -1089,10 +2059,10 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     if (space.activeAllocationCount > 0) {
       setError(
         'Cannot archive "' +
-          space.name +
-          '" because ' +
-          String(space.activeAllocationCount) +
-          ' asset(s) are still assigned.'
+        space.name +
+        '" because ' +
+        String(space.activeAllocationCount) +
+        ' asset(s) are still assigned.'
       );
       return;
     }
@@ -1186,18 +2156,24 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setDrawerOpen(false);
     setSpaceDrawerOpen(false);
     closeHistoryDrawer();
+    setSelectedLifecycleImage(null);
+    setSelectedDraftLifecycleImage(null);
     setLifecycleAsset(asset);
     setLifecycleStatus(normalizeDisplayStatus(asset.status));
     setLifecycleStatusNotes('');
+    setLifecycleStatusImages([]);
     setMaintenanceDate(new Date().toISOString().slice(0, 10));
-    setMaintenanceEventType('inspection');
+    setMaintenanceEventType('issue_logged');
     setMaintenanceNotes('');
-    setMaintenanceVendor('');
+    setMaintenanceVendorId('');
     setMaintenanceCost('');
+    setMaintenanceImages([]);
     setDisposalDate(new Date().toISOString().slice(0, 10));
     setDisposalMethod('');
     setDisposalReason('');
     setDisposalRemarks('');
+    setDisposalImages([]);
+    setLifecycleEntryDrawerMode(null);
     loadLifecycleData(asset.id);
   };
 
@@ -1215,19 +2191,25 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setError(null);
     startTransition(async () => {
       try {
-        const response = await requestJson<{ asset: Asset }>(
+        const formData = new FormData();
+        formData.set('status', lifecycleStatus);
+        if (lifecycleStatusNotes.trim()) {
+          formData.set('notes', lifecycleStatusNotes.trim());
+        }
+        lifecycleStatusImages.forEach((file) => {
+          formData.append('images', file);
+        });
+
+        const response = await requestForm<{ asset: Asset }>(
           `/api/tenant/assets/${lifecycleAsset.id}/status`,
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              status: lifecycleStatus,
-              notes: lifecycleStatusNotes || null
-            })
-          }
+          formData,
+          'POST'
         );
         setLifecycleAsset(response.asset);
         setLifecycleStatus(normalizeDisplayStatus(response.asset.status));
         setLifecycleStatusNotes('');
+        setLifecycleStatusImages([]);
+        setSelectedDraftLifecycleImage(null);
         setStatusMessage('Asset status updated.');
         loadAssets();
         loadSummary();
@@ -1249,22 +2231,34 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setError(null);
     startTransition(async () => {
       try {
-        await requestJson<{ event: AssetMaintenanceEvent }>(
+        const formData = new FormData();
+        if (maintenanceDate) {
+          formData.set('eventDate', new Date(maintenanceDate).toISOString());
+        }
+        formData.set('eventType', maintenanceEventType);
+        if (maintenanceNotes.trim()) {
+          formData.set('notes', maintenanceNotes.trim());
+        }
+        if (maintenanceEventAllowsVendor && maintenanceVendorId.trim()) {
+          formData.set('vendorId', maintenanceVendorId.trim());
+        }
+        if (maintenanceEventAllowsCost && maintenanceCost.trim()) {
+          formData.set('costAmount', maintenanceCost.trim());
+        }
+        maintenanceImages.forEach((file) => {
+          formData.append('images', file);
+        });
+
+        await requestForm<{ event: AssetMaintenanceEvent }>(
           `/api/tenant/assets/${lifecycleAsset.id}/maintenance`,
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              eventDate: maintenanceDate ? new Date(maintenanceDate).toISOString() : null,
-              eventType: maintenanceEventType,
-              notes: maintenanceNotes || null,
-              vendorDetails: maintenanceVendor || null,
-              costAmount: maintenanceCost.trim() ? Number(maintenanceCost) : null
-            })
-          }
+          formData,
+          'POST'
         );
         setMaintenanceNotes('');
-        setMaintenanceVendor('');
+        setMaintenanceVendorId('');
         setMaintenanceCost('');
+        setMaintenanceImages([]);
+        setSelectedDraftLifecycleImage(null);
         await refreshLifecycleAsset(lifecycleAsset.id);
         loadLifecycleData(lifecycleAsset.id);
         loadAssets();
@@ -1286,23 +2280,31 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setError(null);
     startTransition(async () => {
       try {
-        const response = await requestJson<{ disposal: AssetDisposalEvent; asset: Asset }>(
+        const formData = new FormData();
+        if (disposalDate) {
+          formData.set('disposalDate', new Date(disposalDate).toISOString());
+        }
+        formData.set('disposalMethod', disposalMethod.trim());
+        formData.set('disposalReason', disposalReason.trim());
+        if (disposalRemarks.trim()) {
+          formData.set('remarks', disposalRemarks.trim());
+        }
+        disposalImages.forEach((file) => {
+          formData.append('images', file);
+        });
+
+        const response = await requestForm<{ disposal: AssetDisposalEvent; asset: Asset }>(
           `/api/tenant/assets/${lifecycleAsset.id}/disposal`,
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              disposalDate: disposalDate ? new Date(disposalDate).toISOString() : null,
-              disposalMethod,
-              disposalReason,
-              remarks: disposalRemarks || null
-            })
-          }
+          formData,
+          'POST'
         );
         setLifecycleAsset(response.asset);
         setLifecycleStatus(normalizeDisplayStatus(response.asset.status));
         setDisposalMethod('');
         setDisposalReason('');
         setDisposalRemarks('');
+        setDisposalImages([]);
+        setSelectedDraftLifecycleImage(null);
         loadLifecycleData(lifecycleAsset.id);
         loadAssets();
         loadSummary();
@@ -1327,6 +2329,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   };
 
   const applyFilters = () => {
+    if (page === 1 && areAssetFiltersEqual(filters, draftFilters)) {
+      return;
+    }
     setStatusMessage(null);
     setFilterActionLoading('apply');
     setPage(1);
@@ -1334,6 +2339,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       status: draftFilters.status,
       holder: draftFilters.holder,
       vendorId: draftFilters.vendorId,
+      hasWarranty: draftFilters.hasWarranty,
+      hasRental: draftFilters.hasRental,
+      hasAmc: draftFilters.hasAmc,
       search: draftFilters.search,
       sortBy: draftFilters.sortBy,
       sortDirection: draftFilters.sortDirection
@@ -1379,7 +2387,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           escapeCsvCell(
             asset.vendor
               ? asset.vendor.vendorName +
-                (asset.vendor.vendorCode ? ' (' + asset.vendor.vendorCode + ')' : '')
+              (asset.vendor.vendorCode ? ' (' + asset.vendor.vendorCode + ')' : '')
               : ''
           ),
           escapeCsvCell(asset.assetTag ?? asset.assetCode),
@@ -1419,6 +2427,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             status: filters.status,
             holder: filters.holder,
             vendorId: filters.vendorId,
+            hasWarranty: filters.hasWarranty,
+            hasRental: filters.hasRental,
+            hasAmc: filters.hasAmc,
             page: String(nextPage),
             pageSize: '1000',
             sortBy: filters.sortBy,
@@ -1440,6 +2451,104 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         setToolbarActionLoading(null);
       }
     });
+  };
+
+  const renderLifecycleImages = (images: LifecycleImage[]) => {
+    if (images.length === 0) {
+      return <span className="text-[color:var(--text-muted)]">-</span>;
+    }
+
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        {images.slice(0, 3).map((image) => (
+          <button
+            key={image.id}
+            type="button"
+            onClick={() => {
+              setSelectedLifecycleImage(image);
+            }}
+            className="group overflow-hidden rounded-xl border border-[color:var(--border)] bg-white text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[color:var(--brand)]"
+            title={image.fileName}
+          >
+            <Image
+              src={image.fileUrl}
+              alt={image.fileName}
+              width={56}
+              height={56}
+              unoptimized
+              className="h-14 w-14 object-cover"
+            />
+          </button>
+        ))}
+        {images.length > 3 ? (
+          <span className="rounded-full border border-[color:var(--border)] bg-slate-50 px-2.5 py-1 text-xs font-medium text-[color:var(--text-muted)]">
+            +{images.length - 3} more
+          </span>
+        ) : null}
+      </div>
+    );
+  };
+
+  const renderDraftImageTray = (
+    previews: DraftLifecycleImagePreview[],
+    onRemove: (index: number) => void
+  ) => {
+    if (previews.length === 0) {
+      return null;
+    }
+
+    return (
+      <div className="rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] bg-slate-50 p-4">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm font-semibold text-slate-900">Selected images preview</p>
+          <p className="text-xs text-[color:var(--text-muted)]">
+            {previews.length} selected
+          </p>
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {previews.map((preview, index) => (
+            <div
+              key={preview.id}
+              className="overflow-hidden rounded-2xl border border-[color:var(--border)] bg-white shadow-sm"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedDraftLifecycleImage(preview);
+                }}
+                className="block w-full text-left"
+                title={`Preview ${preview.fileName}`}
+              >
+                <img
+                  src={preview.previewUrl}
+                  alt={preview.fileName}
+                  className="h-36 w-full object-cover"
+                />
+              </button>
+              <div className="flex items-start justify-between gap-3 p-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-slate-900">
+                    {preview.fileName}
+                  </p>
+                  <p className="text-xs text-[color:var(--text-muted)]">
+                    {formatFileSize(preview.fileSizeBytes)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onRemove(index);
+                  }}
+                  className="btn-secondary !px-3 !py-1.5"
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -1588,93 +2697,159 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           ) : null}
 
           <div className="filter-bar">
-            <input
-              value={draftFilters.search}
-              onChange={(event) => {
-                const nextSearch = event.target.value;
-                setDraftFilters((current) => ({ ...current, search: nextSearch }));
-                setPage(1);
-                setFilters((current) => ({ ...current, search: nextSearch }));
-              }}
-              className="control-input"
-              placeholder="Search assets"
-            />
-            <select
-              value={draftFilters.vendorId}
-              onChange={(event) => {
-                const nextVendorId = event.target.value;
-                setDraftFilters((current) => ({ ...current, vendorId: nextVendorId }));
-              }}
-              className="control-input"
-            >
-              <option value="all">All vendors</option>
-              {vendors.map((vendor) => (
-                <option key={vendor.id} value={vendor.id}>
-                  {vendor.vendorName}
-                  {vendor.vendorCode ? ' (' + vendor.vendorCode + ')' : ''}
-                  {vendor.archivedAt || !vendor.isActive ? ' [Archived]' : ''}
-                </option>
-              ))}
-            </select>
-            <select
-              value={draftFilters.status}
-              onChange={(event) => {
-                const nextFilter = event.target.value as 'all' | AssetStatus;
-                setDraftFilters((current) => ({ ...current, status: nextFilter }));
-              }}
-              className="control-input"
-            >
-              <option value="all">All statuses</option>
-              <option value="available">Available</option>
-              <option value="allocated">Allocated</option>
-              <option value="under_maintenance">Under maintenance</option>
-              <option value="retired">Retired</option>
-              <option value="disposed">Disposed</option>
-              <option value="archived">Archived</option>
-            </select>
-            <select
-              value={pageSizeMode === 'custom' ? 'custom' : String(pageSize)}
-              onChange={(event) => {
-                const value = event.target.value;
-                if (value === 'custom') {
-                  setPageSizeMode('custom');
-                  return;
-                }
-                setPageSizeMode('preset');
-                applyPageSize(Number(value));
-              }}
-              className="control-input min-w-[10rem]"
-              title="Rows per page"
-            >
-              {PAGE_SIZE_OPTIONS.map((option) => (
-                <option key={option} value={option}>
-                  Show {option}
-                </option>
-              ))}
-              <option value="custom">Custom</option>
-            </select>
-            {pageSizeMode === 'custom' ? (
+            <label className="space-y-1">
+              <FormLabel>Search</FormLabel>
               <input
-                type="number"
-                min={1}
-                max={1000}
-                value={customPageSize}
+                value={draftFilters.search}
                 onChange={(event) => {
-                  setCustomPageSize(event.target.value);
+                  const nextSearch = event.target.value;
+                  setDraftFilters((current) => ({ ...current, search: nextSearch }));
+                  setPage(1);
+                  setFilters((current) => ({ ...current, search: nextSearch }));
                 }}
-                onBlur={() => {
-                  applyPageSize(Number(customPageSize));
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    applyPageSize(Number(customPageSize));
-                  }
-                }}
-                className="control-input w-28"
-                placeholder="1-1000"
-                title="Custom rows per page"
+                className="control-input"
+                placeholder="Search assets"
               />
+            </label>
+            <label className="space-y-1">
+              <FormLabel>Vendor</FormLabel>
+              <select
+                value={draftFilters.vendorId}
+                onChange={(event) => {
+                  const nextVendorId = event.target.value;
+                  setDraftFilters((current) => ({ ...current, vendorId: nextVendorId }));
+                }}
+                className="control-input"
+              >
+                <option value="all">All vendors</option>
+                {vendors.map((vendor) => (
+                  <option key={vendor.id} value={vendor.id}>
+                    {vendor.vendorName}
+                    {vendor.vendorCode ? ' (' + vendor.vendorCode + ')' : ''}
+                    {vendor.archivedAt || !vendor.isActive ? ' [Archived]' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <FormLabel>Status</FormLabel>
+              <select
+                value={draftFilters.status}
+                onChange={(event) => {
+                  const nextFilter = event.target.value as 'all' | AssetStatus;
+                  setDraftFilters((current) => ({ ...current, status: nextFilter }));
+                }}
+                className="control-input"
+              >
+                <option value="all">All statuses</option>
+                <option value="available">Available</option>
+                <option value="allocated">Allocated</option>
+                <option value="under_maintenance">Under maintenance</option>
+                <option value="retired">Retired</option>
+                <option value="disposed">Disposed</option>
+                <option value="archived">Archived</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <FormLabel>Warranty</FormLabel>
+              <select
+                value={draftFilters.hasWarranty}
+                onChange={(event) => {
+                  setDraftFilters((current) => ({
+                    ...current,
+                    hasWarranty: event.target.value as AssetTriStateFilter
+                  }));
+                }}
+                className="control-input"
+              >
+                <option value="all">All assets</option>
+                <option value="yes">Warranty only</option>
+                <option value="no">No warranty</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <FormLabel>Rental</FormLabel>
+              <select
+                value={draftFilters.hasRental}
+                onChange={(event) => {
+                  setDraftFilters((current) => ({
+                    ...current,
+                    hasRental: event.target.value as AssetTriStateFilter
+                  }));
+                }}
+                className="control-input"
+              >
+                <option value="all">All assets</option>
+                <option value="yes">Rental only</option>
+                <option value="no">No rental</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <FormLabel>AMC</FormLabel>
+              <select
+                value={draftFilters.hasAmc}
+                onChange={(event) => {
+                  setDraftFilters((current) => ({
+                    ...current,
+                    hasAmc: event.target.value as AssetTriStateFilter
+                  }));
+                }}
+                className="control-input"
+              >
+                <option value="all">All assets</option>
+                <option value="yes">AMC only</option>
+                <option value="no">No AMC</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <FormLabel>Rows per page</FormLabel>
+              <select
+                value={pageSizeMode === 'custom' ? 'custom' : String(pageSize)}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (value === 'custom') {
+                    setPageSizeMode('custom');
+                    return;
+                  }
+                  setPageSizeMode('preset');
+                  applyPageSize(Number(value));
+                }}
+                className="control-input min-w-[10rem]"
+                title="Rows per page"
+              >
+                {PAGE_SIZE_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    Show {option}
+                  </option>
+                ))}
+                <option value="custom">Custom</option>
+              </select>
+            </label>
+            {pageSizeMode === 'custom' ? (
+              <label className="space-y-1">
+                <FormLabel>Custom rows</FormLabel>
+                <input
+                  type="number"
+                  min={1}
+                  max={1000}
+                  value={customPageSize}
+                  onChange={(event) => {
+                    setCustomPageSize(event.target.value);
+                  }}
+                  onBlur={() => {
+                    applyPageSize(Number(customPageSize));
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      applyPageSize(Number(customPageSize));
+                    }
+                  }}
+                  className="control-input w-28"
+                  placeholder="1-1000"
+                  title="Custom rows per page"
+                />
+              </label>
             ) : null}
           </div>
 
@@ -1685,7 +2860,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 applyFilters();
               }}
               className="btn-primary"
-              disabled={assetsTableLoading || filterActionLoading !== null}
+              disabled={filterActionLoading === 'apply'}
             >
               {filterActionLoading === 'apply' ? 'Applying...' : 'Apply filters'}
             </button>
@@ -1695,6 +2870,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 resetFilters();
               }}
               className="btn-secondary"
+              disabled={filterActionLoading === 'reset'}
             >
               Reset
             </button>
@@ -1710,201 +2886,216 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   <th className="px-4 py-3 font-semibold">Vendor</th>
                   <th className="px-4 py-3 font-semibold">Asset Tag / Serial</th>
                   <th className="px-4 py-3 font-semibold">Status</th>
+                  <th className="px-4 py-3 font-semibold">Badges</th>
                   <th className="px-4 py-3 font-semibold">Allocated to</th>
                   <th className="px-4 py-3 font-semibold">Images</th>
                   <th className="px-4 py-3 font-semibold">Action</th>
                 </tr>
               </thead>
-                <tbody>
-                  {assetsTableLoading ? (
-                    Array.from({ length: 8 }).map((_, index) => (
-                      <tr
-                        key={'skeleton-row-' + String(index)}
-                        className="border-t border-[color:var(--border)]"
-                      >
-                        <td className="px-4 py-4">
-                          <div className="h-4 w-8 animate-pulse rounded bg-slate-200" />
+              <tbody>
+                {assetsTableLoading ? (
+                  Array.from({ length: 8 }).map((_, index) => (
+                    <tr
+                      key={'skeleton-row-' + String(index)}
+                      className="border-t border-[color:var(--border)]"
+                    >
+                      <td className="px-4 py-4">
+                        <div className="h-4 w-8 animate-pulse rounded bg-slate-200" />
+                      </td>
+                      <td className="px-4 py-4">
+                        <div className="h-4 w-40 animate-pulse rounded bg-slate-200" />
+                        <div className="mt-2 h-3 w-24 animate-pulse rounded bg-slate-100" />
+                      </td>
+                      <td className="px-4 py-4">
+                        <div className="h-4 w-24 animate-pulse rounded bg-slate-200" />
+                      </td>
+                      <td className="px-4 py-4">
+                        <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
+                        <div className="mt-2 h-3 w-16 animate-pulse rounded bg-slate-100" />
+                      </td>
+                      <td className="px-4 py-4">
+                        <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
+                        <div className="mt-2 h-3 w-20 animate-pulse rounded bg-slate-100" />
+                      </td>
+                      <td className="px-4 py-4">
+                        <div className="h-7 w-24 animate-pulse rounded-full bg-slate-200" />
+                      </td>
+                      <td className="px-4 py-4">
+                        <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
+                        <div className="mt-2 h-3 w-16 animate-pulse rounded bg-slate-100" />
+                      </td>
+                      <td className="px-4 py-4">
+                        <div className="h-4 w-6 animate-pulse rounded bg-slate-200" />
+                      </td>
+                      <td className="px-4 py-4">
+                        <div className="flex gap-2">
+                          <div className="h-8 w-16 animate-pulse rounded-full bg-slate-200" />
+                          <div className="h-8 w-16 animate-pulse rounded-full bg-slate-200" />
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                ) : assets.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="px-4 py-6 text-[color:var(--text-muted)]">
+                      No assets found.
+                    </td>
+                  </tr>
+                ) : (
+                  assets.map((asset, index) => {
+                    const rowStatus = normalizeDisplayStatus(asset.status);
+                    return (
+                      <tr key={asset.id} className="border-t border-[color:var(--border)]">
+                        <td className="px-4 py-4 text-slate-700">
+                          {(page - 1) * pageSize + index + 1}
                         </td>
                         <td className="px-4 py-4">
-                          <div className="h-4 w-40 animate-pulse rounded bg-slate-200" />
-                          <div className="mt-2 h-3 w-24 animate-pulse rounded bg-slate-100" />
+                          <p className="font-medium text-slate-900">{asset.assetName}</p>
+                          <p className="text-xs text-[color:var(--text-muted)]">
+                            Updated {formatDisplayDate(asset.updatedAt)}
+                          </p>
+                        </td>
+                        <td className="px-4 py-4">{asset.assetCategory}</td>
+                        <td className="px-4 py-4">
+                          {asset.vendor ? (
+                            <>
+                              <p className="font-medium text-slate-900">{asset.vendor.vendorName}</p>
+                              <p className="text-xs text-[color:var(--text-muted)]">
+                                {asset.vendor.vendorCode ?? 'No vendor code'}
+                              </p>
+                            </>
+                          ) : (
+                            <span className="text-[color:var(--text-muted)]">No vendor</span>
+                          )}
                         </td>
                         <td className="px-4 py-4">
-                          <div className="h-4 w-24 animate-pulse rounded bg-slate-200" />
+                          <p>{asset.assetTag ?? asset.assetCode}</p>
+                          <p className="text-xs text-[color:var(--text-muted)]">
+                            {asset.serialNumber ?? 'No serial'}
+                          </p>
                         </td>
                         <td className="px-4 py-4">
-                          <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
-                          <div className="mt-2 h-3 w-16 animate-pulse rounded bg-slate-100" />
+                          <span
+                            className={
+                              rowStatus === 'available'
+                                ? 'status-pill-success'
+                                : rowStatus === 'allocated'
+                                  ? 'status-pill-brand'
+                                  : rowStatus === 'under_maintenance'
+                                    ? 'status-pill-warning'
+                                    : 'status-pill-neutral'
+                            }
+                          >
+                            {rowStatus.replaceAll('_', ' ')}
+                          </span>
                         </td>
                         <td className="px-4 py-4">
-                          <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
-                          <div className="mt-2 h-3 w-20 animate-pulse rounded bg-slate-100" />
+                          <div className="flex flex-wrap gap-2">
+                            {asset.isWarranty ? (
+                              <span className="status-pill-success">Warranty</span>
+                            ) : null}
+                            {asset.isRental ? (
+                              <span className="status-pill-brand">Rental</span>
+                            ) : null}
+                            {asset.isAmc ? <span className="status-pill-warning">AMC</span> : null}
+                            {!asset.isWarranty && !asset.isRental && !asset.isAmc ? (
+                              <span className="text-[color:var(--text-muted)]">None</span>
+                            ) : null}
+                          </div>
                         </td>
                         <td className="px-4 py-4">
-                          <div className="h-7 w-24 animate-pulse rounded-full bg-slate-200" />
+                          {asset.currentAllocation ? (
+                            <>
+                              <p className="font-medium text-slate-900">
+                                Employee: {asset.currentAllocation.employee.displayName}
+                              </p>
+                              <p className="text-xs text-[color:var(--text-muted)]">
+                                Since {formatDisplayDate(asset.currentAllocation.allocationDate)}
+                              </p>
+                            </>
+                          ) : asset.currentSpaceAllocation ? (
+                            <>
+                              <p className="font-medium text-slate-900">
+                                Space: {asset.currentSpaceAllocation.assetSpace.name}
+                              </p>
+                              <p className="text-xs text-[color:var(--text-muted)]">
+                                Since {formatDisplayDate(asset.currentSpaceAllocation.allocationDate)}
+                              </p>
+                            </>
+                          ) : (
+                            <span className="text-[color:var(--text-muted)]">Not allocated</span>
+                          )}
                         </td>
+                        <td className="px-4 py-4">{asset.images.length}</td>
                         <td className="px-4 py-4">
-                          <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
-                          <div className="mt-2 h-3 w-16 animate-pulse rounded bg-slate-100" />
-                        </td>
-                        <td className="px-4 py-4">
-                          <div className="h-4 w-6 animate-pulse rounded bg-slate-200" />
-                        </td>
-                        <td className="px-4 py-4">
-                          <div className="flex gap-2">
-                            <div className="h-8 w-16 animate-pulse rounded-full bg-slate-200" />
-                            <div className="h-8 w-16 animate-pulse rounded-full bg-slate-200" />
+                          <div className="flex flex-wrap gap-2">
+                            {!asset.currentAllocation && asset.currentSpaceAllocation ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  releaseFromSpace(asset);
+                                }}
+                                className="btn-secondary !rounded-full !px-4 !py-2"
+                              >
+                                Release space
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void openEditDrawer(asset.id);
+                              }}
+                              className="btn-secondary !rounded-full !px-4 !py-2"
+                              disabled={asset.status === 'archived'}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                openHistoryDrawer(asset);
+                              }}
+                              className="btn-secondary !rounded-full !px-4 !py-2"
+                            >
+                              History
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                openLifecycleSection(asset);
+                              }}
+                              className="btn-secondary !rounded-full !px-4 !py-2"
+                              disabled={asset.status === 'archived'}
+                            >
+                              Lifecycle
+                            </button>
+                            {asset.status === 'archived' ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  restoreAsset(asset.id);
+                                }}
+                                className="btn-primary !rounded-full !px-4 !py-2"
+                              >
+                                Restore
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  archiveAsset(asset.id);
+                                }}
+                                className="btn-accent !rounded-full !px-4 !py-2"
+                              >
+                                Archive
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
-                    ))
-                  ) : assets.length === 0 ? (
-                    <tr>
-                      <td colSpan={9} className="px-4 py-6 text-[color:var(--text-muted)]">
-                        No assets found.
-                      </td>
-                    </tr>
-                  ) : (
-                    assets.map((asset, index) => {
-                      const rowStatus = normalizeDisplayStatus(asset.status);
-                      return (
-                      <tr key={asset.id} className="border-t border-[color:var(--border)]">
-                      <td className="px-4 py-4 text-slate-700">
-                        {(page - 1) * pageSize + index + 1}
-                      </td>
-                      <td className="px-4 py-4">
-                        <p className="font-medium text-slate-900">{asset.assetName}</p>
-                        <p className="text-xs text-[color:var(--text-muted)]">
-                          Updated {formatDisplayDate(asset.updatedAt)}
-                        </p>
-                      </td>
-                      <td className="px-4 py-4">{asset.assetCategory}</td>
-                      <td className="px-4 py-4">
-                        {asset.vendor ? (
-                          <>
-                            <p className="font-medium text-slate-900">{asset.vendor.vendorName}</p>
-                            <p className="text-xs text-[color:var(--text-muted)]">
-                              {asset.vendor.vendorCode ?? 'No vendor code'}
-                            </p>
-                          </>
-                        ) : (
-                          <span className="text-[color:var(--text-muted)]">No vendor</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-4">
-                        <p>{asset.assetTag ?? asset.assetCode}</p>
-                        <p className="text-xs text-[color:var(--text-muted)]">
-                          {asset.serialNumber ?? 'No serial'}
-                        </p>
-                      </td>
-                      <td className="px-4 py-4">
-                        <span
-                          className={
-                            rowStatus === 'available'
-                              ? 'status-pill-success'
-                              : rowStatus === 'allocated'
-                                ? 'status-pill-brand'
-                                : rowStatus === 'under_maintenance'
-                                  ? 'status-pill-warning'
-                                  : 'status-pill-neutral'
-                          }
-                        >
-                          {rowStatus.replaceAll('_', ' ')}
-                        </span>
-                      </td>
-                      <td className="px-4 py-4">
-                        {asset.currentAllocation ? (
-                          <>
-                            <p className="font-medium text-slate-900">
-                              Employee: {asset.currentAllocation.employee.displayName}
-                            </p>
-                            <p className="text-xs text-[color:var(--text-muted)]">
-                              Since {formatDisplayDate(asset.currentAllocation.allocationDate)}
-                            </p>
-                          </>
-                        ) : asset.currentSpaceAllocation ? (
-                          <>
-                            <p className="font-medium text-slate-900">
-                              Space: {asset.currentSpaceAllocation.assetSpace.name}
-                            </p>
-                            <p className="text-xs text-[color:var(--text-muted)]">
-                              Since {formatDisplayDate(asset.currentSpaceAllocation.allocationDate)}
-                            </p>
-                          </>
-                        ) : (
-                          <span className="text-[color:var(--text-muted)]">Not allocated</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-4">{asset.images.length}</td>
-                      <td className="px-4 py-4">
-                        <div className="flex flex-wrap gap-2">
-                          {!asset.currentAllocation && asset.currentSpaceAllocation ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              releaseFromSpace(asset);
-                            }}
-                            className="btn-secondary !rounded-full !px-4 !py-2"
-                          >
-                              Release space
-                            </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              openEditDrawer(asset);
-                            }}
-                            className="btn-secondary !rounded-full !px-4 !py-2"
-                            disabled={asset.status === 'archived'}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              openHistoryDrawer(asset);
-                            }}
-                            className="btn-secondary !rounded-full !px-4 !py-2"
-                          >
-                            History
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              openLifecycleSection(asset);
-                            }}
-                            className="btn-secondary !rounded-full !px-4 !py-2"
-                            disabled={asset.status === 'archived'}
-                          >
-                            Lifecycle
-                          </button>
-                          {asset.status === 'archived' ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                restoreAsset(asset.id);
-                              }}
-                              className="btn-primary !rounded-full !px-4 !py-2"
-                            >
-                              Restore
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                archiveAsset(asset.id);
-                              }}
-                              className="btn-accent !rounded-full !px-4 !py-2"
-                            >
-                              Archive
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                      </tr>
                     );
-                    })
-                  )}
+                  })
+                )}
               </tbody>
             </table>
           </div>
@@ -1927,9 +3118,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 </button>
                 <button
                   type="button"
-                onClick={() => {
-                  setPage((current) => Math.min(pageInfo.totalPages, current + 1));
-                }}
+                  onClick={() => {
+                    setPage((current) => Math.min(pageInfo.totalPages, current + 1));
+                  }}
                   disabled={pending || pageInfo.page >= pageInfo.totalPages}
                   className="btn-secondary"
                 >
@@ -2072,326 +3263,460 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             {statusMessage ? <p className="mt-4 feedback-success">{statusMessage}</p> : null}
             {error ? <p className="mt-4 feedback-error">{error}</p> : null}
             <div className="mt-8 space-y-6">
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
-                  <p className="text-sm font-semibold text-slate-900">Status update</p>
-                  <div className="mt-3 grid gap-3">
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Next status
-                      <select
-                        value={lifecycleStatus}
-                        onChange={(event) => {
-                          setLifecycleStatus(event.target.value as AssetStatus);
-                        }}
-                        className="control-input"
-                      >
-                        {STATUS_CHANGE_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Notes
-                      <textarea
-                        value={lifecycleStatusNotes}
-                        onChange={(event) => {
-                          setLifecycleStatusNotes(event.target.value);
-                        }}
-                        className="control-input min-h-20"
-                        placeholder="Optional status update notes"
-                      />
-                    </label>
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          changeLifecycleStatus();
-                        }}
-                        disabled={pending}
-                        className="btn-primary"
-                      >
-                        {pending ? 'Saving...' : 'Update status'}
-                      </button>
-                    </div>
-                  </div>
-                </div>
 
-                <div className="rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
-                  <p className="text-sm font-semibold text-slate-900">Current lifecycle snapshot</p>
-                  <div className="mt-3 grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    <p>
-                      <span className="font-medium text-slate-900">Status:</span>{' '}
-                      {normalizeDisplayStatus(lifecycleAsset.status).replaceAll('_', ' ')}
-                    </p>
-                    <p>
-                      <span className="font-medium text-slate-900">Disposed at:</span>{' '}
-                      {lifecycleAsset.disposedAt ? formatDisplayDate(lifecycleAsset.disposedAt) : '-'}
-                    </p>
-                    <p>
-                      <span className="font-medium text-slate-900">Disposal reason:</span>{' '}
-                      {lifecycleAsset.disposalReason ?? '-'}
-                    </p>
-                    <div className="pt-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          loadLifecycleData(lifecycleAsset.id);
-                        }}
-                        disabled={pending}
-                        className="btn-secondary"
-                      >
-                        Refresh lifecycle logs
-                      </button>
-                    </div>
+              <section className="rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
+                <p className="text-sm font-semibold text-slate-900">Current Lifecycle Snapshot</p>
+                <div className="mt-3 grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <p>
+                    <span className="font-medium text-slate-900">Status:</span>{' '}
+                    {normalizeDisplayStatus(lifecycleAsset.status).replaceAll('_', ' ')}
+                  </p>
+                  <p>
+                    <span className="font-medium text-slate-900">Disposed at:</span>{' '}
+                    {lifecycleAsset.disposedAt ? formatDisplayDate(lifecycleAsset.disposedAt) : '-'}
+                  </p>
+                  <p>
+                    <span className="font-medium text-slate-900">Disposal reason:</span>{' '}
+                    {lifecycleAsset.disposalReason ?? '-'}
+                  </p>
+                  <div className="pt-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        loadLifecycleData(lifecycleAsset.id);
+                      }}
+                      disabled={pending}
+                      className="btn-secondary"
+                    >
+                      Refresh lifecycle logs
+                    </button>
                   </div>
                 </div>
+              </section>
+              <section className="overflow-hidden rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] bg-white">
+                <div className="flex flex-wrap items-start justify-between gap-4 p-4">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">Status Update</p>
+                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                      Capture the operational status change and attach evidence images.
+                    </p>
+                    <p className="mt-2 text-xs text-[color:var(--text-muted)]">{statusWorkflowSummary}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStatusLifecycleSectionOpen((current) => !current);
+                    }}
+                    className="btn-secondary"
+                  >
+                    {statusLifecycleSectionOpen ? 'Collapse' : 'Expand'}
+                  </button>
+                </div>
+                {statusLifecycleSectionOpen ? (
+                  <div className="border-t border-[color:var(--border-soft)] p-4">
+                    <div className="space-y-3">
+                      <div>
+                        <p className="section-label">Status Update Log</p>
+                        <h3 className="text-xl font-semibold text-slate-900">Status Update Log</h3>
+                      </div>
+                      <div className="table-shell overflow-x-auto">
+                        <table className="min-w-full text-sm">
+                          <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
+                            <tr>
+                              <th className="px-4 py-3 font-semibold">Changed on</th>
+                              <th className="px-4 py-3 font-semibold">From</th>
+                              <th className="px-4 py-3 font-semibold">To</th>
+                              <th className="px-4 py-3 font-semibold">Notes</th>
+                              <th className="px-4 py-3 font-semibold">Images</th>
+                              <th className="px-4 py-3 font-semibold">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {statusHistoryEvents.length === 0 ? (
+                              <tr>
+                                <td colSpan={6} className="px-4 py-6 text-[color:var(--text-muted)]">
+                                  {lifecycleLoading ? 'Loading status history...' : 'No status changes yet.'}
+                                </td>
+                              </tr>
+                            ) : (
+                              statusHistoryEvents.map((event) => (
+                                <tr key={event.id} className="border-t border-[color:var(--border)]">
+                                  <td className="px-4 py-4">{formatDisplayDate(event.createdAt)}</td>
+                                  <td className="px-4 py-4">{event.previousStatus?.replaceAll('_', ' ') ?? '-'}</td>
+                                  <td className="px-4 py-4">{event.nextStatus?.replaceAll('_', ' ') ?? '-'}</td>
+                                  <td className="px-4 py-4">{event.notes ?? '-'}</td>
+                                  <td className="px-4 py-4">{renderLifecycleImages(event.images)}</td>
+                                  <td className="px-4 py-4">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        openLifecycleDeleteConfirm({
+                                          type: 'status',
+                                          eventId: event.id,
+                                          label: `status update on ${formatDisplayDate(event.createdAt)}`
+                                        });
+                                      }}
+                                      className="btn-danger"
+                                    >
+                                      Delete
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[color:var(--border-soft)] pt-4">
+                        <p className="text-sm text-[color:var(--text-muted)]">
+                          Open the form to add a new status update.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            openLifecycleEntryDrawer('status');
+                          }}
+                          className="btn-secondary"
+                        >
+                          Add entry
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+              </section>
+
+              <section className="overflow-hidden rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] bg-white">
+                <div className="flex flex-wrap items-start justify-between gap-4 p-4">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">Maintenance Entry</p>
+                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                      Log repair, audit, and issue-handling events with supporting images.
+                    </p>
+                    <p className="mt-2 text-xs text-[color:var(--text-muted)]">{maintenanceWorkflowSummary}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMaintenanceLifecycleSectionOpen((current) => !current);
+                    }}
+                    className="btn-secondary"
+                  >
+                    {maintenanceLifecycleSectionOpen ? 'Collapse' : 'Expand'}
+                  </button>
+                </div>
+                {maintenanceLifecycleSectionOpen ? (
+                  <div className="border-t border-[color:var(--border-soft)] p-4">
+                    <div className="space-y-3">
+                      <div>
+                        <p className="section-label">Lifecycle Event Log</p>
+                        <h3 className="text-xl font-semibold text-slate-900">Maintenance Log</h3>
+                      </div>
+                      <div className="table-shell overflow-x-auto">
+                        <table className="min-w-full text-sm">
+                          <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
+                            <tr>
+                              <th className="px-4 py-3 font-semibold">Maintenance date</th>
+                              <th className="px-4 py-3 font-semibold">Type</th>
+                              <th className="px-4 py-3 font-semibold">Vendor</th>
+                              <th className="px-4 py-3 font-semibold">Cost</th>
+                              <th className="px-4 py-3 font-semibold">Notes</th>
+                              <th className="px-4 py-3 font-semibold">Images</th>
+                              <th className="px-4 py-3 font-semibold">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {maintenanceEvents.length === 0 ? (
+                              <tr>
+                                <td colSpan={7} className="px-4 py-6 text-[color:var(--text-muted)]">
+                                  {lifecycleLoading ? 'Loading maintenance entries...' : 'No maintenance entries yet.'}
+                                </td>
+                              </tr>
+                            ) : (
+                              maintenanceEvents.map((event) => (
+                                <tr key={event.id} className="border-t border-[color:var(--border)]">
+                                  <td className="px-4 py-4">{formatDisplayDate(event.eventDate)}</td>
+                                  <td className="px-4 py-4">{event.eventType.replaceAll('_', ' ')}</td>
+                                  <td className="px-4 py-4">
+                                    {event.vendor?.vendorName
+                                      ? event.vendor.vendorName +
+                                      (event.vendor.vendorCode ? ` (${event.vendor.vendorCode})` : '')
+                                      : '-'}
+                                  </td>
+                                  <td className="px-4 py-4">
+                                    {event.costAmount !== null ? String(event.costAmount) : '-'}
+                                  </td>
+                                  <td className="px-4 py-4">{event.notes ?? '-'}</td>
+                                  <td className="px-4 py-4">{renderLifecycleImages(event.images)}</td>
+                                  <td className="px-4 py-4">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        openLifecycleDeleteConfirm({
+                                          type: 'maintenance',
+                                          eventId: event.id,
+                                          label: `${event.eventType.replaceAll('_', ' ')} on ${formatDisplayDate(event.eventDate)}`
+                                        });
+                                      }}
+                                      className="btn-danger"
+                                    >
+                                      Delete
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[color:var(--border-soft)] pt-4">
+                        <p className="text-sm text-[color:var(--text-muted)]">
+                          Open the form to add a new maintenance record.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            openLifecycleEntryDrawer('maintenance');
+                          }}
+                          className="btn-secondary"
+                        >
+                          Add entry
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+              </section>
+
+              <section className="overflow-hidden rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] bg-white">
+                <div className="flex flex-wrap items-start justify-between gap-4 p-4">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">Record Disposal</p>
+                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                      Capture end-of-life details and attach any evidence images.
+                    </p>
+                    <p className="mt-2 text-xs text-[color:var(--text-muted)]">{disposalWorkflowSummary}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDisposalLifecycleSectionOpen((current) => !current);
+                    }}
+                    className="btn-secondary"
+                  >
+                    {disposalLifecycleSectionOpen ? 'Collapse' : 'Expand'}
+                  </button>
+                </div>
+                {disposalLifecycleSectionOpen ? (
+                  <div className="border-t border-[color:var(--border-soft)] p-4">
+                    <div className="space-y-3">
+                      <div>
+                        <p className="section-label">Disposal Log</p>
+                        <h3 className="text-xl font-semibold text-slate-900">Disposal Log</h3>
+                      </div>
+                      <div className="table-shell overflow-x-auto">
+                        <table className="min-w-full text-sm">
+                          <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
+                            <tr>
+                              <th className="px-4 py-3 font-semibold">Disposal date</th>
+                              <th className="px-4 py-3 font-semibold">Method</th>
+                              <th className="px-4 py-3 font-semibold">Reason</th>
+                              <th className="px-4 py-3 font-semibold">Remarks</th>
+                              <th className="px-4 py-3 font-semibold">Images</th>
+                              <th className="px-4 py-3 font-semibold">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {disposalEvents.length === 0 ? (
+                              <tr>
+                                <td colSpan={6} className="px-4 py-6 text-[color:var(--text-muted)]">
+                                  {lifecycleLoading ? 'Loading disposal entries...' : 'No disposal records yet.'}
+                                </td>
+                              </tr>
+                            ) : (
+                              disposalEvents.map((event) => (
+                                <tr key={event.id} className="border-t border-[color:var(--border)]">
+                                  <td className="px-4 py-4">{formatDisplayDate(event.disposalDate)}</td>
+                                  <td className="px-4 py-4">{event.disposalMethod}</td>
+                                  <td className="px-4 py-4">{event.disposalReason}</td>
+                                  <td className="px-4 py-4">{event.remarks ?? '-'}</td>
+                                  <td className="px-4 py-4">{renderLifecycleImages(event.images)}</td>
+                                  <td className="px-4 py-4">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        openLifecycleDeleteConfirm({
+                                          type: 'disposal',
+                                          eventId: event.id,
+                                          label: `disposal record on ${formatDisplayDate(event.disposalDate)}`
+                                        });
+                                      }}
+                                      className="btn-danger"
+                                    >
+                                      Delete
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[color:var(--border-soft)] pt-4">
+                        <p className="text-sm text-[color:var(--text-muted)]">
+                          Open the form to add a new disposal record.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            openLifecycleEntryDrawer('disposal');
+                          }}
+                          className="btn-secondary"
+                        >
+                          Add entry
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+              </section>
+            </div>
+          </aside>
+        </>
+      ) : null}
+
+      {renderLifecycleEntryDrawerContent()}
+
+      <ConfirmModal
+        open={Boolean(lifecycleDeleteTarget)}
+        title="Delete lifecycle record"
+        message={
+          lifecycleDeleteTarget ? (
+            <>
+              This will permanently delete{' '}
+              <strong className="text-slate-900">{lifecycleDeleteTarget.label}</strong> and remove its
+              uploaded images from storage.
+            </>
+          ) : (
+            ''
+          )
+        }
+        confirmLabel={pending ? 'Deleting...' : 'Delete permanently'}
+        confirmButtonClassName="btn-danger"
+        pending={pending}
+        onConfirm={deleteLifecycleEntry}
+        onCancel={closeLifecycleDeleteConfirm}
+      />
+
+      {selectedLifecycleImage ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close lifecycle image preview"
+            className="app-drawer-backdrop"
+            onClick={() => {
+              setSelectedLifecycleImage(null);
+            }}
+          />
+          <aside className="fixed inset-y-0 right-0 z-[60] w-full max-w-3xl overflow-y-auto border-l bg-white px-6 py-6 shadow-2xl sm:px-8">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Lifecycle image</p>
+                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                  {selectedLifecycleImage.fileName}
+                </h2>
+                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                  Open the evidence image in a larger preview.
+                </p>
               </div>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
-                  <p className="text-sm font-semibold text-slate-900">Add maintenance entry</p>
-                  <div className="mt-3 grid gap-3">
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Event date
-                      <input
-                        type="date"
-                        value={maintenanceDate}
-                        onChange={(event) => {
-                          setMaintenanceDate(event.target.value);
-                        }}
-                        className="control-input"
-                      />
-                    </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Event type
-                      <select
-                        value={maintenanceEventType}
-                        onChange={(event) => {
-                          setMaintenanceEventType(
-                            event.target.value as
-                              | 'repair'
-                              | 'inspection'
-                              | 'issue_logged'
-                              | 'issue_resolved'
-                          );
-                        }}
-                        className="control-input"
-                      >
-                        <option value="inspection">Inspection</option>
-                        <option value="issue_logged">Issue logged</option>
-                        <option value="repair">Repair</option>
-                        <option value="issue_resolved">Issue resolved</option>
-                      </select>
-                    </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Vendor details
-                      <input
-                        value={maintenanceVendor}
-                        onChange={(event) => {
-                          setMaintenanceVendor(event.target.value);
-                        }}
-                        className="control-input"
-                        placeholder="Optional vendor details"
-                      />
-                    </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Cost amount
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={maintenanceCost}
-                        onChange={(event) => {
-                          setMaintenanceCost(event.target.value);
-                        }}
-                        className="control-input"
-                        placeholder="Optional maintenance cost"
-                      />
-                    </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Notes
-                      <textarea
-                        value={maintenanceNotes}
-                        onChange={(event) => {
-                          setMaintenanceNotes(event.target.value);
-                        }}
-                        className="control-input min-h-20"
-                        placeholder="Maintenance remarks"
-                      />
-                    </label>
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          addMaintenanceEvent();
-                        }}
-                        disabled={pending}
-                        className="btn-primary"
-                      >
-                        {pending ? 'Saving...' : 'Add maintenance entry'}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
-                  <p className="text-sm font-semibold text-slate-900">Record disposal</p>
-                  <div className="mt-3 grid gap-3">
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Disposal date
-                      <input
-                        type="date"
-                        value={disposalDate}
-                        onChange={(event) => {
-                          setDisposalDate(event.target.value);
-                        }}
-                        className="control-input"
-                      />
-                    </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Disposal method
-                      <input
-                        value={disposalMethod}
-                        onChange={(event) => {
-                          setDisposalMethod(event.target.value);
-                        }}
-                        className="control-input"
-                        placeholder="Sale, scrap, recycling, etc."
-                      />
-                    </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Disposal reason
-                      <input
-                        value={disposalReason}
-                        onChange={(event) => {
-                          setDisposalReason(event.target.value);
-                        }}
-                        className="control-input"
-                        placeholder="Reason for disposal"
-                      />
-                    </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Remarks
-                      <textarea
-                        value={disposalRemarks}
-                        onChange={(event) => {
-                          setDisposalRemarks(event.target.value);
-                        }}
-                        className="control-input min-h-20"
-                        placeholder="Optional disposal remarks"
-                      />
-                    </label>
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          addDisposalEvent();
-                        }}
-                        disabled={pending || !disposalMethod.trim() || !disposalReason.trim()}
-                        className="btn-accent"
-                      >
-                        {pending ? 'Saving...' : 'Record disposal'}
-                      </button>
-                    </div>
-                  </div>
-                </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedLifecycleImage(null);
+                }}
+                className="btn-secondary !px-4 !py-2"
+              >
+                Close
+              </button>
+            </div>
+            <div className="mt-8 space-y-4">
+              <div className="overflow-hidden rounded-[1.5rem] border border-[color:var(--border-soft)] bg-slate-50 shadow-sm">
+                <Image
+                  src={selectedLifecycleImage.fileUrl}
+                  alt={selectedLifecycleImage.fileName}
+                  width={1200}
+                  height={900}
+                  unoptimized
+                  className="h-auto w-full object-contain"
+                />
               </div>
+              <div className="grid gap-2 rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4 text-sm text-[color:var(--text-muted)]">
+                <p>
+                  <span className="font-medium text-slate-900">File:</span>{' '}
+                  {selectedLifecycleImage.fileName}
+                </p>
+                <p>
+                  <span className="font-medium text-slate-900">Size:</span>{' '}
+                  {formatFileSize(selectedLifecycleImage.fileSizeBytes)}
+                </p>
+                <p>
+                  <span className="font-medium text-slate-900">Stored at:</span>{' '}
+                  {selectedLifecycleImage.storagePath}
+                </p>
+              </div>
+            </div>
+          </aside>
+        </>
+      ) : null}
 
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="table-shell overflow-x-auto md:col-span-2">
-                  <table className="min-w-full text-sm">
-                    <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
-                      <tr>
-                        <th className="px-4 py-3 font-semibold">Changed on</th>
-                        <th className="px-4 py-3 font-semibold">From</th>
-                        <th className="px-4 py-3 font-semibold">To</th>
-                        <th className="px-4 py-3 font-semibold">Notes</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {statusHistoryEvents.length === 0 ? (
-                        <tr>
-                          <td colSpan={4} className="px-4 py-6 text-[color:var(--text-muted)]">
-                            {lifecycleLoading ? 'Loading status history...' : 'No status changes yet.'}
-                          </td>
-                        </tr>
-                      ) : (
-                        statusHistoryEvents.map((event) => (
-                          <tr key={event.id} className="border-t border-[color:var(--border)]">
-                            <td className="px-4 py-4">{formatDisplayDate(event.createdAt)}</td>
-                            <td className="px-4 py-4">{event.previousStatus?.replaceAll('_', ' ') ?? '-'}</td>
-                            <td className="px-4 py-4">{event.nextStatus?.replaceAll('_', ' ') ?? '-'}</td>
-                            <td className="px-4 py-4">{event.notes ?? '-'}</td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="table-shell overflow-x-auto">
-                  <table className="min-w-full text-sm">
-                    <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
-                      <tr>
-                        <th className="px-4 py-3 font-semibold">Maintenance date</th>
-                        <th className="px-4 py-3 font-semibold">Type</th>
-                        <th className="px-4 py-3 font-semibold">Cost</th>
-                        <th className="px-4 py-3 font-semibold">Notes</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {maintenanceEvents.length === 0 ? (
-                        <tr>
-                          <td colSpan={4} className="px-4 py-6 text-[color:var(--text-muted)]">
-                            {lifecycleLoading ? 'Loading maintenance entries...' : 'No maintenance entries yet.'}
-                          </td>
-                        </tr>
-                      ) : (
-                        maintenanceEvents.map((event) => (
-                          <tr key={event.id} className="border-t border-[color:var(--border)]">
-                            <td className="px-4 py-4">{formatDisplayDate(event.eventDate)}</td>
-                            <td className="px-4 py-4">{event.eventType.replaceAll('_', ' ')}</td>
-                            <td className="px-4 py-4">{event.costAmount ?? '-'}</td>
-                            <td className="px-4 py-4">{event.notes ?? '-'}</td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="table-shell overflow-x-auto">
-                  <table className="min-w-full text-sm">
-                    <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
-                      <tr>
-                        <th className="px-4 py-3 font-semibold">Disposal date</th>
-                        <th className="px-4 py-3 font-semibold">Method</th>
-                        <th className="px-4 py-3 font-semibold">Reason</th>
-                        <th className="px-4 py-3 font-semibold">Remarks</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {disposalEvents.length === 0 ? (
-                        <tr>
-                          <td colSpan={4} className="px-4 py-6 text-[color:var(--text-muted)]">
-                            {lifecycleLoading ? 'Loading disposal entries...' : 'No disposal records yet.'}
-                          </td>
-                        </tr>
-                      ) : (
-                        disposalEvents.map((event) => (
-                          <tr key={event.id} className="border-t border-[color:var(--border)]">
-                            <td className="px-4 py-4">{formatDisplayDate(event.disposalDate)}</td>
-                            <td className="px-4 py-4">{event.disposalMethod}</td>
-                            <td className="px-4 py-4">{event.disposalReason}</td>
-                            <td className="px-4 py-4">{event.remarks ?? '-'}</td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+      {selectedDraftLifecycleImage ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close draft image preview"
+            className="app-drawer-backdrop"
+            onClick={() => {
+              setSelectedDraftLifecycleImage(null);
+            }}
+          />
+          <aside className="fixed inset-y-0 right-0 z-[60] w-full max-w-3xl overflow-y-auto border-l bg-white px-6 py-6 shadow-2xl sm:px-8">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Selected image preview</p>
+                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                  {selectedDraftLifecycleImage.fileName}
+                </h2>
+                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                  Preview the image before saving the lifecycle event.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedDraftLifecycleImage(null);
+                }}
+                className="btn-secondary !px-4 !py-2"
+              >
+                Close
+              </button>
+            </div>
+            <div className="mt-8 space-y-4">
+              <div className="overflow-hidden rounded-[1.5rem] border border-[color:var(--border-soft)] bg-slate-50 shadow-sm">
+                <img
+                  src={selectedDraftLifecycleImage.previewUrl}
+                  alt={selectedDraftLifecycleImage.fileName}
+                  className="h-auto w-full object-contain"
+                />
+              </div>
+              <div className="grid gap-2 rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4 text-sm text-[color:var(--text-muted)]">
+                <p>
+                  <span className="font-medium text-slate-900">File:</span>{' '}
+                  {selectedDraftLifecycleImage.fileName}
+                </p>
+                <p>
+                  <span className="font-medium text-slate-900">Size:</span>{' '}
+                  {formatFileSize(selectedDraftLifecycleImage.fileSizeBytes)}
+                </p>
               </div>
             </div>
           </aside>
@@ -2619,12 +3944,12 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         message={
           archiveSpaceTarget
             ? (
-                <>
-                  This will archive{' '}
-                  <strong className="text-slate-900">{archiveSpaceTarget.name}</strong>. Archived
-                  spaces cannot be used for new assignments.
-                </>
-              )
+              <>
+                This will archive{' '}
+                <strong className="text-slate-900">{archiveSpaceTarget.name}</strong>. Archived
+                spaces cannot be used for new assignments.
+              </>
+            )
             : ''
         }
         confirmLabel={pending ? 'Archiving...' : 'Archive common space'}
@@ -2654,6 +3979,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
                   Manage asset information and upload one or more images for identification.
                 </p>
+                {drawerLoading ? (
+                  <p className="mt-3 text-sm font-medium text-slate-700">Loading asset details...</p>
+                ) : null}
               </div>
               <button
                 type="button"
@@ -2823,6 +4151,373 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 </div>
               </div>
 
+              <div className="space-y-4 rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">
+                      Financial <span className="text-[color:var(--danger)]">*</span>
+                    </p>
+                    <p className="text-xs text-[color:var(--text-muted)]">
+                      Keep the asset cost and warranty amount visible in one place.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <FormLabel>Cost</FormLabel>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={purchaseOrRentalPrice}
+                      onChange={(event) => {
+                        setPurchaseOrRentalPrice(event.target.value);
+                      }}
+                      className="control-input"
+                      placeholder="0.00"
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <FormLabel>Warranty Cost</FormLabel>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={warrantyCost}
+                      onChange={(event) => {
+                        setWarrantyCost(event.target.value);
+                      }}
+                      className="control-input"
+                      placeholder="0.00"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="space-y-4 rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">
+                    Warranty <span className="text-[color:var(--danger)]">*</span>
+                  </p>
+                  <p className="text-xs text-[color:var(--text-muted)]">
+                    Show warranty details only when the asset is covered.
+                  </p>
+                </div>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <FormLabel>Is Warranty</FormLabel>
+                    <select
+                      value={isWarranty ? 'yes' : 'no'}
+                      onChange={(event) => {
+                        setIsWarranty(event.target.value === 'yes');
+                      }}
+                      className="control-input"
+                    >
+                      <option value="no">No</option>
+                      <option value="yes">Yes</option>
+                    </select>
+                  </label>
+                  {isWarranty ? (
+                    <div className="rounded-xl border border-dashed border-[color:var(--border)] px-4 py-3 text-sm text-[color:var(--text-muted)]">
+                      Warranty date becomes required below.
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-dashed border-[color:var(--border)] px-4 py-3 text-sm text-[color:var(--text-muted)]">
+                      Warranty date stays hidden until warranty is enabled.
+                    </div>
+                  )}
+                </div>
+                {isWarranty ? (
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <FormLabel required>Warranty Due Date</FormLabel>
+                    <input
+                      type="date"
+                      value={warrantyDueDate}
+                      onChange={(event) => {
+                        setWarrantyDueDate(event.target.value);
+                      }}
+                      className="control-input"
+                    />
+                  </label>
+                ) : null}
+              </div>
+
+              <div className="space-y-4 rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">
+                    Rental <span className="text-[color:var(--danger)]">*</span>
+                  </p>
+                  <p className="text-xs text-[color:var(--text-muted)]">
+                    Track rental vendors and active contract history separately.
+                  </p>
+                </div>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <FormLabel>Is Rental</FormLabel>
+                    <select
+                      value={isRental ? 'yes' : 'no'}
+                      onChange={(event) => {
+                        setIsRental(event.target.value === 'yes');
+                      }}
+                      className="control-input"
+                    >
+                      <option value="no">No</option>
+                      <option value="yes">Yes</option>
+                    </select>
+                  </label>
+                  <div className="rounded-xl border border-dashed border-[color:var(--border)] px-4 py-3 text-sm text-[color:var(--text-muted)]">
+                    Rental and AMC can only be active one at a time.
+                  </div>
+                </div>
+                {isRental ? (
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Vendor</FormLabel>
+                      <select
+                        value={rentalVendorId}
+                        onChange={(event) => {
+                          setRentalVendorId(event.target.value);
+                        }}
+                        className="control-input"
+                      >
+                        <option value="">Select a vendor</option>
+                        {rentalVendorOptions.map((vendor) => (
+                          <option key={vendor.id} value={vendor.id}>
+                            {vendor.vendorName}
+                            {vendor.vendorCode ? ` (${vendor.vendorCode})` : ''}
+                            {vendor.archivedAt || !vendor.isActive ? ' [Archived]' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Billing Cycle</FormLabel>
+                      <select
+                        value={rentalBillingCycle}
+                        onChange={(event) => {
+                          setRentalBillingCycle(event.target.value as 'monthly' | 'yearly' | '');
+                        }}
+                        className="control-input"
+                      >
+                        <option value="">Select cycle</option>
+                        <option value="monthly">Monthly</option>
+                        <option value="yearly">Yearly</option>
+                      </select>
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Start Date</FormLabel>
+                      <input
+                        type="date"
+                        value={rentalStartDate}
+                        onChange={(event) => {
+                          setRentalStartDate(event.target.value);
+                        }}
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>End Date</FormLabel>
+                      <input
+                        type="date"
+                        value={rentalEndDate}
+                        onChange={(event) => {
+                          setRentalEndDate(event.target.value);
+                        }}
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                      <FormLabel required>Rental Amount</FormLabel>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={rentalAmount}
+                        onChange={(event) => {
+                          setRentalAmount(event.target.value);
+                        }}
+                        className="control-input"
+                        placeholder="0.00"
+                      />
+                    </label>
+                  </div>
+                ) : null}
+                {editingAssetRecord?.rentalContracts?.length ? (
+                  <div className="table-shell overflow-x-auto">
+                    <table className="min-w-full text-sm">
+                      <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
+                        <tr>
+                          <th className="px-4 py-3 font-semibold">Vendor</th>
+                          <th className="px-4 py-3 font-semibold">Start</th>
+                          <th className="px-4 py-3 font-semibold">End</th>
+                          <th className="px-4 py-3 font-semibold">Cycle</th>
+                          <th className="px-4 py-3 font-semibold">Amount</th>
+                          <th className="px-4 py-3 font-semibold">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {editingAssetRecord.rentalContracts.map((contract) => (
+                          <tr key={contract.id} className="border-t border-[color:var(--border)]">
+                            <td className="px-4 py-4">
+                              {contract.vendor?.vendorName ?? contract.vendorId}
+                            </td>
+                            <td className="px-4 py-4">{formatDisplayDate(contract.startDate)}</td>
+                            <td className="px-4 py-4">
+                              {contract.endDate ? formatDisplayDate(contract.endDate) : '-'}
+                            </td>
+                            <td className="px-4 py-4">{contract.billingCycle}</td>
+                            <td className="px-4 py-4">
+                              {contract.amount === null ? '-' : String(contract.amount)}
+                            </td>
+                            <td className="px-4 py-4">
+                              {contract.isActive ? 'Active' : 'Expired'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="space-y-4 rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">
+                    AMC <span className="text-[color:var(--danger)]">*</span>
+                  </p>
+                  <p className="text-xs text-[color:var(--text-muted)]">
+                    Keep AMC contracts separate from rentals for cleaner history tracking.
+                  </p>
+                </div>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <FormLabel>Is AMC</FormLabel>
+                    <select
+                      value={isAmc ? 'yes' : 'no'}
+                      onChange={(event) => {
+                        setIsAmc(event.target.value === 'yes');
+                      }}
+                      className="control-input"
+                    >
+                      <option value="no">No</option>
+                      <option value="yes">Yes</option>
+                    </select>
+                  </label>
+                  <div className="rounded-xl border border-dashed border-[color:var(--border)] px-4 py-3 text-sm text-[color:var(--text-muted)]">
+                    AMC and rental are mutually exclusive active modes.
+                  </div>
+                </div>
+                {isAmc ? (
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Vendor</FormLabel>
+                      <select
+                        value={amcVendorId}
+                        onChange={(event) => {
+                          setAmcVendorId(event.target.value);
+                        }}
+                        className="control-input"
+                      >
+                        <option value="">Select a vendor</option>
+                        {amcVendorOptions.map((vendor) => (
+                          <option key={vendor.id} value={vendor.id}>
+                            {vendor.vendorName}
+                            {vendor.vendorCode ? ` (${vendor.vendorCode})` : ''}
+                            {vendor.archivedAt || !vendor.isActive ? ' [Archived]' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Billing Cycle</FormLabel>
+                      <select
+                        value={amcBillingCycle}
+                        onChange={(event) => {
+                          setAmcBillingCycle(event.target.value as 'monthly' | 'yearly' | '');
+                        }}
+                        className="control-input"
+                      >
+                        <option value="">Select cycle</option>
+                        <option value="monthly">Monthly</option>
+                        <option value="yearly">Yearly</option>
+                      </select>
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Start Date</FormLabel>
+                      <input
+                        type="date"
+                        value={amcStartDate}
+                        onChange={(event) => {
+                          setAmcStartDate(event.target.value);
+                        }}
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>End Date</FormLabel>
+                      <input
+                        type="date"
+                        value={amcEndDate}
+                        onChange={(event) => {
+                          setAmcEndDate(event.target.value);
+                        }}
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                      <FormLabel required>AMC Amount</FormLabel>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={amcAmount}
+                        onChange={(event) => {
+                          setAmcAmount(event.target.value);
+                        }}
+                        className="control-input"
+                        placeholder="0.00"
+                      />
+                    </label>
+                  </div>
+                ) : null}
+                {editingAssetRecord?.amcContracts?.length ? (
+                  <div className="table-shell overflow-x-auto">
+                    <table className="min-w-full text-sm">
+                      <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
+                        <tr>
+                          <th className="px-4 py-3 font-semibold">Vendor</th>
+                          <th className="px-4 py-3 font-semibold">Start</th>
+                          <th className="px-4 py-3 font-semibold">End</th>
+                          <th className="px-4 py-3 font-semibold">Cycle</th>
+                          <th className="px-4 py-3 font-semibold">Amount</th>
+                          <th className="px-4 py-3 font-semibold">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {editingAssetRecord.amcContracts.map((contract) => (
+                          <tr key={contract.id} className="border-t border-[color:var(--border)]">
+                            <td className="px-4 py-4">
+                              {contract.vendor?.vendorName ?? contract.vendorId}
+                            </td>
+                            <td className="px-4 py-4">{formatDisplayDate(contract.startDate)}</td>
+                            <td className="px-4 py-4">
+                              {contract.endDate ? formatDisplayDate(contract.endDate) : '-'}
+                            </td>
+                            <td className="px-4 py-4">{contract.billingCycle}</td>
+                            <td className="px-4 py-4">
+                              {contract.amount === null ? '-' : String(contract.amount)}
+                            </td>
+                            <td className="px-4 py-4">
+                              {contract.isActive ? 'Active' : 'Expired'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : null}
+              </div>
+
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   <FormLabel required>Assignment flow</FormLabel>
@@ -2846,9 +4541,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     Common space
                     <select
                       value={selectedDrawerSpaceId}
-                    onChange={(event) => {
-                      setSelectedDrawerSpaceId(event.target.value);
-                    }}
+                      onChange={(event) => {
+                        setSelectedDrawerSpaceId(event.target.value);
+                      }}
                       className="control-input"
                     >
                       <option value="">Select common space</option>
@@ -3062,7 +4757,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       ) : null}
     </div>
   );
-} 
+}
 
 
 

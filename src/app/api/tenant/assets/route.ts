@@ -73,6 +73,21 @@ const parseNullableNumber = (value: FormDataEntryValue | null) => {
   return parsed;
 };
 
+const parseNullableDate = (value: FormDataEntryValue | null) => {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new ValidationError('Invalid date value');
+  }
+  return parsed.toISOString();
+};
+
 const parseBooleanLike = (value: FormDataEntryValue | null, fallback: boolean) => {
   if (typeof value !== 'string') {
     return fallback;
@@ -108,6 +123,9 @@ export async function GET(request: NextRequest) {
     const sortDirectionParam = request.nextUrl.searchParams.get('sortDirection');
     const holderParam = request.nextUrl.searchParams.get('holder');
     const vendorIdParam = request.nextUrl.searchParams.get('vendorId');
+    const hasWarrantyParam = request.nextUrl.searchParams.get('hasWarranty');
+    const hasRentalParam = request.nextUrl.searchParams.get('hasRental');
+    const hasAmcParam = request.nextUrl.searchParams.get('hasAmc');
     const parsedStatus = assetManagementUtils.assetStatusSchema.safeParse(statusParam);
     const statusFilter =
       statusParam === 'all'
@@ -133,11 +151,19 @@ export async function GET(request: NextRequest) {
       typeof vendorIdParam === 'string' && vendorIdParam.trim().length > 0 && vendorIdParam !== 'all'
         ? vendorIdParam.trim()
         : undefined;
+    const hasWarranty =
+      hasWarrantyParam === 'yes' || hasWarrantyParam === 'no' ? hasWarrantyParam : 'all';
+    const hasRental =
+      hasRentalParam === 'yes' || hasRentalParam === 'no' ? hasRentalParam : 'all';
+    const hasAmc = hasAmcParam === 'yes' || hasAmcParam === 'no' ? hasAmcParam : 'all';
 
     const { assets, pageInfo } = await listAssetsPage(tenant.tenantId, session, {
       status: statusFilter,
       holder,
       vendorId,
+      hasWarranty,
+      hasRental,
+      hasAmc,
       search: searchParam ?? undefined,
       page: Number.isFinite(pageParam) ? pageParam : 1,
       pageSize: Number.isFinite(pageSizeParam) ? pageSizeParam : 10,
@@ -233,7 +259,37 @@ export async function POST(request: NextRequest) {
     const contents = formData.get('contents');
     const specifications = formData.get('specifications');
     const purchaseOrRentalPrice = parseNullableNumber(formData.get('purchaseOrRentalPrice'));
+    const warrantyCost = parseNullableNumber(formData.get('warrantyCost'));
+    const isWarranty = parseBooleanLike(formData.get('isWarranty'), false);
+    const warrantyDueDate = parseNullableDate(formData.get('warrantyDueDate'));
     const isRental = parseBooleanLike(formData.get('isRental'), false);
+    const rentalVendorId = parseOptionalNullableString(formData, 'rentalVendorId');
+    const rentalStartDate = parseNullableDate(formData.get('rentalStartDate'));
+    const rentalEndDate = parseNullableDate(formData.get('rentalEndDate'));
+    const rentalBillingCycleRaw = parseNullableString(formData.get('rentalBillingCycle'));
+    const rentalBillingCycle =
+      rentalBillingCycleRaw === null
+        ? null
+        : rentalBillingCycleRaw === 'monthly' || rentalBillingCycleRaw === 'yearly'
+          ? rentalBillingCycleRaw
+          : (() => {
+              throw new ValidationError('Invalid rental billing cycle');
+            })();
+    const rentalAmount = parseNullableNumber(formData.get('rentalAmount'));
+    const isAmc = parseBooleanLike(formData.get('isAmc'), false);
+    const amcVendorId = parseOptionalNullableString(formData, 'amcVendorId');
+    const amcStartDate = parseNullableDate(formData.get('amcStartDate'));
+    const amcEndDate = parseNullableDate(formData.get('amcEndDate'));
+    const amcBillingCycleRaw = parseNullableString(formData.get('amcBillingCycle'));
+    const amcBillingCycle =
+      amcBillingCycleRaw === null
+        ? null
+        : amcBillingCycleRaw === 'monthly' || amcBillingCycleRaw === 'yearly'
+          ? amcBillingCycleRaw
+          : (() => {
+              throw new ValidationError('Invalid AMC billing cycle');
+            })();
+    const amcAmount = parseNullableNumber(formData.get('amcAmount'));
     const orderNumber = formData.get('orderNumber');
     const vendorDetails = formData.get('vendorDetails');
     const remarks = formData.get('remarks');
@@ -274,7 +330,21 @@ export async function POST(request: NextRequest) {
         contents: parseNullableString(contents),
         specifications: parseNullableString(specifications),
         purchaseOrRentalPrice,
+        warrantyCost,
+        isWarranty,
+        warrantyDueDate,
         isRental,
+        rentalVendorId,
+        rentalStartDate,
+        rentalEndDate,
+        rentalBillingCycle,
+        rentalAmount,
+        isAmc,
+        amcVendorId,
+        amcStartDate,
+        amcEndDate,
+        amcBillingCycle,
+        amcAmount,
         orderNumber: parseNullableString(orderNumber),
         vendorDetails: parseNullableString(vendorDetails),
         remarks: parseNullableString(remarks),

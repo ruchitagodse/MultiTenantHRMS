@@ -9,5 +9,5 @@ dist
 .turbo
 *.log
 prisma/dev.db
-
+data
 db-sync
