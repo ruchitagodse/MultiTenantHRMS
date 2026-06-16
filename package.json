@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "postinstall": "prisma generate",
+    "postinstall": "prisma generate && prisma db push",
     "dev": "next dev",
     "build": "npm run lint && next build --webpack",
     "build:only": "next build --webpack",

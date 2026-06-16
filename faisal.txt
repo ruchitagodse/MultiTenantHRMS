@@ -25,3 +25,6 @@ DEMO TENANT FOR TESTING
 https://erm.ujustgrow.com/
 khizarshaikh.work@gmail.com
 willwork
+
+
+npm run assets:vendors:map-from-excel -- --tenant-id cmp27ofpx0005uugg6acdg6ux --file ""C:\KhizarShaikh\OneDrive - UJustBe Enterprise\Documents\exportWithVendr.csv"" --dry-run
