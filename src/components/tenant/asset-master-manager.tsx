@@ -287,20 +287,20 @@ type LifecycleEntryErrors = {
 
 type LifecycleDeleteTarget =
   | {
-      type: 'status';
-      eventId: string;
-      label: string;
-    }
+    type: 'status';
+    eventId: string;
+    label: string;
+  }
   | {
-      type: 'maintenance';
-      eventId: string;
-      label: string;
-    }
+    type: 'maintenance';
+    eventId: string;
+    label: string;
+  }
   | {
-      type: 'disposal';
-      eventId: string;
-      label: string;
-    };
+    type: 'disposal';
+    eventId: string;
+    label: string;
+  };
 
 type AssetLifecycleEventType =
   | 'issue_logged'
@@ -401,12 +401,12 @@ const STATUS_CHANGE_OPTIONS: Array<{
   value: CanonicalAssetStatus;
   label: string;
 }> = [
-  { value: 'available', label: 'Available' },
-  { value: 'allocated', label: 'Allocated' },
-  { value: 'under_maintenance', label: 'Under maintenance' },
-  { value: 'retired', label: 'Retired' },
-  { value: 'disposed', label: 'Disposed' }
-];
+    { value: 'available', label: 'Available' },
+    { value: 'allocated', label: 'Allocated' },
+    { value: 'under_maintenance', label: 'Under maintenance' },
+    { value: 'retired', label: 'Retired' },
+    { value: 'disposed', label: 'Disposed' }
+  ];
 
 const normalizeDisplayStatus = (value: AssetStatus): AssetStatus => {
   if (value === 'in_use') {
@@ -635,6 +635,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [lifecycleEntryDrawerMode, setLifecycleEntryDrawerMode] = useState<
     'status' | 'maintenance' | 'disposal' | null
   >(null);
+  const [statusLifecycleSectionOpen, setStatusLifecycleSectionOpen] = useState(false);
+  const [maintenanceLifecycleSectionOpen, setMaintenanceLifecycleSectionOpen] = useState(false);
+  const [disposalLifecycleSectionOpen, setDisposalLifecycleSectionOpen] = useState(false);
   const [lifecycleEntryErrors, setLifecycleEntryErrors] = useState<LifecycleEntryErrors>({
     status: {},
     maintenance: {},
@@ -660,9 +663,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     );
     return selectedArchivedVendor
       ? [
-          ...activeVendors.filter((vendor) => vendor.id !== selectedArchivedVendor.id),
-          selectedArchivedVendor
-        ]
+        ...activeVendors.filter((vendor) => vendor.id !== selectedArchivedVendor.id),
+        selectedArchivedVendor
+      ]
       : activeVendors;
   };
   const vendorOptions = getVendorOptions(vendorId);
@@ -1271,24 +1274,24 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           const firstIssue = preview.issues[0];
           setError(
             'Import preview found ' +
-              String(preview.summary.errorCount) +
-              ' issue(s). First: row ' +
-              String(firstIssue.rowNumber) +
-              ' ' +
-              firstIssue.field +
-              ' - ' +
-              firstIssue.message
+            String(preview.summary.errorCount) +
+            ' issue(s). First: row ' +
+            String(firstIssue.rowNumber) +
+            ' ' +
+            firstIssue.field +
+            ' - ' +
+            firstIssue.message
           );
           return;
         }
 
         const proceed = window.confirm(
           (importMode === 'legacy_csv' ? 'Migration' : 'Import') +
-            ' preview ready: ' +
-            String(preview.summary.createRows) +
-            ' create, ' +
-            String(preview.summary.updateRows) +
-            ' update. Apply now?'
+          ' preview ready: ' +
+          String(preview.summary.createRows) +
+          ' create, ' +
+          String(preview.summary.updateRows) +
+          ' update. Apply now?'
         );
         if (!proceed) {
           setStatusMessage(
@@ -1309,9 +1312,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         );
         setStatusMessage(
           (importMode === 'legacy_csv' ? 'Migration' : 'Import') +
-            ' applied for ' +
-            String(result.appliedRows) +
-            ' rows.'
+          ' applied for ' +
+          String(result.appliedRows) +
+          ' rows.'
         );
         setPage(1);
         loadAssets({ page: 1 });
@@ -2056,10 +2059,10 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     if (space.activeAllocationCount > 0) {
       setError(
         'Cannot archive "' +
-          space.name +
-          '" because ' +
-          String(space.activeAllocationCount) +
-          ' asset(s) are still assigned.'
+        space.name +
+        '" because ' +
+        String(space.activeAllocationCount) +
+        ' asset(s) are still assigned.'
       );
       return;
     }
@@ -2384,7 +2387,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           escapeCsvCell(
             asset.vendor
               ? asset.vendor.vendorName +
-                (asset.vendor.vendorCode ? ' (' + asset.vendor.vendorCode + ')' : '')
+              (asset.vendor.vendorCode ? ' (' + asset.vendor.vendorCode + ')' : '')
               : ''
           ),
           escapeCsvCell(asset.assetTag ?? asset.assetCode),
@@ -2889,210 +2892,210 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   <th className="px-4 py-3 font-semibold">Action</th>
                 </tr>
               </thead>
-                <tbody>
-                  {assetsTableLoading ? (
-                    Array.from({ length: 8 }).map((_, index) => (
-                      <tr
-                        key={'skeleton-row-' + String(index)}
-                        className="border-t border-[color:var(--border)]"
-                      >
-                        <td className="px-4 py-4">
-                          <div className="h-4 w-8 animate-pulse rounded bg-slate-200" />
+              <tbody>
+                {assetsTableLoading ? (
+                  Array.from({ length: 8 }).map((_, index) => (
+                    <tr
+                      key={'skeleton-row-' + String(index)}
+                      className="border-t border-[color:var(--border)]"
+                    >
+                      <td className="px-4 py-4">
+                        <div className="h-4 w-8 animate-pulse rounded bg-slate-200" />
+                      </td>
+                      <td className="px-4 py-4">
+                        <div className="h-4 w-40 animate-pulse rounded bg-slate-200" />
+                        <div className="mt-2 h-3 w-24 animate-pulse rounded bg-slate-100" />
+                      </td>
+                      <td className="px-4 py-4">
+                        <div className="h-4 w-24 animate-pulse rounded bg-slate-200" />
+                      </td>
+                      <td className="px-4 py-4">
+                        <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
+                        <div className="mt-2 h-3 w-16 animate-pulse rounded bg-slate-100" />
+                      </td>
+                      <td className="px-4 py-4">
+                        <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
+                        <div className="mt-2 h-3 w-20 animate-pulse rounded bg-slate-100" />
+                      </td>
+                      <td className="px-4 py-4">
+                        <div className="h-7 w-24 animate-pulse rounded-full bg-slate-200" />
+                      </td>
+                      <td className="px-4 py-4">
+                        <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
+                        <div className="mt-2 h-3 w-16 animate-pulse rounded bg-slate-100" />
+                      </td>
+                      <td className="px-4 py-4">
+                        <div className="h-4 w-6 animate-pulse rounded bg-slate-200" />
+                      </td>
+                      <td className="px-4 py-4">
+                        <div className="flex gap-2">
+                          <div className="h-8 w-16 animate-pulse rounded-full bg-slate-200" />
+                          <div className="h-8 w-16 animate-pulse rounded-full bg-slate-200" />
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                ) : assets.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="px-4 py-6 text-[color:var(--text-muted)]">
+                      No assets found.
+                    </td>
+                  </tr>
+                ) : (
+                  assets.map((asset, index) => {
+                    const rowStatus = normalizeDisplayStatus(asset.status);
+                    return (
+                      <tr key={asset.id} className="border-t border-[color:var(--border)]">
+                        <td className="px-4 py-4 text-slate-700">
+                          {(page - 1) * pageSize + index + 1}
                         </td>
                         <td className="px-4 py-4">
-                          <div className="h-4 w-40 animate-pulse rounded bg-slate-200" />
-                          <div className="mt-2 h-3 w-24 animate-pulse rounded bg-slate-100" />
+                          <p className="font-medium text-slate-900">{asset.assetName}</p>
+                          <p className="text-xs text-[color:var(--text-muted)]">
+                            Updated {formatDisplayDate(asset.updatedAt)}
+                          </p>
+                        </td>
+                        <td className="px-4 py-4">{asset.assetCategory}</td>
+                        <td className="px-4 py-4">
+                          {asset.vendor ? (
+                            <>
+                              <p className="font-medium text-slate-900">{asset.vendor.vendorName}</p>
+                              <p className="text-xs text-[color:var(--text-muted)]">
+                                {asset.vendor.vendorCode ?? 'No vendor code'}
+                              </p>
+                            </>
+                          ) : (
+                            <span className="text-[color:var(--text-muted)]">No vendor</span>
+                          )}
                         </td>
                         <td className="px-4 py-4">
-                          <div className="h-4 w-24 animate-pulse rounded bg-slate-200" />
+                          <p>{asset.assetTag ?? asset.assetCode}</p>
+                          <p className="text-xs text-[color:var(--text-muted)]">
+                            {asset.serialNumber ?? 'No serial'}
+                          </p>
                         </td>
                         <td className="px-4 py-4">
-                          <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
-                          <div className="mt-2 h-3 w-16 animate-pulse rounded bg-slate-100" />
+                          <span
+                            className={
+                              rowStatus === 'available'
+                                ? 'status-pill-success'
+                                : rowStatus === 'allocated'
+                                  ? 'status-pill-brand'
+                                  : rowStatus === 'under_maintenance'
+                                    ? 'status-pill-warning'
+                                    : 'status-pill-neutral'
+                            }
+                          >
+                            {rowStatus.replaceAll('_', ' ')}
+                          </span>
                         </td>
                         <td className="px-4 py-4">
-                          <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
-                          <div className="mt-2 h-3 w-20 animate-pulse rounded bg-slate-100" />
+                          <div className="flex flex-wrap gap-2">
+                            {asset.isWarranty ? (
+                              <span className="status-pill-success">Warranty</span>
+                            ) : null}
+                            {asset.isRental ? (
+                              <span className="status-pill-brand">Rental</span>
+                            ) : null}
+                            {asset.isAmc ? <span className="status-pill-warning">AMC</span> : null}
+                            {!asset.isWarranty && !asset.isRental && !asset.isAmc ? (
+                              <span className="text-[color:var(--text-muted)]">None</span>
+                            ) : null}
+                          </div>
                         </td>
                         <td className="px-4 py-4">
-                          <div className="h-7 w-24 animate-pulse rounded-full bg-slate-200" />
+                          {asset.currentAllocation ? (
+                            <>
+                              <p className="font-medium text-slate-900">
+                                Employee: {asset.currentAllocation.employee.displayName}
+                              </p>
+                              <p className="text-xs text-[color:var(--text-muted)]">
+                                Since {formatDisplayDate(asset.currentAllocation.allocationDate)}
+                              </p>
+                            </>
+                          ) : asset.currentSpaceAllocation ? (
+                            <>
+                              <p className="font-medium text-slate-900">
+                                Space: {asset.currentSpaceAllocation.assetSpace.name}
+                              </p>
+                              <p className="text-xs text-[color:var(--text-muted)]">
+                                Since {formatDisplayDate(asset.currentSpaceAllocation.allocationDate)}
+                              </p>
+                            </>
+                          ) : (
+                            <span className="text-[color:var(--text-muted)]">Not allocated</span>
+                          )}
                         </td>
+                        <td className="px-4 py-4">{asset.images.length}</td>
                         <td className="px-4 py-4">
-                          <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
-                          <div className="mt-2 h-3 w-16 animate-pulse rounded bg-slate-100" />
-                        </td>
-                        <td className="px-4 py-4">
-                          <div className="h-4 w-6 animate-pulse rounded bg-slate-200" />
-                        </td>
-                        <td className="px-4 py-4">
-                          <div className="flex gap-2">
-                            <div className="h-8 w-16 animate-pulse rounded-full bg-slate-200" />
-                            <div className="h-8 w-16 animate-pulse rounded-full bg-slate-200" />
+                          <div className="flex flex-wrap gap-2">
+                            {!asset.currentAllocation && asset.currentSpaceAllocation ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  releaseFromSpace(asset);
+                                }}
+                                className="btn-secondary !rounded-full !px-4 !py-2"
+                              >
+                                Release space
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void openEditDrawer(asset.id);
+                              }}
+                              className="btn-secondary !rounded-full !px-4 !py-2"
+                              disabled={asset.status === 'archived'}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                openHistoryDrawer(asset);
+                              }}
+                              className="btn-secondary !rounded-full !px-4 !py-2"
+                            >
+                              History
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                openLifecycleSection(asset);
+                              }}
+                              className="btn-secondary !rounded-full !px-4 !py-2"
+                              disabled={asset.status === 'archived'}
+                            >
+                              Lifecycle
+                            </button>
+                            {asset.status === 'archived' ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  restoreAsset(asset.id);
+                                }}
+                                className="btn-primary !rounded-full !px-4 !py-2"
+                              >
+                                Restore
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  archiveAsset(asset.id);
+                                }}
+                                className="btn-accent !rounded-full !px-4 !py-2"
+                              >
+                                Archive
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
-                    ))
-                  ) : assets.length === 0 ? (
-                  <tr>
-                      <td colSpan={10} className="px-4 py-6 text-[color:var(--text-muted)]">
-                        No assets found.
-                      </td>
-                    </tr>
-                  ) : (
-                    assets.map((asset, index) => {
-                      const rowStatus = normalizeDisplayStatus(asset.status);
-                      return (
-                      <tr key={asset.id} className="border-t border-[color:var(--border)]">
-                      <td className="px-4 py-4 text-slate-700">
-                        {(page - 1) * pageSize + index + 1}
-                      </td>
-                      <td className="px-4 py-4">
-                        <p className="font-medium text-slate-900">{asset.assetName}</p>
-                        <p className="text-xs text-[color:var(--text-muted)]">
-                          Updated {formatDisplayDate(asset.updatedAt)}
-                        </p>
-                      </td>
-                      <td className="px-4 py-4">{asset.assetCategory}</td>
-                      <td className="px-4 py-4">
-                        {asset.vendor ? (
-                          <>
-                            <p className="font-medium text-slate-900">{asset.vendor.vendorName}</p>
-                            <p className="text-xs text-[color:var(--text-muted)]">
-                              {asset.vendor.vendorCode ?? 'No vendor code'}
-                            </p>
-                          </>
-                        ) : (
-                          <span className="text-[color:var(--text-muted)]">No vendor</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-4">
-                        <p>{asset.assetTag ?? asset.assetCode}</p>
-                        <p className="text-xs text-[color:var(--text-muted)]">
-                          {asset.serialNumber ?? 'No serial'}
-                        </p>
-                      </td>
-                      <td className="px-4 py-4">
-                        <span
-                          className={
-                            rowStatus === 'available'
-                              ? 'status-pill-success'
-                              : rowStatus === 'allocated'
-                                ? 'status-pill-brand'
-                                : rowStatus === 'under_maintenance'
-                                  ? 'status-pill-warning'
-                                  : 'status-pill-neutral'
-                          }
-                        >
-                          {rowStatus.replaceAll('_', ' ')}
-                        </span>
-                      </td>
-                      <td className="px-4 py-4">
-                        <div className="flex flex-wrap gap-2">
-                          {asset.isWarranty ? (
-                            <span className="status-pill-success">Warranty</span>
-                          ) : null}
-                          {asset.isRental ? (
-                            <span className="status-pill-brand">Rental</span>
-                          ) : null}
-                          {asset.isAmc ? <span className="status-pill-warning">AMC</span> : null}
-                          {!asset.isWarranty && !asset.isRental && !asset.isAmc ? (
-                            <span className="text-[color:var(--text-muted)]">None</span>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td className="px-4 py-4">
-                        {asset.currentAllocation ? (
-                          <>
-                            <p className="font-medium text-slate-900">
-                              Employee: {asset.currentAllocation.employee.displayName}
-                            </p>
-                            <p className="text-xs text-[color:var(--text-muted)]">
-                              Since {formatDisplayDate(asset.currentAllocation.allocationDate)}
-                            </p>
-                          </>
-                        ) : asset.currentSpaceAllocation ? (
-                          <>
-                            <p className="font-medium text-slate-900">
-                              Space: {asset.currentSpaceAllocation.assetSpace.name}
-                            </p>
-                            <p className="text-xs text-[color:var(--text-muted)]">
-                              Since {formatDisplayDate(asset.currentSpaceAllocation.allocationDate)}
-                            </p>
-                          </>
-                        ) : (
-                          <span className="text-[color:var(--text-muted)]">Not allocated</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-4">{asset.images.length}</td>
-                      <td className="px-4 py-4">
-                        <div className="flex flex-wrap gap-2">
-                          {!asset.currentAllocation && asset.currentSpaceAllocation ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              releaseFromSpace(asset);
-                            }}
-                            className="btn-secondary !rounded-full !px-4 !py-2"
-                          >
-                              Release space
-                            </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void openEditDrawer(asset.id);
-                            }}
-                            className="btn-secondary !rounded-full !px-4 !py-2"
-                            disabled={asset.status === 'archived'}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              openHistoryDrawer(asset);
-                            }}
-                            className="btn-secondary !rounded-full !px-4 !py-2"
-                          >
-                            History
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              openLifecycleSection(asset);
-                            }}
-                            className="btn-secondary !rounded-full !px-4 !py-2"
-                            disabled={asset.status === 'archived'}
-                          >
-                            Lifecycle
-                          </button>
-                          {asset.status === 'archived' ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                restoreAsset(asset.id);
-                              }}
-                              className="btn-primary !rounded-full !px-4 !py-2"
-                            >
-                              Restore
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                archiveAsset(asset.id);
-                              }}
-                              className="btn-accent !rounded-full !px-4 !py-2"
-                            >
-                              Archive
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                      </tr>
                     );
-                    })
-                  )}
+                  })
+                )}
               </tbody>
             </table>
           </div>
@@ -3115,9 +3118,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 </button>
                 <button
                   type="button"
-                onClick={() => {
-                  setPage((current) => Math.min(pageInfo.totalPages, current + 1));
-                }}
+                  onClick={() => {
+                    setPage((current) => Math.min(pageInfo.totalPages, current + 1));
+                  }}
                   disabled={pending || pageInfo.page >= pageInfo.totalPages}
                   className="btn-secondary"
                 >
@@ -3260,82 +3263,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             {statusMessage ? <p className="mt-4 feedback-success">{statusMessage}</p> : null}
             {error ? <p className="mt-4 feedback-error">{error}</p> : null}
             <div className="mt-8 space-y-6">
-              <section className="overflow-hidden rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] bg-white">
-                <div className="flex flex-wrap items-start justify-between gap-4 p-4">
-                  <div>
-                    <p className="text-sm font-semibold text-slate-900">Status Update</p>
-                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                      Capture the operational status change and attach evidence images.
-                    </p>
-                    <p className="mt-2 text-xs text-[color:var(--text-muted)]">{statusWorkflowSummary}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      openLifecycleEntryDrawer('status');
-                    }}
-                    className="btn-secondary"
-                  >
-                    Add entry
-                  </button>
-                </div>
-                <div className="border-t border-[color:var(--border-soft)] p-4">
-                  <div className="space-y-3">
-                    <div>
-                      <p className="section-label">Status Update Log</p>
-                      <h3 className="text-xl font-semibold text-slate-900">Status Update Log</h3>
-                    </div>
-                    <div className="table-shell overflow-x-auto">
-                      <table className="min-w-full text-sm">
-                        <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
-                          <tr>
-                            <th className="px-4 py-3 font-semibold">Changed on</th>
-                            <th className="px-4 py-3 font-semibold">From</th>
-                            <th className="px-4 py-3 font-semibold">To</th>
-                            <th className="px-4 py-3 font-semibold">Notes</th>
-                            <th className="px-4 py-3 font-semibold">Images</th>
-                            <th className="px-4 py-3 font-semibold">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {statusHistoryEvents.length === 0 ? (
-                            <tr>
-                              <td colSpan={6} className="px-4 py-6 text-[color:var(--text-muted)]">
-                                {lifecycleLoading ? 'Loading status history...' : 'No status changes yet.'}
-                              </td>
-                            </tr>
-                          ) : (
-                            statusHistoryEvents.map((event) => (
-                              <tr key={event.id} className="border-t border-[color:var(--border)]">
-                                <td className="px-4 py-4">{formatDisplayDate(event.createdAt)}</td>
-                                <td className="px-4 py-4">{event.previousStatus?.replaceAll('_', ' ') ?? '-'}</td>
-                                <td className="px-4 py-4">{event.nextStatus?.replaceAll('_', ' ') ?? '-'}</td>
-                                <td className="px-4 py-4">{event.notes ?? '-'}</td>
-                                <td className="px-4 py-4">{renderLifecycleImages(event.images)}</td>
-                                <td className="px-4 py-4">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      openLifecycleDeleteConfirm({
-                                        type: 'status',
-                                        eventId: event.id,
-                                        label: `status update on ${formatDisplayDate(event.createdAt)}`
-                                      });
-                                    }}
-                                    className="btn-danger"
-                                  >
-                                    Delete
-                                  </button>
-                                </td>
-                              </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                </div>
-              </section>
 
               <section className="rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
                 <p className="text-sm font-semibold text-slate-900">Current Lifecycle Snapshot</p>
@@ -3366,6 +3293,98 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   </div>
                 </div>
               </section>
+              <section className="overflow-hidden rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] bg-white">
+                <div className="flex flex-wrap items-start justify-between gap-4 p-4">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">Status Update</p>
+                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                      Capture the operational status change and attach evidence images.
+                    </p>
+                    <p className="mt-2 text-xs text-[color:var(--text-muted)]">{statusWorkflowSummary}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStatusLifecycleSectionOpen((current) => !current);
+                    }}
+                    className="btn-secondary"
+                  >
+                    {statusLifecycleSectionOpen ? 'Collapse' : 'Expand'}
+                  </button>
+                </div>
+                {statusLifecycleSectionOpen ? (
+                  <div className="border-t border-[color:var(--border-soft)] p-4">
+                    <div className="space-y-3">
+                      <div>
+                        <p className="section-label">Status Update Log</p>
+                        <h3 className="text-xl font-semibold text-slate-900">Status Update Log</h3>
+                      </div>
+                      <div className="table-shell overflow-x-auto">
+                        <table className="min-w-full text-sm">
+                          <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
+                            <tr>
+                              <th className="px-4 py-3 font-semibold">Changed on</th>
+                              <th className="px-4 py-3 font-semibold">From</th>
+                              <th className="px-4 py-3 font-semibold">To</th>
+                              <th className="px-4 py-3 font-semibold">Notes</th>
+                              <th className="px-4 py-3 font-semibold">Images</th>
+                              <th className="px-4 py-3 font-semibold">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {statusHistoryEvents.length === 0 ? (
+                              <tr>
+                                <td colSpan={6} className="px-4 py-6 text-[color:var(--text-muted)]">
+                                  {lifecycleLoading ? 'Loading status history...' : 'No status changes yet.'}
+                                </td>
+                              </tr>
+                            ) : (
+                              statusHistoryEvents.map((event) => (
+                                <tr key={event.id} className="border-t border-[color:var(--border)]">
+                                  <td className="px-4 py-4">{formatDisplayDate(event.createdAt)}</td>
+                                  <td className="px-4 py-4">{event.previousStatus?.replaceAll('_', ' ') ?? '-'}</td>
+                                  <td className="px-4 py-4">{event.nextStatus?.replaceAll('_', ' ') ?? '-'}</td>
+                                  <td className="px-4 py-4">{event.notes ?? '-'}</td>
+                                  <td className="px-4 py-4">{renderLifecycleImages(event.images)}</td>
+                                  <td className="px-4 py-4">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        openLifecycleDeleteConfirm({
+                                          type: 'status',
+                                          eventId: event.id,
+                                          label: `status update on ${formatDisplayDate(event.createdAt)}`
+                                        });
+                                      }}
+                                      className="btn-danger"
+                                    >
+                                      Delete
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[color:var(--border-soft)] pt-4">
+                        <p className="text-sm text-[color:var(--text-muted)]">
+                          Open the form to add a new status update.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            openLifecycleEntryDrawer('status');
+                          }}
+                          className="btn-secondary"
+                        >
+                          Add entry
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+              </section>
 
               <section className="overflow-hidden rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] bg-white">
                 <div className="flex flex-wrap items-start justify-between gap-4 p-4">
@@ -3379,78 +3398,94 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   <button
                     type="button"
                     onClick={() => {
-                      openLifecycleEntryDrawer('maintenance');
+                      setMaintenanceLifecycleSectionOpen((current) => !current);
                     }}
                     className="btn-secondary"
                   >
-                    Add entry
+                    {maintenanceLifecycleSectionOpen ? 'Collapse' : 'Expand'}
                   </button>
                 </div>
-                <div className="border-t border-[color:var(--border-soft)] p-4">
-                  <div className="space-y-3">
-                    <div>
-                      <p className="section-label">Lifecycle Event Log</p>
-                      <h3 className="text-xl font-semibold text-slate-900">Maintenance Log</h3>
-                    </div>
-                    <div className="table-shell overflow-x-auto">
-                      <table className="min-w-full text-sm">
-                        <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
-                          <tr>
-                            <th className="px-4 py-3 font-semibold">Maintenance date</th>
-                            <th className="px-4 py-3 font-semibold">Type</th>
-                            <th className="px-4 py-3 font-semibold">Vendor</th>
-                            <th className="px-4 py-3 font-semibold">Cost</th>
-                            <th className="px-4 py-3 font-semibold">Notes</th>
-                            <th className="px-4 py-3 font-semibold">Images</th>
-                            <th className="px-4 py-3 font-semibold">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {maintenanceEvents.length === 0 ? (
+                {maintenanceLifecycleSectionOpen ? (
+                  <div className="border-t border-[color:var(--border-soft)] p-4">
+                    <div className="space-y-3">
+                      <div>
+                        <p className="section-label">Lifecycle Event Log</p>
+                        <h3 className="text-xl font-semibold text-slate-900">Maintenance Log</h3>
+                      </div>
+                      <div className="table-shell overflow-x-auto">
+                        <table className="min-w-full text-sm">
+                          <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
                             <tr>
-                              <td colSpan={7} className="px-4 py-6 text-[color:var(--text-muted)]">
-                                {lifecycleLoading ? 'Loading maintenance entries...' : 'No maintenance entries yet.'}
-                              </td>
+                              <th className="px-4 py-3 font-semibold">Maintenance date</th>
+                              <th className="px-4 py-3 font-semibold">Type</th>
+                              <th className="px-4 py-3 font-semibold">Vendor</th>
+                              <th className="px-4 py-3 font-semibold">Cost</th>
+                              <th className="px-4 py-3 font-semibold">Notes</th>
+                              <th className="px-4 py-3 font-semibold">Images</th>
+                              <th className="px-4 py-3 font-semibold">Actions</th>
                             </tr>
-                          ) : (
-                            maintenanceEvents.map((event) => (
-                              <tr key={event.id} className="border-t border-[color:var(--border)]">
-                                <td className="px-4 py-4">{formatDisplayDate(event.eventDate)}</td>
-                                <td className="px-4 py-4">{event.eventType.replaceAll('_', ' ')}</td>
-                                <td className="px-4 py-4">
-                                  {event.vendor?.vendorName
-                                    ? event.vendor.vendorName +
-                                      (event.vendor.vendorCode ? ` (${event.vendor.vendorCode})` : '')
-                                    : '-'}
-                                </td>
-                                <td className="px-4 py-4">
-                                  {event.costAmount !== null ? String(event.costAmount) : '-'}
-                                </td>
-                                <td className="px-4 py-4">{event.notes ?? '-'}</td>
-                                <td className="px-4 py-4">{renderLifecycleImages(event.images)}</td>
-                                <td className="px-4 py-4">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      openLifecycleDeleteConfirm({
-                                        type: 'maintenance',
-                                        eventId: event.id,
-                                        label: `${event.eventType.replaceAll('_', ' ')} on ${formatDisplayDate(event.eventDate)}`
-                                      });
-                                    }}
-                                    className="btn-danger"
-                                  >
-                                    Delete
-                                  </button>
+                          </thead>
+                          <tbody>
+                            {maintenanceEvents.length === 0 ? (
+                              <tr>
+                                <td colSpan={7} className="px-4 py-6 text-[color:var(--text-muted)]">
+                                  {lifecycleLoading ? 'Loading maintenance entries...' : 'No maintenance entries yet.'}
                                 </td>
                               </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
+                            ) : (
+                              maintenanceEvents.map((event) => (
+                                <tr key={event.id} className="border-t border-[color:var(--border)]">
+                                  <td className="px-4 py-4">{formatDisplayDate(event.eventDate)}</td>
+                                  <td className="px-4 py-4">{event.eventType.replaceAll('_', ' ')}</td>
+                                  <td className="px-4 py-4">
+                                    {event.vendor?.vendorName
+                                      ? event.vendor.vendorName +
+                                      (event.vendor.vendorCode ? ` (${event.vendor.vendorCode})` : '')
+                                      : '-'}
+                                  </td>
+                                  <td className="px-4 py-4">
+                                    {event.costAmount !== null ? String(event.costAmount) : '-'}
+                                  </td>
+                                  <td className="px-4 py-4">{event.notes ?? '-'}</td>
+                                  <td className="px-4 py-4">{renderLifecycleImages(event.images)}</td>
+                                  <td className="px-4 py-4">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        openLifecycleDeleteConfirm({
+                                          type: 'maintenance',
+                                          eventId: event.id,
+                                          label: `${event.eventType.replaceAll('_', ' ')} on ${formatDisplayDate(event.eventDate)}`
+                                        });
+                                      }}
+                                      className="btn-danger"
+                                    >
+                                      Delete
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[color:var(--border-soft)] pt-4">
+                        <p className="text-sm text-[color:var(--text-muted)]">
+                          Open the form to add a new maintenance record.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            openLifecycleEntryDrawer('maintenance');
+                          }}
+                          className="btn-secondary"
+                        >
+                          Add entry
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
+                ) : null}
               </section>
 
               <section className="overflow-hidden rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] bg-white">
@@ -3465,69 +3500,85 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   <button
                     type="button"
                     onClick={() => {
-                      openLifecycleEntryDrawer('disposal');
+                      setDisposalLifecycleSectionOpen((current) => !current);
                     }}
                     className="btn-secondary"
                   >
-                    Add entry
+                    {disposalLifecycleSectionOpen ? 'Collapse' : 'Expand'}
                   </button>
                 </div>
-                <div className="border-t border-[color:var(--border-soft)] p-4">
-                  <div className="space-y-3">
-                    <div>
-                      <p className="section-label">Disposal Log</p>
-                      <h3 className="text-xl font-semibold text-slate-900">Disposal Log</h3>
-                    </div>
-                    <div className="table-shell overflow-x-auto">
-                      <table className="min-w-full text-sm">
-                        <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
-                          <tr>
-                            <th className="px-4 py-3 font-semibold">Disposal date</th>
-                            <th className="px-4 py-3 font-semibold">Method</th>
-                            <th className="px-4 py-3 font-semibold">Reason</th>
-                            <th className="px-4 py-3 font-semibold">Remarks</th>
-                            <th className="px-4 py-3 font-semibold">Images</th>
-                            <th className="px-4 py-3 font-semibold">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {disposalEvents.length === 0 ? (
+                {disposalLifecycleSectionOpen ? (
+                  <div className="border-t border-[color:var(--border-soft)] p-4">
+                    <div className="space-y-3">
+                      <div>
+                        <p className="section-label">Disposal Log</p>
+                        <h3 className="text-xl font-semibold text-slate-900">Disposal Log</h3>
+                      </div>
+                      <div className="table-shell overflow-x-auto">
+                        <table className="min-w-full text-sm">
+                          <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
                             <tr>
-                              <td colSpan={6} className="px-4 py-6 text-[color:var(--text-muted)]">
-                                {lifecycleLoading ? 'Loading disposal entries...' : 'No disposal records yet.'}
-                              </td>
+                              <th className="px-4 py-3 font-semibold">Disposal date</th>
+                              <th className="px-4 py-3 font-semibold">Method</th>
+                              <th className="px-4 py-3 font-semibold">Reason</th>
+                              <th className="px-4 py-3 font-semibold">Remarks</th>
+                              <th className="px-4 py-3 font-semibold">Images</th>
+                              <th className="px-4 py-3 font-semibold">Actions</th>
                             </tr>
-                          ) : (
-                            disposalEvents.map((event) => (
-                              <tr key={event.id} className="border-t border-[color:var(--border)]">
-                                <td className="px-4 py-4">{formatDisplayDate(event.disposalDate)}</td>
-                                <td className="px-4 py-4">{event.disposalMethod}</td>
-                                <td className="px-4 py-4">{event.disposalReason}</td>
-                                <td className="px-4 py-4">{event.remarks ?? '-'}</td>
-                                <td className="px-4 py-4">{renderLifecycleImages(event.images)}</td>
-                                <td className="px-4 py-4">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      openLifecycleDeleteConfirm({
-                                        type: 'disposal',
-                                        eventId: event.id,
-                                        label: `disposal record on ${formatDisplayDate(event.disposalDate)}`
-                                      });
-                                    }}
-                                    className="btn-danger"
-                                  >
-                                    Delete
-                                  </button>
+                          </thead>
+                          <tbody>
+                            {disposalEvents.length === 0 ? (
+                              <tr>
+                                <td colSpan={6} className="px-4 py-6 text-[color:var(--text-muted)]">
+                                  {lifecycleLoading ? 'Loading disposal entries...' : 'No disposal records yet.'}
                                 </td>
                               </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
+                            ) : (
+                              disposalEvents.map((event) => (
+                                <tr key={event.id} className="border-t border-[color:var(--border)]">
+                                  <td className="px-4 py-4">{formatDisplayDate(event.disposalDate)}</td>
+                                  <td className="px-4 py-4">{event.disposalMethod}</td>
+                                  <td className="px-4 py-4">{event.disposalReason}</td>
+                                  <td className="px-4 py-4">{event.remarks ?? '-'}</td>
+                                  <td className="px-4 py-4">{renderLifecycleImages(event.images)}</td>
+                                  <td className="px-4 py-4">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        openLifecycleDeleteConfirm({
+                                          type: 'disposal',
+                                          eventId: event.id,
+                                          label: `disposal record on ${formatDisplayDate(event.disposalDate)}`
+                                        });
+                                      }}
+                                      className="btn-danger"
+                                    >
+                                      Delete
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[color:var(--border-soft)] pt-4">
+                        <p className="text-sm text-[color:var(--text-muted)]">
+                          Open the form to add a new disposal record.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            openLifecycleEntryDrawer('disposal');
+                          }}
+                          className="btn-secondary"
+                        >
+                          Add entry
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
+                ) : null}
               </section>
             </div>
           </aside>
@@ -3893,12 +3944,12 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         message={
           archiveSpaceTarget
             ? (
-                <>
-                  This will archive{' '}
-                  <strong className="text-slate-900">{archiveSpaceTarget.name}</strong>. Archived
-                  spaces cannot be used for new assignments.
-                </>
-              )
+              <>
+                This will archive{' '}
+                <strong className="text-slate-900">{archiveSpaceTarget.name}</strong>. Archived
+                spaces cannot be used for new assignments.
+              </>
+            )
             : ''
         }
         confirmLabel={pending ? 'Archiving...' : 'Archive common space'}
@@ -4490,9 +4541,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     Common space
                     <select
                       value={selectedDrawerSpaceId}
-                    onChange={(event) => {
-                      setSelectedDrawerSpaceId(event.target.value);
-                    }}
+                      onChange={(event) => {
+                        setSelectedDrawerSpaceId(event.target.value);
+                      }}
                       className="control-input"
                     >
                       <option value="">Select common space</option>
@@ -4706,7 +4757,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       ) : null}
     </div>
   );
-} 
+}
 
 
 
