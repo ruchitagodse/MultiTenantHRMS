@@ -29,12 +29,6 @@ type AssetImage = {
 };
 
 type AssetStatus =
-  | 'in_use'
-  | 'returned'
-  | 'in_storage'
-  | 'not_in_use'
-  | 'inventory'
-  | 'faulty'
   | 'available'
   | 'allocated'
   | 'under_maintenance'
@@ -472,18 +466,7 @@ const STATUS_CHANGE_OPTIONS: Array<{
     { value: 'disposed', label: 'Disposed' }
   ];
 
-const normalizeDisplayStatus = (value: AssetStatus): AssetStatus => {
-  if (value === 'in_use') {
-    return 'allocated';
-  }
-  if (value === 'inventory' || value === 'in_storage' || value === 'not_in_use' || value === 'returned') {
-    return 'available';
-  }
-  if (value === 'faulty') {
-    return 'under_maintenance';
-  }
-  return value;
-};
+const normalizeDisplayStatus = (value: AssetStatus): AssetStatus => value;
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
@@ -2746,7 +2729,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
       <SectionCard
         title="Assets"
-        description="Manage reusable company assets and keep inventory ready for employee allocation."
+        description="Manage reusable company assets and keep available units ready for employee allocation."
         actions={
           <div className="flex flex-wrap items-center gap-3">
             <button

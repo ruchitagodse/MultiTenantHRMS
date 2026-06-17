@@ -23,11 +23,7 @@ type ReleaseFromSpaceBody = {
 
 const releasableStatusSchema = z.enum([
   'available',
-  'inventory',
-  'in_storage',
-  'not_in_use',
-  'under_maintenance',
-  'faulty'
+  'under_maintenance'
 ]);
 
 export async function POST(request: NextRequest, { params }: RouteParams) {

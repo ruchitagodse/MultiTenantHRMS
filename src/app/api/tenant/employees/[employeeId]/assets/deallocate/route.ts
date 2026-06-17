@@ -19,13 +19,7 @@ type DeallocateBody = {
   allocationId?: string;
   returnDate?: string | null;
   notes?: string | null;
-  nextAssetStatus?:
-    | 'available'
-    | 'inventory'
-    | 'in_storage'
-    | 'not_in_use'
-    | 'under_maintenance'
-    | 'faulty';
+  nextAssetStatus?: 'available' | 'under_maintenance';
 };
 
 export async function POST(request: NextRequest, { params }: RouteParams) {

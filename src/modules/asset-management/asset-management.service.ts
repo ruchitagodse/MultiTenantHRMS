@@ -11,12 +11,6 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@
 import { logger } from '@/shared/logging/logger';
 
 const assetStatusSchema = z.enum([
-  'in_use',
-  'returned',
-  'in_storage',
-  'not_in_use',
-  'inventory',
-  'faulty',
   'available',
   'allocated',
   'under_maintenance',
@@ -210,7 +204,7 @@ const replaceAssetSchema = z.object({
   returnEvidence: z.array(employeeAssetEvidenceImageSchema).max(10).optional().default([]),
   handoverEvidence: z.array(employeeAssetEvidenceImageSchema).max(10).optional().default([]),
   previousAssetNextStatus: z
-    .enum(['available', 'inventory', 'in_storage', 'not_in_use', 'under_maintenance', 'faulty'])
+    .enum(['available', 'under_maintenance'])
     .default('available')
 });
 
@@ -222,7 +216,7 @@ const deallocateAssetSchema = z.object({
   notes: z.string().trim().max(400).optional().nullable(),
   evidence: z.array(employeeAssetEvidenceImageSchema).max(10).optional().default([]),
   nextAssetStatus: z
-    .enum(['available', 'inventory', 'in_storage', 'not_in_use', 'under_maintenance', 'faulty'])
+    .enum(['available', 'under_maintenance'])
     .default('available')
 });
 
@@ -261,7 +255,7 @@ const releaseAssetFromSpaceSchema = z.object({
   releaseDate: z.string().datetime().optional().nullable(),
   notes: z.string().trim().max(400).optional().nullable(),
   nextAssetStatus: z
-    .enum(['available', 'inventory', 'in_storage', 'not_in_use', 'under_maintenance', 'faulty'])
+    .enum(['available', 'under_maintenance'])
     .default('available')
 });
 
@@ -599,23 +593,19 @@ const normalizeLegacyStatus = (value: string | null | undefined): z.infer<typeof
   if (!normalized) {
     return 'available';
   }
+  if (
+    normalized === 'returned' ||
+    normalized === 'in storage' ||
+    normalized === 'not in use' ||
+    normalized === 'inventory'
+  ) {
+    return 'available';
+  }
   if (normalized === 'in use') {
-    return 'in_use';
-  }
-  if (normalized === 'returned') {
-    return 'returned';
-  }
-  if (normalized === 'in storage') {
-    return 'in_storage';
-  }
-  if (normalized === 'not in use') {
-    return 'not_in_use';
-  }
-  if (normalized === 'inventory') {
-    return 'inventory';
+    return 'allocated';
   }
   if (normalized === 'faulty') {
-    return 'faulty';
+    return 'under_maintenance';
   }
   if (normalized === 'available') {
     return 'available';
@@ -872,26 +862,9 @@ const parseLooseDateOrNull = (value: string | null | undefined) => {
   }
   return parsed.toISOString();
 };
-const normalizeAssetStatus = (value: z.infer<typeof assetStatusSchema>) => {
-  if (value === 'in_use') {
-    return 'allocated' as const;
-  }
-  if (
-    value === 'in_storage' ||
-    value === 'not_in_use' ||
-    value === 'returned' ||
-    value === 'inventory'
-  ) {
-    return 'available' as const;
-  }
-  if (value === 'faulty') {
-    return 'under_maintenance' as const;
-  }
-  return value;
-};
+const normalizeAssetStatus = (value: z.infer<typeof assetStatusSchema>) => value;
 
-const isAllocatedLikeStatus = (value: z.infer<typeof assetStatusSchema>) =>
-  value === 'allocated' || value === 'in_use';
+const isAllocatedLikeStatus = (value: z.infer<typeof assetStatusSchema>) => value === 'allocated';
 
 const canAllocateAssetStatus = (value: z.infer<typeof assetStatusSchema>) => {
   const normalized = normalizeAssetStatus(value);

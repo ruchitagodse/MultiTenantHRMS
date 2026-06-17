@@ -55,12 +55,6 @@ type EmployeeAssetAllocation = {
     assetCode: string;
     serialNumber: string | null;
     status:
-      | 'in_use'
-      | 'returned'
-      | 'in_storage'
-      | 'not_in_use'
-      | 'inventory'
-      | 'faulty'
       | 'available'
       | 'allocated'
       | 'under_maintenance'
@@ -87,12 +81,6 @@ type AssetOption = {
   assetCategory: string;
   assetCode: string;
   status:
-    | 'in_use'
-    | 'returned'
-    | 'in_storage'
-    | 'not_in_use'
-    | 'inventory'
-    | 'faulty'
     | 'available'
     | 'allocated'
     | 'under_maintenance'
@@ -101,13 +89,7 @@ type AssetOption = {
     | 'archived';
 };
 
-const ALLOCATION_READY_STATUSES = new Set([
-  'available',
-  'inventory',
-  'in_storage',
-  'not_in_use',
-  'returned'
-]);
+const ALLOCATION_READY_STATUSES = new Set(['available']);
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
@@ -356,7 +338,7 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
     startTransition(async () => {
       setError(null);
       try {
-        const [allocationResponse, historyResponse, availableResponse, inventoryResponse, inStorageResponse, notInUseResponse, returnedResponse] = await Promise.all([
+        const [allocationResponse, historyResponse, availableResponse] = await Promise.all([
           requestJson<{ allocations: EmployeeAssetAllocation[] }>(
             `/api/tenant/employees/${employeeId}/assets`
           ),
@@ -366,31 +348,11 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
           requestJson<{ assets: AssetOption[] }>(
             '/api/tenant/assets?status=available&page=1&pageSize=100&sortBy=assetName&sortDirection=asc'
           ),
-          requestJson<{ assets: AssetOption[] }>(
-            '/api/tenant/assets?status=inventory&page=1&pageSize=100&sortBy=assetName&sortDirection=asc'
-          ),
-          requestJson<{ assets: AssetOption[] }>(
-            '/api/tenant/assets?status=in_storage&page=1&pageSize=100&sortBy=assetName&sortDirection=asc'
-          ),
-          requestJson<{ assets: AssetOption[] }>(
-            '/api/tenant/assets?status=not_in_use&page=1&pageSize=100&sortBy=assetName&sortDirection=asc'
-          ),
-          requestJson<{ assets: AssetOption[] }>(
-            '/api/tenant/assets?status=returned&page=1&pageSize=100&sortBy=assetName&sortDirection=asc'
-          )
         ]);
 
         setAllocations(allocationResponse.allocations);
         setHistory(historyResponse.allocations);
-        const merged = [
-          ...availableResponse.assets,
-          ...inventoryResponse.assets,
-          ...inStorageResponse.assets,
-          ...notInUseResponse.assets,
-          ...returnedResponse.assets
-        ];
-        const deduped = Array.from(new Map(merged.map((asset) => [asset.id, asset])).values());
-        setAssetOptions(deduped);
+        setAssetOptions(availableResponse.assets);
         setLoaded(true);
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load employee assets');
