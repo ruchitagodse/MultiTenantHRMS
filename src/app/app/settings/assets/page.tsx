@@ -4,6 +4,8 @@ import { listAssetsPage } from '@/modules/asset-management';
 import { assertTenantSession } from '@/modules/auth-session';
 import { getCurrentServerSession } from '@/modules/auth-session/request';
 
+export const dynamic = 'force-dynamic';
+
 export default async function TenantSettingsAssetsPage() {
   const session = assertTenantSession(await getCurrentServerSession());
   const initialResponse = await listAssetsPage(session.tenantId, session, {
