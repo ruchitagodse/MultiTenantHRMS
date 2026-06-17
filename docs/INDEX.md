@@ -58,7 +58,11 @@ Implementation rule:
 34. `module/ssot/05_SSOT_reports.md`
 35. `module/ssot/05_SSOT_scrum-task-management.md`
 36. `module/ssot/05_SSOT_helpdesk.md`
-36. `PLAN.md`
+37. `module/ssot/05_SSOT_performance.md` (Draft — Performance/CREATE appraisal, family spine)
+38. `module/ssot/05_SSOT_performance-contribution.md` (Draft — Contribution attribute + Scrum)
+39. `module/ssot/05_SSOT_performance-attributes.md` (Draft — Alignment, Teamwork, Enhancement, Empowerment)
+40. `module/ssot/05_SSOT_performance-dashboards.md` (Draft — role dashboards & portal surfaces)
+41. `PLAN.md`
 
 ## Reading Order
 - For project setup: `00_START_HERE.md`, `03_TECH_STACK.md`, `03B_CROSS_CUTTING.md`
@@ -74,6 +78,7 @@ Implementation rule:
 - For HR operations contracts: `module/ssot/05_SSOT_holidays.md`, `module/ssot/05_SSOT_attendance.md`, `module/ssot/05_SSOT_leave.md`, `module/ssot/05_SSOT_notifications.md`, `module/ssot/05_SSOT_announcements.md`, `module/ssot/05_SSOT_notification-preferences.md`, `module/ssot/05_SSOT_subscription-billing.md`, `module/ssot/05_SSOT_hr-documents.md`, `module/ssot/05_SSOT_asset-category-master.md`, `module/ssot/05_SSOT_asset-management.md`, `module/ssot/05_SSOT_reports.md`
 - For Scrum project execution contracts: `scrum-task-management-prd.md`, `module/ssot/05_SSOT_scrum-task-management.md`
 - For Helpdesk ticketing contracts: `module/ssot/05_SSOT_helpdesk.md`
+- For Performance (Grow pillar) appraisal contracts: `module/ssot/05_SSOT_performance.md`, `module/ssot/05_SSOT_performance-contribution.md`, `module/ssot/05_SSOT_performance-attributes.md`, `module/ssot/05_SSOT_performance-dashboards.md`
 
 ## Status
 - Project status: Core SSOT baseline active with implemented foundation, tenant/workspace, and ESS core slices
