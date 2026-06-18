@@ -32,6 +32,7 @@ const navigationGroups = [
           { label: 'HR Documents', href: '/app/documents', icon: 'folder' as const },
           { label: 'Attendance', href: '/app/attendance', icon: 'clock' as const },
           { label: 'Leave', href: '/app/leave', icon: 'calendar' as const },
+          { label: 'Payroll', href: '/app/payroll', icon: 'grid' as const },
           { label: 'Announcement', href: '/app/announcements', icon: 'layers' as const },
           { label: 'Helpdesk', href: '/app/helpdesk', icon: 'bell' as const },
           { label: 'Scrum Governance', href: '/app/scrum', icon: 'layers' as const }
@@ -61,6 +62,8 @@ const navigationGroups = [
           { label: 'Work Schedule', href: '/app/settings/work-schedules', icon: 'clock' as const },
           { label: 'Holidays', href: '/app/settings/holidays', icon: 'calendar' as const },
           { label: 'Leave', href: '/app/settings/leave', icon: 'calendar' as const },
+          { label: 'Salary Components', href: '/app/settings/payroll-components', icon: 'grid' as const },
+          { label: 'Salary Structures', href: '/app/settings/payroll-structures', icon: 'layers' as const },
           { label: 'Helpdesk', href: '/app/settings/helpdesk', icon: 'bell' as const },
           { label: 'Notifications', href: '/app/settings/notifications', icon: 'bell' as const },
           { label: 'Templates', href: '/app/settings/templates', icon: 'layers' as const },

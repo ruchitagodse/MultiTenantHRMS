@@ -4,10 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => {
   const prisma = {
     emailTemplate: {
-      findMany: vi.fn<[], Promise<unknown[]>>(),
-      create: vi.fn<[], Promise<unknown>>(),
-      findFirst: vi.fn<[], Promise<unknown | null>>(),
-      update: vi.fn<[], Promise<unknown>>()
+      findMany: vi.fn<() => Promise<unknown[]>>(),
+      create: vi.fn<() => Promise<unknown>>(),
+      findFirst: vi.fn<() => Promise<unknown | null>>(),
+      update: vi.fn<() => Promise<unknown>>()
     }
   };
 
