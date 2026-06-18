@@ -129,6 +129,7 @@ enum EmailTemplateCategory {
   employee
   leave_management
   helpdesk
+  asset_management
 }
 
 enum EmailTemplateVariant {
@@ -141,6 +142,9 @@ enum EmailTemplateVariant {
   ticket_status_changed
   ticket_priority_changed
   ticket_closed
+  allocated
+  replaced
+  returned
 }
 
 enum LeaveApprovalStageStatus {

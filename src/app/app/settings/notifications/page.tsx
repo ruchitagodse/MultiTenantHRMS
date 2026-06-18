@@ -12,7 +12,7 @@ export default async function TenantSettingsNotificationsPage() {
     <TenantSettingsWorkspace
       currentKey="notifications"
       title="Notification Preferences"
-      subtitle="Notification preference controls belong in settings, while inbox and delivery remain owned by the notifications module."
+      subtitle="Notification preference controls belong in settings, while inbox, asset lifecycle delivery, and realtime fanout remain owned by the notifications module."
     >
       <NotificationPreferencesManager initialPreferences={initialPreferences} />
     </TenantSettingsWorkspace>

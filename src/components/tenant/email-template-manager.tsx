@@ -1,13 +1,14 @@
 'use client';
 
-import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { SectionCard } from '@/components/ui/workspace-primitives';
 
 type TemplateCategory =
   | 'tenant_onboarding'
   | 'employee'
   | 'leave_management'
-  | 'helpdesk';
+  | 'helpdesk'
+  | 'asset_management';
 type TemplateVariant =
   | 'manager'
   | 'hr'
@@ -17,7 +18,10 @@ type TemplateVariant =
   | 'ticket_reply_added'
   | 'ticket_status_changed'
   | 'ticket_priority_changed'
-  | 'ticket_closed';
+  | 'ticket_closed'
+  | 'allocated'
+  | 'replaced'
+  | 'returned';
 
 type EmailTemplate = {
   id: string;
@@ -82,7 +86,8 @@ const categories: Array<{ key: TemplateCategory; label: string }> = [
   { key: 'tenant_onboarding', label: 'Tenant Onboarding' },
   { key: 'employee', label: 'Employee' },
   { key: 'leave_management', label: 'Leave Management' },
-  { key: 'helpdesk', label: 'Helpdesk' }
+  { key: 'helpdesk', label: 'Helpdesk' },
+  { key: 'asset_management', label: 'Asset Management' }
 ];
 
 const leaveTabs: Array<{ key: TemplateVariant; label: string }> = [
@@ -98,6 +103,12 @@ const helpdeskTabs: Array<{ key: TemplateVariant; label: string }> = [
   { key: 'ticket_status_changed', label: 'Status Changed' },
   { key: 'ticket_priority_changed', label: 'Priority Changed' },
   { key: 'ticket_closed', label: 'Ticket Closed' }
+];
+
+const assetTabs: Array<{ key: TemplateVariant; label: string }> = [
+  { key: 'allocated', label: 'Allocated' },
+  { key: 'replaced', label: 'Replaced' },
+  { key: 'returned', label: 'Returned' }
 ];
 
 const createEmptyTemplate = (
@@ -118,12 +129,24 @@ export function EmailTemplateManager({
   initialTemplates
 }: EmailTemplateManagerProps) {
   const [category, setCategory] = useState<TemplateCategory>(initialCategory);
-  const [activeLeaveTab, setActiveLeaveTab] = useState<TemplateVariant>('manager');
+  const [activeLeaveTab, setActiveLeaveTab] = useState<TemplateVariant>(() => {
+    if (initialCategory === 'helpdesk') {
+      return 'ticket_created';
+    }
+
+    if (initialCategory === 'asset_management') {
+      return 'allocated';
+    }
+
+    return 'manager';
+  });
   const [templates, setTemplates] = useState<EmailTemplate[]>(initialTemplates ?? []);
   const [drafts, setDrafts] = useState<Record<string, { subject: string; bodyHtml: string }>>({});
   const [pending, startTransition] = useTransition();
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [editorSyncVersion, setEditorSyncVersion] = useState(0);
+  const editorRef = useRef<HTMLDivElement | null>(null);
   const activeCategoryLabel =
     categories.find((item) => item.key === category)?.label ?? 'Template Editor';
 
@@ -136,6 +159,7 @@ export function EmailTemplateManager({
         );
         setTemplates(response.templates);
         setDrafts({});
+        setEditorSyncVersion((current) => current + 1);
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load templates');
       }
@@ -165,6 +189,13 @@ export function EmailTemplateManager({
       );
     }
 
+    if (category === 'asset_management') {
+      return (
+        templates.find((template) => template.variant === activeLeaveTab) ??
+        createEmptyTemplate(category, activeLeaveTab)
+      );
+    }
+
     return templates.find((template) => template.variant === null) ?? createEmptyTemplate(category, null);
   }, [activeLeaveTab, category, templates]);
 
@@ -173,6 +204,20 @@ export function EmailTemplateManager({
     subject: currentTemplate.subject,
     bodyHtml: currentTemplate.bodyHtml
   };
+  const editorBodyHtmlRef = useRef(currentDraft.bodyHtml);
+
+  useEffect(() => {
+    editorBodyHtmlRef.current = currentDraft.bodyHtml;
+  }, [currentDraft.bodyHtml]);
+
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) {
+      return;
+    }
+
+    editor.innerHTML = editorBodyHtmlRef.current;
+  }, [editorSyncVersion, templateKey]);
 
   const setCurrentDraft = (next: { subject?: string; bodyHtml?: string }) => {
     setDrafts((prev) => ({
@@ -215,6 +260,7 @@ export function EmailTemplateManager({
       Reflect.deleteProperty(next, templateKey);
       return next;
     });
+    setEditorSyncVersion((current) => current + 1);
   };
 
   const applyFormatting = (kind: 'bold' | 'italic' | 'list' | 'link') => {
@@ -260,6 +306,12 @@ export function EmailTemplateManager({
     }
 
     selection.removeAllRanges();
+    const editor = editorRef.current;
+    if (editor) {
+      setCurrentDraft({
+        bodyHtml: editor.innerHTML
+      });
+    }
   };
 
   return (
@@ -276,11 +328,13 @@ export function EmailTemplateManager({
                   key={item.key}
                   type="button"
                   onClick={() => {
-                    setCategory(item.key);
+                  setCategory(item.key);
                   if (item.key === 'leave_management') {
                     setActiveLeaveTab('manager');
                   } else if (item.key === 'helpdesk') {
                     setActiveLeaveTab('ticket_created');
+                  } else if (item.key === 'asset_management') {
+                    setActiveLeaveTab('allocated');
                   }
                 }}
                 className={[
@@ -329,6 +383,23 @@ export function EmailTemplateManager({
           {category === 'helpdesk' ? (
             <div className="mb-4 flex flex-wrap gap-3">
               {helpdeskTabs.map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => {
+                    setActiveLeaveTab(tab.key);
+                  }}
+                  className={activeLeaveTab === tab.key ? 'btn-primary' : 'btn-secondary'}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          {category === 'asset_management' ? (
+            <div className="mb-4 flex flex-wrap gap-3">
+              {assetTabs.map((tab) => (
                 <button
                   key={tab.key}
                   type="button"
@@ -397,15 +468,16 @@ export function EmailTemplateManager({
                 </button>
               </div>
               <div
+                ref={editorRef}
+                key={`${templateKey}:${String(editorSyncVersion)}`}
                 contentEditable
                 suppressContentEditableWarning
                 className="min-h-[16rem] rounded-2xl border border-[color:var(--border-strong)] bg-white px-4 py-3 text-sm text-slate-900 outline-none"
                 onInput={(event) => {
                   setCurrentDraft({
-                    bodyHtml: (event.target as HTMLDivElement).innerHTML
+                    bodyHtml: (event.currentTarget as HTMLDivElement).innerHTML
                   });
                 }}
-                dangerouslySetInnerHTML={{ __html: currentDraft.bodyHtml }}
               />
             </div>
           </div>
