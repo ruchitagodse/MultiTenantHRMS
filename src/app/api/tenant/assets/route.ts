@@ -126,12 +126,11 @@ export async function GET(request: NextRequest) {
     const hasWarrantyParam = request.nextUrl.searchParams.get('hasWarranty');
     const hasRentalParam = request.nextUrl.searchParams.get('hasRental');
     const hasAmcParam = request.nextUrl.searchParams.get('hasAmc');
-    const parsedStatus = assetManagementUtils.assetStatusSchema.safeParse(statusParam);
     const statusFilter =
       statusParam === 'all'
-        ? 'all'
-        : parsedStatus.success
-          ? parsedStatus.data
+        ? statusParam
+        : assetManagementUtils.assetStatusSchema.safeParse(statusParam).success
+          ? assetManagementUtils.assetStatusSchema.parse(statusParam)
           : 'all';
     const sortBy =
       sortByParam === 'assetName' || sortByParam === 'status' || sortByParam === 'updatedAt'

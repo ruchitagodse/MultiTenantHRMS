@@ -11,12 +11,6 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@
 import { logger } from '@/shared/logging/logger';
 
 const assetStatusSchema = z.enum([
-  'in_use',
-  'returned',
-  'in_storage',
-  'not_in_use',
-  'inventory',
-  'faulty',
   'available',
   'allocated',
   'under_maintenance',
@@ -46,6 +40,14 @@ const assetLifecycleImageSchema = z.object({
   fileSizeBytes: z.coerce.number().int().min(1).max(10_000_000)
 });
 
+const employeeAssetEvidenceImageSchema = z.object({
+  fileName: z.string().trim().min(1).max(200),
+  fileUrl: z.string().url(),
+  storagePath: z.string().trim().min(1).max(360),
+  mimeType: z.string().trim().max(120).optional().nullable(),
+  fileSizeBytes: z.coerce.number().int().min(1).max(10_000_000)
+});
+
 type MaintenanceEventType = z.infer<typeof assetMaintenanceEventTypeSchema>;
 
 const maintenanceEventVendorRequiredTypes = new Set<MaintenanceEventType>([
@@ -63,6 +65,8 @@ const maintenanceEventCostAllowedTypes = new Set<MaintenanceEventType>([
   'received_from_repair',
   'issue_resolved'
 ]);
+
+type EmployeeAssetEvidenceImage = z.infer<typeof employeeAssetEvidenceImageSchema>;
 
 const createAssetSchema = z.object({
   tenantId: z.string().min(1),
@@ -185,7 +189,8 @@ const allocateAssetSchema = z.object({
   assetId: z.string().min(1),
   allocationDate: z.string().datetime().optional().nullable(),
   expectedReturnDate: z.string().datetime().optional().nullable(),
-  notes: z.string().trim().max(400).optional().nullable()
+  notes: z.string().trim().max(400).optional().nullable(),
+  evidence: z.array(employeeAssetEvidenceImageSchema).max(10).optional().default([])
 });
 
 const replaceAssetSchema = z.object({
@@ -196,8 +201,10 @@ const replaceAssetSchema = z.object({
   allocationDate: z.string().datetime().optional().nullable(),
   expectedReturnDate: z.string().datetime().optional().nullable(),
   notes: z.string().trim().max(400).optional().nullable(),
+  returnEvidence: z.array(employeeAssetEvidenceImageSchema).max(10).optional().default([]),
+  handoverEvidence: z.array(employeeAssetEvidenceImageSchema).max(10).optional().default([]),
   previousAssetNextStatus: z
-    .enum(['available', 'inventory', 'in_storage', 'not_in_use', 'under_maintenance', 'faulty'])
+    .enum(['available', 'under_maintenance'])
     .default('available')
 });
 
@@ -207,9 +214,21 @@ const deallocateAssetSchema = z.object({
   allocationId: z.string().min(1),
   returnDate: z.string().datetime().optional().nullable(),
   notes: z.string().trim().max(400).optional().nullable(),
+  evidence: z.array(employeeAssetEvidenceImageSchema).max(10).optional().default([]),
   nextAssetStatus: z
-    .enum(['available', 'inventory', 'in_storage', 'not_in_use', 'under_maintenance', 'faulty'])
+    .enum(['available', 'under_maintenance'])
     .default('available')
+});
+
+const acknowledgeEmployeeAssetSchema = z.object({
+  tenantId: z.string().min(1),
+  employeeId: z.string().min(1),
+  allocationId: z.string().min(1),
+  notes: z.string().trim().max(400).optional().nullable(),
+  acknowledgementContext: z
+    .enum(['receipt', 'return', 'replacement', 'issue_logged', 'issue_resolved'])
+    .default('receipt'),
+  evidence: z.array(employeeAssetEvidenceImageSchema).max(10).optional().default([])
 });
 
 const assetSpaceAllocationStatusSchema = z.enum(['active', 'released', 'cancelled']);
@@ -236,7 +255,7 @@ const releaseAssetFromSpaceSchema = z.object({
   releaseDate: z.string().datetime().optional().nullable(),
   notes: z.string().trim().max(400).optional().nullable(),
   nextAssetStatus: z
-    .enum(['available', 'inventory', 'in_storage', 'not_in_use', 'under_maintenance', 'faulty'])
+    .enum(['available', 'under_maintenance'])
     .default('available')
 });
 
@@ -574,23 +593,19 @@ const normalizeLegacyStatus = (value: string | null | undefined): z.infer<typeof
   if (!normalized) {
     return 'available';
   }
+  if (
+    normalized === 'returned' ||
+    normalized === 'in storage' ||
+    normalized === 'not in use' ||
+    normalized === 'inventory'
+  ) {
+    return 'available';
+  }
   if (normalized === 'in use') {
-    return 'in_use';
-  }
-  if (normalized === 'returned') {
-    return 'returned';
-  }
-  if (normalized === 'in storage') {
-    return 'in_storage';
-  }
-  if (normalized === 'not in use') {
-    return 'not_in_use';
-  }
-  if (normalized === 'inventory') {
-    return 'inventory';
+    return 'allocated';
   }
   if (normalized === 'faulty') {
-    return 'faulty';
+    return 'under_maintenance';
   }
   if (normalized === 'available') {
     return 'available';
@@ -847,26 +862,9 @@ const parseLooseDateOrNull = (value: string | null | undefined) => {
   }
   return parsed.toISOString();
 };
-const normalizeAssetStatus = (value: z.infer<typeof assetStatusSchema>) => {
-  if (value === 'in_use') {
-    return 'allocated' as const;
-  }
-  if (
-    value === 'in_storage' ||
-    value === 'not_in_use' ||
-    value === 'returned' ||
-    value === 'inventory'
-  ) {
-    return 'available' as const;
-  }
-  if (value === 'faulty') {
-    return 'under_maintenance' as const;
-  }
-  return value;
-};
+const normalizeAssetStatus = (value: z.infer<typeof assetStatusSchema>) => value;
 
-const isAllocatedLikeStatus = (value: z.infer<typeof assetStatusSchema>) =>
-  value === 'allocated' || value === 'in_use';
+const isAllocatedLikeStatus = (value: z.infer<typeof assetStatusSchema>) => value === 'allocated';
 
 const canAllocateAssetStatus = (value: z.infer<typeof assetStatusSchema>) => {
   const normalized = normalizeAssetStatus(value);
@@ -1123,6 +1121,252 @@ const formatLifecycleImage = (image: {
   createdAt: image.createdAt.toISOString()
 });
 
+const formatEmployeeAssetEvidenceImage = (image: {
+  id: string;
+  fileName: string;
+  fileUrl: string;
+  storagePath: string;
+  mimeType: string | null;
+  fileSizeBytes: number;
+  sortOrder: number;
+  createdAt: Date;
+}) => ({
+  id: image.id,
+  fileName: image.fileName,
+  fileUrl: image.fileUrl,
+  storagePath: image.storagePath,
+  mimeType: image.mimeType,
+  fileSizeBytes: image.fileSizeBytes,
+  sortOrder: image.sortOrder,
+  createdAt: image.createdAt.toISOString()
+});
+
+const formatEmployeeAssetEvent = (event: {
+  id: string;
+  tenantId: string;
+  assetId: string;
+  employeeId: string | null;
+  allocationId: string | null;
+  eventType: 'created' | 'updated' | 'archived' | 'allocated' | 'space_allocated' | 'replaced' | 'returned' | 'acknowledged' | 'space_released' | 'status_changed' | 'image_added' | 'image_removed' | 'image_reordered';
+  eventAt: Date;
+  actorMembershipId: string;
+  payloadJson: Prisma.JsonValue | null;
+  createdAt: Date;
+  images?: Array<{
+    id: string;
+    fileName: string;
+    fileUrl: string;
+    storagePath: string;
+    mimeType: string | null;
+    fileSizeBytes: number;
+    sortOrder: number;
+    createdAt: Date;
+  }>;
+}) => ({
+  id: event.id,
+  tenantId: event.tenantId,
+  assetId: event.assetId,
+  employeeId: event.employeeId,
+  allocationId: event.allocationId,
+  eventType: event.eventType,
+  eventAt: event.eventAt.toISOString(),
+  actorMembershipId: event.actorMembershipId,
+  payloadJson: event.payloadJson,
+  createdAt: event.createdAt.toISOString(),
+  images: (event.images ?? []).map(formatEmployeeAssetEvidenceImage)
+});
+
+const getAcknowledgementContextFromPayload = (payloadJson: Prisma.JsonValue | null) => {
+  if (!payloadJson || typeof payloadJson !== 'object' || Array.isArray(payloadJson)) {
+    return 'receipt' as const;
+  }
+
+  const acknowledgementContext = (payloadJson as { acknowledgementContext?: unknown })
+    .acknowledgementContext;
+  if (
+    acknowledgementContext === 'receipt' ||
+    acknowledgementContext === 'return' ||
+    acknowledgementContext === 'replacement' ||
+    acknowledgementContext === 'issue_logged' ||
+    acknowledgementContext === 'issue_resolved' ||
+    acknowledgementContext === 'maintenance_handover' ||
+    acknowledgementContext === 'repair_return'
+  ) {
+    if (acknowledgementContext === 'maintenance_handover') {
+      return 'issue_logged';
+    }
+
+    if (acknowledgementContext === 'repair_return') {
+      return 'issue_resolved';
+    }
+
+    return acknowledgementContext;
+  }
+
+  return 'receipt' as const;
+};
+
+const getReceiptAcknowledgementEvent = (events?: Array<{ eventType: string; payloadJson: Prisma.JsonValue | null; eventAt: Date; id: string }>) =>
+  [...(events ?? [])]
+    .reverse()
+    .find(
+      (event) =>
+        event.eventType === 'acknowledged' &&
+        getAcknowledgementContextFromPayload(event.payloadJson) === 'receipt'
+    ) ?? null;
+
+const getLatestMaintenanceEvent = (asset: unknown): MaintenanceEventReference | null => {
+  if (!asset || typeof asset !== 'object' || Array.isArray(asset)) {
+    return null;
+  }
+
+  const { maintenanceEvents } = asset as { maintenanceEvents?: unknown };
+  if (!Array.isArray(maintenanceEvents) || maintenanceEvents.length === 0) {
+    return null;
+  }
+
+  const maintenanceEventList = maintenanceEvents as unknown[];
+  const event = maintenanceEventList[0];
+  if (!event || typeof event !== 'object' || Array.isArray(event)) {
+    return null;
+  }
+
+  const candidate = event as {
+    id?: unknown;
+    eventType?: unknown;
+    eventDate?: unknown;
+  };
+
+  if (typeof candidate.id !== 'string') {
+    return null;
+  }
+
+  const parsedEventType = assetMaintenanceEventTypeSchema.safeParse(candidate.eventType);
+  if (!parsedEventType.success) {
+    return null;
+  }
+
+  if (!(candidate.eventDate instanceof Date)) {
+    return null;
+  }
+
+  return {
+    id: candidate.id,
+    eventType: parsedEventType.data,
+    eventDate: candidate.eventDate
+  };
+};
+
+type MaintenanceAcknowledgementEvent = {
+  eventType: string;
+  payloadJson: Prisma.JsonValue | null;
+  eventAt: Date;
+  id: string;
+  employee?: {
+    id: string;
+    displayName: string;
+    email: string | null;
+    employeeCode: string | null;
+  } | null;
+  images?: Array<{
+    id: string;
+    fileName: string;
+    fileUrl: string;
+    storagePath: string;
+    mimeType: string | null;
+    fileSizeBytes: number;
+    sortOrder: number;
+    createdAt: Date;
+  }>;
+};
+
+const getMaintenanceAcknowledgementEvent = (
+  events: MaintenanceAcknowledgementEvent[],
+  maintenanceEventId: string
+) =>
+  [...events]
+    .reverse()
+    .find((event) => {
+      if (event.eventType !== 'acknowledged') {
+        return false;
+      }
+
+      const payloadJson = event.payloadJson;
+      if (!payloadJson || typeof payloadJson !== 'object' || Array.isArray(payloadJson)) {
+        return false;
+      }
+
+      const payload = payloadJson as {
+        acknowledgementContext?: unknown;
+        maintenanceEventId?: unknown;
+      };
+
+      const acknowledgementContext =
+        payload.acknowledgementContext === 'maintenance_handover'
+          ? 'issue_logged'
+          : payload.acknowledgementContext === 'repair_return'
+            ? 'issue_resolved'
+            : payload.acknowledgementContext;
+
+      return (
+        payload.maintenanceEventId === maintenanceEventId &&
+        (acknowledgementContext === 'issue_logged' ||
+          acknowledgementContext === 'issue_resolved')
+      );
+    }) ?? null;
+
+const getMaintenanceAcknowledgementEventMap = (
+  events: MaintenanceAcknowledgementEvent[]
+) => {
+  const acknowledgementMap = new Map<string, MaintenanceAcknowledgementEvent>();
+
+  for (const event of events) {
+    if (event.eventType !== 'acknowledged') {
+      continue;
+    }
+
+    const payloadJson = event.payloadJson;
+    if (!payloadJson || typeof payloadJson !== 'object' || Array.isArray(payloadJson)) {
+      continue;
+    }
+
+    const payload = payloadJson as {
+      acknowledgementContext?: unknown;
+      maintenanceEventId?: unknown;
+    };
+
+    const acknowledgementContext =
+      payload.acknowledgementContext === 'maintenance_handover'
+        ? 'issue_logged'
+        : payload.acknowledgementContext === 'repair_return'
+          ? 'issue_resolved'
+          : payload.acknowledgementContext;
+
+    if (
+      typeof payload.maintenanceEventId !== 'string' ||
+      (acknowledgementContext !== 'issue_logged' &&
+        acknowledgementContext !== 'issue_resolved')
+    ) {
+      continue;
+    }
+
+    if (!acknowledgementMap.has(payload.maintenanceEventId)) {
+      acknowledgementMap.set(payload.maintenanceEventId, event);
+    }
+  }
+
+  return acknowledgementMap;
+};
+
+const getAcknowledgementNoteFromPayload = (payloadJson: Prisma.JsonValue | null) => {
+  if (!payloadJson || typeof payloadJson !== 'object' || Array.isArray(payloadJson)) {
+    return null;
+  }
+
+  const notes = (payloadJson as { notes?: unknown }).notes;
+  return typeof notes === 'string' && notes.trim() ? notes.trim() : null;
+};
+
 type AssetCommercialContract = {
   id: string;
   tenantId: string;
@@ -1157,6 +1401,42 @@ const formatVendorReference = (vendor: MaintenanceEventVendor | null | undefined
         vendorCode: vendor.vendorCode
       }
     : null;
+
+type MaintenanceEventReference = {
+  id: string;
+  eventType: MaintenanceEventType;
+  eventDate: Date;
+};
+
+type MaintenanceEventSummaryRecord = MaintenanceEventReference & {
+  notes: string | null;
+  vendorId: string | null;
+  vendorDetails: string | null;
+  costAmount: { toString(): string } | null;
+  vendor: MaintenanceEventVendor | null | undefined;
+  images?: Array<{
+    id: string;
+    fileName: string;
+    fileUrl: string;
+    storagePath: string;
+    mimeType: string | null;
+    fileSizeBytes: number;
+    sortOrder: number;
+    createdAt: Date;
+  }>;
+};
+
+const formatMaintenanceEventSummary = (event: MaintenanceEventSummaryRecord) => ({
+  id: event.id,
+  eventType: event.eventType,
+  eventDate: event.eventDate.toISOString(),
+  notes: event.notes,
+  vendorId: event.vendorId,
+  vendor: formatVendorReference(event.vendor),
+  vendorDetails: event.vendorDetails,
+  costAmount: event.costAmount === null ? null : Number(event.costAmount.toString()),
+  images: (event.images ?? []).map(formatLifecycleImage)
+});
 
 const formatCommercialContract = (contract: AssetCommercialContract) => ({
   id: contract.id,
@@ -1277,6 +1557,92 @@ const formatAsset = (asset: {
       email: string;
       employeeCode: string | null;
     };
+    employeeAcknowledgedAt?: Date | null;
+    employeeAcknowledgedEventId?: string | null;
+    employeeAcknowledged?: boolean;
+    events?: Array<{
+      id: string;
+      eventType:
+        | 'created'
+        | 'updated'
+        | 'archived'
+        | 'allocated'
+        | 'space_allocated'
+        | 'replaced'
+        | 'returned'
+        | 'acknowledged'
+        | 'space_released'
+        | 'status_changed'
+        | 'image_added'
+        | 'image_removed'
+        | 'image_reordered';
+      payloadJson: Prisma.JsonValue | null;
+      eventAt: Date;
+    }>;
+    asset?: {
+      id: string;
+      assetCategoryId: string | null;
+      assetName: string;
+      assetCategory: string;
+      assetCode: string;
+      serialNumber: string | null;
+      status: z.infer<typeof assetStatusSchema>;
+      images?: Array<{
+        id: string;
+        fileName: string;
+        fileUrl: string;
+        storagePath: string;
+        mimeType: string | null;
+        fileSizeBytes: number;
+        sortOrder: number;
+        isPrimary: boolean;
+        createdAt: Date;
+        updatedAt: Date;
+      }>;
+      latestMaintenanceEventType?: MaintenanceEventType | null;
+      latestMaintenanceEventAt?: Date | null;
+      latestMaintenanceEventId?: string | null;
+      latestMaintenanceEvent?: {
+        id: string;
+        eventType: MaintenanceEventType;
+        eventDate: Date;
+        notes: string | null;
+        vendorId: string | null;
+        vendorDetails: string | null;
+        costAmount: { toString(): string } | null;
+        vendor: MaintenanceEventVendor | null;
+        images?: Array<{
+          id: string;
+          fileName: string;
+          fileUrl: string;
+          storagePath: string;
+          mimeType: string | null;
+          fileSizeBytes: number;
+          sortOrder: number;
+          createdAt: Date;
+        }>;
+      } | null;
+      maintenanceEvents?: Array<{
+        id: string;
+        eventType: MaintenanceEventType;
+        eventDate: Date;
+        notes: string | null;
+        vendorId: string | null;
+        vendorDetails: string | null;
+        costAmount: { toString(): string } | null;
+        vendor: MaintenanceEventVendor | null;
+        images?: Array<{
+          id: string;
+          fileName: string;
+          fileUrl: string;
+          storagePath: string;
+          mimeType: string | null;
+          fileSizeBytes: number;
+          sortOrder: number;
+          createdAt: Date;
+        }>;
+      }>;
+    };
   }>;
   spaceAllocations?: Array<{
     id: string;
@@ -1372,19 +1738,36 @@ const formatAsset = (asset: {
   updatedAt: asset.updatedAt.toISOString(),
   rentalContracts: (asset.rentalContracts ?? []).map(formatCommercialContract),
   amcContracts: (asset.amcContracts ?? []).map(formatCommercialContract),
-  currentAllocation:
-    asset.allocations && asset.allocations.length > 0
-      ? {
-          id: asset.allocations[0].id,
-          allocationDate: asset.allocations[0].allocationDate.toISOString(),
-          employee: {
-            id: asset.allocations[0].employee.id,
-            displayName: asset.allocations[0].employee.displayName,
-            email: asset.allocations[0].employee.email,
-            employeeCode: asset.allocations[0].employee.employeeCode
-          }
-        }
-      : null,
+  currentAllocation: (() => {
+    if (!asset.allocations || asset.allocations.length === 0) {
+      return null;
+    }
+
+    const currentAllocation = asset.allocations[0];
+    const acknowledgedEvent = getReceiptAcknowledgementEvent(currentAllocation.events ?? []);
+    const latestMaintenanceEvent = getLatestMaintenanceEvent(currentAllocation.asset);
+    const latestMaintenanceEventSummary = currentAllocation.asset?.latestMaintenanceEvent ?? null;
+
+    return {
+      id: currentAllocation.id,
+      allocationDate: currentAllocation.allocationDate.toISOString(),
+      employeeAcknowledgedAt: acknowledgedEvent?.eventAt.toISOString() ?? null,
+      employeeAcknowledgedEventId: acknowledgedEvent?.id ?? null,
+      employeeAcknowledged: Boolean(acknowledgedEvent),
+      latestMaintenanceEventType: latestMaintenanceEvent?.eventType ?? null,
+      latestMaintenanceEventAt: latestMaintenanceEvent?.eventDate.toISOString() ?? null,
+      latestMaintenanceEventId: latestMaintenanceEvent?.id ?? null,
+      latestMaintenanceEvent: latestMaintenanceEventSummary
+        ? formatMaintenanceEventSummary(latestMaintenanceEventSummary)
+        : null,
+      employee: {
+        id: currentAllocation.employee.id,
+        displayName: currentAllocation.employee.displayName,
+        email: currentAllocation.employee.email,
+        employeeCode: currentAllocation.employee.employeeCode
+      }
+    };
+  })(),
   currentSpaceAllocation:
     asset.spaceAllocations && asset.spaceAllocations.length > 0
       ? {
@@ -1434,48 +1817,194 @@ const formatAllocation = (allocation: {
       createdAt: Date;
       updatedAt: Date;
     }>;
-  };
+      latestMaintenanceEventType?: MaintenanceEventType | null;
+      latestMaintenanceEventAt?: Date | null;
+      latestMaintenanceEventId?: string | null;
+      latestMaintenanceEvent?: {
+        id: string;
+        eventType: MaintenanceEventType;
+        eventDate: Date;
+        notes: string | null;
+        vendorId: string | null;
+        vendorDetails: string | null;
+        costAmount: { toString(): string } | null;
+        vendor: MaintenanceEventVendor | null;
+        images?: Array<{
+          id: string;
+          fileName: string;
+          fileUrl: string;
+          storagePath: string;
+          mimeType: string | null;
+          fileSizeBytes: number;
+          sortOrder: number;
+          createdAt: Date;
+        }>;
+      } | null;
+      latestMaintenanceAcknowledgementContext?: 'issue_logged' | 'issue_resolved' | null;
+      latestMaintenanceAcknowledgedAt?: Date | null;
+      latestMaintenanceAcknowledgedEventId?: string | null;
+      maintenanceEvents?: Array<{
+        id: string;
+        eventType: MaintenanceEventType;
+        eventDate: Date;
+      }>;
+    };
   employee?: {
     id: string;
     displayName: string;
     email: string;
     employeeCode: string | null;
   };
-}) => ({
-  id: allocation.id,
-  tenantId: allocation.tenantId,
-  assetId: allocation.assetId,
-  employeeId: allocation.employeeId,
-  allocatedByMembershipId: allocation.allocatedByMembershipId,
-  allocationDate: allocation.allocationDate.toISOString(),
-  expectedReturnDate: allocation.expectedReturnDate?.toISOString() ?? null,
-  actualReturnDate: allocation.actualReturnDate?.toISOString() ?? null,
-  status: allocation.status,
-  replacementOfAllocationId: allocation.replacementOfAllocationId,
-  notes: allocation.notes,
-  createdAt: allocation.createdAt.toISOString(),
-  updatedAt: allocation.updatedAt.toISOString(),
-  asset: allocation.asset
-    ? {
-        id: allocation.asset.id,
-        assetCategoryId: allocation.asset.assetCategoryId,
-        assetName: allocation.asset.assetName,
-        assetCategory: allocation.asset.assetCategory,
-        assetCode: allocation.asset.assetCode,
-        serialNumber: allocation.asset.serialNumber,
-        status: allocation.asset.status,
-        images: (allocation.asset.images ?? []).map(formatAssetImage)
-      }
-    : null,
-  employee: allocation.employee
-    ? {
-        id: allocation.employee.id,
-        displayName: allocation.employee.displayName,
-        email: allocation.employee.email,
-        employeeCode: allocation.employee.employeeCode
-      }
-    : null
-});
+  events?: Array<{
+    id: string;
+    tenantId: string;
+    assetId: string;
+    employeeId: string | null;
+    allocationId: string | null;
+    eventType:
+      | 'created'
+      | 'updated'
+      | 'archived'
+      | 'allocated'
+      | 'space_allocated'
+      | 'replaced'
+      | 'returned'
+      | 'acknowledged'
+      | 'space_released'
+      | 'status_changed'
+      | 'image_added'
+      | 'image_removed'
+      | 'image_reordered';
+    eventAt: Date;
+    actorMembershipId: string;
+    payloadJson: Prisma.JsonValue | null;
+    createdAt: Date;
+    images?: Array<{
+      id: string;
+      fileName: string;
+      fileUrl: string;
+      storagePath: string;
+      mimeType: string | null;
+      fileSizeBytes: number;
+      sortOrder: number;
+      createdAt: Date;
+    }>;
+  }>;
+}) => {
+  const latestMaintenanceEvent = allocation.asset
+    ? getLatestMaintenanceEvent(allocation.asset)
+    : null;
+  const latestMaintenanceEventSummary = allocation.asset?.latestMaintenanceEvent ?? null;
+
+  return {
+    id: allocation.id,
+    tenantId: allocation.tenantId,
+    assetId: allocation.assetId,
+    employeeId: allocation.employeeId,
+    allocatedByMembershipId: allocation.allocatedByMembershipId,
+    allocationDate: allocation.allocationDate.toISOString(),
+    expectedReturnDate: allocation.expectedReturnDate?.toISOString() ?? null,
+    actualReturnDate: allocation.actualReturnDate?.toISOString() ?? null,
+    status: allocation.status,
+    replacementOfAllocationId: allocation.replacementOfAllocationId,
+    notes: allocation.notes,
+    createdAt: allocation.createdAt.toISOString(),
+    updatedAt: allocation.updatedAt.toISOString(),
+    asset: allocation.asset
+      ? {
+          id: allocation.asset.id,
+          assetCategoryId: allocation.asset.assetCategoryId,
+          assetName: allocation.asset.assetName,
+          assetCategory: allocation.asset.assetCategory,
+          assetCode: allocation.asset.assetCode,
+          serialNumber: allocation.asset.serialNumber,
+          status: allocation.asset.status,
+          images: (allocation.asset.images ?? []).map(formatAssetImage),
+          latestMaintenanceEventType: latestMaintenanceEvent?.eventType ?? null,
+          latestMaintenanceEventAt: latestMaintenanceEvent?.eventDate.toISOString() ?? null,
+          latestMaintenanceEventId: latestMaintenanceEvent?.id ?? null,
+          latestMaintenanceEvent: latestMaintenanceEventSummary
+            ? formatMaintenanceEventSummary(latestMaintenanceEventSummary)
+            : null
+        }
+      : null,
+    employee: allocation.employee
+      ? {
+          id: allocation.employee.id,
+          displayName: allocation.employee.displayName,
+          email: allocation.employee.email,
+          employeeCode: allocation.employee.employeeCode
+        }
+      : null,
+    events: (allocation.events ?? []).map(formatEmployeeAssetEvent),
+    employeeAcknowledgedAt: (() => {
+      const acknowledgedEvent = getReceiptAcknowledgementEvent(allocation.events ?? []);
+      return acknowledgedEvent?.eventAt.toISOString() ?? null;
+    })(),
+    employeeAcknowledgedEventId: (() => {
+      const acknowledgedEvent = getReceiptAcknowledgementEvent(allocation.events ?? []);
+      return acknowledgedEvent?.id ?? null;
+    })(),
+    employeeAcknowledged: Boolean(getReceiptAcknowledgementEvent(allocation.events ?? []))
+  };
+};
+
+const createEmployeeAssetEventWithImages = async (
+  tx: Prisma.TransactionClient,
+  params: {
+    tenantId: string;
+    assetId: string;
+    employeeId: string | null;
+    allocationId: string | null;
+    eventType:
+      | 'created'
+      | 'updated'
+      | 'archived'
+      | 'allocated'
+      | 'space_allocated'
+      | 'replaced'
+      | 'returned'
+      | 'acknowledged'
+      | 'space_released'
+      | 'status_changed'
+      | 'image_added'
+      | 'image_removed'
+      | 'image_reordered';
+    actorMembershipId: string;
+    payloadJson?: Prisma.InputJsonValue;
+    images?: EmployeeAssetEvidenceImage[];
+  }
+) => {
+  const event = await tx.employeeAssetEvent.create({
+    data: {
+      tenantId: params.tenantId,
+      assetId: params.assetId,
+      employeeId: params.employeeId,
+      allocationId: params.allocationId,
+      eventType: params.eventType,
+      actorMembershipId: params.actorMembershipId,
+      ...(params.payloadJson !== undefined ? { payloadJson: params.payloadJson } : {})
+    }
+  });
+
+  if (params.images?.length) {
+    await tx.employeeAssetEventImage.createMany({
+      data: params.images.map((image, index) => ({
+        tenantId: params.tenantId,
+        employeeAssetEventId: event.id,
+        uploadedByMembershipId: params.actorMembershipId,
+        fileName: image.fileName,
+        fileUrl: image.fileUrl,
+        storagePath: image.storagePath,
+        mimeType: image.mimeType,
+        fileSizeBytes: image.fileSizeBytes,
+        sortOrder: index
+      }))
+    });
+  }
+
+  return event;
+};
 
 const ensureEmployeeInTenant = async (employeeId: string, tenantId: string) => {
   const employee = await prisma.employee.findFirst({
@@ -1496,6 +2025,48 @@ const ensureEmployeeInTenant = async (employeeId: string, tenantId: string) => {
   }
 
   return employee;
+};
+
+const employeeAssetAllocationInclude: Prisma.EmployeeAssetAllocationInclude = {
+  asset: {
+    include: {
+      images: {
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+      },
+      maintenanceEvents: {
+        take: 1,
+        orderBy: [{ eventDate: 'desc' }, { createdAt: 'desc' }],
+        include: {
+          vendor: {
+            select: {
+              id: true,
+              vendorName: true,
+              vendorCode: true
+            }
+          },
+          images: {
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+          }
+        }
+      }
+    }
+  },
+  employee: {
+    select: {
+      id: true,
+      displayName: true,
+      email: true,
+      employeeCode: true
+    }
+  },
+  events: {
+    include: {
+      images: {
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+      }
+    },
+    orderBy: [{ eventAt: 'asc' }, { createdAt: 'asc' }]
+  }
 };
 
 const ensureAssetSpaceInTenant = async (assetSpaceId: string, tenantId: string) => {
@@ -1721,16 +2292,7 @@ export const listAssets = async (tenantId: string, session: TenantScopedSession)
         },
         orderBy: [{ allocationDate: 'desc' }],
         take: 1,
-        include: {
-          employee: {
-            select: {
-              id: true,
-              displayName: true,
-              email: true,
-              employeeCode: true
-            }
-          }
-        }
+        include: employeeAssetAllocationInclude
       },
       spaceAllocations: {
         where: {
@@ -1944,16 +2506,7 @@ export const listAssetsWithFilter = async (
         },
         orderBy: [{ allocationDate: 'desc' }],
         take: 1,
-        include: {
-          employee: {
-            select: {
-              id: true,
-              displayName: true,
-              email: true,
-              employeeCode: true
-            }
-          }
-        }
+        include: employeeAssetAllocationInclude
       },
       spaceAllocations: {
         where: {
@@ -2071,16 +2624,7 @@ export const listAssetsPage = async (
           },
           orderBy: [{ allocationDate: 'desc' }],
           take: 1,
-          include: {
-            employee: {
-              select: {
-                id: true,
-                displayName: true,
-                email: true,
-                employeeCode: true
-              }
-            }
-          }
+          include: employeeAssetAllocationInclude
         },
         spaceAllocations: {
           where: {
@@ -3450,21 +3994,77 @@ export const listAssetMaintenanceEvents = async (
     orderBy: [{ eventDate: 'desc' }, { createdAt: 'desc' }]
   });
 
-  return events.map((event) => ({
-    id: event.id,
-    tenantId: event.tenantId,
-    assetId: event.assetId,
-    eventDate: event.eventDate.toISOString(),
-    eventType: event.eventType,
-    notes: event.notes,
-    vendorId: event.vendorId,
-    vendor: formatVendorReference(event.vendor),
-    vendorDetails: event.vendorDetails,
-    costAmount: event.costAmount ? Number(event.costAmount.toString()) : null,
-    actorMembershipId: event.actorMembershipId,
-    images: event.images.map(formatLifecycleImage),
-    createdAt: event.createdAt.toISOString()
-  }));
+  const acknowledgementEvents = await prisma.employeeAssetEvent.findMany({
+    where: {
+      tenantId,
+      assetId,
+      eventType: 'acknowledged'
+    },
+    select: {
+      id: true,
+      eventType: true,
+      eventAt: true,
+      payloadJson: true,
+      employee: {
+        select: {
+          id: true,
+          displayName: true,
+          email: true,
+          employeeCode: true
+        }
+      },
+      images: {
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+      }
+    },
+    orderBy: [{ eventAt: 'desc' }, { createdAt: 'desc' }]
+  });
+
+  const maintenanceAcknowledgementEvents = getMaintenanceAcknowledgementEventMap(
+    acknowledgementEvents
+  );
+
+  return events.map((event) => {
+    const acknowledgedEvent =
+      maintenanceAcknowledgementEvents.get(event.id) ??
+      getMaintenanceAcknowledgementEvent(acknowledgementEvents, event.id);
+
+    return {
+      id: event.id,
+      tenantId: event.tenantId,
+      assetId: event.assetId,
+      eventDate: event.eventDate.toISOString(),
+      eventType: event.eventType,
+      notes: event.notes,
+      vendorId: event.vendorId,
+      vendor: formatVendorReference(event.vendor),
+      vendorDetails: event.vendorDetails,
+      costAmount: event.costAmount ? Number(event.costAmount.toString()) : null,
+      actorMembershipId: event.actorMembershipId,
+      images: event.images.map(formatLifecycleImage),
+      employeeAcknowledged: Boolean(acknowledgedEvent),
+      employeeAcknowledgedAt: acknowledgedEvent?.eventAt.toISOString() ?? null,
+      employeeAcknowledgedEventId: acknowledgedEvent?.id ?? null,
+      employeeAcknowledgement: acknowledgedEvent
+        ? {
+            id: acknowledgedEvent.id,
+            eventAt: acknowledgedEvent.eventAt.toISOString(),
+            notes: getAcknowledgementNoteFromPayload(acknowledgedEvent.payloadJson),
+            payloadJson: acknowledgedEvent.payloadJson,
+            employee: acknowledgedEvent.employee
+              ? {
+                  id: acknowledgedEvent.employee.id,
+                  displayName: acknowledgedEvent.employee.displayName,
+                  email: acknowledgedEvent.employee.email,
+                  employeeCode: acknowledgedEvent.employee.employeeCode
+                }
+              : null,
+            images: (acknowledgedEvent.images ?? []).map(formatEmployeeAssetEvidenceImage)
+          }
+        : null,
+      createdAt: event.createdAt.toISOString()
+    };
+  });
 };
 
 export const createAssetMaintenanceEvent = async (
@@ -3563,7 +4163,7 @@ export const createAssetMaintenanceEvent = async (
           status: 'under_maintenance'
         }
       });
-    } else if (parsed.eventType === 'issue_resolved' || parsed.eventType === 'received_from_repair') {
+    } else if (parsed.eventType === 'issue_resolved') {
       await tx.asset.update({
         where: { id: parsed.assetId },
         data: {
@@ -4715,23 +5315,7 @@ export const allocateAssetToEmployee = async (
         notes: normalizeValue(parsed.notes),
         status: 'active'
       },
-      include: {
-        asset: {
-          include: {
-            images: {
-              orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
-            }
-          }
-        },
-        employee: {
-          select: {
-            id: true,
-            displayName: true,
-            email: true,
-            employeeCode: true
-          }
-        }
-      }
+      include: employeeAssetAllocationInclude
     });
 
     await tx.asset.update({
@@ -4742,15 +5326,14 @@ export const allocateAssetToEmployee = async (
       }
     });
 
-    await tx.employeeAssetEvent.create({
-      data: {
-        tenantId: parsed.tenantId,
-        assetId: asset.id,
-        employeeId: parsed.employeeId,
-        allocationId: created.id,
-        eventType: 'allocated',
-        actorMembershipId: session.membershipId
-      }
+    await createEmployeeAssetEventWithImages(tx, {
+      tenantId: parsed.tenantId,
+      assetId: asset.id,
+      employeeId: parsed.employeeId,
+      allocationId: created.id,
+      eventType: 'allocated',
+      actorMembershipId: session.membershipId,
+      images: parsed.evidence
     });
 
     return created;
@@ -4856,23 +5439,7 @@ export const replaceEmployeeAsset = async (
         status: 'active',
         replacementOfAllocationId: currentAllocation.id
       },
-      include: {
-        asset: {
-          include: {
-            images: {
-              orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
-            }
-          }
-        },
-        employee: {
-          select: {
-            id: true,
-            displayName: true,
-            email: true,
-            employeeCode: true
-          }
-        }
-      }
+      include: employeeAssetAllocationInclude
     });
 
     await tx.asset.update({
@@ -4883,31 +5450,31 @@ export const replaceEmployeeAsset = async (
       }
     });
 
-    await tx.employeeAssetEvent.createMany({
-      data: [
-        {
-          tenantId: parsed.tenantId,
-          assetId: currentAllocation.assetId,
-          employeeId: parsed.employeeId,
-          allocationId: currentAllocation.id,
-          eventType: 'replaced',
-          actorMembershipId: session.membershipId,
-          payloadJson: {
-            replacementAssetId: replacementAsset.id
-          }
-        },
-        {
-          tenantId: parsed.tenantId,
-          assetId: replacementAsset.id,
-          employeeId: parsed.employeeId,
-          allocationId: created.id,
-          eventType: 'allocated',
-          actorMembershipId: session.membershipId,
-          payloadJson: {
-            replacementOfAllocationId: currentAllocation.id
-          }
-        }
-      ]
+    await createEmployeeAssetEventWithImages(tx, {
+      tenantId: parsed.tenantId,
+      assetId: currentAllocation.assetId,
+      employeeId: parsed.employeeId,
+      allocationId: currentAllocation.id,
+      eventType: 'replaced',
+      actorMembershipId: session.membershipId,
+      payloadJson: {
+        replacementAssetId: replacementAsset.id,
+        replacementOfAllocationId: currentAllocation.id
+      },
+      images: parsed.returnEvidence
+    });
+
+    await createEmployeeAssetEventWithImages(tx, {
+      tenantId: parsed.tenantId,
+      assetId: replacementAsset.id,
+      employeeId: parsed.employeeId,
+      allocationId: created.id,
+      eventType: 'allocated',
+      actorMembershipId: session.membershipId,
+      payloadJson: {
+        replacementOfAllocationId: currentAllocation.id
+      },
+      images: parsed.handoverEvidence
     });
 
     return created;
@@ -4959,23 +5526,7 @@ export const deallocateEmployeeAsset = async (
         actualReturnDate: parseDateOrNull(parsed.returnDate) ?? new Date(),
         notes: normalizeValue(parsed.notes) ?? currentAllocation.notes
       },
-      include: {
-        asset: {
-          include: {
-            images: {
-              orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
-            }
-          }
-        },
-        employee: {
-          select: {
-            id: true,
-            displayName: true,
-            email: true,
-            employeeCode: true
-          }
-        }
-      }
+      include: employeeAssetAllocationInclude
     });
 
     await tx.asset.update({
@@ -4983,18 +5534,17 @@ export const deallocateEmployeeAsset = async (
       data: { status: parsed.nextAssetStatus }
     });
 
-    await tx.employeeAssetEvent.create({
-      data: {
-        tenantId: parsed.tenantId,
-        assetId: currentAllocation.assetId,
-        employeeId: parsed.employeeId,
-        allocationId: currentAllocation.id,
-        eventType: 'returned',
-        actorMembershipId: session.membershipId,
-        payloadJson: {
-          nextAssetStatus: parsed.nextAssetStatus
-        }
-      }
+    await createEmployeeAssetEventWithImages(tx, {
+      tenantId: parsed.tenantId,
+      assetId: currentAllocation.assetId,
+      employeeId: parsed.employeeId,
+      allocationId: currentAllocation.id,
+      eventType: 'returned',
+      actorMembershipId: session.membershipId,
+      payloadJson: {
+        nextAssetStatus: parsed.nextAssetStatus
+      },
+      images: parsed.evidence
     });
 
     return updated;
@@ -5007,6 +5557,120 @@ export const deallocateEmployeeAsset = async (
     tenantId: parsed.tenantId,
     actorUserId: session.userId,
     employeeId: parsed.employeeId,
+    allocationId: parsed.allocationId
+  });
+
+  return formatAllocation(allocation);
+};
+
+export const acknowledgeEmployeeAssetReceipt = async (
+  input: z.input<typeof acknowledgeEmployeeAssetSchema>,
+  session: TenantScopedSession
+) => {
+  const parsed = acknowledgeEmployeeAssetSchema.parse(input);
+  const employee = await getEssEmployee(session);
+
+  if (session.tenantId !== parsed.tenantId) {
+    throw new NotFoundError('Tenant');
+  }
+
+  if (employee.id !== parsed.employeeId) {
+    throw new ForbiddenError('Employees can only acknowledge their own asset allocations');
+  }
+
+  const allocation = await prisma.$transaction(async (tx) => {
+    const currentAllocation = await tx.employeeAssetAllocation.findFirst({
+      where: {
+        id: parsed.allocationId,
+        tenantId: parsed.tenantId,
+        employeeId: parsed.employeeId
+      },
+      include: employeeAssetAllocationInclude
+    });
+
+    if (!currentAllocation) {
+      throw new NotFoundError('Employee asset allocation', parsed.allocationId);
+    }
+
+    const latestMaintenanceEvent = getLatestMaintenanceEvent(currentAllocation.asset);
+    const hasAcknowledgedEvent = currentAllocation.events.some((event) => {
+      if (event.eventType !== 'acknowledged') {
+        return false;
+      }
+
+      const context = getAcknowledgementContextFromPayload(event.payloadJson);
+      if (context !== parsed.acknowledgementContext) {
+        return false;
+      }
+
+      if (
+        parsed.acknowledgementContext === 'issue_logged' ||
+        parsed.acknowledgementContext === 'issue_resolved'
+      ) {
+        if (!event.payloadJson || typeof event.payloadJson !== 'object' || Array.isArray(event.payloadJson)) {
+          return false;
+        }
+
+        const maintenanceEventId = (event.payloadJson as { maintenanceEventId?: unknown })
+          .maintenanceEventId;
+        return maintenanceEventId === latestMaintenanceEvent?.id;
+      }
+
+      return true;
+    });
+
+    if (hasAcknowledgedEvent) {
+      throw new ConflictError('This acknowledgement has already been recorded');
+    }
+
+    if (
+      (parsed.acknowledgementContext === 'issue_logged' ||
+        parsed.acknowledgementContext === 'issue_resolved') &&
+      !latestMaintenanceEvent
+    ) {
+      throw new ValidationError('No maintenance event is available for acknowledgement');
+    }
+
+    await createEmployeeAssetEventWithImages(tx, {
+      tenantId: parsed.tenantId,
+      assetId: currentAllocation.assetId,
+      employeeId: employee.id,
+      allocationId: currentAllocation.id,
+      eventType: 'acknowledged',
+      actorMembershipId: session.membershipId,
+      payloadJson: {
+        notes: normalizeValue(parsed.notes),
+        acknowledgementContext: parsed.acknowledgementContext,
+        ...((parsed.acknowledgementContext === 'issue_logged' ||
+          parsed.acknowledgementContext === 'issue_resolved') && latestMaintenanceEvent
+          ? {
+              maintenanceEventId: latestMaintenanceEvent.id,
+              maintenanceEventType: latestMaintenanceEvent.eventType
+            }
+          : {})
+      },
+      images: parsed.evidence
+    });
+
+    const updatedAllocation = await tx.employeeAssetAllocation.findUnique({
+      where: { id: currentAllocation.id },
+      include: employeeAssetAllocationInclude
+    });
+
+    if (!updatedAllocation) {
+      throw new NotFoundError('Employee asset allocation', parsed.allocationId);
+    }
+
+    return updatedAllocation;
+  });
+
+  logger.info({
+    service: 'asset-management',
+    auditEvent: true,
+    message: 'Employee asset receipt acknowledged',
+    tenantId: parsed.tenantId,
+    actorUserId: session.userId,
+    employeeId: employee.id,
     allocationId: parsed.allocationId
   });
 
@@ -5229,7 +5893,6 @@ export const listEmployeeAssets = async (
   session: TenantScopedSession
 ) => {
   ensureTenantAdmin(tenantId, session);
-  await ensureEmployeeInTenant(employeeId, tenantId);
 
   const allocations = await prisma.employeeAssetAllocation.findMany({
     where: {
@@ -5237,23 +5900,7 @@ export const listEmployeeAssets = async (
       employeeId,
       status: 'active'
     },
-    include: {
-      asset: {
-        include: {
-          images: {
-            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
-          }
-        }
-      },
-      employee: {
-        select: {
-          id: true,
-          displayName: true,
-          email: true,
-          employeeCode: true
-        }
-      }
-    },
+    include: employeeAssetAllocationInclude,
     orderBy: [{ allocationDate: 'desc' }]
   });
 
@@ -5266,30 +5913,13 @@ export const listEmployeeAssetHistory = async (
   session: TenantScopedSession
 ) => {
   ensureTenantAdmin(tenantId, session);
-  await ensureEmployeeInTenant(employeeId, tenantId);
 
   const allocations = await prisma.employeeAssetAllocation.findMany({
     where: {
       tenantId,
       employeeId
     },
-    include: {
-      asset: {
-        include: {
-          images: {
-            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
-          }
-        }
-      },
-      employee: {
-        select: {
-          id: true,
-          displayName: true,
-          email: true,
-          employeeCode: true
-        }
-      }
-    },
+    include: employeeAssetAllocationInclude,
     orderBy: [{ allocationDate: 'desc' }]
   });
 
@@ -5320,23 +5950,7 @@ export const listAssetAllocationHistory = async (
       tenantId,
       assetId
     },
-    include: {
-      asset: {
-        include: {
-          images: {
-            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
-          }
-        }
-      },
-      employee: {
-        select: {
-          id: true,
-          displayName: true,
-          email: true,
-          employeeCode: true
-        }
-      }
-    },
+    include: employeeAssetAllocationInclude,
     orderBy: [{ allocationDate: 'desc' }]
   });
 
@@ -5352,23 +5966,7 @@ export const listEssMyAssets = async (session: TenantScopedSession) => {
       employeeId: employee.id,
       status: 'active'
     },
-    include: {
-      asset: {
-        include: {
-          images: {
-            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
-          }
-        }
-      },
-      employee: {
-        select: {
-          id: true,
-          displayName: true,
-          email: true,
-          employeeCode: true
-        }
-      }
-    },
+    include: employeeAssetAllocationInclude,
     orderBy: [{ allocationDate: 'desc' }]
   });
 
@@ -5383,23 +5981,7 @@ export const listEssMyAssetHistory = async (session: TenantScopedSession) => {
       tenantId: session.tenantId,
       employeeId: employee.id
     },
-    include: {
-      asset: {
-        include: {
-          images: {
-            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
-          }
-        }
-      },
-      employee: {
-        select: {
-          id: true,
-          displayName: true,
-          email: true,
-          employeeCode: true
-        }
-      }
-    },
+    include: employeeAssetAllocationInclude,
     orderBy: [{ allocationDate: 'desc' }]
   });
 
@@ -5414,23 +5996,7 @@ export const getEssMyAssetWorkspace = async (session: TenantScopedSession) => {
       tenantId: session.tenantId,
       employeeId: employee.id
     },
-    include: {
-      asset: {
-        include: {
-          images: {
-            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
-          }
-        }
-      },
-      employee: {
-        select: {
-          id: true,
-          displayName: true,
-          email: true,
-          employeeCode: true
-        }
-      }
-    },
+    include: employeeAssetAllocationInclude,
     orderBy: [{ allocationDate: 'desc' }]
   });
 
