@@ -394,7 +394,7 @@ export function InventoryManagementManager({
     const currentItem = inventoryItems.find((item) => item.id === selectedItemId) ?? null;
     setTransactionForm(createEmptyTransactionState(currentItem?.vendorId ?? ''));
     void loadTransactions(selectedItemId);
-  }, [selectedItemId]);
+  }, [inventoryItems, selectedItemId]);
 
   const categories = useMemo(
     () =>
@@ -809,10 +809,22 @@ export function InventoryManagementManager({
         description="Search, filter, and inspect quantity-based stock items without mixing them into asset lifecycle flows."
         actions={
           <div className="flex flex-wrap gap-3">
-            <button type="button" onClick={() => setShowArchived((current) => !current)} className="btn-secondary">
+            <button
+              type="button"
+              onClick={() => {
+                setShowArchived((current) => !current);
+              }}
+              className="btn-secondary"
+            >
               {showArchived ? 'Hide archived' : 'Show archived'}
             </button>
-            <button type="button" onClick={() => setLowStockOnly((current) => !current)} className="btn-secondary">
+            <button
+              type="button"
+              onClick={() => {
+                setLowStockOnly((current) => !current);
+              }}
+              className="btn-secondary"
+            >
               {lowStockOnly ? 'Show all stock' : 'Low stock only'}
             </button>
           </div>
@@ -928,7 +940,7 @@ export function InventoryManagementManager({
                           <button
                             type="button"
                             onClick={() => {
-                              void restoreInventoryItem(item);
+                              restoreInventoryItem(item);
                             }}
                             disabled={saving}
                             className="btn-primary !rounded-full !px-4 !py-2"
@@ -1122,7 +1134,7 @@ export function InventoryManagementManager({
                     <button
                       type="button"
                       onClick={() => {
-                        void restoreInventoryItem(selectedItem);
+                        restoreInventoryItem(selectedItem);
                       }}
                       disabled={saving}
                       className="btn-primary"
@@ -1309,7 +1321,7 @@ export function InventoryManagementManager({
                   <button
                       type="button"
                       onClick={() => {
-                        void saveInventoryTransaction();
+                        saveInventoryTransaction();
                       }}
                       disabled={selectedItem.archivedAt !== null || !selectedItem.isActive || transactionSaving}
                       className="btn-primary"
@@ -1342,7 +1354,7 @@ export function InventoryManagementManager({
                       </h3>
                     </div>
                     <div className="text-sm text-[color:var(--text-muted)]">
-                      {transactionsLoading ? 'Loading history...' : `${transactions.length} records`}
+                      {transactionsLoading ? 'Loading history...' : `${formatNumber(transactions.length)} records`}
                     </div>
                   </div>
 
@@ -1623,7 +1635,7 @@ export function InventoryManagementManager({
                 <button
                   type="button"
                   onClick={() => {
-                    void saveInventoryItem();
+                    saveInventoryItem();
                   }}
                   disabled={saving}
                   className="btn-primary"
