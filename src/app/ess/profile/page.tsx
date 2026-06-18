@@ -3,9 +3,16 @@ import { assertTenantSession } from '@/modules/auth-session';
 import { getCurrentServerSession } from '@/modules/auth-session/request';
 import { getEssProfileData } from '@/modules/ess-portal';
 
-export default async function EssProfilePage() {
+type EssProfilePageProps = {
+  searchParams?: Promise<{
+    tab?: string;
+  }>;
+};
+
+export default async function EssProfilePage({ searchParams }: EssProfilePageProps) {
   const session = assertTenantSession(await getCurrentServerSession());
+  const params = (await searchParams) ?? {};
   const data = await getEssProfileData(session);
 
-  return <EssProfileManager initialData={data} />;
+  return <EssProfileManager initialData={data} initialTab={params.tab === 'assets' ? 'assets' : 'profile'} />;
 }

@@ -1,11 +1,17 @@
 import { FieldValue } from 'firebase-admin/firestore';
-import { LeaveCancellationSource, Prisma } from '@prisma/client';
+import {
+  EmailTemplateCategory,
+  EmailTemplateVariant,
+  LeaveCancellationSource,
+  Prisma
+} from '@prisma/client';
 import { z } from 'zod';
 import type {
   PlatformAdminSession,
   TenantScopedSession
 } from '@/modules/auth-session/types';
 import { getFirebaseAdminFirestore } from '@/modules/auth-session/firebase-admin';
+import { sendConfiguredEmail } from '@/modules/email/emailjs-runtime';
 import { isNotificationChannelEnabled } from '@/modules/notification-preferences';
 import { prisma } from '@/shared/db/prisma';
 import { ForbiddenError, NotFoundError } from '@/shared/errors';
@@ -55,7 +61,11 @@ const dedupe = (values: string[]) => Array.from(new Set(values.filter(Boolean)))
 
 const resolvePreferenceCategoryForEvent = (
   eventType: string
-): 'announcements' | 'onboarding' | 'leave_management' | 'helpdesk' | null => {
+): 'announcements' | 'onboarding' | 'leave_management' | 'helpdesk' | 'asset_management' | null => {
+  if (eventType.startsWith('asset.')) {
+    return 'asset_management';
+  }
+
   if (eventType.startsWith('helpdesk.')) {
     return 'helpdesk';
   }
@@ -440,6 +450,200 @@ export const notifyEvent = async (
   );
 
   return notification;
+};
+
+type AssetLifecycleNotificationEventType = 'allocated' | 'replaced' | 'returned';
+
+type AssetLifecycleNotificationAsset = {
+  id: string;
+  assetName: string;
+  assetCode: string | null;
+};
+
+type NotifyEmployeeAssetLifecycleInput = {
+  tenantId: string;
+  employeeId: string;
+  actorMembershipId: string | null;
+  eventType: AssetLifecycleNotificationEventType;
+  asset: AssetLifecycleNotificationAsset;
+  replacementAsset?: AssetLifecycleNotificationAsset | null;
+  actionUrl?: string | null;
+  metadata?: Record<string, unknown>;
+};
+
+type AssetLifecycleNotificationContent = {
+  notificationEventType: `asset.${AssetLifecycleNotificationEventType}`;
+  title: string;
+  message: string;
+  subjectFallback: string;
+  bodyFallbackHtml: string;
+  bodyPlainText: string;
+  templateData: Record<string, string | number | null | undefined>;
+};
+
+const formatAssetLabel = (asset: AssetLifecycleNotificationAsset) =>
+  asset.assetCode ? `${asset.assetName} (${asset.assetCode})` : asset.assetName;
+
+const buildAssetLifecycleNotificationContent = (
+  input: NotifyEmployeeAssetLifecycleInput,
+  employee: {
+    displayName: string;
+  }
+): AssetLifecycleNotificationContent => {
+  const assetLabel = formatAssetLabel(input.asset);
+  const replacementLabel = input.replacementAsset
+    ? formatAssetLabel(input.replacementAsset)
+    : null;
+  const actionUrl = input.actionUrl ?? '/ess/profile?tab=assets';
+  const lifecycleCopyByEvent: Record<
+    AssetLifecycleNotificationEventType,
+    {
+      title: string;
+      subjectFallback: string;
+      message: string;
+      bodyFallbackHtml: string;
+      bodyPlainText: string;
+    }
+  > = {
+    allocated: {
+      title: 'Asset allocated',
+      subjectFallback: `${input.asset.assetName} has been allocated`,
+      message: `Your asset ${assetLabel} has been allocated to you.`,
+      bodyFallbackHtml: `<p>Your asset <strong>${assetLabel}</strong> has been allocated to you.</p><p><a href="${actionUrl}">View your assets</a></p>`,
+      bodyPlainText: `Your asset ${assetLabel} has been allocated to you. View your assets: ${actionUrl}`
+    },
+    replaced: {
+      title: 'Asset replaced',
+      subjectFallback: `${input.asset.assetName} has been replaced`,
+      message: replacementLabel
+        ? `Your asset ${assetLabel} has been replaced with ${replacementLabel}.`
+        : `Your asset ${assetLabel} has been replaced.`,
+      bodyFallbackHtml: replacementLabel
+        ? `<p>Your asset <strong>${assetLabel}</strong> has been replaced with <strong>${replacementLabel}</strong>.</p><p><a href="${actionUrl}">View your assets</a></p>`
+        : `<p>Your asset <strong>${assetLabel}</strong> has been replaced.</p><p><a href="${actionUrl}">View your assets</a></p>`,
+      bodyPlainText: replacementLabel
+        ? `Your asset ${assetLabel} has been replaced with ${replacementLabel}. View your assets: ${actionUrl}`
+        : `Your asset ${assetLabel} has been replaced. View your assets: ${actionUrl}`
+    },
+    returned: {
+      title: 'Asset returned',
+      subjectFallback: `${input.asset.assetName} has been returned`,
+      message: `Your asset ${assetLabel} has been returned.`,
+      bodyFallbackHtml: `<p>Your asset <strong>${assetLabel}</strong> has been returned.</p><p><a href="${actionUrl}">View your assets</a></p>`,
+      bodyPlainText: `Your asset ${assetLabel} has been returned. View your assets: ${actionUrl}`
+    }
+  };
+
+  const content = (() => {
+    switch (input.eventType) {
+      case 'allocated':
+        return lifecycleCopyByEvent.allocated;
+      case 'replaced':
+        return lifecycleCopyByEvent.replaced;
+      case 'returned':
+        return lifecycleCopyByEvent.returned;
+      default:
+        throw new Error('Unsupported asset lifecycle event');
+    }
+  })();
+
+  return {
+    notificationEventType: `asset.${input.eventType}`,
+    title: content.title,
+    message: content.message,
+    subjectFallback: content.subjectFallback,
+    bodyFallbackHtml: content.bodyFallbackHtml,
+    bodyPlainText: content.bodyPlainText,
+    templateData: {
+      employee_name: employee.displayName,
+      asset_name: input.asset.assetName,
+      asset_code: input.asset.assetCode ?? '',
+      asset_label: assetLabel,
+      action_url: actionUrl,
+      lifecycle_copy: content.message,
+      asset_action_label: content.title.toLowerCase(),
+      replacement_asset_name: input.replacementAsset?.assetName ?? '',
+      replacement_asset_code: input.replacementAsset?.assetCode ?? '',
+      replacement_asset_label: replacementLabel ?? '',
+      ...input.metadata
+    }
+  };
+};
+
+export const notifyEmployeeAssetLifecycle = async (
+  input: NotifyEmployeeAssetLifecycleInput
+) => {
+  const employee = await prisma.employee.findFirst({
+    where: {
+      tenantId: input.tenantId,
+      id: input.employeeId
+    },
+    select: {
+      id: true,
+      displayName: true,
+      email: true,
+      membershipId: true
+    }
+  });
+
+  if (!employee) {
+    return null;
+  }
+
+  const content = buildAssetLifecycleNotificationContent(input, employee);
+  const inAppNotification = employee.membershipId
+    ? await notifyEvent({
+        tenantId: input.tenantId,
+        eventType: content.notificationEventType,
+        actorMembershipId: input.actorMembershipId,
+        recipientMembershipIds: [employee.membershipId],
+        recipientEmployeeIds: [employee.id],
+        entityType: 'employee_asset_allocation',
+        entityId: input.asset.id,
+        title: content.title,
+        message: content.message,
+        actionUrl: content.templateData.action_url as string,
+        metadata: {
+          employeeId: employee.id,
+          assetId: input.asset.id,
+          assetName: input.asset.assetName,
+          assetCode: input.asset.assetCode,
+          replacementAssetId: input.replacementAsset?.id ?? null,
+          replacementAssetName: input.replacementAsset?.assetName ?? null,
+          replacementAssetCode: input.replacementAsset?.assetCode ?? null,
+          ...input.metadata
+        }
+      })
+    : null;
+
+  const emailEnabled = await isNotificationChannelEnabled(
+    input.tenantId,
+    'asset_management',
+    'email'
+  );
+  const emailDelivery =
+    emailEnabled && employee.email
+      ? await sendConfiguredEmail({
+          tenantId: input.tenantId,
+          category: 'asset_management' as EmailTemplateCategory,
+          variant:
+            input.eventType === 'allocated'
+              ? ('allocated' as EmailTemplateVariant)
+              : input.eventType === 'replaced'
+                ? ('replaced' as EmailTemplateVariant)
+                : ('returned' as EmailTemplateVariant),
+          toEmail: employee.email,
+          subjectFallback: content.subjectFallback,
+          bodyFallbackHtml: content.bodyFallbackHtml,
+          bodyPlainText: content.bodyPlainText,
+          templateData: content.templateData
+        })
+      : null;
+
+  return {
+    notification: inAppNotification,
+    email: emailDelivery
+  };
 };
 
 export const cleanupExpiredNotifications = async () => {

@@ -13,7 +13,8 @@ type TemplateCategoryKey =
   | 'tenant_onboarding'
   | 'employee'
   | 'leave_management'
-  | 'helpdesk';
+  | 'helpdesk'
+  | 'asset_management';
 type TemplateVariantKey =
   | 'manager'
   | 'hr'
@@ -23,7 +24,10 @@ type TemplateVariantKey =
   | 'ticket_reply_added'
   | 'ticket_status_changed'
   | 'ticket_priority_changed'
-  | 'ticket_closed';
+  | 'ticket_closed'
+  | 'allocated'
+  | 'replaced'
+  | 'returned';
 
 const CATEGORY_VARIANTS: Record<TemplateCategoryKey, TemplateVariantKey[]> = {
   tenant_onboarding: [],
@@ -35,14 +39,16 @@ const CATEGORY_VARIANTS: Record<TemplateCategoryKey, TemplateVariantKey[]> = {
     'ticket_status_changed',
     'ticket_priority_changed',
     'ticket_closed'
-  ]
+  ],
+  asset_management: ['allocated', 'replaced', 'returned']
 };
 
 const DEFAULT_TEMPLATE_SUBJECT: Record<TemplateCategoryKey, string> = {
   tenant_onboarding: 'Welcome to {{tenant_name}}',
   employee: 'Employee update',
   leave_management: 'Leave request update',
-  helpdesk: 'Helpdesk ticket update'
+  helpdesk: 'Helpdesk ticket update',
+  asset_management: 'Asset lifecycle update'
 };
 
 const DEFAULT_TEMPLATE_BODY: Record<TemplateCategoryKey, string> = {
@@ -50,18 +56,43 @@ const DEFAULT_TEMPLATE_BODY: Record<TemplateCategoryKey, string> = {
     '<p>Hello,</p><p>Your workspace for <strong>{{tenant_name}}</strong> is ready.</p><p>{{body}}</p>',
   employee: '<p>Hello,</p><p>{{body}}</p>',
   leave_management: '<p>Hello,</p><p>{{body}}</p>',
-  helpdesk: '<p>Hello {{recipient_name}},</p><p>{{body}}</p>'
+  helpdesk: '<p>Hello {{recipient_name}},</p><p>{{body}}</p>',
+  asset_management:
+    '<p>Hello {{employee_name}},</p><p>{{lifecycle_copy}}</p><p><strong>Asset:</strong> {{asset_name}} ({{asset_code}})</p><p><a href="{{action_url}}">View your assets</a></p>'
 };
+
+const templateCategorySchema = z.enum([
+  'tenant_onboarding',
+  'employee',
+  'leave_management',
+  'helpdesk',
+  'asset_management'
+]);
+
+const templateVariantSchema = z.enum([
+  'manager',
+  'hr',
+  'employee',
+  'cancelled',
+  'ticket_created',
+  'ticket_reply_added',
+  'ticket_status_changed',
+  'ticket_priority_changed',
+  'ticket_closed',
+  'allocated',
+  'replaced',
+  'returned'
+]);
 
 const listTemplatesSchema = z.object({
   tenantId: z.string().min(1),
-  category: z.nativeEnum(EmailTemplateCategory)
+  category: templateCategorySchema
 });
 
 const updateTemplateSchema = z.object({
   tenantId: z.string().min(1),
-  category: z.nativeEnum(EmailTemplateCategory),
-  variant: z.nativeEnum(EmailTemplateVariant).optional().nullable(),
+  category: templateCategorySchema,
+  variant: templateVariantSchema.optional().nullable(),
   subject: z.string().trim().min(1).max(200),
   bodyHtml: z.string().trim().min(1),
   isActive: z.boolean().default(true)
