@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { assertTenantSession, getCurrentSessionFromRequest } from '@/modules/auth-session';
 import {
   createInventoryTransaction,
-  inventoryManagementUtils,
   listInventoryTransactions
 } from '@/modules/inventory-management';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';

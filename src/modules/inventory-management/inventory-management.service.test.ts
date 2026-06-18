@@ -164,26 +164,39 @@ describe('createInventoryTransaction', () => {
       session
     );
 
-    expect(mocks.tx.inventoryItem.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          id: 'inv_item_1',
-          currentQuantity: 10
-        }),
-        data: {
-          currentQuantity: 14
-        }
-      })
-    );
-    expect(mocks.tx.inventoryTransaction.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          transactionType: 'stock_in',
-          quantity: 4,
-          balanceAfter: 14
-        })
-      })
-    );
+    const updateManyCall = mocks.tx.inventoryItem.updateMany.mock.calls[0]?.[0] as {
+      where: {
+        id: string;
+        currentQuantity: number;
+      };
+      data: {
+        currentQuantity: number;
+      };
+    };
+    expect(updateManyCall).toMatchObject({
+      where: {
+        id: 'inv_item_1',
+        currentQuantity: 10
+      },
+      data: {
+        currentQuantity: 14
+      }
+    });
+
+    const createTransactionCall = mocks.tx.inventoryTransaction.create.mock.calls[0]?.[0] as {
+      data: {
+        transactionType: 'stock_in';
+        quantity: number;
+        balanceAfter: number;
+      };
+    };
+    expect(createTransactionCall).toMatchObject({
+      data: {
+        transactionType: 'stock_in',
+        quantity: 4,
+        balanceAfter: 14
+      }
+    });
     expect(result.item.currentQuantity).toBe(14);
     expect(result.transaction.balanceAfter).toBe(14);
   });
