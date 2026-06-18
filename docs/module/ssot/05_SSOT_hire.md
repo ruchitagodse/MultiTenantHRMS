@@ -16,6 +16,23 @@ This module is documented as a focused family. This file is the program spine; e
 - `module/ssot/05_SSOT_hire-contracts.md` — Workforce lifecycle M13–M15 (Contract → Conversion → Offboarding).
 - `module/ssot/05_SSOT_hire-finance.md` — Finance M16–M17 (Fee Engine & Billing Configuration → Invoicing & Payments).
 
+## 0A. Invariants (apply to EVERY hire story)
+These are the load-bearing rules of the hire module. Treat this as a shared Definition-of-Done: every `HIRE-*` story and PR must preserve all of them, so individual stories do not need to restate them.
+
+1. **One candidate database; candidate↔requisition is M:N** (a candidate can run against many reqs; per-req state lives on the link). — `hire-recruitment` §3.2
+2. **Client children always live under the client** (locations, SPOCs, billing config, round config) — never flat masters; a req only uses its own client's children. — `hire-masters` §2
+3. **Employee category is derived** from `payroll_relationship × commercial_model` — never free-set. — §3.7 / `hire-masters` §3.5
+4. **Conversion fee applies only within the configured window** (Model C); outside the window = no fee. — §3.6 / `hire-contracts` §3.3
+5. **Every billable moment becomes exactly one idempotent fee event** (no duplicates per trigger). — `hire-finance` §2/§5
+6. **Finance approval/dispatch obey segregation of duties** — a separate configurable gate, not auto-granted by `finance` or `tenant_admin`. — `hire-finance` §5 / §4
+7. **All data is tenant-scoped and audited** — `tenant_id` from server context; cross-tenant access → 404; sensitive actions audited; soft-delete only. — `03B` / §9
+8. **"Submitted to Client" is derived** from the first Client-conductor round — never a manually managed status. — `hire-recruitment` §3.4
+9. **Onboarding track (FULL vs LIGHT) is driven by payroll relationship**, not hiring stream. — `hire-onboarding` §1
+10. **Joining creates/transitions the canonical `employees` record exactly once** (the handoff boundary; hire never duplicates the post-join person). — `hire-onboarding` §3.4 / §6
+11. **One pipeline serves both streams** — stream/commercial differences are conditional fields, not separate flows. — `hire-recruitment` §2
+12. **Candidate history is immutable** — corrections via new versions, never destructive edits. — §9
+13. **ESS-primary, functional-role gated**; client management and finance operations are dual-owned (`role` OR `tenant_admin`); the panel is never the authorization source. — §4 / §4A
+
 ## 1. Purpose
 This module adds tenant-scoped hiring, onboarding, contract lifecycle, and placement finance to SaaSHRMS for a software-services organization that hires both for its own teams (internal hiring) and for client requirements as a consultancy/staffing practice (external hiring).
 

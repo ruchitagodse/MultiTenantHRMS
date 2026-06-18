@@ -1,3 +1,3 @@
 Asset Tag,Asset Description,Asset type,Item Type,Serial number,Owner,Current user,Previous user,Manufacturer,Model,Colour,Vendor,Vendor Name,Vendor Code,Vendor ID,Vendor Details,Remarks,Purchase / Rental price,Purchase date/ Use Date,Status
 ASSET-001,Demo Laptop,Laptop,Notebook,SN-001,Operations,,,,Dell,Latitude 5440,Black,Acme Corp,Acme Corp,ACM-001,,Preferred vendor,New hire laptop,1200,2026-06-01,available
-ASSET-002,Conference Monitor,Display,Monitor,SN-002,Facilities,,,,LG,27UL500,White,Northstar Supplies,Northstar Supplies,NS-200,,Use for meeting rooms,Shared room screen,450,2026-05-18,inventory
+ASSET-002,Conference Monitor,Display,Monitor,SN-002,Facilities,,,,LG,27UL500,White,Northstar Supplies,Northstar Supplies,NS-200,,Use for meeting rooms,Shared room screen,450,2026-05-18,available

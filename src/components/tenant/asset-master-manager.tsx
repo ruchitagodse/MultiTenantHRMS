@@ -29,12 +29,6 @@ type AssetImage = {
 };
 
 type AssetStatus =
-  | 'in_use'
-  | 'returned'
-  | 'in_storage'
-  | 'not_in_use'
-  | 'inventory'
-  | 'faulty'
   | 'available'
   | 'allocated'
   | 'under_maintenance'
@@ -148,6 +142,20 @@ type Asset = {
   currentAllocation: {
     id: string;
     allocationDate: string;
+    employeeAcknowledgedAt: string | null;
+    employeeAcknowledgedEventId: string | null;
+    employeeAcknowledged: boolean;
+    latestMaintenanceEventType?:
+      | 'repair'
+      | 'inspection'
+      | 'issue_logged'
+      | 'audit'
+      | 'issue_resolved'
+      | 'sent_to_repair'
+      | 'received_from_repair'
+      | null;
+    latestMaintenanceEventAt?: string | null;
+    latestMaintenanceEventId?: string | null;
     employee: {
       id: string;
       displayName: string;
@@ -199,13 +207,47 @@ type AssetAllocationHistoryItem = {
   actualReturnDate: string | null;
   status: 'active' | 'returned' | 'replaced' | 'cancelled';
   notes: string | null;
+  employeeAcknowledgedAt: string | null;
+  employeeAcknowledgedEventId: string | null;
+  employeeAcknowledged: boolean;
   employee: {
     id: string;
     displayName: string;
     email: string;
     employeeCode: string | null;
   } | null;
+  events: Array<{
+    id: string;
+    eventType: string;
+    eventAt: string;
+    payloadJson: Record<string, unknown> | null;
+    images: Array<{
+      id: string;
+      fileName: string;
+      fileUrl: string;
+    }>;
+  }>;
 };
+
+type AssetAllocationEvidencePreview = {
+  allocation: AssetAllocationHistoryItem;
+  event: {
+    id: string;
+    eventType: string;
+    eventAt: string;
+    payloadJson: Record<string, unknown> | null;
+    images: Array<{
+      id: string;
+      fileName: string;
+      fileUrl: string;
+    }>;
+  };
+  image: {
+    id: string;
+    fileName: string;
+    fileUrl: string;
+  };
+} | null;
 
 type AssetsPageInfo = {
   page: number;
@@ -325,6 +367,22 @@ type AssetMaintenanceEvent = {
   vendorDetails: string | null;
   costAmount: number | null;
   images: LifecycleImage[];
+  employeeAcknowledged: boolean;
+  employeeAcknowledgedAt: string | null;
+  employeeAcknowledgedEventId: string | null;
+  employeeAcknowledgement: {
+    id: string;
+    eventAt: string;
+    notes: string | null;
+    payloadJson: Record<string, unknown> | null;
+    employee: {
+      id: string;
+      displayName: string;
+      email: string | null;
+      employeeCode: string | null;
+    } | null;
+    images: LifecycleImage[];
+  } | null;
   createdAt: string;
 };
 
@@ -408,18 +466,7 @@ const STATUS_CHANGE_OPTIONS: Array<{
     { value: 'disposed', label: 'Disposed' }
   ];
 
-const normalizeDisplayStatus = (value: AssetStatus): AssetStatus => {
-  if (value === 'in_use') {
-    return 'allocated';
-  }
-  if (value === 'inventory' || value === 'in_storage' || value === 'not_in_use' || value === 'returned') {
-    return 'available';
-  }
-  if (value === 'faulty') {
-    return 'under_maintenance';
-  }
-  return value;
-};
+const normalizeDisplayStatus = (value: AssetStatus): AssetStatus => value;
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
@@ -427,6 +474,7 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 
   const response = await fetch(input, {
     ...init,
+    cache: 'no-store',
     credentials: 'include',
     headers
   });
@@ -607,6 +655,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [historyForAsset, setHistoryForAsset] = useState<Asset | null>(null);
   const [historyItems, setHistoryItems] = useState<AssetAllocationHistoryItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [selectedAllocationEvidence, setSelectedAllocationEvidence] =
+    useState<AssetAllocationEvidencePreview>(null);
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [lifecycleAsset, setLifecycleAsset] = useState<Asset | null>(null);
   const [lifecycleLoading, setLifecycleLoading] = useState(false);
@@ -624,6 +674,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [maintenanceCost, setMaintenanceCost] = useState('');
   const [maintenanceImages, setMaintenanceImages] = useState<File[]>([]);
   const [maintenanceEvents, setMaintenanceEvents] = useState<AssetMaintenanceEvent[]>([]);
+  const [selectedMaintenanceAcknowledgement, setSelectedMaintenanceAcknowledgement] =
+    useState<AssetMaintenanceEvent | null>(null);
   const [disposalDate, setDisposalDate] = useState(new Date().toISOString().slice(0, 10));
   const [disposalMethod, setDisposalMethod] = useState('');
   const [disposalReason, setDisposalReason] = useState('');
@@ -688,9 +740,13 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         ? 'Audit notes'
         : maintenanceEventType === 'sent_to_repair'
           ? 'Repair handoff notes'
-          : maintenanceEventType === 'received_from_repair'
+        : maintenanceEventType === 'received_from_repair'
             ? 'Repair receipt notes'
             : 'Notes';
+  const maintenanceAcknowledgementWarning =
+    maintenanceEventType === 'issue_logged' || maintenanceEventType === 'issue_resolved'
+      ? 'Employee acknowledgement for this issue will be recorded in ESS and shown in maintenance history.'
+      : null;
   const lifecycleStatusImagePreviews = useFilePreviews(lifecycleStatusImages);
   const maintenanceImagePreviews = useFilePreviews(maintenanceImages);
   const disposalImagePreviews = useFilePreviews(disposalImages);
@@ -1081,10 +1137,16 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                             ? 'Handoff remarks'
                             : maintenanceEventType === 'received_from_repair'
                               ? 'Receipt remarks'
-                              : 'Maintenance remarks'
+                      : 'Maintenance remarks'
                     }
                   />
                 </label>
+                {maintenanceAcknowledgementWarning ? (
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                    <span className="font-semibold">Warning:</span>{' '}
+                    {maintenanceAcknowledgementWarning}
+                  </div>
+                ) : null}
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Evidence images
                   <input
@@ -1518,6 +1580,37 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   }, [startTransition]);
 
   useEffect(() => {
+    if (!lifecycleAsset) {
+      return undefined;
+    }
+
+    const assetId = lifecycleAsset.id;
+
+    const refreshLifecycleData = () => {
+      loadLifecycleData(assetId);
+    };
+
+    const intervalId = window.setInterval(refreshLifecycleData, 15000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        refreshLifecycleData();
+      }
+    };
+    const handleWindowFocus = () => {
+      refreshLifecycleData();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleWindowFocus);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleWindowFocus);
+    };
+  }, [lifecycleAsset, loadLifecycleData]);
+
+  useEffect(() => {
     const currentQuerySignature = JSON.stringify({
       page,
       status: filters.status,
@@ -1660,6 +1753,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setHistoryForAsset(null);
     setHistoryItems([]);
     setHistoryLoading(false);
+    setSelectedAllocationEvidence(null);
   };
 
   const closeLifecycleDrawer = () => {
@@ -2146,6 +2240,60 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     });
   };
 
+  const getAllocationEvidenceLabel = (event: AssetAllocationHistoryItem['events'][number]) => {
+    const payloadJson = event.payloadJson;
+    const isReplacementHandover =
+      event.eventType === 'allocated' &&
+      typeof payloadJson === 'object' &&
+      payloadJson !== null &&
+      !Array.isArray(payloadJson) &&
+      'replacementOfAllocationId' in payloadJson;
+    const acknowledgementContext =
+      event.eventType === 'acknowledged' &&
+      typeof payloadJson === 'object' &&
+      payloadJson !== null &&
+      !Array.isArray(payloadJson) &&
+      typeof (payloadJson as { acknowledgementContext?: unknown }).acknowledgementContext === 'string'
+        ? (payloadJson as { acknowledgementContext?: string }).acknowledgementContext
+        : null;
+
+    if (event.eventType === 'acknowledged') {
+      if (acknowledgementContext === 'return') {
+        return 'Return confirmation evidence';
+      }
+      if (acknowledgementContext === 'replacement') {
+        return 'Replacement confirmation evidence';
+      }
+      if (acknowledgementContext === 'issue_logged') {
+        return 'Issue logged confirmation evidence';
+      }
+      if (acknowledgementContext === 'issue_resolved') {
+        return 'Issue resolved confirmation evidence';
+      }
+      if (acknowledgementContext === 'maintenance_handover') {
+        return 'Issue logged confirmation evidence';
+      }
+      if (acknowledgementContext === 'repair_return') {
+        return 'Issue resolved confirmation evidence';
+      }
+      return 'Receipt evidence';
+    }
+    if (event.eventType === 'replaced') {
+      return 'Replacement return evidence';
+    }
+    if (event.eventType === 'returned') {
+      return 'Return evidence';
+    }
+    if (isReplacementHandover) {
+      return 'Replacement handover evidence';
+    }
+    if (event.eventType === 'allocated') {
+      return 'Handover evidence';
+    }
+
+    return event.eventType.replaceAll('_', ' ');
+  };
+
   const openLifecycleSection = (asset: Asset) => {
     setStatusMessage(null);
     setError(null);
@@ -2581,7 +2729,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
       <SectionCard
         title="Assets"
-        description="Manage reusable company assets and keep inventory ready for employee allocation."
+        description="Manage reusable company assets and keep available units ready for employee allocation."
         actions={
           <div className="flex flex-wrap items-center gap-3">
             <button
@@ -2884,6 +3032,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   <th className="px-4 py-3 font-semibold">Status</th>
                   <th className="px-4 py-3 font-semibold">Badges</th>
                   <th className="px-4 py-3 font-semibold">Allocated to</th>
+                  <th className="px-4 py-3 font-semibold">Receipt</th>
                   <th className="px-4 py-3 font-semibold">Images</th>
                   <th className="px-4 py-3 font-semibold">Action</th>
                 </tr>
@@ -2924,6 +3073,10 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                         <div className="h-4 w-6 animate-pulse rounded bg-slate-200" />
                       </td>
                       <td className="px-4 py-4">
+                        <div className="h-4 w-32 animate-pulse rounded bg-slate-200" />
+                        <div className="mt-2 h-3 w-24 animate-pulse rounded bg-slate-100" />
+                      </td>
+                      <td className="px-4 py-4">
                         <div className="flex gap-2">
                           <div className="h-8 w-16 animate-pulse rounded-full bg-slate-200" />
                           <div className="h-8 w-16 animate-pulse rounded-full bg-slate-200" />
@@ -2933,13 +3086,18 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   ))
                 ) : assets.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="px-4 py-6 text-[color:var(--text-muted)]">
+                    <td colSpan={11} className="px-4 py-6 text-[color:var(--text-muted)]">
                       No assets found.
                     </td>
                   </tr>
                 ) : (
                   assets.map((asset, index) => {
                     const rowStatus = normalizeDisplayStatus(asset.status);
+                    const receiptLabel = asset.currentAllocation
+                      ? asset.currentAllocation.employeeAcknowledged
+                        ? 'Acknowledged'
+                        : 'Pending acknowledgement'
+                      : 'Not allocated';
                     return (
                       <tr key={asset.id} className="border-t border-[color:var(--border)]">
                         <td className="px-4 py-4 text-slate-700">
@@ -3020,6 +3178,28 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                             </>
                           ) : (
                             <span className="text-[color:var(--text-muted)]">Not allocated</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-4">
+                          {asset.currentAllocation ? (
+                            <div className="space-y-2">
+                              <span
+                                className={
+                                  asset.currentAllocation.employeeAcknowledged
+                                    ? 'status-pill-success'
+                                    : 'status-pill-warning'
+                                }
+                              >
+                                {receiptLabel}
+                              </span>
+                              <p className="text-xs text-[color:var(--text-muted)]">
+                                {asset.currentAllocation.employeeAcknowledgedAt
+                                  ? `Recorded ${formatDisplayDate(asset.currentAllocation.employeeAcknowledgedAt)}`
+                                  : 'Awaiting employee receipt confirmation'}
+                              </p>
+                            </div>
+                          ) : (
+                            <span className="text-[color:var(--text-muted)]">-</span>
                           )}
                         </td>
                         <td className="px-4 py-4">{asset.images.length}</td>
@@ -3185,13 +3365,14 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       <th className="px-4 py-3 font-semibold">Allocated</th>
                       <th className="px-4 py-3 font-semibold">Returned</th>
                       <th className="px-4 py-3 font-semibold">Status</th>
+                      <th className="px-4 py-3 font-semibold">Receipt</th>
                       <th className="px-4 py-3 font-semibold">Notes</th>
                     </tr>
                   </thead>
                   <tbody>
                     {historyItems.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="px-4 py-6 text-[color:var(--text-muted)]">
+                        <td colSpan={6} className="px-4 py-6 text-[color:var(--text-muted)]">
                           No allocation history for this asset.
                         </td>
                       </tr>
@@ -3212,6 +3393,50 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                           </td>
                           <td className="px-4 py-4">
                             <span className="status-pill-neutral">{item.status}</span>
+                            <p className="mt-2 text-xs text-[color:var(--text-muted)]">
+                              {item.employeeAcknowledged ? 'Acknowledged' : 'Pending acknowledgement'}
+                            </p>
+                            <p className="text-xs text-[color:var(--text-soft)]">
+                              {item.employeeAcknowledgedAt
+                                ? `Recorded ${formatDisplayDate(item.employeeAcknowledgedAt)}`
+                                : 'Awaiting employee receipt confirmation'}
+                            </p>
+                          </td>
+                          <td className="px-4 py-4">
+                            {(() => {
+                              const evidenceEvents = item.events.filter(
+                                (event) => event.images.length > 0
+                              );
+
+                              if (!evidenceEvents.length) {
+                                return (
+                                  <span className="text-xs text-[color:var(--text-muted)]">
+                                    No evidence
+                                  </span>
+                                );
+                              }
+
+                              return (
+                                <div className="flex flex-wrap gap-2">
+                                  {evidenceEvents.map((event) => (
+                                    <button
+                                      key={event.id}
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedAllocationEvidence({
+                                          allocation: item,
+                                          event,
+                                          image: event.images[0]
+                                        });
+                                      }}
+                                      className="btn-secondary !rounded-full !px-4 !py-2"
+                                    >
+                                      {getAllocationEvidenceLabel(event)} ({event.images.length})
+                                    </button>
+                                  ))}
+                                </div>
+                              );
+                            })()}
                           </td>
                           <td className="px-4 py-4">{item.notes ?? '-'}</td>
                         </tr>
@@ -3414,6 +3639,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                             <tr>
                               <th className="px-4 py-3 font-semibold">Maintenance date</th>
                               <th className="px-4 py-3 font-semibold">Type</th>
+                              <th className="px-4 py-3 font-semibold">Acknowledgement</th>
                               <th className="px-4 py-3 font-semibold">Vendor</th>
                               <th className="px-4 py-3 font-semibold">Cost</th>
                               <th className="px-4 py-3 font-semibold">Notes</th>
@@ -3424,7 +3650,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                           <tbody>
                             {maintenanceEvents.length === 0 ? (
                               <tr>
-                                <td colSpan={7} className="px-4 py-6 text-[color:var(--text-muted)]">
+                                <td colSpan={8} className="px-4 py-6 text-[color:var(--text-muted)]">
                                   {lifecycleLoading ? 'Loading maintenance entries...' : 'No maintenance entries yet.'}
                                 </td>
                               </tr>
@@ -3433,6 +3659,44 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                                 <tr key={event.id} className="border-t border-[color:var(--border)]">
                                   <td className="px-4 py-4">{formatDisplayDate(event.eventDate)}</td>
                                   <td className="px-4 py-4">{event.eventType.replaceAll('_', ' ')}</td>
+                                  <td className="px-4 py-4">
+                                    <span
+                                      className={
+                                        event.eventType === 'issue_logged' ||
+                                        event.eventType === 'issue_resolved'
+                                          ? event.employeeAcknowledged
+                                            ? 'status-pill-success'
+                                            : 'status-pill-warning'
+                                          : 'status-pill-neutral'
+                                      }
+                                    >
+                                      {event.eventType === 'issue_logged' ||
+                                      event.eventType === 'issue_resolved'
+                                        ? event.employeeAcknowledged
+                                          ? 'Acknowledged'
+                                          : 'Pending acknowledgement'
+                                        : 'Not required'}
+                                    </span>
+                                    <p className="mt-2 text-xs text-[color:var(--text-muted)]">
+                                      {event.eventType === 'issue_logged' ||
+                                      event.eventType === 'issue_resolved'
+                                        ? event.employeeAcknowledgedAt
+                                          ? `Recorded ${formatDisplayDate(event.employeeAcknowledgedAt)}`
+                                          : 'Employee confirmation required'
+                                        : 'Log-only maintenance event'}
+                                    </p>
+                                    {event.employeeAcknowledgement ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedMaintenanceAcknowledgement(event);
+                                        }}
+                                        className="btn-secondary mt-3 !rounded-full !px-4 !py-2"
+                                      >
+                                        View confirmation
+                                      </button>
+                                    ) : null}
+                                  </td>
                                   <td className="px-4 py-4">
                                     {event.vendor?.vendorName
                                       ? event.vendor.vendorName +
@@ -3603,6 +3867,165 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         onConfirm={deleteLifecycleEntry}
         onCancel={closeLifecycleDeleteConfirm}
       />
+
+      {selectedAllocationEvidence ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close receipt evidence preview"
+            className="app-drawer-backdrop"
+            onClick={() => {
+              setSelectedAllocationEvidence(null);
+            }}
+          />
+          <aside className="fixed inset-y-0 right-0 z-[60] w-full max-w-4xl overflow-y-auto border-l bg-white px-6 py-6 shadow-2xl sm:px-8">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Allocation evidence</p>
+                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                  {getAllocationEvidenceLabel(selectedAllocationEvidence.event)}
+                </h2>
+                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                  {selectedAllocationEvidence.allocation.employee?.displayName ?? 'Employee'}{' '}
+                  on {formatDisplayDate(selectedAllocationEvidence.event.eventAt)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedAllocationEvidence(null);
+                }}
+                className="btn-secondary !px-4 !py-2"
+              >
+                Close
+              </button>
+            </div>
+            <div className="mt-8 space-y-4">
+              <div className="overflow-hidden rounded-[1.5rem] border border-[color:var(--border-soft)] bg-slate-50 shadow-sm">
+                <img
+                  src={selectedAllocationEvidence.image.fileUrl}
+                  alt={selectedAllocationEvidence.image.fileName}
+                  className="h-auto w-full object-contain"
+                />
+              </div>
+              <div className="grid gap-2 rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4 text-sm text-[color:var(--text-muted)]">
+                <p>
+                  <span className="font-medium text-slate-900">File:</span>{' '}
+                  {selectedAllocationEvidence.image.fileName}
+                </p>
+                <p>
+                  <span className="font-medium text-slate-900">Event:</span>{' '}
+                  {getAllocationEvidenceLabel(selectedAllocationEvidence.event)}
+                </p>
+                <p>
+                  <span className="font-medium text-slate-900">Captured:</span>{' '}
+                  {formatDisplayDate(selectedAllocationEvidence.event.eventAt)}
+                </p>
+              </div>
+            </div>
+          </aside>
+        </>
+      ) : null}
+
+      {selectedMaintenanceAcknowledgement?.employeeAcknowledgement ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close employee confirmation details"
+            className="app-drawer-backdrop"
+            onClick={() => {
+              setSelectedMaintenanceAcknowledgement(null);
+            }}
+          />
+          <aside className="fixed inset-y-0 right-0 z-[60] w-full max-w-3xl overflow-y-auto border-l bg-white px-6 py-6 shadow-2xl sm:px-8">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Employee confirmation</p>
+                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                  {selectedMaintenanceAcknowledgement.eventType.replaceAll('_', ' ')}
+                </h2>
+                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                  Recorded on{' '}
+                  {formatDisplayDate(selectedMaintenanceAcknowledgement.employeeAcknowledgement.eventAt)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedMaintenanceAcknowledgement(null);
+                }}
+                className="btn-secondary !px-4 !py-2"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="mt-8 grid gap-4 text-sm text-[color:var(--text-muted)]">
+              <div className="rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
+                <p>
+                  <span className="font-medium text-slate-900">Employee:</span>{' '}
+                  {selectedMaintenanceAcknowledgement.employeeAcknowledgement.employee?.displayName ?? 'Employee'}
+                </p>
+                {selectedMaintenanceAcknowledgement.employeeAcknowledgement.employee?.employeeCode ? (
+                  <p className="mt-2">
+                    <span className="font-medium text-slate-900">Employee code:</span>{' '}
+                    {selectedMaintenanceAcknowledgement.employeeAcknowledgement.employee.employeeCode}
+                  </p>
+                ) : null}
+                {selectedMaintenanceAcknowledgement.employeeAcknowledgement.employee?.email ? (
+                  <p className="mt-2">
+                    <span className="font-medium text-slate-900">Email:</span>{' '}
+                    {selectedMaintenanceAcknowledgement.employeeAcknowledgement.employee.email}
+                  </p>
+                ) : null}
+                <p className="mt-2">
+                  <span className="font-medium text-slate-900">Maintenance date:</span>{' '}
+                  {formatDisplayDate(selectedMaintenanceAcknowledgement.eventDate)}
+                </p>
+              </div>
+
+              <div className="rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
+                <p className="font-medium text-slate-900">Employee note</p>
+                <p className="mt-2 whitespace-pre-wrap">
+                  {selectedMaintenanceAcknowledgement.employeeAcknowledgement.notes ?? 'No note provided.'}
+                </p>
+              </div>
+
+              <div className="rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
+                <p className="font-medium text-slate-900">Evidence</p>
+                {selectedMaintenanceAcknowledgement.employeeAcknowledgement.images.length ? (
+                  <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    {selectedMaintenanceAcknowledgement.employeeAcknowledgement.images.map((image) => (
+                      <button
+                        key={image.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedLifecycleImage(image);
+                        }}
+                        className="overflow-hidden rounded-[var(--radius-md)] border border-[color:var(--border-soft)] bg-slate-50 text-left"
+                      >
+                        <Image
+                          src={image.fileUrl}
+                          alt={image.fileName}
+                          width={320}
+                          height={220}
+                          unoptimized
+                          className="aspect-[4/3] w-full object-cover"
+                        />
+                        <span className="block truncate px-3 py-2 text-xs text-[color:var(--text-muted)]">
+                          {image.fileName}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-2">No evidence images attached.</p>
+                )}
+              </div>
+            </div>
+          </aside>
+        </>
+      ) : null}
 
       {selectedLifecycleImage ? (
         <>
@@ -4754,4 +5177,3 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     </div>
   );
 }
-

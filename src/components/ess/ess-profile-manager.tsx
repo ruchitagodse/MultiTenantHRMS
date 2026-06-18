@@ -269,6 +269,9 @@ export function EssProfileManager({ initialData }: EssProfileManagerProps) {
           }}
           onHistoryApply={applyHistoryFilters}
           onHistoryReset={resetHistoryFilters}
+          onAcknowledgementSubmitted={() => {
+            setAssetsLoaded(false);
+          }}
           onOpenImages={setImageViewer}
         />
       ) : null}
