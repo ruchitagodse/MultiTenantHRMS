@@ -6,6 +6,7 @@ import {
   assetCategoryUtils
 } from '@/modules/asset-categories';
 import { getFirebaseAdminStorage } from '@/modules/auth-session/firebase-admin';
+import { notifyEmployeeAssetLifecycle } from '@/modules/notifications';
 import { prisma } from '@/shared/db/prisma';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
@@ -2330,6 +2331,7 @@ type ListAssetsFilter = {
   hasWarranty?: 'all' | 'yes' | 'no';
   hasRental?: 'all' | 'yes' | 'no';
   hasAmc?: 'all' | 'yes' | 'no';
+  assignableToEmployee?: boolean;
 };
 
 const resolveCommercialFlagsWhere = (filter: ListAssetsFilter): Prisma.AssetWhereInput => {
@@ -2421,6 +2423,10 @@ export const listAssetsWithFilter = async (
   const sortBy = filter.sortBy ?? 'updatedAt';
   const sortDirection = filter.sortDirection ?? 'desc';
   const commercialFlagsWhere = resolveCommercialFlagsWhere(filter);
+  const assignableToEmployeeWhere =
+    typeof filter.assignableToEmployee === 'boolean'
+      ? { assignableToEmployee: filter.assignableToEmployee }
+      : {};
   const orderBy =
     sortBy === 'assetName'
       ? [{ assetName: sortDirection }]
@@ -2431,6 +2437,7 @@ export const listAssetsWithFilter = async (
     status === 'all'
         ? {
             tenantId,
+            ...assignableToEmployeeWhere,
             ...resolveHolderWhere(holder),
             ...commercialFlagsWhere,
             ...(vendorId ? { vendorId } : {}),
@@ -2454,6 +2461,7 @@ export const listAssetsWithFilter = async (
         ? {
             tenantId,
             archivedAt: { not: null as Date | null },
+            ...assignableToEmployeeWhere,
             ...resolveHolderWhere(holder),
             ...commercialFlagsWhere,
             ...(vendorId ? { vendorId } : {}),
@@ -2477,6 +2485,7 @@ export const listAssetsWithFilter = async (
             tenantId,
             archivedAt: null as Date | null,
             status,
+            ...assignableToEmployeeWhere,
             ...resolveHolderWhere(holder),
             ...commercialFlagsWhere,
             ...(vendorId ? { vendorId } : {}),
@@ -5257,7 +5266,7 @@ export const allocateAssetToEmployee = async (
   ensureTenantAdmin(parsed.tenantId, session);
   await ensureEmployeeInTenant(parsed.employeeId, parsed.tenantId);
 
-  const allocation = await prisma.$transaction(async (tx) => {
+  const allocationResult = await prisma.$transaction(async (tx) => {
     const asset = await tx.asset.findFirst({
       where: {
         id: parsed.assetId,
@@ -5336,7 +5345,14 @@ export const allocateAssetToEmployee = async (
       images: parsed.evidence
     });
 
-    return created;
+    return {
+      allocation: created,
+      asset: {
+        id: asset.id,
+        assetName: asset.assetName,
+        assetCode: asset.assetCode
+      }
+    };
   });
 
   logger.info({
@@ -5349,7 +5365,27 @@ export const allocateAssetToEmployee = async (
     employeeId: parsed.employeeId
   });
 
-  return formatAllocation(allocation);
+  await notifyEmployeeAssetLifecycle({
+    tenantId: parsed.tenantId,
+    employeeId: parsed.employeeId,
+    actorMembershipId: session.membershipId,
+    eventType: 'allocated',
+    asset: allocationResult.asset,
+    actionUrl: '/ess/profile?tab=assets',
+    metadata: {
+      allocationId: allocationResult.allocation.id
+    }
+  }).catch((error: unknown) => {
+    logger.warn({
+      service: 'asset-management',
+      message: 'Asset allocation notification failed',
+      tenantId: parsed.tenantId,
+      employeeId: parsed.employeeId,
+      error: error instanceof Error ? error.message : 'Unknown notification error'
+    });
+  });
+
+  return formatAllocation(allocationResult.allocation);
 };
 
 export const replaceEmployeeAsset = async (
@@ -5360,7 +5396,7 @@ export const replaceEmployeeAsset = async (
   ensureTenantAdmin(parsed.tenantId, session);
   await ensureEmployeeInTenant(parsed.employeeId, parsed.tenantId);
 
-  const allocation = await prisma.$transaction(async (tx) => {
+  const allocationResult = await prisma.$transaction(async (tx) => {
     const currentAllocation = await tx.employeeAssetAllocation.findFirst({
       where: {
         id: parsed.allocationId,
@@ -5477,7 +5513,19 @@ export const replaceEmployeeAsset = async (
       images: parsed.handoverEvidence
     });
 
-    return created;
+    return {
+      allocation: created,
+      asset: {
+        id: currentAllocation.asset.id,
+        assetName: currentAllocation.asset.assetName,
+        assetCode: currentAllocation.asset.assetCode
+      },
+      replacementAsset: {
+        id: replacementAsset.id,
+        assetName: replacementAsset.assetName,
+        assetCode: replacementAsset.assetCode
+      }
+    };
   });
 
   logger.info({
@@ -5491,7 +5539,29 @@ export const replaceEmployeeAsset = async (
     replacementAssetId: parsed.replacementAssetId
   });
 
-  return formatAllocation(allocation);
+  await notifyEmployeeAssetLifecycle({
+    tenantId: parsed.tenantId,
+    employeeId: parsed.employeeId,
+    actorMembershipId: session.membershipId,
+    eventType: 'replaced',
+    asset: allocationResult.asset,
+    replacementAsset: allocationResult.replacementAsset,
+    actionUrl: '/ess/profile?tab=assets',
+    metadata: {
+      allocationId: parsed.allocationId,
+      replacementAssetId: parsed.replacementAssetId
+    }
+  }).catch((error: unknown) => {
+    logger.warn({
+      service: 'asset-management',
+      message: 'Asset replacement notification failed',
+      tenantId: parsed.tenantId,
+      employeeId: parsed.employeeId,
+      error: error instanceof Error ? error.message : 'Unknown notification error'
+    });
+  });
+
+  return formatAllocation(allocationResult.allocation);
 };
 
 export const deallocateEmployeeAsset = async (
@@ -5502,7 +5572,7 @@ export const deallocateEmployeeAsset = async (
   ensureTenantAdmin(parsed.tenantId, session);
   await ensureEmployeeInTenant(parsed.employeeId, parsed.tenantId);
 
-  const allocation = await prisma.$transaction(async (tx) => {
+  const allocationResult = await prisma.$transaction(async (tx) => {
     const currentAllocation = await tx.employeeAssetAllocation.findFirst({
       where: {
         id: parsed.allocationId,
@@ -5547,7 +5617,14 @@ export const deallocateEmployeeAsset = async (
       images: parsed.evidence
     });
 
-    return updated;
+    return {
+      allocation: updated,
+      asset: {
+        id: currentAllocation.asset.id,
+        assetName: currentAllocation.asset.assetName,
+        assetCode: currentAllocation.asset.assetCode
+      }
+    };
   });
 
   logger.info({
@@ -5560,7 +5637,28 @@ export const deallocateEmployeeAsset = async (
     allocationId: parsed.allocationId
   });
 
-  return formatAllocation(allocation);
+  await notifyEmployeeAssetLifecycle({
+    tenantId: parsed.tenantId,
+    employeeId: parsed.employeeId,
+    actorMembershipId: session.membershipId,
+    eventType: 'returned',
+    asset: allocationResult.asset,
+    actionUrl: '/ess/profile?tab=assets',
+    metadata: {
+      allocationId: parsed.allocationId,
+      nextAssetStatus: parsed.nextAssetStatus
+    }
+  }).catch((error: unknown) => {
+    logger.warn({
+      service: 'asset-management',
+      message: 'Asset return notification failed',
+      tenantId: parsed.tenantId,
+      employeeId: parsed.employeeId,
+      error: error instanceof Error ? error.message : 'Unknown notification error'
+    });
+  });
+
+  return formatAllocation(allocationResult.allocation);
 };
 
 export const acknowledgeEmployeeAssetReceipt = async (

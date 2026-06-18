@@ -6,6 +6,7 @@ export {
   markNotificationRead,
   notificationUtils,
   notifyEvent,
+  notifyEmployeeAssetLifecycle,
   notifyHelpdeskTicketClosed,
   notifyHelpdeskTicketCreated,
   notifyHelpdeskTicketPriorityChanged,

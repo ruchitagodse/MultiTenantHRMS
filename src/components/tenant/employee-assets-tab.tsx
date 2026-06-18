@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
 
@@ -87,9 +87,15 @@ type AssetOption = {
     | 'retired'
     | 'disposed'
     | 'archived';
+  assignableToEmployee: boolean;
 };
 
 const ALLOCATION_READY_STATUSES = new Set(['available']);
+
+const formatAssetOptionLabel = (asset: AssetOption) =>
+  `${asset.assetName} - ${asset.assetCode} (${asset.assetCategory}, ${asset.status.replaceAll('_', ' ')})`;
+
+const normalizeSearchValue = (value: string) => value.trim().toLowerCase();
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
@@ -172,6 +178,8 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
   const [selectedAssetId, setSelectedAssetId] = useState(
     () => cachedState?.selectedAssetId ?? ''
   );
+  const [assetSearchQuery, setAssetSearchQuery] = useState('');
+  const [isAssetPickerOpen, setIsAssetPickerOpen] = useState(false);
   const [allocationDate, setAllocationDate] = useState(
     () => cachedState?.allocationDate ?? new Date().toISOString().slice(0, 10)
   );
@@ -199,6 +207,7 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
   const [showAllocateForm, setShowAllocateForm] = useState(
     () => cachedState?.showAllocateForm ?? false
   );
+  const [drawerError, setDrawerError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -207,6 +216,7 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
     event: EmployeeAssetEvent;
     image: EmployeeAssetEventImage;
   } | null>(null);
+  const assetPickerRef = useRef<HTMLDivElement | null>(null);
 
   const sectionContentClass = pending
     ? 'pointer-events-none opacity-45 transition-opacity duration-150'
@@ -346,8 +356,8 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
             `/api/tenant/employees/${employeeId}/assets/history`
           ),
           requestJson<{ assets: AssetOption[] }>(
-            '/api/tenant/assets?status=available&page=1&pageSize=100&sortBy=assetName&sortDirection=asc'
-          ),
+            '/api/tenant/assets?status=available&assignableToEmployee=true&page=1&pageSize=1000&sortBy=assetName&sortDirection=asc'
+          )
         ]);
 
         setAllocations(allocationResponse.allocations);
@@ -401,6 +411,24 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
     showAllocateForm
   ]);
 
+  useEffect(() => {
+    if (!isAssetPickerOpen) {
+      return;
+    }
+
+    const handleDocumentMouseDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof Node && assetPickerRef.current && !assetPickerRef.current.contains(target)) {
+        setIsAssetPickerOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleDocumentMouseDown);
+    return () => {
+      document.removeEventListener('mousedown', handleDocumentMouseDown);
+    };
+  }, [isAssetPickerOpen]);
+
   const allocateAsset = () => {
     setStatusMessage(null);
     setError(null);
@@ -428,6 +456,8 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
 
         setShowAllocateForm(false);
         setSelectedAssetId('');
+        setAssetSearchQuery('');
+        setIsAssetPickerOpen(false);
         setAllocationDate(new Date().toISOString().slice(0, 10));
         setExpectedReturnDate('');
         setNotes('');
@@ -442,7 +472,7 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
 
   const deallocateAsset = (allocationId: string) => {
     setStatusMessage(null);
-    setError(null);
+    setDrawerError(null);
     startTransition(async () => {
       try {
         const formData = new FormData();
@@ -464,7 +494,7 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
         setDeallocateEvidenceFiles([]);
         loadData();
       } catch (deallocateError) {
-        setError(
+        setDrawerError(
           deallocateError instanceof Error ? deallocateError.message : 'Unable to deallocate asset'
         );
       }
@@ -476,7 +506,7 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
       return;
     }
     setStatusMessage(null);
-    setError(null);
+    setDrawerError(null);
     startTransition(async () => {
       try {
         const formData = new FormData();
@@ -506,7 +536,9 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
         setStatusMessage('Asset replaced.');
         loadData();
       } catch (replaceError) {
-        setError(replaceError instanceof Error ? replaceError.message : 'Unable to replace asset');
+        setDrawerError(
+          replaceError instanceof Error ? replaceError.message : 'Unable to replace asset'
+        );
       }
     });
   };
@@ -514,9 +546,57 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
   const activeCount = allocations.length;
   const historyCount = history.length;
   const allocatableOptions = useMemo(
-    () => assetOptions.filter((asset) => ALLOCATION_READY_STATUSES.has(asset.status)),
+    () =>
+      assetOptions.filter(
+        (asset) => ALLOCATION_READY_STATUSES.has(asset.status) && asset.assignableToEmployee
+      ),
     [assetOptions]
   );
+  const selectedAllocatableAsset = useMemo(
+    () => assetOptions.find((asset) => asset.id === selectedAssetId) ?? null,
+    [assetOptions, selectedAssetId]
+  );
+  const selectedAssetLabel = selectedAllocatableAsset
+    ? formatAssetOptionLabel(selectedAllocatableAsset)
+    : 'Select allocation-ready asset';
+  const filteredAllocatableOptions = useMemo(() => {
+    const query = normalizeSearchValue(assetSearchQuery);
+    if (!query) {
+      return allocatableOptions;
+    }
+
+    return allocatableOptions.filter((asset) => {
+      const searchIndex = [
+        asset.assetName,
+        asset.assetCode,
+        asset.assetCategory,
+        asset.status
+      ]
+        .join(' ')
+        .toLowerCase();
+
+      return searchIndex.includes(query);
+    });
+  }, [allocatableOptions, assetSearchQuery]);
+  const drawerMode = selectedEvidence
+    ? 'evidence'
+    : replaceAllocationId
+      ? 'replace'
+      : deallocateAllocationId
+        ? 'deallocate'
+        : null;
+  const closeDrawer = () => {
+    setSelectedEvidence(null);
+    setReplaceAllocationId(null);
+    setReplaceAssetId('');
+    setReplaceNotes('');
+    setReplaceReturnEvidenceFiles([]);
+    setReplaceHandoverEvidenceFiles([]);
+    setDeallocateAllocationId(null);
+    setDeallocateNotes('');
+    setDeallocateEvidenceFiles([]);
+    setDrawerError(null);
+  };
 
   return (
     <div className="space-y-6">
@@ -561,7 +641,14 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
             <button
               type="button"
               onClick={() => {
-                setShowAllocateForm((current) => !current);
+                setShowAllocateForm((current) => {
+                  const next = !current;
+                  if (!next) {
+                    setAssetSearchQuery('');
+                    setIsAssetPickerOpen(false);
+                  }
+                  return next;
+                });
               }}
               className="btn-primary"
             >
@@ -576,23 +663,78 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
           {showAllocateForm ? (
             <div className="rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
               <div className="grid gap-4 md:grid-cols-2">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Asset
-                  <select
-                    value={selectedAssetId}
-                    onChange={(event) => {
-                      setSelectedAssetId(event.target.value);
+                <div className="relative grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2" ref={assetPickerRef}>
+                  <span>Asset</span>
+                  <button
+                    type="button"
+                    aria-haspopup="listbox"
+                    aria-expanded={isAssetPickerOpen}
+                    onClick={() => {
+                      setAssetSearchQuery('');
+                      setIsAssetPickerOpen((current) => !current);
                     }}
-                    className="control-input"
+                    className="control-input flex items-center justify-between text-left"
                   >
-                    <option value="">Select allocation-ready asset</option>
-                    {allocatableOptions.map((asset) => (
-                      <option key={asset.id} value={asset.id}>
-                        {asset.assetName} - {asset.assetCode} ({asset.status.replaceAll('_', ' ')})
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    <span
+                      className={
+                        selectedAllocatableAsset
+                          ? 'truncate text-slate-900'
+                          : 'truncate text-[color:var(--text-soft)]'
+                      }
+                    >
+                      {selectedAssetLabel}
+                    </span>
+                    <span aria-hidden="true" className="ml-3 shrink-0 text-xs text-[color:var(--text-muted)]">
+                      {isAssetPickerOpen ? '^' : 'v'}
+                    </span>
+                  </button>
+                  {isAssetPickerOpen ? (
+                    <div
+                      className="absolute left-0 right-0 top-full z-40 mt-2 rounded-[1.1rem] border bg-white p-3 shadow-[0_16px_40px_rgba(15,23,42,0.12)]"
+                      style={{ borderColor: 'var(--border)' }}
+                    >
+                      <input
+                        autoFocus
+                        className="control-input"
+                        value={assetSearchQuery}
+                        onChange={(event) => {
+                          setAssetSearchQuery(event.target.value);
+                        }}
+                        placeholder="Search asset by name, code, or category"
+                        aria-label="Search employee allocation asset"
+                      />
+                      <div className="mt-2 max-h-64 overflow-y-auto rounded-xl border" style={{ borderColor: 'var(--border)' }}>
+                        {filteredAllocatableOptions.length ? (
+                          filteredAllocatableOptions.map((asset) => (
+                            <button
+                              key={asset.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedAssetId(asset.id);
+                                setAssetSearchQuery('');
+                                setIsAssetPickerOpen(false);
+                              }}
+                              className={`block w-full px-3 py-2 text-left text-sm hover:bg-slate-50 ${
+                                selectedAssetId === asset.id
+                                  ? 'bg-[color:var(--brand-soft)] text-[color:var(--brand-deep)]'
+                                  : 'text-slate-700'
+                              }`}
+                            >
+                              <span className="block font-medium">{asset.assetName}</span>
+                              <span className="block text-xs text-[color:var(--text-muted)]">
+                                {asset.assetCode} / {asset.assetCategory} / {asset.status.replaceAll('_', ' ')}
+                              </span>
+                            </button>
+                          ))
+                        ) : (
+                          <p className="px-3 py-3 text-sm text-[color:var(--text-muted)]">
+                            No allocation-ready assets found.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Allocation date
                     <input
@@ -745,9 +887,16 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                           <button
                             type="button"
                             onClick={() => {
+                              setDrawerError(null);
+                              setSelectedEvidence(null);
                               setReplaceAllocationId(allocation.id);
                               setReplaceAssetId('');
                               setReplaceNotes('');
+                              setReplaceReturnEvidenceFiles([]);
+                              setReplaceHandoverEvidenceFiles([]);
+                              setDeallocateAllocationId(null);
+                              setDeallocateNotes('');
+                              setDeallocateEvidenceFiles([]);
                             }}
                             className="btn-secondary !rounded-full !px-4 !py-2"
                           >
@@ -756,9 +905,16 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                           <button
                             type="button"
                             onClick={() => {
+                              setDrawerError(null);
+                              setSelectedEvidence(null);
                               setDeallocateAllocationId(allocation.id);
                               setDeallocateNotes(allocation.notes ?? '');
                               setDeallocateEvidenceFiles([]);
+                              setReplaceAllocationId(null);
+                              setReplaceAssetId('');
+                              setReplaceNotes('');
+                              setReplaceReturnEvidenceFiles([]);
+                              setReplaceHandoverEvidenceFiles([]);
                             }}
                             className="btn-accent !rounded-full !px-4 !py-2"
                           >
@@ -775,164 +931,6 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
           </div>
         </div>
       </SectionCard>
-
-      {deallocateAllocationId ? (
-        <SectionCard
-          title="Return asset"
-          description="Capture the returned condition and attach optional return evidence."
-        >
-          <div className="relative">
-            {sectionOverlay}
-            <div className={sectionContentClass}>
-              <div className="grid gap-4 md:grid-cols-2">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
-                  Notes
-                  <textarea
-                    value={deallocateNotes}
-                    onChange={(event) => {
-                      setDeallocateNotes(event.target.value);
-                    }}
-                    className="control-input min-h-20"
-                    placeholder="Optional return notes"
-                  />
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
-                  Return evidence images
-                  <input
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    onChange={(event) => {
-                      setDeallocateEvidenceFiles(Array.from(event.target.files ?? []));
-                    }}
-                    className="control-input"
-                  />
-                  <span className="text-xs text-[color:var(--text-muted)]">
-                    {fileNamesLabel(deallocateEvidenceFiles)}
-                  </span>
-                </label>
-              </div>
-              <div className="mt-4 flex flex-wrap gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    deallocateAsset(deallocateAllocationId);
-                  }}
-                  disabled={pending}
-                  className="btn-primary"
-                >
-                  {pending ? 'Saving...' : 'Confirm return'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDeallocateAllocationId(null);
-                    setDeallocateNotes('');
-                    setDeallocateEvidenceFiles([]);
-                  }}
-                  className="btn-secondary"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          </div>
-        </SectionCard>
-      ) : null}
-
-      {replaceAllocationId ? (
-        <SectionCard
-          title="Replace asset"
-          description="Swap the current allocation with another available asset."
-        >
-          <div className="relative">
-            {sectionOverlay}
-            <div className={sectionContentClass}>
-              <div className="grid gap-4 md:grid-cols-2">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Replacement asset
-                  <select
-                    value={replaceAssetId}
-                    onChange={(event) => {
-                      setReplaceAssetId(event.target.value);
-                    }}
-                    className="control-input"
-                  >
-                    <option value="">Select asset</option>
-                    {allocatableOptions.map((asset) => (
-                      <option key={asset.id} value={asset.id}>
-                        {asset.assetName} - {asset.assetCode} ({asset.status.replaceAll('_', ' ')})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Notes
-                  <textarea
-                    value={replaceNotes}
-                    onChange={(event) => {
-                      setReplaceNotes(event.target.value);
-                    }}
-                    className="control-input min-h-20"
-                    placeholder="Optional replacement notes"
-                  />
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
-                  Return evidence images
-                  <input
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    onChange={(event) => {
-                      setReplaceReturnEvidenceFiles(Array.from(event.target.files ?? []));
-                    }}
-                    className="control-input"
-                  />
-                  <span className="text-xs text-[color:var(--text-muted)]">
-                    {fileNamesLabel(replaceReturnEvidenceFiles)}
-                  </span>
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
-                  Replacement handover evidence images
-                  <input
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    onChange={(event) => {
-                      setReplaceHandoverEvidenceFiles(Array.from(event.target.files ?? []));
-                    }}
-                    className="control-input"
-                  />
-                  <span className="text-xs text-[color:var(--text-muted)]">
-                    {fileNamesLabel(replaceHandoverEvidenceFiles)}
-                  </span>
-                </label>
-              </div>
-              <div className="mt-4 flex flex-wrap gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    replaceAsset();
-                  }}
-                  disabled={pending || !replaceAssetId}
-                  className="btn-primary"
-                >
-                  {pending ? 'Saving...' : 'Confirm replace'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReplaceAllocationId(null);
-                  }}
-                  className="btn-secondary"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          </div>
-        </SectionCard>
-      ) : null}
 
       <SectionCard
         title="Asset allocation history"
@@ -1030,32 +1028,45 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
         </div>
       </SectionCard>
 
-      {selectedEvidence ? (
+      {drawerMode ? (
         <>
           <button
             type="button"
-            aria-label="Close evidence preview"
+            aria-label="Close drawer"
             className="app-drawer-backdrop"
             onClick={() => {
-              setSelectedEvidence(null);
+              closeDrawer();
             }}
           />
           <aside className="fixed inset-y-0 right-0 z-[60] w-full max-w-4xl overflow-y-auto border-l bg-white px-6 py-6 shadow-2xl sm:px-8">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="section-label">Allocation evidence</p>
-                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  {selectedEvidence.allocation.asset?.assetName ?? 'Asset evidence'}
-                </h2>
-                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  {getEvidenceButtonLabel(selectedEvidence.event)} captured on{' '}
-                  {formatDisplayDate(selectedEvidence.event.eventAt)}
+                <p className="section-label">
+                  {drawerMode === 'evidence'
+                    ? 'Allocation evidence'
+                    : drawerMode === 'replace'
+                      ? 'Replace asset'
+                      : 'Return asset'}
                 </p>
+                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                  {drawerMode === 'evidence'
+                    ? selectedEvidence?.allocation.asset?.assetName ?? 'Asset evidence'
+                    : drawerMode === 'replace'
+                      ? 'Swap the current asset with another available asset.'
+                      : 'Capture the returned condition and attach optional return evidence.'}
+                </h2>
+                {drawerMode === 'evidence' && selectedEvidence ? (
+                  <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                    {getEvidenceButtonLabel(selectedEvidence.event)} captured on{' '}
+                    {formatDisplayDate(selectedEvidence.event.eventAt)}
+                  </p>
+                ) : null}
+                {drawerError ? <p className="feedback-error mt-4">{drawerError}</p> : null}
               </div>
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedEvidence(null);
+                  closeDrawer();
                 }}
                 className="btn-secondary !px-4 !py-2"
               >
@@ -1063,79 +1074,227 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
               </button>
             </div>
             <div className="mt-8 space-y-6">
-              <div className="overflow-hidden rounded-[1.5rem] border border-[color:var(--border-soft)] bg-slate-50 shadow-sm">
-                <img
-                  src={selectedEvidence.image.fileUrl}
-                  alt={selectedEvidence.image.fileName}
-                  className="h-auto w-full object-contain"
-                />
-              </div>
-              <div className="grid gap-2 rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4 text-sm text-[color:var(--text-muted)]">
-                <p>
-                  <span className="font-medium text-slate-900">File:</span>{' '}
-                  {selectedEvidence.image.fileName}
-                </p>
-                <p>
-                  <span className="font-medium text-slate-900">Size:</span>{' '}
-                  {formatFileSize(selectedEvidence.image.fileSizeBytes)}
-                </p>
-                <p>
-                  <span className="font-medium text-slate-900">Stored at:</span>{' '}
-                  {selectedEvidence.image.storagePath}
-                </p>
-              </div>
-              <div className="space-y-4">
-                {selectedEvidence.allocation.events
-                  .filter((event) => event.images.length > 0)
-                  .map((event) => (
-                    <div
-                      key={event.id}
-                      className="rounded-[1.25rem] border border-[color:var(--border-soft)] p-4"
-                    >
-                      <div className="flex items-center justify-between gap-4">
-                        <div>
-                          <p className="text-sm font-semibold text-slate-900">
-                            {getEventLabel(event.eventType)}
-                          </p>
-                          <p className="text-xs text-[color:var(--text-muted)]">
-                            {formatDisplayDate(event.eventAt)}
-                          </p>
-                        </div>
-                        <span className="text-xs text-[color:var(--text-muted)]">
-                          {event.images.length} image{event.images.length === 1 ? '' : 's'}
-                        </span>
-                      </div>
-                      <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                        {event.images.map((image) => (
-                          <button
-                            key={image.id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedEvidence({
-                                allocation: selectedEvidence.allocation,
-                                event,
-                                image
-                              });
-                            }}
-                            className="overflow-hidden rounded-2xl border border-[color:var(--border)] bg-white text-left shadow-sm"
-                            title={`Preview ${image.fileName}`}
-                          >
-                            <img
-                              src={image.fileUrl}
-                              alt={image.fileName}
-                              className="h-36 w-full object-cover"
-                            />
-                            <div className="p-3">
-                              <p className="truncate text-sm font-medium text-slate-900">
-                                {image.fileName}
+              {drawerMode === 'evidence' && selectedEvidence ? (
+                <>
+                  <div className="overflow-hidden rounded-[1.5rem] border border-[color:var(--border-soft)] bg-slate-50 shadow-sm">
+                    <img
+                      src={selectedEvidence.image.fileUrl}
+                      alt={selectedEvidence.image.fileName}
+                      className="h-auto w-full object-contain"
+                    />
+                  </div>
+                  <div className="grid gap-2 rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4 text-sm text-[color:var(--text-muted)]">
+                    <p>
+                      <span className="font-medium text-slate-900">File:</span>{' '}
+                      {selectedEvidence.image.fileName}
+                    </p>
+                    <p>
+                      <span className="font-medium text-slate-900">Size:</span>{' '}
+                      {formatFileSize(selectedEvidence.image.fileSizeBytes)}
+                    </p>
+                    <p>
+                      <span className="font-medium text-slate-900">Stored at:</span>{' '}
+                      {selectedEvidence.image.storagePath}
+                    </p>
+                  </div>
+                  <div className="space-y-4">
+                    {selectedEvidence.allocation.events
+                      .filter((event) => event.images.length > 0)
+                      .map((event) => (
+                        <div
+                          key={event.id}
+                          className="rounded-[1.25rem] border border-[color:var(--border-soft)] p-4"
+                        >
+                          <div className="flex items-center justify-between gap-4">
+                            <div>
+                              <p className="text-sm font-semibold text-slate-900">
+                                {getEventLabel(event.eventType)}
+                              </p>
+                              <p className="text-xs text-[color:var(--text-muted)]">
+                                {formatDisplayDate(event.eventAt)}
                               </p>
                             </div>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-              </div>
+                            <span className="text-xs text-[color:var(--text-muted)]">
+                              {event.images.length} image{event.images.length === 1 ? '' : 's'}
+                            </span>
+                          </div>
+                          <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                            {event.images.map((image) => (
+                              <button
+                                key={image.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedEvidence({
+                                    allocation: selectedEvidence.allocation,
+                                    event,
+                                    image
+                                  });
+                                }}
+                                className="overflow-hidden rounded-2xl border border-[color:var(--border)] bg-white text-left shadow-sm"
+                                title={`Preview ${image.fileName}`}
+                              >
+                                <img
+                                  src={image.fileUrl}
+                                  alt={image.fileName}
+                                  className="h-36 w-full object-cover"
+                                />
+                                <div className="p-3">
+                                  <p className="truncate text-sm font-medium text-slate-900">
+                                    {image.fileName}
+                                  </p>
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                </>
+              ) : null}
+
+              {drawerMode === 'deallocate' ? (
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                    Notes
+                    <textarea
+                      value={deallocateNotes}
+                      onChange={(event) => {
+                        setDeallocateNotes(event.target.value);
+                      }}
+                      className="control-input min-h-20"
+                      placeholder="Optional return notes"
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                    Return evidence images
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={(event) => {
+                        setDeallocateEvidenceFiles(Array.from(event.target.files ?? []));
+                      }}
+                      className="control-input"
+                    />
+                    <span className="text-xs text-[color:var(--text-muted)]">
+                      {fileNamesLabel(deallocateEvidenceFiles)}
+                    </span>
+                  </label>
+                </div>
+              ) : null}
+
+              {drawerMode === 'replace' ? (
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Replacement asset
+                    <select
+                      value={replaceAssetId}
+                      onChange={(event) => {
+                        setReplaceAssetId(event.target.value);
+                      }}
+                      className="control-input"
+                    >
+                      <option value="">Select asset</option>
+                      {allocatableOptions.map((asset) => (
+                        <option key={asset.id} value={asset.id}>
+                          {asset.assetName} - {asset.assetCode} ({asset.status.replaceAll('_', ' ')})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Notes
+                    <textarea
+                      value={replaceNotes}
+                      onChange={(event) => {
+                        setReplaceNotes(event.target.value);
+                      }}
+                      className="control-input min-h-20"
+                      placeholder="Optional replacement notes"
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                    Return evidence images
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={(event) => {
+                        setReplaceReturnEvidenceFiles(Array.from(event.target.files ?? []));
+                      }}
+                      className="control-input"
+                    />
+                    <span className="text-xs text-[color:var(--text-muted)]">
+                      {fileNamesLabel(replaceReturnEvidenceFiles)}
+                    </span>
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                    Replacement handover evidence images
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={(event) => {
+                        setReplaceHandoverEvidenceFiles(Array.from(event.target.files ?? []));
+                      }}
+                      className="control-input"
+                    />
+                    <span className="text-xs text-[color:var(--text-muted)]">
+                      {fileNamesLabel(replaceHandoverEvidenceFiles)}
+                    </span>
+                  </label>
+                </div>
+              ) : null}
+
+              {drawerMode === 'deallocate' ? (
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (deallocateAllocationId) {
+                        deallocateAsset(deallocateAllocationId);
+                      }
+                    }}
+                    disabled={pending}
+                    className="btn-primary"
+                  >
+                    {pending ? 'Saving...' : 'Confirm return'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeDrawer();
+                    }}
+                    className="btn-secondary"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : null}
+
+              {drawerMode === 'replace' ? (
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      replaceAsset();
+                    }}
+                    disabled={pending || !replaceAssetId}
+                    className="btn-primary"
+                  >
+                    {pending ? 'Saving...' : 'Confirm replace'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeDrawer();
+                    }}
+                    className="btn-secondary"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : null}
             </div>
           </aside>
         </>

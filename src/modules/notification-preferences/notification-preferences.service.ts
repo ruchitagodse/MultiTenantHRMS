@@ -28,6 +28,12 @@ const preferenceCategories = [
     label: 'Helpdesk',
     description: 'Ticket creation, replies, status, priority, and closure updates.',
     emailSupported: true
+  },
+  {
+    category: 'asset_management',
+    label: 'Asset management',
+    description: 'Asset allocations, replacements, and returns for employees.',
+    emailSupported: true
   }
 ] as const;
 
@@ -35,7 +41,8 @@ const preferenceCategorySchema = z.enum([
   preferenceCategories[0].category,
   preferenceCategories[1].category,
   preferenceCategories[2].category,
-  preferenceCategories[3].category
+  preferenceCategories[3].category,
+  preferenceCategories[4].category
 ]);
 type NotificationChannel = 'in_app' | 'email';
 const upsertNotificationPreferencesSchema = z.object({

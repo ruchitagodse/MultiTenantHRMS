@@ -12,7 +12,7 @@ import { ValidationError } from '@/shared/errors';
 import { toErrorResponse } from '@/shared/http/error-response';
 
 type UpdateTemplateBody = {
-  category?: 'tenant_onboarding' | 'employee' | 'leave_management' | 'helpdesk';
+  category?: 'tenant_onboarding' | 'employee' | 'leave_management' | 'helpdesk' | 'asset_management';
   variant?:
     | 'manager'
     | 'hr'
@@ -23,6 +23,9 @@ type UpdateTemplateBody = {
     | 'ticket_status_changed'
     | 'ticket_priority_changed'
     | 'ticket_closed'
+    | 'allocated'
+    | 'replaced'
+    | 'returned'
     | null;
   subject?: string;
   bodyHtml?: string;
@@ -42,7 +45,8 @@ export async function GET(request: NextRequest) {
       | 'tenant_onboarding'
       | 'employee'
       | 'leave_management'
-      | 'helpdesk';
+      | 'helpdesk'
+      | 'asset_management';
 
     const payload = await listTenantEmailTemplates(
       {
