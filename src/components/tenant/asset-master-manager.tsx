@@ -3023,8 +3023,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     const rowStatus = normalizeDisplayStatus(asset.status);
                     const receiptLabel = asset.currentAllocation
                       ? asset.currentAllocation.employeeAcknowledged
-                        ? 'Acknowledged'
-                        : 'Pending acknowledgement'
+                        ? 'Receipt acknowledged'
+                        : 'Receipt acknowledgement pending'
                       : 'Not allocated';
                     return (
                       <tr key={asset.id} className="border-t border-[color:var(--border)]">
@@ -3123,7 +3123,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                               <p className="text-xs text-[color:var(--text-muted)]">
                                 {asset.currentAllocation.employeeAcknowledgedAt
                                   ? `Recorded ${formatDisplayDate(asset.currentAllocation.employeeAcknowledgedAt)}`
-                                  : 'Awaiting employee receipt confirmation'}
+                                  : 'Awaiting employee receipt acknowledgement'}
                               </p>
                             </div>
                           ) : (
@@ -3322,12 +3322,14 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                           <td className="px-4 py-4">
                             <span className="status-pill-neutral">{item.status}</span>
                             <p className="mt-2 text-xs text-[color:var(--text-muted)]">
-                              {item.employeeAcknowledged ? 'Acknowledged' : 'Pending acknowledgement'}
+                              {item.employeeAcknowledged
+                                ? 'Receipt acknowledged'
+                                : 'Receipt acknowledgement pending'}
                             </p>
                             <p className="text-xs text-[color:var(--text-soft)]">
                               {item.employeeAcknowledgedAt
                                 ? `Recorded ${formatDisplayDate(item.employeeAcknowledgedAt)}`
-                                : 'Awaiting employee receipt confirmation'}
+                                : 'Awaiting employee receipt acknowledgement'}
                             </p>
                           </td>
                           <td className="px-4 py-4">
@@ -3601,8 +3603,12 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                                       {event.eventType === 'issue_logged' ||
                                       event.eventType === 'issue_resolved'
                                         ? event.employeeAcknowledged
-                                          ? 'Acknowledged'
-                                          : 'Pending acknowledgement'
+                                          ? event.eventType === 'issue_logged'
+                                            ? 'Issue logged acknowledged'
+                                            : 'Issue resolved acknowledged'
+                                          : event.eventType === 'issue_logged'
+                                            ? 'Issue logged acknowledgement pending'
+                                            : 'Issue resolved acknowledgement pending'
                                         : 'Not required'}
                                     </span>
                                     <p className="mt-2 text-xs text-[color:var(--text-muted)]">

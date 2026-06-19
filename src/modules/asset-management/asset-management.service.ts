@@ -225,11 +225,14 @@ const acknowledgeEmployeeAssetSchema = z.object({
   tenantId: z.string().min(1),
   employeeId: z.string().min(1),
   allocationId: z.string().min(1),
-  notes: z.string().trim().max(400).optional().nullable(),
+  notes: z.string().trim().min(1, 'Notes are required').max(400),
   acknowledgementContext: z
     .enum(['receipt', 'return', 'replacement', 'issue_logged', 'issue_resolved'])
     .default('receipt'),
-  evidence: z.array(employeeAssetEvidenceImageSchema).max(10).optional().default([])
+  evidence: z
+    .array(employeeAssetEvidenceImageSchema)
+    .min(1, 'At least one evidence image is required')
+    .max(10)
 });
 
 const assetSpaceAllocationStatusSchema = z.enum(['active', 'released', 'cancelled']);
@@ -1249,6 +1252,266 @@ const formatMaintenanceEventSummary = (event: MaintenanceEventSummaryRecord) => 
   images: (event.images ?? []).map(formatLifecycleImage)
 });
 
+type AllocationAcknowledgementContext =
+  | 'receipt'
+  | 'return'
+  | 'replacement'
+  | 'issue_logged'
+  | 'issue_resolved';
+
+type AllocationAcknowledgementEvent = {
+  id: string;
+  eventType: string;
+  payloadJson: Prisma.JsonValue | null;
+  eventAt: Date;
+  images?: Array<{
+    id: string;
+    fileName: string;
+    fileUrl: string;
+    storagePath: string;
+    mimeType: string | null;
+    fileSizeBytes: number;
+    sortOrder: number;
+    createdAt: Date;
+  }>;
+};
+
+type AllocationAcknowledgementState = {
+  context: AllocationAcknowledgementContext;
+  label: string;
+  statusLabel: string;
+  required: boolean;
+  acknowledged: boolean;
+  acknowledgedAt: string | null;
+  acknowledgementEventId: string | null;
+  evidenceImages: ReturnType<typeof formatEmployeeAssetEvidenceImage>[];
+  maintenanceEventId: string | null;
+  maintenanceEvent: ReturnType<typeof formatMaintenanceEventSummary> | null;
+};
+
+const acknowledgementLabelByContext: Record<AllocationAcknowledgementContext, string> = {
+  receipt: 'Receipt acknowledgement',
+  return: 'Return acknowledgement',
+  replacement: 'Replacement acknowledgement',
+  issue_logged: 'Issue logged acknowledgement',
+  issue_resolved: 'Issue resolved acknowledgement'
+};
+
+const getAllocationWindowEnd = ({
+  status,
+  actualReturnDate,
+  updatedAt
+}: {
+  status: z.infer<typeof allocationStatusSchema>;
+  actualReturnDate: Date | null;
+  updatedAt: Date;
+}) => {
+  if (status === 'active') {
+    return null;
+  }
+
+  return actualReturnDate ?? updatedAt;
+};
+
+const getRelevantMaintenanceEventsForAllocation = (allocation: {
+  allocationDate: Date;
+  actualReturnDate: Date | null;
+  updatedAt: Date;
+  status: z.infer<typeof allocationStatusSchema>;
+  asset?: {
+    maintenanceEvents?: MaintenanceEventSummaryRecord[];
+  } | null;
+}) => {
+  const maintenanceEvents = allocation.asset?.maintenanceEvents ?? [];
+  const windowStart = allocation.allocationDate;
+  const windowEnd = getAllocationWindowEnd(allocation);
+
+  return maintenanceEvents.filter((event) => {
+    if (event.eventDate < windowStart) {
+      return false;
+    }
+
+    if (windowEnd && event.eventDate > windowEnd) {
+      return false;
+    }
+
+    return true;
+  });
+};
+
+const getLatestAcknowledgementEventForContext = (
+  events: AllocationAcknowledgementEvent[],
+  context: AllocationAcknowledgementContext,
+  maintenanceEventId?: string | null
+) =>
+  [...events]
+    .reverse()
+    .find((event) => {
+      if (event.eventType !== 'acknowledged') {
+        return false;
+      }
+
+      if (getAcknowledgementContextFromPayload(event.payloadJson) !== context) {
+        return false;
+      }
+
+      if (context === 'issue_logged' || context === 'issue_resolved') {
+        if (!maintenanceEventId) {
+          return false;
+        }
+
+        if (!event.payloadJson || typeof event.payloadJson !== 'object' || Array.isArray(event.payloadJson)) {
+          return false;
+        }
+
+        return (event.payloadJson as { maintenanceEventId?: unknown }).maintenanceEventId === maintenanceEventId;
+      }
+
+      return true;
+    }) ?? null;
+
+const buildAllocationAcknowledgementState = ({
+  context,
+  required,
+  acknowledgementEvent,
+  maintenanceEvent
+}: {
+  context: AllocationAcknowledgementContext;
+  required: boolean;
+  acknowledgementEvent: AllocationAcknowledgementEvent | null;
+  maintenanceEvent?: MaintenanceEventSummaryRecord | null;
+}): AllocationAcknowledgementState => {
+  const label = acknowledgementLabelByContext[context];
+  const acknowledged = Boolean(acknowledgementEvent);
+
+  return {
+    context,
+    label,
+    statusLabel: !required
+      ? `${label} not required`
+      : acknowledged
+        ? `${label} acknowledged`
+        : `${label} pending`,
+    required,
+    acknowledged,
+    acknowledgedAt: acknowledgementEvent?.eventAt.toISOString() ?? null,
+    acknowledgementEventId: acknowledgementEvent?.id ?? null,
+    evidenceImages: (acknowledgementEvent?.images ?? []).map(formatEmployeeAssetEvidenceImage),
+    maintenanceEventId: maintenanceEvent?.id ?? null,
+    maintenanceEvent: maintenanceEvent ? formatMaintenanceEventSummary(maintenanceEvent) : null
+  };
+};
+
+const deriveAllocationAcknowledgementSummary = (allocation: {
+  allocationDate: Date;
+  actualReturnDate: Date | null;
+  updatedAt: Date;
+  status: z.infer<typeof allocationStatusSchema>;
+  asset?: {
+    maintenanceEvents?: MaintenanceEventSummaryRecord[];
+  } | null;
+  events?: AllocationAcknowledgementEvent[];
+}) => {
+  const events = allocation.events ?? [];
+  const relevantMaintenanceEvents = getRelevantMaintenanceEventsForAllocation(allocation);
+  const latestRelevantMaintenanceEvent = relevantMaintenanceEvents[0] ?? null;
+  const latestIssueLoggedEvent =
+    relevantMaintenanceEvents.find((event) => event.eventType === 'issue_logged') ?? null;
+  const latestIssueResolvedEvent =
+    relevantMaintenanceEvents.find((event) => event.eventType === 'issue_resolved') ?? null;
+  const pendingIssueLoggedEvent =
+    relevantMaintenanceEvents.find(
+      (event) =>
+        event.eventType === 'issue_logged' &&
+        !getLatestAcknowledgementEventForContext(events, 'issue_logged', event.id)
+    ) ?? null;
+  const pendingIssueResolvedEvent =
+    relevantMaintenanceEvents.find(
+      (event) =>
+        event.eventType === 'issue_resolved' &&
+        !getLatestAcknowledgementEventForContext(events, 'issue_resolved', event.id)
+    ) ?? null;
+
+  const receipt = buildAllocationAcknowledgementState({
+    context: 'receipt',
+    required: true,
+    acknowledgementEvent: getLatestAcknowledgementEventForContext(events, 'receipt')
+  });
+  const returned = buildAllocationAcknowledgementState({
+    context: 'return',
+    required: allocation.status === 'returned',
+    acknowledgementEvent: getLatestAcknowledgementEventForContext(events, 'return')
+  });
+  const replacement = buildAllocationAcknowledgementState({
+    context: 'replacement',
+    required: allocation.status === 'replaced',
+    acknowledgementEvent: getLatestAcknowledgementEventForContext(events, 'replacement')
+  });
+  const issueLogged = buildAllocationAcknowledgementState({
+    context: 'issue_logged',
+    required: Boolean(latestIssueLoggedEvent),
+    acknowledgementEvent: getLatestAcknowledgementEventForContext(
+      events,
+      'issue_logged',
+      latestIssueLoggedEvent?.id ?? null
+    ),
+    maintenanceEvent: latestIssueLoggedEvent
+  });
+  const issueResolved = buildAllocationAcknowledgementState({
+    context: 'issue_resolved',
+    required: Boolean(latestIssueResolvedEvent),
+    acknowledgementEvent: getLatestAcknowledgementEventForContext(
+      events,
+      'issue_resolved',
+      latestIssueResolvedEvent?.id ?? null
+    ),
+    maintenanceEvent: latestIssueResolvedEvent
+  });
+
+  const current =
+    pendingIssueLoggedEvent
+      ? buildAllocationAcknowledgementState({
+          context: 'issue_logged',
+          required: true,
+          acknowledgementEvent: null,
+          maintenanceEvent: pendingIssueLoggedEvent
+        })
+      : pendingIssueResolvedEvent
+        ? buildAllocationAcknowledgementState({
+            context: 'issue_resolved',
+            required: true,
+            acknowledgementEvent: null,
+            maintenanceEvent: pendingIssueResolvedEvent
+          })
+        : !returned.acknowledged && returned.required
+          ? returned
+          : !replacement.acknowledged && replacement.required
+            ? replacement
+            : !receipt.acknowledged
+              ? receipt
+              : issueResolved.acknowledged
+                ? issueResolved
+                : issueLogged.acknowledged
+                  ? issueLogged
+                  : returned.acknowledged
+                    ? returned
+                    : replacement.acknowledged
+                      ? replacement
+                      : receipt;
+
+  return {
+    receipt,
+    return: returned,
+    replacement,
+    issueLogged,
+    issueResolved,
+    current,
+    latestRelevantMaintenanceEvent: latestRelevantMaintenanceEvent
+      ? formatMaintenanceEventSummary(latestRelevantMaintenanceEvent)
+      : null
+  };
+};
+
 const formatCommercialContract = (contract: AssetCommercialContract) => ({
   id: contract.id,
   tenantId: contract.tenantId,
@@ -1555,22 +1818,18 @@ const formatAsset = (asset: {
     }
 
     const currentAllocation = asset.allocations[0];
-    const acknowledgedEvent = getReceiptAcknowledgementEvent(currentAllocation.events ?? []);
-    const latestMaintenanceEvent = getLatestMaintenanceEvent(currentAllocation.asset);
-    const latestMaintenanceEventSummary = currentAllocation.asset?.latestMaintenanceEvent ?? null;
+    const acknowledgementSummary = deriveAllocationAcknowledgementSummary(currentAllocation);
 
     return {
       id: currentAllocation.id,
       allocationDate: currentAllocation.allocationDate.toISOString(),
-      employeeAcknowledgedAt: acknowledgedEvent?.eventAt.toISOString() ?? null,
-      employeeAcknowledgedEventId: acknowledgedEvent?.id ?? null,
-      employeeAcknowledged: Boolean(acknowledgedEvent),
-      latestMaintenanceEventType: latestMaintenanceEvent?.eventType ?? null,
-      latestMaintenanceEventAt: latestMaintenanceEvent?.eventDate.toISOString() ?? null,
-      latestMaintenanceEventId: latestMaintenanceEvent?.id ?? null,
-      latestMaintenanceEvent: latestMaintenanceEventSummary
-        ? formatMaintenanceEventSummary(latestMaintenanceEventSummary)
-        : null,
+      employeeAcknowledgedAt: acknowledgementSummary.receipt.acknowledgedAt,
+      employeeAcknowledgedEventId: acknowledgementSummary.receipt.acknowledgementEventId,
+      employeeAcknowledged: acknowledgementSummary.receipt.acknowledged,
+      latestMaintenanceEventType: acknowledgementSummary.latestRelevantMaintenanceEvent?.eventType ?? null,
+      latestMaintenanceEventAt: acknowledgementSummary.latestRelevantMaintenanceEvent?.eventDate ?? null,
+      latestMaintenanceEventId: acknowledgementSummary.latestRelevantMaintenanceEvent?.id ?? null,
+      latestMaintenanceEvent: acknowledgementSummary.latestRelevantMaintenanceEvent,
       employee: {
         id: currentAllocation.employee.id,
         displayName: currentAllocation.employee.displayName,
@@ -1702,10 +1961,7 @@ const formatAllocation = (allocation: {
     }>;
   }>;
 }) => {
-  const latestMaintenanceEvent = allocation.asset
-    ? getLatestMaintenanceEvent(allocation.asset)
-    : null;
-  const latestMaintenanceEventSummary = allocation.asset?.latestMaintenanceEvent ?? null;
+  const acknowledgementSummary = deriveAllocationAcknowledgementSummary(allocation);
 
   return {
     id: allocation.id,
@@ -1731,12 +1987,10 @@ const formatAllocation = (allocation: {
           serialNumber: allocation.asset.serialNumber,
           status: allocation.asset.status,
           images: (allocation.asset.images ?? []).map(formatAssetImage),
-          latestMaintenanceEventType: latestMaintenanceEvent?.eventType ?? null,
-          latestMaintenanceEventAt: latestMaintenanceEvent?.eventDate.toISOString() ?? null,
-          latestMaintenanceEventId: latestMaintenanceEvent?.id ?? null,
-          latestMaintenanceEvent: latestMaintenanceEventSummary
-            ? formatMaintenanceEventSummary(latestMaintenanceEventSummary)
-            : null
+          latestMaintenanceEventType: acknowledgementSummary.latestRelevantMaintenanceEvent?.eventType ?? null,
+          latestMaintenanceEventAt: acknowledgementSummary.latestRelevantMaintenanceEvent?.eventDate ?? null,
+          latestMaintenanceEventId: acknowledgementSummary.latestRelevantMaintenanceEvent?.id ?? null,
+          latestMaintenanceEvent: acknowledgementSummary.latestRelevantMaintenanceEvent
         }
       : null,
     employee: allocation.employee
@@ -1748,15 +2002,10 @@ const formatAllocation = (allocation: {
         }
       : null,
     events: (allocation.events ?? []).map(formatEmployeeAssetEvent),
-    employeeAcknowledgedAt: (() => {
-      const acknowledgedEvent = getReceiptAcknowledgementEvent(allocation.events ?? []);
-      return acknowledgedEvent?.eventAt.toISOString() ?? null;
-    })(),
-    employeeAcknowledgedEventId: (() => {
-      const acknowledgedEvent = getReceiptAcknowledgementEvent(allocation.events ?? []);
-      return acknowledgedEvent?.id ?? null;
-    })(),
-    employeeAcknowledged: Boolean(getReceiptAcknowledgementEvent(allocation.events ?? []))
+    employeeAcknowledgedAt: acknowledgementSummary.receipt.acknowledgedAt,
+    employeeAcknowledgedEventId: acknowledgementSummary.receipt.acknowledgementEventId,
+    employeeAcknowledged: acknowledgementSummary.receipt.acknowledged,
+    acknowledgementSummary
   };
 };
 
@@ -1845,7 +2094,6 @@ const employeeAssetAllocationInclude: Prisma.EmployeeAssetAllocationInclude = {
         orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
       },
       maintenanceEvents: {
-        take: 1,
         orderBy: [{ eventDate: 'desc' }, { createdAt: 'desc' }],
         include: {
           vendor: {
@@ -5129,20 +5377,93 @@ export const deallocateEmployeeAsset = async (
   return formatAllocation(allocationResult.allocation);
 };
 
+const resolveEmployeeAssetAcknowledgementRequest = async (
+  input: {
+    tenantId: string;
+    employeeId: string;
+    allocationId: string;
+    acknowledgementContext: z.infer<typeof acknowledgeEmployeeAssetSchema>['acknowledgementContext'];
+  },
+  session: TenantScopedSession
+) => {
+  const employee = await getEssEmployee(session);
+
+  if (session.tenantId !== input.tenantId) {
+    throw new NotFoundError('Tenant');
+  }
+
+  if (employee.id !== input.employeeId) {
+    throw new ForbiddenError('Employees can only acknowledge their own asset allocations');
+  }
+
+  const currentAllocation = await prisma.employeeAssetAllocation.findFirst({
+    where: {
+      id: input.allocationId,
+      tenantId: input.tenantId,
+      employeeId: input.employeeId
+    },
+    include: employeeAssetAllocationInclude
+  });
+
+  if (!currentAllocation) {
+    throw new NotFoundError('Employee asset allocation', input.allocationId);
+  }
+
+  const acknowledgementSummary = deriveAllocationAcknowledgementSummary(currentAllocation);
+  const targetAcknowledgement =
+    input.acknowledgementContext === 'receipt'
+      ? acknowledgementSummary.receipt
+      : input.acknowledgementContext === 'return'
+        ? acknowledgementSummary.return
+        : input.acknowledgementContext === 'replacement'
+          ? acknowledgementSummary.replacement
+          : input.acknowledgementContext === 'issue_logged'
+            ? acknowledgementSummary.issueLogged
+            : acknowledgementSummary.issueResolved;
+
+  if (!targetAcknowledgement.required) {
+    throw new ValidationError('No acknowledgement is available for this context');
+  }
+
+  if (targetAcknowledgement.acknowledged) {
+    throw new ConflictError('This acknowledgement has already been recorded');
+  }
+
+  return {
+    employee,
+    currentAllocation,
+    targetAcknowledgement
+  };
+};
+
+export const validateEmployeeAssetAcknowledgementRequest = async (
+  input: {
+    tenantId: string;
+    employeeId: string;
+    allocationId: string;
+    acknowledgementContext: z.infer<typeof acknowledgeEmployeeAssetSchema>['acknowledgementContext'];
+  },
+  session: TenantScopedSession
+) => {
+  await resolveEmployeeAssetAcknowledgementRequest(input, session);
+};
+
 export const acknowledgeEmployeeAssetReceipt = async (
   input: z.input<typeof acknowledgeEmployeeAssetSchema>,
   session: TenantScopedSession
 ) => {
   const parsed = acknowledgeEmployeeAssetSchema.parse(input);
-  const employee = await getEssEmployee(session);
-
-  if (session.tenantId !== parsed.tenantId) {
-    throw new NotFoundError('Tenant');
-  }
-
-  if (employee.id !== parsed.employeeId) {
-    throw new ForbiddenError('Employees can only acknowledge their own asset allocations');
-  }
+  const resolved = await resolveEmployeeAssetAcknowledgementRequest(
+    {
+      tenantId: parsed.tenantId,
+      employeeId: parsed.employeeId,
+      allocationId: parsed.allocationId,
+      acknowledgementContext: parsed.acknowledgementContext
+    },
+    session
+  );
+  const employee = resolved.employee;
+  const targetMaintenanceEventId = resolved.targetAcknowledgement.maintenanceEventId;
 
   const allocation = await prisma.$transaction(async (tx) => {
     const currentAllocation = await tx.employeeAssetAllocation.findFirst({
@@ -5158,43 +5479,13 @@ export const acknowledgeEmployeeAssetReceipt = async (
       throw new NotFoundError('Employee asset allocation', parsed.allocationId);
     }
 
-    const latestMaintenanceEvent = getLatestMaintenanceEvent(currentAllocation.asset);
-    const hasAcknowledgedEvent = currentAllocation.events.some((event) => {
-      if (event.eventType !== 'acknowledged') {
-        return false;
-      }
-
-      const context = getAcknowledgementContextFromPayload(event.payloadJson);
-      if (context !== parsed.acknowledgementContext) {
-        return false;
-      }
-
-      if (
-        parsed.acknowledgementContext === 'issue_logged' ||
-        parsed.acknowledgementContext === 'issue_resolved'
-      ) {
-        if (!event.payloadJson || typeof event.payloadJson !== 'object' || Array.isArray(event.payloadJson)) {
-          return false;
-        }
-
-        const maintenanceEventId = (event.payloadJson as { maintenanceEventId?: unknown })
-          .maintenanceEventId;
-        return maintenanceEventId === latestMaintenanceEvent?.id;
-      }
-
-      return true;
-    });
-
-    if (hasAcknowledgedEvent) {
+    const latestAcknowledgement = getLatestAcknowledgementEventForContext(
+      currentAllocation.events ?? [],
+      parsed.acknowledgementContext,
+      targetMaintenanceEventId
+    );
+    if (latestAcknowledgement) {
       throw new ConflictError('This acknowledgement has already been recorded');
-    }
-
-    if (
-      (parsed.acknowledgementContext === 'issue_logged' ||
-        parsed.acknowledgementContext === 'issue_resolved') &&
-      !latestMaintenanceEvent
-    ) {
-      throw new ValidationError('No maintenance event is available for acknowledgement');
     }
 
     await createEmployeeAssetEventWithImages(tx, {
@@ -5208,10 +5499,10 @@ export const acknowledgeEmployeeAssetReceipt = async (
         notes: normalizeValue(parsed.notes),
         acknowledgementContext: parsed.acknowledgementContext,
         ...((parsed.acknowledgementContext === 'issue_logged' ||
-          parsed.acknowledgementContext === 'issue_resolved') && latestMaintenanceEvent
+          parsed.acknowledgementContext === 'issue_resolved') && targetMaintenanceEventId
           ? {
-              maintenanceEventId: latestMaintenanceEvent.id,
-              maintenanceEventType: latestMaintenanceEvent.eventType
+              maintenanceEventId: targetMaintenanceEventId,
+              maintenanceEventType: resolved.targetAcknowledgement.maintenanceEvent?.eventType
             }
           : {})
       },
@@ -5233,7 +5524,7 @@ export const acknowledgeEmployeeAssetReceipt = async (
   logger.info({
     service: 'asset-management',
     auditEvent: true,
-    message: 'Employee asset receipt acknowledged',
+    message: 'Employee asset acknowledgement recorded',
     tenantId: parsed.tenantId,
     actorUserId: session.userId,
     employeeId: employee.id,
