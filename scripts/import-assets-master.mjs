@@ -5,7 +5,7 @@ import { PrismaClient } from '@prisma/client';
 const DEFAULT_INPUT_PATH = 'data/asset-master-raw.json';
 const DEFAULT_RECORDS_OUTPUT_PATH = 'data/asset-master.records.json';
 const DEFAULT_VALIDATION_OUTPUT_PATH = 'data/asset-master.validation.json';
-const DEFAULT_FORCE_STATUS = 'not_in_use';
+const DEFAULT_FORCE_STATUS = 'available';
 
 const usage = `
 Usage:
@@ -204,25 +204,21 @@ const parseTsvWithQuotes = (input) => {
 const mapLegacyStatus = (value) => {
   const normalized = normalizeNullableString(value)?.toLowerCase();
   if (!normalized) {
-    return 'not_in_use';
+    return 'available';
+  }
+  if (
+    normalized === 'returned' ||
+    normalized === 'in storage' ||
+    normalized === 'not in use' ||
+    normalized === 'inventory'
+  ) {
+    return 'available';
   }
   if (normalized === 'in use') {
-    return 'in_use';
-  }
-  if (normalized === 'returned') {
-    return 'returned';
-  }
-  if (normalized === 'in storage') {
-    return 'in_storage';
-  }
-  if (normalized === 'not in use') {
-    return 'not_in_use';
-  }
-  if (normalized === 'inventory') {
-    return 'inventory';
+    return 'allocated';
   }
   if (normalized === 'faulty') {
-    return 'faulty';
+    return 'under_maintenance';
   }
   if (normalized === 'available') {
     return 'available';
@@ -239,7 +235,7 @@ const mapLegacyStatus = (value) => {
   if (normalized === 'disposed') {
     return 'disposed';
   }
-  return 'not_in_use';
+  return 'available';
 };
 
 const mapCondition = (value) => {

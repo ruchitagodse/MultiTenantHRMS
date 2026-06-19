@@ -76,15 +76,23 @@ const normalizeAssetStatus = (value) => {
   if (value === 'in_use') {
     return 'allocated';
   }
-  if (value === 'in_storage' || value === 'not_in_use' || value === 'returned') {
+  if (
+    value === 'in_storage' ||
+    value === 'not_in_use' ||
+    value === 'returned' ||
+    value === 'inventory'
+  ) {
     return 'available';
+  }
+  if (value === 'faulty') {
+    return 'under_maintenance';
   }
   return value;
 };
 
 const canAllocateAssetStatus = (value) => {
   const normalized = normalizeAssetStatus(value);
-  return normalized === 'available' || normalized === 'inventory';
+  return normalized === 'available';
 };
 
 const loadOverrides = async (overridesPath) => {

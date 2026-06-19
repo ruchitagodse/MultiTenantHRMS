@@ -9,6 +9,7 @@ import {
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
 import { ValidationError } from '@/shared/errors';
 import { toErrorResponse } from '@/shared/http/error-response';
+import { uploadEmployeeAssetEvidenceImages } from '../evidence-upload';
 
 type RouteParams = {
   params: Promise<{
@@ -32,7 +33,38 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     const { employeeId } = await params;
-    const body = (await request.json()) as AllocateBody;
+    const contentType = request.headers.get('content-type') ?? '';
+    let body: AllocateBody;
+    let evidence: Awaited<ReturnType<typeof uploadEmployeeAssetEvidenceImages>> = [];
+
+    if (contentType.includes('multipart/form-data')) {
+      const formData = await request.formData();
+      body = {
+        assetId: typeof formData.get('assetId') === 'string' ? (formData.get('assetId') as string) : undefined,
+        allocationDate:
+          typeof formData.get('allocationDate') === 'string'
+            ? (formData.get('allocationDate') as string)
+            : null,
+        expectedReturnDate:
+          typeof formData.get('expectedReturnDate') === 'string'
+            ? (formData.get('expectedReturnDate') as string)
+            : null,
+        notes: typeof formData.get('notes') === 'string' ? (formData.get('notes') as string) : null
+      };
+      if (!body.assetId) {
+        throw new ValidationError('Asset is required');
+      }
+      evidence = await uploadEmployeeAssetEvidenceImages({
+        formData,
+        tenantId: tenant.tenantId,
+        employeeId,
+        storageReferenceId: body.assetId,
+        scope: 'allocation'
+      });
+    } else {
+      body = (await request.json()) as AllocateBody;
+    }
+
     const allocation = await allocateAssetToEmployee(
       {
         tenantId: tenant.tenantId,
@@ -40,7 +72,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         assetId: body.assetId ?? '',
         allocationDate: body.allocationDate ?? null,
         expectedReturnDate: body.expectedReturnDate ?? null,
-        notes: body.notes ?? null
+        notes: body.notes ?? null,
+        evidence
       },
       session
     );

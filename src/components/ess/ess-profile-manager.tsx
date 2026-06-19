@@ -17,6 +17,7 @@ import {
 
 type EssProfileManagerProps = {
   initialData: EssProfileData;
+  initialTab?: EssProfileTab;
 };
 
 const tabs = [
@@ -94,9 +95,9 @@ const filterAssetAllocations = (
   });
 };
 
-export function EssProfileManager({ initialData }: EssProfileManagerProps) {
+export function EssProfileManager({ initialData, initialTab = 'profile' }: EssProfileManagerProps) {
   const [profileData, setProfileData] = useState(initialData);
-  const [activeTab, setActiveTab] = useState<EssProfileTab>('profile');
+  const [activeTab, setActiveTab] = useState<EssProfileTab>(initialTab);
   const [phone, setPhone] = useState(initialData.profile.phone ?? '');
   const [address, setAddress] = useState(initialData.profile.address ?? '');
   const [assets, setAssets] = useState<EssAssetAllocation[]>([]);
@@ -269,6 +270,9 @@ export function EssProfileManager({ initialData }: EssProfileManagerProps) {
           }}
           onHistoryApply={applyHistoryFilters}
           onHistoryReset={resetHistoryFilters}
+          onAcknowledgementSubmitted={() => {
+            setAssetsLoaded(false);
+          }}
           onOpenImages={setImageViewer}
         />
       ) : null}

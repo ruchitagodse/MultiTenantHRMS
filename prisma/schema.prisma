@@ -129,6 +129,7 @@ enum EmailTemplateCategory {
   employee
   leave_management
   helpdesk
+  asset_management
 }
 
 enum EmailTemplateVariant {
@@ -141,6 +142,9 @@ enum EmailTemplateVariant {
   ticket_status_changed
   ticket_priority_changed
   ticket_closed
+  allocated
+  replaced
+  returned
 }
 
 enum LeaveApprovalStageStatus {
@@ -204,18 +208,22 @@ enum EmployeeDocumentEventType {
 }
 
 enum AssetStatus {
-  in_use
-  returned
-  in_storage
-  not_in_use
-  inventory
-  faulty
   available
   allocated
   under_maintenance
   retired
   disposed
   archived
+}
+
+enum InventoryTransactionType {
+  opening_balance
+  stock_in
+  stock_out
+  adjustment_in
+  adjustment_out
+  damaged
+  returned
 }
 
 enum EmployeeAssetAllocationStatus {
@@ -233,6 +241,7 @@ enum EmployeeAssetEventType {
   space_allocated
   replaced
   returned
+  acknowledged
   space_released
   status_changed
   image_added
@@ -495,6 +504,8 @@ model Tenant {
   tenantDocuments                    TenantDocument[]
   vendors                            Vendor[]
   assets                             Asset[]
+  inventoryItems                     InventoryItem[]
+  inventoryTransactions              InventoryTransaction[]
   assetCategories                    AssetCategory[]
   assetImages                        AssetImage[]
   employeeAssetAllocations           EmployeeAssetAllocation[]
@@ -705,6 +716,7 @@ model Membership {
   assetMaintenanceEventImages  AssetMaintenanceEventImage[] @relation("AssetMaintenanceEventImageUploadedByMembership")
   approvedAssetDisposals       AssetDisposal[]              @relation("AssetDisposalApprovedByMembership")
   assetDisposalImages          AssetDisposalImage[]         @relation("AssetDisposalImageUploadedByMembership")
+  inventoryTransactionsCreated InventoryTransaction[]       @relation("InventoryTransactionActorMembership")
   createdScrumProjects         ScrumProject[]               @relation("ScrumProjectCreatedByMembership")
   scrumProjectMembers          ScrumProjectMember[]
   createdScrumStories          ScrumStory[]                 @relation("ScrumStoryCreatedByMembership")
@@ -1774,13 +1786,15 @@ model Vendor {
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
-  tenant            Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  assets            Asset[]
-  rentalAssets      Asset[]                 @relation("AssetRentalVendor")
-  amcAssets         Asset[]                 @relation("AssetAmcVendor")
-  maintenanceEvents AssetMaintenanceEvent[]
-  rentalContracts   AssetRentalContract[]
-  amcContracts      AssetAmcContract[]
+  tenant                Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  assets                Asset[]
+  rentalAssets          Asset[]                 @relation("AssetRentalVendor")
+  amcAssets             Asset[]                 @relation("AssetAmcVendor")
+  maintenanceEvents     AssetMaintenanceEvent[]
+  rentalContracts       AssetRentalContract[]
+  amcContracts          AssetAmcContract[]
+  inventoryItems        InventoryItem[]
+  inventoryTransactions InventoryTransaction[]
 
   @@unique([tenantId, vendorName])
   @@unique([tenantId, vendorCode])
@@ -1788,6 +1802,62 @@ model Vendor {
   @@index([tenantId, isActive, updatedAt])
   @@index([tenantId, archivedAt])
   @@map("vendors")
+}
+
+model InventoryItem {
+  id               String    @id @default(cuid())
+  tenantId         String    @map("tenant_id")
+  itemName         String    @map("item_name")
+  itemCode         String    @map("item_code")
+  activeItemCode   String?   @map("active_item_code")
+  category         String
+  unitOfMeasure    String    @map("unit_of_measure")
+  currentQuantity  Int       @default(0) @map("current_quantity")
+  minimumThreshold Int       @default(0) @map("minimum_threshold")
+  reorderQuantity  Int?      @map("reorder_quantity")
+  storageLocation  String?   @map("storage_location")
+  vendorId         String?   @map("vendor_id")
+  description      String?   @map("description")
+  isActive         Boolean   @default(true) @map("is_active")
+  archivedAt       DateTime? @map("archived_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  tenant       Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  vendor       Vendor?                @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  transactions InventoryTransaction[]
+
+  @@unique([tenantId, activeItemCode])
+  @@index([tenantId, itemName])
+  @@index([tenantId, itemCode])
+  @@index([tenantId, currentQuantity, minimumThreshold])
+  @@map("inventory_items")
+}
+
+model InventoryTransaction {
+  id                String                   @id @default(cuid())
+  tenantId          String                   @map("tenant_id")
+  inventoryItemId   String                   @map("inventory_item_id")
+  transactionType   InventoryTransactionType @map("transaction_type")
+  quantity          Int
+  balanceAfter      Int                      @map("balance_after")
+  transactionDate   DateTime                 @default(now()) @map("transaction_date")
+  notes             String?                  @map("notes")
+  vendorId          String?                  @map("vendor_id")
+  referenceType     String?                  @map("reference_type")
+  referenceId       String?                  @map("reference_id")
+  actorMembershipId String                   @map("actor_membership_id")
+  createdAt         DateTime                 @default(now()) @map("created_at")
+
+  tenant          Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+  vendor          Vendor?       @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  actorMembership Membership    @relation("InventoryTransactionActorMembership", fields: [actorMembershipId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, inventoryItemId, transactionDate])
+  @@index([tenantId, vendorId])
+  @@index([actorMembershipId])
+  @@map("inventory_transactions")
 }
 
 model AssetRentalContract {

@@ -191,7 +191,8 @@ Business-rule direction:
 - `Received from repair` should be the canonical label spelling
 - lifecycle images should remain visible historically for audit/evidence use
 - `Issue logged` should move the asset to `under_maintenance`
-- `Issue resolved` and `Received from repair` should return the asset to `allocated` when an active allocation exists, otherwise `available`
+- `Issue resolved` should return the asset to `allocated` when an active allocation exists, otherwise `available`
+- `Received from repair` should remain a log-only repair checkpoint and should not restore the asset status by itself
 - lifecycle record deletion should permanently remove stored evidence from the bucket
 
 Open decisions:
@@ -215,7 +216,7 @@ Implementation checkpoints:
 - maintenance resolution restores the asset to the current allocation state
 
 ### 3.5 Employee Asset Allocation and Deallocation Evidence
-**Status:** Approved for planning
+**Status:** Implemented in workspace
 
 Summary:
 - the employee details `Assets` tab should support multiple image uploads during asset allocation and deallocation actions
@@ -240,6 +241,8 @@ Recommended business direction:
 - allocation evidence can capture condition at handover
 - deallocation evidence can capture condition at return
 - replacement evidence should capture both outgoing and incoming asset handover context where applicable
+- admin-side allocate, deallocate, and replace evidence is optional
+- replacement evidence should remain split across outgoing return and incoming handover contexts
 - historical evidence should remain visible for audit and dispute resolution
 
 Recommended UX direction:
@@ -250,10 +253,8 @@ Recommended UX direction:
 - clicking evidence images should open a large preview/modal/gallery
 
 Open decisions:
-- whether image upload is optional or required for allocation and/or deallocation
-- whether replacement evidence should be stored as one combined replacement record or split across outgoing-return and incoming-allocation evidence contexts
+- whether archived evidence should remain user-removable under controlled edit rules or stay immutable after save
 - whether notes remain optional when images are uploaded
-- whether evidence images become immutable after save or can be removed under controlled edit rules
 
 Implementation checkpoints:
 - allocation UI supports multiple image upload
@@ -264,7 +265,7 @@ Implementation checkpoints:
 - evidence images open in large preview from history
 
 ### 3.6 ESS Asset Receipt Acknowledgement
-**Status:** Approved for planning
+**Status:** Implemented in workspace
 
 Summary:
 - employees should be able to acknowledge asset receipt from the ESS profile `Assets` tab
@@ -289,6 +290,12 @@ Recommended business direction:
 - only the employee who owns the active allocation should be able to submit acknowledgement
 - acknowledgement should remain historically visible after deallocation
 - admin-side views should be able to see whether allocation was acknowledged and inspect uploaded evidence
+- receipt acknowledgement is recorded once per allocation handover
+- receipt acknowledgement may include an optional note and optional multiple evidence images
+- tenant-admin views should be able to preview acknowledgement images in a larger viewer
+- maintenance-related employee acknowledgement uses the same lifecycle evidence model only for `issue_logged` and `issue_resolved`
+- maintenance acknowledgement is recorded once per qualifying maintenance event and must match the specific maintenance event ID so repeated issue cycles generate fresh acknowledgement requirements
+- `Audit`, `Sent to repair`, and `Received from repair` remain log-only lifecycle events and do not create ESS acknowledgement actions
 
 Recommended UX direction:
 - in ESS active assets list, show acknowledgement status such as:
@@ -302,19 +309,19 @@ Recommended UX direction:
 - acknowledgement images should be previewable in large modal/gallery view
 
 Open decisions:
-- whether acknowledgement is optional or mandatory for every employee allocation
-- whether acknowledgement can be submitted only once or can be edited/re-submitted under controlled rules
+- whether acknowledgement can be edited/re-submitted under controlled rules after the first submission
 - whether ESS should support only acknowledgement or also a future `Report issue with receipt` flow
-- whether acknowledgement without image is allowed or image evidence should be required
 - whether acknowledgement data should be stored directly on `employee_asset_allocations` or in a separate linked acknowledgement/evidence table
 
 Implementation checkpoints:
 - ESS assets tab supports employee acknowledgement action
 - acknowledgement supports multiple image upload
+- acknowledgement supports optional note and optional evidence
 - acknowledgement status is visible in ESS active and/or history views
 - tenant-admin views can see acknowledgement status and evidence
 - acknowledgement images open in large preview
 - only allocation owner can acknowledge their own active asset
+- repeated `issue_logged` and `issue_resolved` cycles create fresh acknowledgement requirements tied to the new maintenance event ID
 
 ## 4. Proposed Future Canonical Changes
 Once the above items are implemented and validated, the canonical `05_SSOT_asset-management.md` should be updated in at least these areas:

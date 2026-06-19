@@ -102,6 +102,22 @@ const parseBooleanLike = (value: FormDataEntryValue | null, fallback: boolean) =
   return fallback;
 };
 
+const parseOptionalBooleanLike = (value: string | null) => {
+  if (value === null) {
+    return undefined;
+  }
+
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'true' || normalized === '1' || normalized === 'yes') {
+    return true;
+  }
+  if (normalized === 'false' || normalized === '0' || normalized === 'no') {
+    return false;
+  }
+
+  throw new ValidationError('Invalid boolean value');
+};
+
 const getImageFiles = (formData: FormData) =>
   [...formData.entries()]
     .filter(([key, value]) => (key === 'images' || key === 'images[]') && value instanceof File)
@@ -126,12 +142,12 @@ export async function GET(request: NextRequest) {
     const hasWarrantyParam = request.nextUrl.searchParams.get('hasWarranty');
     const hasRentalParam = request.nextUrl.searchParams.get('hasRental');
     const hasAmcParam = request.nextUrl.searchParams.get('hasAmc');
-    const parsedStatus = assetManagementUtils.assetStatusSchema.safeParse(statusParam);
+    const assignableToEmployeeParam = request.nextUrl.searchParams.get('assignableToEmployee');
     const statusFilter =
       statusParam === 'all'
-        ? 'all'
-        : parsedStatus.success
-          ? parsedStatus.data
+        ? statusParam
+        : assetManagementUtils.assetStatusSchema.safeParse(statusParam).success
+          ? assetManagementUtils.assetStatusSchema.parse(statusParam)
           : 'all';
     const sortBy =
       sortByParam === 'assetName' || sortByParam === 'status' || sortByParam === 'updatedAt'
@@ -156,6 +172,7 @@ export async function GET(request: NextRequest) {
     const hasRental =
       hasRentalParam === 'yes' || hasRentalParam === 'no' ? hasRentalParam : 'all';
     const hasAmc = hasAmcParam === 'yes' || hasAmcParam === 'no' ? hasAmcParam : 'all';
+    const assignableToEmployee = parseOptionalBooleanLike(assignableToEmployeeParam);
 
     const { assets, pageInfo } = await listAssetsPage(tenant.tenantId, session, {
       status: statusFilter,
@@ -164,6 +181,7 @@ export async function GET(request: NextRequest) {
       hasWarranty,
       hasRental,
       hasAmc,
+      assignableToEmployee,
       search: searchParam ?? undefined,
       page: Number.isFinite(pageParam) ? pageParam : 1,
       pageSize: Number.isFinite(pageSizeParam) ? pageSizeParam : 10,

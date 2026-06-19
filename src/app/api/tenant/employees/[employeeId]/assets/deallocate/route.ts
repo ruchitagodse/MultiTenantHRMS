@@ -7,6 +7,7 @@ import {
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
 import { ValidationError } from '@/shared/errors';
 import { toErrorResponse } from '@/shared/http/error-response';
+import { uploadEmployeeAssetEvidenceImages } from '../evidence-upload';
 
 type RouteParams = {
   params: Promise<{
@@ -18,13 +19,7 @@ type DeallocateBody = {
   allocationId?: string;
   returnDate?: string | null;
   notes?: string | null;
-  nextAssetStatus?:
-    | 'available'
-    | 'inventory'
-    | 'in_storage'
-    | 'not_in_use'
-    | 'under_maintenance'
-    | 'faulty';
+  nextAssetStatus?: 'available' | 'under_maintenance';
 };
 
 export async function POST(request: NextRequest, { params }: RouteParams) {
@@ -36,7 +31,37 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     const { employeeId } = await params;
-    const body = (await request.json()) as DeallocateBody;
+    const contentType = request.headers.get('content-type') ?? '';
+    let body: DeallocateBody;
+    let evidence: Awaited<ReturnType<typeof uploadEmployeeAssetEvidenceImages>> = [];
+
+    if (contentType.includes('multipart/form-data')) {
+      const formData = await request.formData();
+      body = {
+        allocationId:
+          typeof formData.get('allocationId') === 'string'
+            ? (formData.get('allocationId') as string)
+            : undefined,
+        returnDate:
+          typeof formData.get('returnDate') === 'string'
+            ? (formData.get('returnDate') as string)
+            : null,
+        notes: typeof formData.get('notes') === 'string' ? (formData.get('notes') as string) : null
+      };
+      if (!body.allocationId) {
+        throw new ValidationError('Allocation is required');
+      }
+      evidence = await uploadEmployeeAssetEvidenceImages({
+        formData,
+        tenantId: tenant.tenantId,
+        employeeId,
+        storageReferenceId: body.allocationId,
+        scope: 'return'
+      });
+    } else {
+      body = (await request.json()) as DeallocateBody;
+    }
+
     const allocation = await deallocateEmployeeAsset(
       {
         tenantId: tenant.tenantId,
@@ -44,7 +69,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         allocationId: body.allocationId ?? '',
         returnDate: body.returnDate ?? null,
         notes: body.notes ?? null,
-        nextAssetStatus: body.nextAssetStatus ?? 'available'
+        nextAssetStatus: body.nextAssetStatus ?? 'available',
+        evidence
       },
       session
     );

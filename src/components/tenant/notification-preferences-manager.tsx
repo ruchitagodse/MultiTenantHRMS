@@ -219,6 +219,7 @@ export function NotificationPreferencesManager({
             <li>Email controls email-capable delivery for supported events.</li>
             <li>Announcements are delivered in-app only in v1.</li>
             <li>Onboarding channel settings apply to onboarding lifecycle notification events.</li>
+            <li>Asset management channel settings apply to allocation, replacement, and return events.</li>
             <li>These settings do not alter historical notification records.</li>
             <li>The bell inbox and delivery records remain owned by the notifications module.</li>
           </ul>
