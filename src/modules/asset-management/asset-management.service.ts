@@ -1020,57 +1020,6 @@ const getAcknowledgementContextFromPayload = (payloadJson: Prisma.JsonValue | nu
   return 'receipt' as const;
 };
 
-const getReceiptAcknowledgementEvent = (events?: Array<{ eventType: string; payloadJson: Prisma.JsonValue | null; eventAt: Date; id: string }>) =>
-  [...(events ?? [])]
-    .reverse()
-    .find(
-      (event) =>
-        event.eventType === 'acknowledged' &&
-        getAcknowledgementContextFromPayload(event.payloadJson) === 'receipt'
-    ) ?? null;
-
-const getLatestMaintenanceEvent = (asset: unknown): MaintenanceEventReference | null => {
-  if (!asset || typeof asset !== 'object' || Array.isArray(asset)) {
-    return null;
-  }
-
-  const { maintenanceEvents } = asset as { maintenanceEvents?: unknown };
-  if (!Array.isArray(maintenanceEvents) || maintenanceEvents.length === 0) {
-    return null;
-  }
-
-  const maintenanceEventList = maintenanceEvents as unknown[];
-  const event = maintenanceEventList[0];
-  if (!event || typeof event !== 'object' || Array.isArray(event)) {
-    return null;
-  }
-
-  const candidate = event as {
-    id?: unknown;
-    eventType?: unknown;
-    eventDate?: unknown;
-  };
-
-  if (typeof candidate.id !== 'string') {
-    return null;
-  }
-
-  const parsedEventType = assetMaintenanceEventTypeSchema.safeParse(candidate.eventType);
-  if (!parsedEventType.success) {
-    return null;
-  }
-
-  if (!(candidate.eventDate instanceof Date)) {
-    return null;
-  }
-
-  return {
-    id: candidate.id,
-    eventType: parsedEventType.data,
-    eventDate: candidate.eventDate
-  };
-};
-
 type MaintenanceAcknowledgementEvent = {
   eventType: string;
   payloadJson: Prisma.JsonValue | null;
@@ -1414,7 +1363,7 @@ const deriveAllocationAcknowledgementSummary = (allocation: {
 }) => {
   const events = allocation.events ?? [];
   const relevantMaintenanceEvents = getRelevantMaintenanceEventsForAllocation(allocation);
-  const latestRelevantMaintenanceEvent = relevantMaintenanceEvents[0] ?? null;
+  const latestRelevantMaintenanceEvent = relevantMaintenanceEvents.at(0) ?? null;
   const latestIssueLoggedEvent =
     relevantMaintenanceEvents.find((event) => event.eventType === 'issue_logged') ?? null;
   const latestIssueResolvedEvent =
@@ -1625,6 +1574,9 @@ const formatAsset = (asset: {
   allocations?: Array<{
     id: string;
     allocationDate: Date;
+    actualReturnDate: Date | null;
+    status: z.infer<typeof allocationStatusSchema>;
+    updatedAt: Date;
     employee: {
       id: string;
       displayName: string;
@@ -1812,6 +1764,7 @@ const formatAsset = (asset: {
   updatedAt: asset.updatedAt.toISOString(),
   rentalContracts: (asset.rentalContracts ?? []).map(formatCommercialContract),
   amcContracts: (asset.amcContracts ?? []).map(formatCommercialContract),
+  
   currentAllocation: (() => {
     if (!asset.allocations || asset.allocations.length === 0) {
       return null;
@@ -1917,6 +1870,21 @@ const formatAllocation = (allocation: {
         id: string;
         eventType: MaintenanceEventType;
         eventDate: Date;
+        notes: string | null;
+        vendorId: string | null;
+        vendorDetails: string | null;
+        costAmount: { toString(): string } | null;
+        vendor: MaintenanceEventVendor | null;
+        images?: Array<{
+          id: string;
+          fileName: string;
+          fileUrl: string;
+          storagePath: string;
+          mimeType: string | null;
+          fileSizeBytes: number;
+          sortOrder: number;
+          createdAt: Date;
+        }>;
       }>;
     };
   employee?: {
@@ -2087,7 +2055,7 @@ const ensureEmployeeInTenant = async (employeeId: string, tenantId: string) => {
   return employee;
 };
 
-const employeeAssetAllocationInclude: Prisma.EmployeeAssetAllocationInclude = {
+const employeeAssetAllocationInclude = {
   asset: {
     include: {
       images: {
@@ -2126,7 +2094,7 @@ const employeeAssetAllocationInclude: Prisma.EmployeeAssetAllocationInclude = {
     },
     orderBy: [{ eventAt: 'asc' }, { createdAt: 'asc' }]
   }
-};
+} satisfies Prisma.EmployeeAssetAllocationInclude;
 
 const ensureAssetSpaceInTenant = async (assetSpaceId: string, tenantId: string) => {
   const assetSpace = await prisma.assetSpace.findFirst({
@@ -5480,7 +5448,7 @@ export const acknowledgeEmployeeAssetReceipt = async (
     }
 
     const latestAcknowledgement = getLatestAcknowledgementEventForContext(
-      currentAllocation.events ?? [],
+      currentAllocation.events,
       parsed.acknowledgementContext,
       targetMaintenanceEventId
     );

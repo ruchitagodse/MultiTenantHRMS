@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
 
-export default async function TenantSettingsAssetCategoriesPage() {
+export default function TenantSettingsAssetCategoriesPage() {
   redirect('/app/settings/assets');
 }

@@ -450,7 +450,7 @@ export function AssetImportPanel({ onImported }: AssetImportPanelProps) {
                         {rowIssues.length > 0 ? (
                           <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-red-700">
                             {rowIssues.map((issue) => (
-                              <li key={`${issue.rowNumber}-${issue.field}-${issue.message}`}>
+                              <li key={`${String(issue.rowNumber)}-${issue.field}-${issue.message}`}>
                                 {issue.field}: {issue.message}
                               </li>
                             ))}
