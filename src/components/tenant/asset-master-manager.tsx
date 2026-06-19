@@ -2622,9 +2622,12 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 className="block w-full text-left"
                 title={`Preview ${preview.fileName}`}
               >
-                <img
+                <Image
                   src={preview.previewUrl}
                   alt={preview.fileName}
+                  width={640}
+                  height={288}
+                  unoptimized
                   className="h-36 w-full object-cover"
                 />
               </button>
@@ -2760,9 +2763,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         <div className="space-y-5">
           {showHelp ? (
             <AssetImportPanel
-              onImported={async () => {
+              onImported={() => {
                 setPage(1);
-                await loadAssets({ page: 1 });
+                loadAssets({ page: 1 });
                 loadSummary();
               }}
             />
@@ -3839,9 +3842,12 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             </div>
             <div className="mt-8 space-y-4">
               <div className="overflow-hidden rounded-[1.5rem] border border-[color:var(--border-soft)] bg-slate-50 shadow-sm">
-                <img
+                <Image
                   src={selectedAllocationEvidence.image.fileUrl}
                   alt={selectedAllocationEvidence.image.fileName}
+                  width={1200}
+                  height={900}
+                  unoptimized
                   className="h-auto w-full object-contain"
                 />
               </div>
@@ -4060,9 +4066,12 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             </div>
             <div className="mt-8 space-y-4">
               <div className="overflow-hidden rounded-[1.5rem] border border-[color:var(--border-soft)] bg-slate-50 shadow-sm">
-                <img
+                <Image
                   src={selectedDraftLifecycleImage.previewUrl}
                   alt={selectedDraftLifecycleImage.fileName}
+                  width={1200}
+                  height={900}
+                  unoptimized
                   className="h-auto w-full object-contain"
                 />
               </div>

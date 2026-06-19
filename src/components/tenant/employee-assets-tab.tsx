@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
@@ -1077,9 +1078,12 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
               {drawerMode === 'evidence' && selectedEvidence ? (
                 <>
                   <div className="overflow-hidden rounded-[1.5rem] border border-[color:var(--border-soft)] bg-slate-50 shadow-sm">
-                    <img
+                    <Image
                       src={selectedEvidence.image.fileUrl}
                       alt={selectedEvidence.image.fileName}
+                      width={1200}
+                      height={900}
+                      unoptimized
                       className="h-auto w-full object-contain"
                     />
                   </div>
@@ -1133,9 +1137,12 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                                 className="overflow-hidden rounded-2xl border border-[color:var(--border)] bg-white text-left shadow-sm"
                                 title={`Preview ${image.fileName}`}
                               >
-                                <img
+                                <Image
                                   src={image.fileUrl}
                                   alt={image.fileName}
+                                  width={640}
+                                  height={288}
+                                  unoptimized
                                   className="h-36 w-full object-cover"
                                 />
                                 <div className="p-3">
