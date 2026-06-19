@@ -10,10 +10,16 @@ import {
   useState,
   useTransition
 } from 'react';
+import { AssetImportPanel } from '@/components/tenant/asset-import-panel';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
-import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import {
+  FormLabel,
+  HeadingWithInfo,
+  SectionCard,
+  StatCard
+} from '@/components/ui/workspace-primitives';
+import { buildCsv, triggerCsvDownload } from '@/components/tenant/master-export-utils';
 import { formatDisplayDate } from '@/shared/config/date-display';
-import { AssetCategoryMasterManager } from '@/components/tenant/asset-category-master-manager';
 
 type AssetImage = {
   id: string;
@@ -271,8 +277,6 @@ type AssetSummary = {
 type AssetMasterManagerProps = {
   initialResponse?: AssetsResponse | null;
 };
-
-type AssetImportMode = 'standard' | 'legacy_csv';
 
 type AssetImportIssue = {
   rowNumber: number;
@@ -597,7 +601,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [showHelp, setShowHelp] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [spaceDrawerOpen, setSpaceDrawerOpen] = useState(false);
-  const [assetCategoryDrawerOpen, setAssetCategoryDrawerOpen] = useState(false);
   const [reopenAssetDrawerAfterSpace, setReopenAssetDrawerAfterSpace] = useState(false);
   const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
   const [editingHasEmployeeAllocation, setEditingHasEmployeeAllocation] = useState(false);
@@ -775,7 +778,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   >(null);
   const [filterActionLoading, setFilterActionLoading] = useState<'apply' | 'reset' | null>(null);
   const [pending, startTransition] = useTransition();
-  const importModeRef = useRef<AssetImportMode>('standard');
   const lastAssetsQueryRef = useRef<string>('');
   const assetsLoadRequestRef = useRef(0);
   const openLifecycleEntryDrawer = (mode: 'status' | 'maintenance' | 'disposal') => {
@@ -915,8 +917,12 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="section-label">Asset lifecycle entry</p>
-              <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">{title}</h2>
-              <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">{description}</p>
+              <HeadingWithInfo
+                title={title}
+                description={description}
+                titleClassName="text-3xl font-semibold tracking-tight text-slate-900"
+                infoLabel="Show asset lifecycle entry information"
+              />
             </div>
             <button
               type="button"
@@ -1313,7 +1319,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     );
   };
 
-  const handleImportFile = (file: File, importMode: AssetImportMode) => {
+  const handleImportFile = (file: File) => {
     setStatusMessage(null);
     setError(null);
     setToolbarActionLoading('import');
@@ -1321,7 +1327,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       try {
         const previewData = new FormData();
         previewData.set('mode', 'preview');
-        previewData.set('importMode', importMode);
         previewData.set('file', file);
         const preview = await requestUpload<AssetImportPreviewResponse>(
           '/api/tenant/assets/import',
@@ -1344,36 +1349,25 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         }
 
         const proceed = window.confirm(
-          (importMode === 'legacy_csv' ? 'Migration' : 'Import') +
-          ' preview ready: ' +
-          String(preview.summary.createRows) +
-          ' create, ' +
-          String(preview.summary.updateRows) +
-          ' update. Apply now?'
+          'Import preview ready: ' +
+            String(preview.summary.createRows) +
+            ' create, ' +
+            String(preview.summary.updateRows) +
+            ' update. Apply now?'
         );
         if (!proceed) {
-          setStatusMessage(
-            importMode === 'legacy_csv'
-              ? 'Migration preview completed. Apply skipped.'
-              : 'Import preview completed. Apply skipped.'
-          );
+          setStatusMessage('Import preview completed. Apply skipped.');
           return;
         }
 
         const applyData = new FormData();
         applyData.set('mode', 'apply');
-        applyData.set('importMode', importMode);
         applyData.set('file', file);
         const result = await requestUpload<{ appliedRows: number }>(
           '/api/tenant/assets/import',
           applyData
         );
-        setStatusMessage(
-          (importMode === 'legacy_csv' ? 'Migration' : 'Import') +
-          ' applied for ' +
-          String(result.appliedRows) +
-          ' rows.'
-        );
+        setStatusMessage('Import applied for ' + String(result.appliedRows) + ' rows.');
         setPage(1);
         loadAssets({ page: 1 });
         loadSummary();
@@ -2073,26 +2067,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     });
   };
 
-  const openCommonSpaceDrawer = () => {
-    setStatusMessage(null);
-    setError(null);
-    setReopenAssetDrawerAfterSpace(drawerOpen);
-    setDrawerOpen(false);
-    closeHistoryDrawer();
-    closeLifecycleDrawer();
-    setSpaceDrawerOpen(true);
-  };
-
-  const openAssetCategoryDrawer = () => {
-    setStatusMessage(null);
-    setError(null);
-    setAssetCategoryDrawerOpen(true);
-  };
-
-  const closeAssetCategoryDrawer = () => {
-    setAssetCategoryDrawerOpen(false);
-  };
-
   const submitCommonSpace = () => {
     const name = newSpaceName.trim();
     if (!name) {
@@ -2507,55 +2481,22 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setPage(1);
   };
 
-  const escapeCsvCell = (value: string) => `"${value.replaceAll('"', '""')}"`;
-
   const buildCsvRows = (rowsSource: Asset[]) => {
-    return [
-      [
-        'Asset',
-        'Category',
-        'Vendor',
-        'Asset Tag',
-        'Serial',
-        'Status',
-        'Allocated To',
-        'Allocated Employee Code',
-        'Allocated Email',
-        'Allocation Date',
-        'Images'
-      ].join(','),
-      ...rowsSource.map((asset) =>
-        [
-          escapeCsvCell(asset.assetName),
-          escapeCsvCell(asset.assetCategory),
-          escapeCsvCell(
-            asset.vendor
-              ? asset.vendor.vendorName +
-              (asset.vendor.vendorCode ? ' (' + asset.vendor.vendorCode + ')' : '')
-              : ''
-          ),
-          escapeCsvCell(asset.assetTag ?? asset.assetCode),
-          escapeCsvCell(asset.serialNumber ?? ''),
-          escapeCsvCell(asset.status),
-          escapeCsvCell(asset.currentAllocation?.employee.displayName ?? asset.currentUserDisplayName ?? ''),
-          escapeCsvCell(asset.currentAllocation?.employee.employeeCode ?? ''),
-          escapeCsvCell(asset.currentAllocation?.employee.email ?? ''),
-          escapeCsvCell(asset.currentAllocation?.allocationDate.slice(0, 10) ?? ''),
-          escapeCsvCell(String(asset.images.length))
-        ].join(',')
-      )
-    ];
-  };
-
-  const triggerCsvDownload = (rowsSource: Asset[], fileName: string) => {
-    const rows = buildCsvRows(rowsSource);
-    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = fileName;
-    link.click();
-    URL.revokeObjectURL(url);
+    return rowsSource.map((asset) => [
+      asset.assetName,
+      asset.assetCategory,
+      asset.vendor
+        ? asset.vendor.vendorName + (asset.vendor.vendorCode ? ' (' + asset.vendor.vendorCode + ')' : '')
+        : '',
+      asset.assetTag ?? asset.assetCode,
+      asset.serialNumber ?? '',
+      asset.status,
+      asset.currentAllocation?.employee.displayName ?? asset.currentUserDisplayName ?? '',
+      asset.currentAllocation?.employee.employeeCode ?? '',
+      asset.currentAllocation?.employee.email ?? '',
+      asset.currentAllocation?.allocationDate.slice(0, 10) ?? '',
+      String(asset.images.length)
+    ]);
   };
 
   const downloadCsv = () => {
@@ -2588,7 +2529,25 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           nextPage += 1;
         }
 
-        triggerCsvDownload(filteredAssets, 'assets.csv');
+        triggerCsvDownload(
+          'assets.csv',
+          buildCsv(
+            [
+              'Asset',
+              'Category',
+              'Vendor',
+              'Asset Tag',
+              'Serial',
+              'Status',
+              'Allocated To',
+              'Allocated Employee Code',
+              'Allocated Email',
+              'Allocation Date',
+              'Images'
+            ],
+            buildCsvRows(filteredAssets)
+          )
+        );
       } catch (exportError) {
         setError(exportError instanceof Error ? exportError.message : 'Unable to export assets');
       } finally {
@@ -2729,7 +2688,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
 
       <SectionCard
         title="Assets"
-        description="Manage reusable company assets and keep available units ready for employee allocation."
         actions={
           <div className="flex flex-wrap items-center gap-3">
             <button
@@ -2756,45 +2714,12 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             <button
               type="button"
               onClick={() => {
-                importModeRef.current = 'standard';
                 importInputRef.current?.click();
               }}
               className="btn-secondary"
               disabled={toolbarActionLoading !== null || assetsTableLoading}
             >
               {toolbarActionLoading === 'import' ? 'Importing...' : 'Import CSV'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                importModeRef.current = 'legacy_csv';
-                importInputRef.current?.click();
-              }}
-              className="btn-secondary"
-              disabled={toolbarActionLoading !== null || assetsTableLoading}
-            >
-              {toolbarActionLoading === 'import' ? 'Migrating...' : 'Migrate Legacy CSV'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                openCommonSpaceDrawer();
-              }}
-              className="btn-secondary"
-            >
-              Common Space
-            </button>
-            <p className="w-full text-xs leading-6 text-[color:var(--text-muted)]">
-              Import template columns include Asset Tag, Asset Description, Asset type, and optional vendor fields such as Vendor, Vendor Name, Vendor Code, and Vendor ID.
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                openAssetCategoryDrawer();
-              }}
-              className="btn-secondary"
-            >
-              Asset Category Master
             </button>
             <button
               type="button"
@@ -2813,9 +2738,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 if (file) {
-                  handleImportFile(file, importModeRef.current);
+                  handleImportFile(file);
                 }
-                importModeRef.current = 'standard';
                 event.currentTarget.value = '';
               }}
             />
@@ -2824,7 +2748,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
               onClick={() => {
                 setShowHelp((current) => !current);
               }}
-              className="flex h-11 w-11 items-center justify-center rounded-full border border-[color:var(--border-strong)] bg-white text-lg font-semibold text-slate-700 transition hover:bg-[color:var(--surface-muted)]"
+              className="ml-auto flex h-11 w-11 items-center justify-center rounded-full border border-[color:var(--border-strong)] bg-white text-lg font-semibold text-slate-700 transition hover:bg-[color:var(--surface-muted)]"
               aria-label="Toggle asset help"
               title="Assets help"
             >
@@ -2835,9 +2759,13 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       >
         <div className="space-y-5">
           {showHelp ? (
-            <div className="surface-muted p-4 text-sm leading-7 text-[color:var(--text-muted)]">
-              <strong className="text-slate-900">Asset statuses:</strong> Available assets can be allocated. Allocated assets are currently assigned. Archived assets are hidden from assignment until restored.
-            </div>
+            <AssetImportPanel
+              onImported={async () => {
+                setPage(1);
+                await loadAssets({ page: 1 });
+                loadSummary();
+              }}
+            />
           ) : null}
 
           <div className="filter-bar">
@@ -3322,12 +3250,12 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-label">Asset history</p>
-                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  {historyForAsset.assetName}
-                </h2>
-                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Track who held this asset, when it was assigned, and when it was returned.
-                </p>
+                <HeadingWithInfo
+                  title={historyForAsset.assetName}
+                  description="Track who held this asset, when it was assigned, and when it was returned."
+                  titleClassName="text-3xl font-semibold tracking-tight text-slate-900"
+                  infoLabel="Show asset history information"
+                />
               </div>
               <button
                 type="button"
@@ -3464,12 +3392,12 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-label">Asset lifecycle</p>
-                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  {lifecycleAsset.assetName}
-                </h2>
-                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Change status, record maintenance, and capture disposal records for this asset.
-                </p>
+                <HeadingWithInfo
+                  title={lifecycleAsset.assetName}
+                  description="Change status, record maintenance, and capture disposal records for this asset."
+                  titleClassName="text-3xl font-semibold tracking-tight text-slate-900"
+                  infoLabel="Show asset lifecycle information"
+                />
               </div>
               <button
                 type="button"
@@ -3882,13 +3810,16 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-label">Allocation evidence</p>
-                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  {getAllocationEvidenceLabel(selectedAllocationEvidence.event)}
-                </h2>
-                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  {selectedAllocationEvidence.allocation.employee?.displayName ?? 'Employee'}{' '}
-                  on {formatDisplayDate(selectedAllocationEvidence.event.eventAt)}
-                </p>
+                <HeadingWithInfo
+                  title={getAllocationEvidenceLabel(selectedAllocationEvidence.event)}
+                  description={
+                    (selectedAllocationEvidence.allocation.employee?.displayName ?? 'Employee') +
+                    ' on ' +
+                    formatDisplayDate(selectedAllocationEvidence.event.eventAt)
+                  }
+                  titleClassName="text-3xl font-semibold tracking-tight text-slate-900"
+                  infoLabel="Show allocation evidence information"
+                />
               </div>
               <button
                 type="button"
@@ -3941,13 +3872,15 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-label">Employee confirmation</p>
-                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  {selectedMaintenanceAcknowledgement.eventType.replaceAll('_', ' ')}
-                </h2>
-                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Recorded on{' '}
-                  {formatDisplayDate(selectedMaintenanceAcknowledgement.employeeAcknowledgement.eventAt)}
-                </p>
+                <HeadingWithInfo
+                  title={selectedMaintenanceAcknowledgement.eventType.replaceAll('_', ' ')}
+                  description={
+                    'Recorded on ' +
+                    formatDisplayDate(selectedMaintenanceAcknowledgement.employeeAcknowledgement.eventAt)
+                  }
+                  titleClassName="text-3xl font-semibold tracking-tight text-slate-900"
+                  infoLabel="Show employee confirmation information"
+                />
               </div>
               <button
                 type="button"
@@ -4041,12 +3974,12 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-label">Lifecycle image</p>
-                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  {selectedLifecycleImage.fileName}
-                </h2>
-                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Open the evidence image in a larger preview.
-                </p>
+                <HeadingWithInfo
+                  title={selectedLifecycleImage.fileName}
+                  description="Open the evidence image in a larger preview."
+                  titleClassName="text-3xl font-semibold tracking-tight text-slate-900"
+                  infoLabel="Show lifecycle image information"
+                />
               </div>
               <button
                 type="button"
@@ -4102,12 +4035,12 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-label">Selected image preview</p>
-                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  {selectedDraftLifecycleImage.fileName}
-                </h2>
-                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Preview the image before saving the lifecycle event.
-                </p>
+                <HeadingWithInfo
+                  title={selectedDraftLifecycleImage.fileName}
+                  description="Preview the image before saving the lifecycle event."
+                  titleClassName="text-3xl font-semibold tracking-tight text-slate-900"
+                  infoLabel="Show draft image preview information"
+                />
               </div>
               <button
                 type="button"
@@ -4142,45 +4075,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         </>
       ) : null}
 
-      {assetCategoryDrawerOpen ? (
-        <>
-          <button
-            type="button"
-            aria-label="Close asset category drawer"
-            className="app-drawer-backdrop"
-            onClick={() => {
-              closeAssetCategoryDrawer();
-            }}
-          />
-          <aside className="fixed inset-y-0 right-0 z-50 w-full max-w-4xl overflow-y-auto border-r bg-white px-6 py-6 shadow-2xl sm:px-8">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="section-label">Asset category master</p>
-                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  Manage asset categories
-                </h2>
-                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Define category codes and keep the asset master consistent during migration.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  closeAssetCategoryDrawer();
-                }}
-                className="btn-secondary !px-4 !py-2"
-              >
-                Close
-              </button>
-            </div>
-
-            <div className="mt-8">
-              <AssetCategoryMasterManager initialCategories={assetCategories} />
-            </div>
-          </aside>
-        </>
-      ) : null}
-
       {spaceDrawerOpen ? (
         <>
           <button
@@ -4195,12 +4089,12 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-label">Common space</p>
-                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  Manage common spaces
-                </h2>
-                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  View existing spaces and create new shared locations for assets.
-                </p>
+                <HeadingWithInfo
+                  title="Manage common spaces"
+                  description="View existing spaces and create new shared locations for assets."
+                  titleClassName="text-3xl font-semibold tracking-tight text-slate-900"
+                  infoLabel="Show common space management information"
+                />
               </div>
               <button
                 type="button"
@@ -4392,12 +4286,12 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-label">Asset details</p>
-                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  {editingAssetId ? 'Update asset' : 'Add asset'}
-                </h2>
-                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Manage asset information and upload one or more images for identification.
-                </p>
+                <HeadingWithInfo
+                  title={editingAssetId ? 'Update asset' : 'Add asset'}
+                  description="Manage asset information and upload one or more images for identification."
+                  titleClassName="text-3xl font-semibold tracking-tight text-slate-900"
+                  infoLabel="Show asset form information"
+                />
                 {drawerLoading ? (
                   <p className="mt-3 text-sm font-medium text-slate-700">Loading asset details...</p>
                 ) : null}
