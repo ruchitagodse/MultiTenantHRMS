@@ -423,6 +423,40 @@ enum ScrumTaskLinkType {
   related_to
 }
 
+enum PerformanceReviewOwner {
+  hr
+  manager
+}
+
+enum PerformanceReviewColumnDataType {
+  text
+  rating
+  number
+  date
+  attachment
+  computed
+}
+
+enum PerformanceReviewColumnFilledBy {
+  owner
+  employee
+  manager
+  hr
+  system
+}
+
+enum PerformanceReviewColumnType {
+  fixed
+  variable
+  computed
+}
+
+enum PerformanceReviewComputedScope {
+  per_row
+  down_rows
+  across_sheets
+}
+
 model Tenant {
   id        String       @id @default(cuid())
   name      String
@@ -432,75 +466,78 @@ model Tenant {
   createdAt DateTime     @default(now()) @map("created_at")
   updatedAt DateTime     @updatedAt @map("updated_at")
 
-  memberships                Membership[]
-  employees                  Employee[]
-  settings                   TenantSettings?
-  onboardingInvite           TenantOnboardingInvite?
-  departments                Department[]
-  offices                    Office[]
-  jobTitles                  JobTitle[]
-  workSchedules              WorkSchedule[]
-  workScheduleAssignments    WorkScheduleAssignment[]
-  holidays                   Holiday[]
-  attendanceDays             AttendanceDay[]
-  leaveRequests              LeaveRequest[]
-  leavePolicySettings        LeavePolicySettings?
-  leaveTypes                 LeaveType[]
-  leaveBalanceSnapshots      LeaveBalanceSnapshot[]
-  leaveBalanceLedger         LeaveBalanceLedger[]
-  leaveRequestAllocations    LeaveRequestAllocation[]
-  leaveAccrualRuns           LeaveAccrualRun[]
-  emailTemplates             EmailTemplate[]
-  employeeStatutoryDetails   EmployeeStatutoryDetails[]
-  employeeBankDetails        EmployeeBankDetails[]
-  employeeExitDetails        EmployeeExitDetails[]
-  employeeDocumentCategories EmployeeDocumentCategory[]
-  employeeDocuments          EmployeeDocument[]
-  employeeDocumentEvents     EmployeeDocumentEvent[]
-  employeePayslips           EmployeePayslip[]
-  tenantDocuments            TenantDocument[]
-  vendors                    Vendor[]
-  assets                     Asset[]
-  assetCategories            AssetCategory[]
-  assetImages                AssetImage[]
-  employeeAssetAllocations   EmployeeAssetAllocation[]
-  employeeAssetEvents        EmployeeAssetEvent[]
-  employeeAssetEventImages    EmployeeAssetEventImage[]
-  assetSpaces                AssetSpace[]
-  assetSpaceAllocations      AssetSpaceAllocation[]
-  assetMaintenanceEvents     AssetMaintenanceEvent[]
-  assetMaintenanceEventImages AssetMaintenanceEventImage[]
-  assetRentalContracts       AssetRentalContract[]
-  assetAmcContracts          AssetAmcContract[]
-  assetDisposals             AssetDisposal[]
-  assetDisposalImages        AssetDisposalImage[]
-  notifications              Notification[]
-  notificationRecipients     NotificationRecipient[]
-  notificationPreferences    NotificationPreference[]
-  announcements              Announcement[]
-  announcementAttachments    AnnouncementAttachment[]
-  announcementAudiences      AnnouncementAudience[]
-  announcementReadStatuses   AnnouncementReadStatus[]
-  announcementActivities     AnnouncementActivity[]
-  helpdeskSettings           HelpdeskSettings?
-  helpdeskCategories         HelpdeskCategory[]
-  helpdeskTickets            HelpdeskTicket[]
-  helpdeskTicketReplies      HelpdeskTicketReply[]
-  helpdeskTicketAttachments  HelpdeskTicketAttachment[]
-  helpdeskTicketActivities   HelpdeskTicketActivity[]
-  scrumSettings              ScrumSettings?
-  scrumProjects              ScrumProject[]
-  scrumProjectMembers        ScrumProjectMember[]
-  scrumEpics                 ScrumEpic[]
-  scrumSprints               ScrumSprint[]
-  scrumStories               ScrumStory[]
-  scrumStoryAttachments      ScrumStoryAttachment[]
-  scrumTasks                 ScrumTask[]
-  scrumStoryComments         ScrumStoryComment[]
-  scrumTaskComments          ScrumTaskComment[]
-  scrumTaskLinks             ScrumTaskLink[]
-  scrumTimeLogs              ScrumTimeLog[]
-  scrumActivityEvents        ScrumActivityEvent[]
+  memberships                        Membership[]
+  employees                          Employee[]
+  settings                           TenantSettings?
+  onboardingInvite                   TenantOnboardingInvite?
+  departments                        Department[]
+  offices                            Office[]
+  jobTitles                          JobTitle[]
+  workSchedules                      WorkSchedule[]
+  workScheduleAssignments            WorkScheduleAssignment[]
+  holidays                           Holiday[]
+  attendanceDays                     AttendanceDay[]
+  leaveRequests                      LeaveRequest[]
+  leavePolicySettings                LeavePolicySettings?
+  leaveTypes                         LeaveType[]
+  leaveBalanceSnapshots              LeaveBalanceSnapshot[]
+  leaveBalanceLedger                 LeaveBalanceLedger[]
+  leaveRequestAllocations            LeaveRequestAllocation[]
+  leaveAccrualRuns                   LeaveAccrualRun[]
+  emailTemplates                     EmailTemplate[]
+  employeeStatutoryDetails           EmployeeStatutoryDetails[]
+  employeeBankDetails                EmployeeBankDetails[]
+  employeeExitDetails                EmployeeExitDetails[]
+  employeeDocumentCategories         EmployeeDocumentCategory[]
+  employeeDocuments                  EmployeeDocument[]
+  employeeDocumentEvents             EmployeeDocumentEvent[]
+  employeePayslips                   EmployeePayslip[]
+  tenantDocuments                    TenantDocument[]
+  vendors                            Vendor[]
+  assets                             Asset[]
+  assetCategories                    AssetCategory[]
+  assetImages                        AssetImage[]
+  employeeAssetAllocations           EmployeeAssetAllocation[]
+  employeeAssetEvents                EmployeeAssetEvent[]
+  employeeAssetEventImages           EmployeeAssetEventImage[]
+  assetSpaces                        AssetSpace[]
+  assetSpaceAllocations              AssetSpaceAllocation[]
+  assetMaintenanceEvents             AssetMaintenanceEvent[]
+  assetMaintenanceEventImages        AssetMaintenanceEventImage[]
+  assetRentalContracts               AssetRentalContract[]
+  assetAmcContracts                  AssetAmcContract[]
+  assetDisposals                     AssetDisposal[]
+  assetDisposalImages                AssetDisposalImage[]
+  notifications                      Notification[]
+  notificationRecipients             NotificationRecipient[]
+  notificationPreferences            NotificationPreference[]
+  announcements                      Announcement[]
+  announcementAttachments            AnnouncementAttachment[]
+  announcementAudiences              AnnouncementAudience[]
+  announcementReadStatuses           AnnouncementReadStatus[]
+  announcementActivities             AnnouncementActivity[]
+  helpdeskSettings                   HelpdeskSettings?
+  helpdeskCategories                 HelpdeskCategory[]
+  helpdeskTickets                    HelpdeskTicket[]
+  helpdeskTicketReplies              HelpdeskTicketReply[]
+  helpdeskTicketAttachments          HelpdeskTicketAttachment[]
+  helpdeskTicketActivities           HelpdeskTicketActivity[]
+  performanceReviewDefinitions       PerformanceReviewDefinition[]
+  performanceReviewDefinitionColumns PerformanceReviewDefinitionColumn[]
+  performanceReviewColumnSources     PerformanceReviewColumnSource[]
+  scrumSettings                      ScrumSettings?
+  scrumProjects                      ScrumProject[]
+  scrumProjectMembers                ScrumProjectMember[]
+  scrumEpics                         ScrumEpic[]
+  scrumSprints                       ScrumSprint[]
+  scrumStories                       ScrumStory[]
+  scrumStoryAttachments              ScrumStoryAttachment[]
+  scrumTasks                         ScrumTask[]
+  scrumStoryComments                 ScrumStoryComment[]
+  scrumTaskComments                  ScrumTaskComment[]
+  scrumTaskLinks                     ScrumTaskLink[]
+  scrumTimeLogs                      ScrumTimeLog[]
+  scrumActivityEvents                ScrumActivityEvent[]
 
   @@map("tenants")
 }
@@ -528,6 +565,68 @@ model TenantSettings {
 
   @@index([tenantId])
   @@map("tenant_settings")
+}
+
+model PerformanceReviewDefinition {
+  id        String                 @id @default(cuid())
+  tenantId  String                 @map("tenant_id")
+  name      String
+  ownedBy   PerformanceReviewOwner @map("owned_by")
+  createdAt DateTime               @default(now()) @map("created_at")
+  updatedAt DateTime               @updatedAt @map("updated_at")
+
+  tenant  Tenant                              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  columns PerformanceReviewDefinitionColumn[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId, ownedBy, name])
+  @@map("performance_review_definitions")
+}
+
+model PerformanceReviewDefinitionColumn {
+  id                            String                          @id @default(cuid())
+  tenantId                      String                          @map("tenant_id")
+  performanceReviewDefinitionId String                          @map("performance_review_definition_id")
+  columnName                    String                          @map("column_name")
+  dataType                      PerformanceReviewColumnDataType @map("data_type")
+  filledBy                      PerformanceReviewColumnFilledBy @map("filled_by")
+  columnType                    PerformanceReviewColumnType     @map("column_type")
+  displayOrder                  Int                             @map("display_order")
+  ratingMin                     Int?                            @map("rating_min")
+  ratingMax                     Int?                            @map("rating_max")
+  computedOperation             String?                         @map("computed_operation")
+  computedScope                 PerformanceReviewComputedScope? @map("computed_scope")
+  createdAt                     DateTime                        @default(now()) @map("created_at")
+  updatedAt                     DateTime                        @updatedAt @map("updated_at")
+
+  tenant                      Tenant                          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  performanceReviewDefinition PerformanceReviewDefinition     @relation(fields: [performanceReviewDefinitionId], references: [id], onDelete: Cascade)
+  computedSources             PerformanceReviewColumnSource[] @relation("PerformanceReviewComputedColumnSources")
+  sourceForComputedColumns    PerformanceReviewColumnSource[] @relation("PerformanceReviewSourceColumnReferences")
+
+  @@unique([tenantId, performanceReviewDefinitionId, columnName], map: "performance_review_definition_columns_name_key")
+  @@unique([tenantId, performanceReviewDefinitionId, displayOrder], map: "performance_review_definition_columns_order_key")
+  @@index([tenantId, performanceReviewDefinitionId, displayOrder])
+  @@map("performance_review_definition_columns")
+}
+
+model PerformanceReviewColumnSource {
+  id               String   @id @default(cuid())
+  tenantId         String   @map("tenant_id")
+  computedColumnId String   @map("computed_column_id")
+  sourceColumnId   String   @map("source_column_id")
+  sortOrder        Int      @default(0) @map("sort_order")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  tenant         Tenant                            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  computedColumn PerformanceReviewDefinitionColumn @relation("PerformanceReviewComputedColumnSources", fields: [computedColumnId], references: [id], onDelete: Cascade)
+  sourceColumn   PerformanceReviewDefinitionColumn @relation("PerformanceReviewSourceColumnReferences", fields: [sourceColumnId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, computedColumnId, sourceColumnId])
+  @@index([tenantId, computedColumnId, sortOrder])
+  @@index([tenantId, sourceColumnId])
+  @@map("performance_review_column_sources")
 }
 
 model User {
@@ -576,41 +675,41 @@ model Membership {
   createdAt DateTime         @default(now()) @map("created_at")
   updatedAt DateTime         @updatedAt @map("updated_at")
 
-  tenant                       Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user                         User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant                       Tenant                       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user                         User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
   employee                     Employee?
-  reviewedLeaveRequests        LeaveRequest[]             @relation("LeaveRequestReviewedByMembership")
-  managerReviewedLeaveRequests LeaveRequest[]             @relation("LeaveRequestManagerReviewedByMembership")
-  hrReviewedLeaveRequests      LeaveRequest[]             @relation("LeaveRequestHrReviewedByMembership")
-  cancelledLeaveRequests       LeaveRequest[]             @relation("LeaveRequestCancelledByMembership")
+  reviewedLeaveRequests        LeaveRequest[]               @relation("LeaveRequestReviewedByMembership")
+  managerReviewedLeaveRequests LeaveRequest[]               @relation("LeaveRequestManagerReviewedByMembership")
+  hrReviewedLeaveRequests      LeaveRequest[]               @relation("LeaveRequestHrReviewedByMembership")
+  cancelledLeaveRequests       LeaveRequest[]               @relation("LeaveRequestCancelledByMembership")
   updatedEmailTemplates        EmailTemplate[]
   notificationRecipients       NotificationRecipient[]
-  createdAnnouncements         Announcement[]          @relation("AnnouncementCreatedByMembership")
-  updatedAnnouncements         Announcement[]          @relation("AnnouncementUpdatedByMembership")
-  announcementAttachments      AnnouncementAttachment[] @relation("AnnouncementAttachmentUploadedByMembership")
+  createdAnnouncements         Announcement[]               @relation("AnnouncementCreatedByMembership")
+  updatedAnnouncements         Announcement[]               @relation("AnnouncementUpdatedByMembership")
+  announcementAttachments      AnnouncementAttachment[]     @relation("AnnouncementAttachmentUploadedByMembership")
   announcementReadStatuses     AnnouncementReadStatus[]
-  announcementActivities       AnnouncementActivity[]   @relation("AnnouncementActivityActorMembership")
+  announcementActivities       AnnouncementActivity[]       @relation("AnnouncementActivityActorMembership")
   employeeDocumentEvents       EmployeeDocumentEvent[]
-  createdHelpdeskTickets       HelpdeskTicket[]           @relation("HelpdeskTicketCreatedByMembership")
-  lineManagedHelpdeskTickets   HelpdeskTicket[]           @relation("HelpdeskTicketLineManagerMembership")
-  closedHelpdeskTickets        HelpdeskTicket[]           @relation("HelpdeskTicketClosedByMembership")
-  helpdeskTicketReplies        HelpdeskTicketReply[]      @relation("HelpdeskTicketReplyAuthorMembership")
-  helpdeskTicketAttachments    HelpdeskTicketAttachment[] @relation("HelpdeskTicketAttachmentUploadedByMembership")
-  helpdeskTicketActivities     HelpdeskTicketActivity[]   @relation("HelpdeskTicketActivityActorMembership")
-  createdTenantDocuments       TenantDocument[]           @relation("TenantDocumentCreatedByMembership")
-  assetAllocations             EmployeeAssetAllocation[]  @relation("EmployeeAssetAllocationAllocatedByMembership")
-  assetSpaceAllocations        AssetSpaceAllocation[]     @relation("AssetSpaceAllocationAllocatedByMembership")
-  assetEvents                  EmployeeAssetEvent[]       @relation("EmployeeAssetEventActorMembership")
-  assetEventImages             EmployeeAssetEventImage[]  @relation("EmployeeAssetEventImageUploadedByMembership")
-  assetMaintenanceEvents       AssetMaintenanceEvent[]    @relation("AssetMaintenanceEventActorMembership")
+  createdHelpdeskTickets       HelpdeskTicket[]             @relation("HelpdeskTicketCreatedByMembership")
+  lineManagedHelpdeskTickets   HelpdeskTicket[]             @relation("HelpdeskTicketLineManagerMembership")
+  closedHelpdeskTickets        HelpdeskTicket[]             @relation("HelpdeskTicketClosedByMembership")
+  helpdeskTicketReplies        HelpdeskTicketReply[]        @relation("HelpdeskTicketReplyAuthorMembership")
+  helpdeskTicketAttachments    HelpdeskTicketAttachment[]   @relation("HelpdeskTicketAttachmentUploadedByMembership")
+  helpdeskTicketActivities     HelpdeskTicketActivity[]     @relation("HelpdeskTicketActivityActorMembership")
+  createdTenantDocuments       TenantDocument[]             @relation("TenantDocumentCreatedByMembership")
+  assetAllocations             EmployeeAssetAllocation[]    @relation("EmployeeAssetAllocationAllocatedByMembership")
+  assetSpaceAllocations        AssetSpaceAllocation[]       @relation("AssetSpaceAllocationAllocatedByMembership")
+  assetEvents                  EmployeeAssetEvent[]         @relation("EmployeeAssetEventActorMembership")
+  assetEventImages             EmployeeAssetEventImage[]    @relation("EmployeeAssetEventImageUploadedByMembership")
+  assetMaintenanceEvents       AssetMaintenanceEvent[]      @relation("AssetMaintenanceEventActorMembership")
   assetMaintenanceEventImages  AssetMaintenanceEventImage[] @relation("AssetMaintenanceEventImageUploadedByMembership")
-  approvedAssetDisposals       AssetDisposal[]            @relation("AssetDisposalApprovedByMembership")
-  assetDisposalImages          AssetDisposalImage[]       @relation("AssetDisposalImageUploadedByMembership")
-  createdScrumProjects         ScrumProject[]             @relation("ScrumProjectCreatedByMembership")
+  approvedAssetDisposals       AssetDisposal[]              @relation("AssetDisposalApprovedByMembership")
+  assetDisposalImages          AssetDisposalImage[]         @relation("AssetDisposalImageUploadedByMembership")
+  createdScrumProjects         ScrumProject[]               @relation("ScrumProjectCreatedByMembership")
   scrumProjectMembers          ScrumProjectMember[]
-  createdScrumStories          ScrumStory[]               @relation("ScrumStoryCreatedByMembership")
-  scrumStoryAttachments        ScrumStoryAttachment[]     @relation("ScrumStoryAttachmentUploadedByMembership")
-  createdScrumTasks            ScrumTask[]                @relation("ScrumTaskCreatedByMembership")
+  createdScrumStories          ScrumStory[]                 @relation("ScrumStoryCreatedByMembership")
+  scrumStoryAttachments        ScrumStoryAttachment[]       @relation("ScrumStoryAttachmentUploadedByMembership")
+  createdScrumTasks            ScrumTask[]                  @relation("ScrumTaskCreatedByMembership")
   scrumStoryComments           ScrumStoryComment[]
   scrumTaskComments            ScrumTaskComment[]
   scrumTimeLogs                ScrumTimeLog[]
@@ -670,35 +769,35 @@ model Employee {
   createdAt                 DateTime              @default(now()) @map("created_at")
   updatedAt                 DateTime              @updatedAt @map("updated_at")
 
-  tenant                   Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  membership               Membership?               @relation(fields: [membershipId], references: [id], onDelete: SetNull)
-  department               Department?               @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  manager                  Employee?                 @relation("EmployeeManager", fields: [managerEmployeeId], references: [id], onDelete: SetNull)
-  directReports            Employee[]                @relation("EmployeeManager")
-  attendanceDays           AttendanceDay[]
-  leaveRequests            LeaveRequest[]
-  leaveBalanceSnapshots    LeaveBalanceSnapshot[]
-  leaveBalanceLedger       LeaveBalanceLedger[]
-  leaveRequestAllocations  LeaveRequestAllocation[]
-  leaveAccrualRuns         LeaveAccrualRun[]
-  statutoryDetails         EmployeeStatutoryDetails?
-  bankDetails              EmployeeBankDetails?
-  exitDetails              EmployeeExitDetails?
-  documents                EmployeeDocument[]
-  payslips                 EmployeePayslip[]
-  assetAllocations         EmployeeAssetAllocation[]
-  assetEvents              EmployeeAssetEvent[]
-  employeeDocumentEvents   EmployeeDocumentEvent[]
-  notificationRecipients   NotificationRecipient[]
-  announcementAudienceEmployees AnnouncementAudience[] @relation("AnnouncementAudienceEmployee")
-  announcementAudienceManagers  AnnouncementAudience[] @relation("AnnouncementAudienceManager")
+  tenant                        Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  membership                    Membership?               @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+  department                    Department?               @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  manager                       Employee?                 @relation("EmployeeManager", fields: [managerEmployeeId], references: [id], onDelete: SetNull)
+  directReports                 Employee[]                @relation("EmployeeManager")
+  attendanceDays                AttendanceDay[]
+  leaveRequests                 LeaveRequest[]
+  leaveBalanceSnapshots         LeaveBalanceSnapshot[]
+  leaveBalanceLedger            LeaveBalanceLedger[]
+  leaveRequestAllocations       LeaveRequestAllocation[]
+  leaveAccrualRuns              LeaveAccrualRun[]
+  statutoryDetails              EmployeeStatutoryDetails?
+  bankDetails                   EmployeeBankDetails?
+  exitDetails                   EmployeeExitDetails?
+  documents                     EmployeeDocument[]
+  payslips                      EmployeePayslip[]
+  assetAllocations              EmployeeAssetAllocation[]
+  assetEvents                   EmployeeAssetEvent[]
+  employeeDocumentEvents        EmployeeDocumentEvent[]
+  notificationRecipients        NotificationRecipient[]
+  announcementAudienceEmployees AnnouncementAudience[]    @relation("AnnouncementAudienceEmployee")
+  announcementAudienceManagers  AnnouncementAudience[]    @relation("AnnouncementAudienceManager")
   announcementReadStatuses      AnnouncementReadStatus[]
-  announcementActivities        AnnouncementActivity[] @relation("AnnouncementActivityActorEmployee")
-  createdHelpdeskTickets   HelpdeskTicket[]          @relation("HelpdeskTicketCreatedByEmployee")
-  helpdeskTicketReplies    HelpdeskTicketReply[]     @relation("HelpdeskTicketReplyAuthorEmployee")
-  helpdeskTicketActivities HelpdeskTicketActivity[]  @relation("HelpdeskTicketActivityActorEmployee")
-  scrumProjectMembers      ScrumProjectMember[]
-  scrumTimeLogs            ScrumTimeLog[]
+  announcementActivities        AnnouncementActivity[]    @relation("AnnouncementActivityActorEmployee")
+  createdHelpdeskTickets        HelpdeskTicket[]          @relation("HelpdeskTicketCreatedByEmployee")
+  helpdeskTicketReplies         HelpdeskTicketReply[]     @relation("HelpdeskTicketReplyAuthorEmployee")
+  helpdeskTicketActivities      HelpdeskTicketActivity[]  @relation("HelpdeskTicketActivityActorEmployee")
+  scrumProjectMembers           ScrumProjectMember[]
+  scrumTimeLogs                 ScrumTimeLog[]
 
   @@unique([tenantId, email])
   @@unique([tenantId, employeeCode])
@@ -788,9 +887,9 @@ model Announcement {
   createdAt             DateTime           @default(now()) @map("created_at")
   updatedAt             DateTime           @updatedAt @map("updated_at")
 
-  tenant              Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  createdByMembership Membership              @relation("AnnouncementCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
-  updatedByMembership Membership?             @relation("AnnouncementUpdatedByMembership", fields: [updatedByMembershipId], references: [id], onDelete: SetNull)
+  tenant              Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdByMembership Membership               @relation("AnnouncementCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
+  updatedByMembership Membership?              @relation("AnnouncementUpdatedByMembership", fields: [updatedByMembershipId], references: [id], onDelete: SetNull)
   attachments         AnnouncementAttachment[]
   audiences           AnnouncementAudience[]
   readStatuses        AnnouncementReadStatus[]
@@ -839,13 +938,13 @@ model AnnouncementAudience {
   employeeId        String?                  @map("employee_id")
   createdAt         DateTime                 @default(now()) @map("created_at")
 
-  tenant          Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  announcement    Announcement  @relation(fields: [announcementId], references: [id], onDelete: Cascade)
-  department      Department?   @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  jobTitle        JobTitle?     @relation(fields: [jobTitleId], references: [id], onDelete: SetNull)
-  managerEmployee Employee?     @relation("AnnouncementAudienceManager", fields: [managerEmployeeId], references: [id], onDelete: SetNull)
-  office          Office?       @relation(fields: [officeId], references: [id], onDelete: SetNull)
-  employee        Employee?     @relation("AnnouncementAudienceEmployee", fields: [employeeId], references: [id], onDelete: SetNull)
+  tenant          Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  announcement    Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  department      Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  jobTitle        JobTitle?    @relation(fields: [jobTitleId], references: [id], onDelete: SetNull)
+  managerEmployee Employee?    @relation("AnnouncementAudienceManager", fields: [managerEmployeeId], references: [id], onDelete: SetNull)
+  office          Office?      @relation(fields: [officeId], references: [id], onDelete: SetNull)
+  employee        Employee?    @relation("AnnouncementAudienceEmployee", fields: [employeeId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, announcementId, audienceType])
   @@index([departmentId])
@@ -1069,8 +1168,8 @@ model ScrumProject {
   updatedAt             DateTime             @updatedAt @map("updated_at")
   archivedAt            DateTime?            @map("archived_at")
 
-  tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  createdByMembership Membership           @relation("ScrumProjectCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
+  tenant              Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdByMembership Membership             @relation("ScrumProjectCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
   members             ScrumProjectMember[]
   epics               ScrumEpic[]
   sprints             ScrumSprint[]
@@ -1188,12 +1287,12 @@ model ScrumStory {
   createdAt               DateTime         @default(now()) @map("created_at")
   updatedAt               DateTime         @updatedAt @map("updated_at")
 
-  tenant                Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  project               ScrumProject        @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  epic                  ScrumEpic?          @relation(fields: [epicId], references: [id], onDelete: SetNull)
-  sprint                ScrumSprint?        @relation(fields: [sprintId], references: [id], onDelete: SetNull)
-  assignedProjectMember ScrumProjectMember? @relation("ScrumStoryAssignedProjectMember", fields: [assignedProjectMemberId], references: [id], onDelete: SetNull)
-  createdByMembership   Membership          @relation("ScrumStoryCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
+  tenant                Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project               ScrumProject           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  epic                  ScrumEpic?             @relation(fields: [epicId], references: [id], onDelete: SetNull)
+  sprint                ScrumSprint?           @relation(fields: [sprintId], references: [id], onDelete: SetNull)
+  assignedProjectMember ScrumProjectMember?    @relation("ScrumStoryAssignedProjectMember", fields: [assignedProjectMemberId], references: [id], onDelete: SetNull)
+  createdByMembership   Membership             @relation("ScrumStoryCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
   tasks                 ScrumTask[]
   attachments           ScrumStoryAttachment[]
   comments              ScrumStoryComment[]
@@ -1485,20 +1584,20 @@ model EmployeeDocument {
 }
 
 model EmployeeDocumentEvent {
-  id                String                  @id @default(cuid())
-  tenantId          String                  @map("tenant_id")
-  employeeId        String                  @map("employee_id")
-  documentId        String                  @map("document_id")
+  id                String                    @id @default(cuid())
+  tenantId          String                    @map("tenant_id")
+  employeeId        String                    @map("employee_id")
+  documentId        String                    @map("document_id")
   eventType         EmployeeDocumentEventType @map("event_type")
-  eventAt           DateTime                @default(now()) @map("event_at")
-  actorMembershipId String                  @map("actor_membership_id")
-  payloadJson       Json?                   @map("payload_json")
-  createdAt         DateTime                @default(now()) @map("created_at")
+  eventAt           DateTime                  @default(now()) @map("event_at")
+  actorMembershipId String                    @map("actor_membership_id")
+  payloadJson       Json?                     @map("payload_json")
+  createdAt         DateTime                  @default(now()) @map("created_at")
 
-  tenant          Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  employee        Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee        Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   document        EmployeeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
-  actorMembership Membership  @relation(fields: [actorMembershipId], references: [id], onDelete: Restrict)
+  actorMembership Membership       @relation(fields: [actorMembershipId], references: [id], onDelete: Restrict)
 
   @@index([tenantId, employeeId, eventAt])
   @@index([tenantId, documentId, eventAt])
@@ -1567,7 +1666,7 @@ model AssetCategory {
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   assets Asset[]
 
   @@unique([tenantId, categoryName])
@@ -1578,66 +1677,66 @@ model AssetCategory {
 }
 
 model Asset {
-  id                     String      @id @default(cuid())
-  tenantId               String      @map("tenant_id")
-  assetTag               String?     @map("asset_tag")
-  assetName              String      @map("asset_name")
-  itemType               String?     @map("item_type")
-  assetCategoryId        String?     @map("asset_category_id")
-  assetCategory          String      @map("asset_category")
-  assetCode              String      @map("asset_code")
-  serialNumber           String?     @map("serial_number")
-  currentUserDisplayName String?     @map("current_user_display_name")
-  previousUserDisplayName String?    @map("previous_user_display_name")
-  manufacturer           String?     @map("manufacturer")
-  model                  String?     @map("model")
-  color                  String?     @map("color")
-  contents               String?     @map("contents")
-  specifications         String?     @map("specifications")
-  conditionStatus        AssetConditionStatus @default(unknown) @map("condition_status")
-  purchaseOrRentalPrice  Decimal?    @map("purchase_or_rental_price") @db.Decimal(12, 2)
-  warrantyCost           Decimal?    @map("warranty_cost") @db.Decimal(12, 2)
-  isWarranty             Boolean     @default(false) @map("is_warranty")
-  warrantyDueDate        DateTime?   @map("warranty_due_date")
-  isRental               Boolean     @default(false) @map("is_rental")
-  rentalVendorId         String?     @map("rental_vendor_id")
-  rentalStartDate        DateTime?   @map("rental_start_date")
-  rentalEndDate          DateTime?   @map("rental_end_date")
-  rentalBillingCycle     AssetBillingCycle? @map("rental_billing_cycle")
-  rentalAmount           Decimal?    @map("rental_amount") @db.Decimal(12, 2)
-  isAmc                  Boolean     @default(false) @map("is_amc")
-  amcVendorId            String?     @map("amc_vendor_id")
-  amcStartDate           DateTime?   @map("amc_start_date")
-  amcEndDate             DateTime?   @map("amc_end_date")
-  amcBillingCycle        AssetBillingCycle? @map("amc_billing_cycle")
-  amcAmount              Decimal?    @map("amc_amount") @db.Decimal(12, 2)
-  orderNumber            String?     @map("order_number")
-  vendorId               String?     @map("vendor_id")
-  vendorDetails          String?     @map("vendor_details")
-  remarks                String?     @map("remarks")
-  assignableToEmployee   Boolean     @default(true) @map("assignable_to_employee")
-  description            String?     @map("description")
-  status                 AssetStatus @default(available)
-  procuredOn             DateTime?   @map("procured_on")
-  disposedAt             DateTime?   @map("disposed_at")
-  disposalReason         String?     @map("disposal_reason")
-  archivedAt             DateTime?   @map("archived_at")
-  createdAt              DateTime    @default(now()) @map("created_at")
-  updatedAt              DateTime    @updatedAt @map("updated_at")
+  id                      String               @id @default(cuid())
+  tenantId                String               @map("tenant_id")
+  assetTag                String?              @map("asset_tag")
+  assetName               String               @map("asset_name")
+  itemType                String?              @map("item_type")
+  assetCategoryId         String?              @map("asset_category_id")
+  assetCategory           String               @map("asset_category")
+  assetCode               String               @map("asset_code")
+  serialNumber            String?              @map("serial_number")
+  currentUserDisplayName  String?              @map("current_user_display_name")
+  previousUserDisplayName String?              @map("previous_user_display_name")
+  manufacturer            String?              @map("manufacturer")
+  model                   String?              @map("model")
+  color                   String?              @map("color")
+  contents                String?              @map("contents")
+  specifications          String?              @map("specifications")
+  conditionStatus         AssetConditionStatus @default(unknown) @map("condition_status")
+  purchaseOrRentalPrice   Decimal?             @map("purchase_or_rental_price") @db.Decimal(12, 2)
+  warrantyCost            Decimal?             @map("warranty_cost") @db.Decimal(12, 2)
+  isWarranty              Boolean              @default(false) @map("is_warranty")
+  warrantyDueDate         DateTime?            @map("warranty_due_date")
+  isRental                Boolean              @default(false) @map("is_rental")
+  rentalVendorId          String?              @map("rental_vendor_id")
+  rentalStartDate         DateTime?            @map("rental_start_date")
+  rentalEndDate           DateTime?            @map("rental_end_date")
+  rentalBillingCycle      AssetBillingCycle?   @map("rental_billing_cycle")
+  rentalAmount            Decimal?             @map("rental_amount") @db.Decimal(12, 2)
+  isAmc                   Boolean              @default(false) @map("is_amc")
+  amcVendorId             String?              @map("amc_vendor_id")
+  amcStartDate            DateTime?            @map("amc_start_date")
+  amcEndDate              DateTime?            @map("amc_end_date")
+  amcBillingCycle         AssetBillingCycle?   @map("amc_billing_cycle")
+  amcAmount               Decimal?             @map("amc_amount") @db.Decimal(12, 2)
+  orderNumber             String?              @map("order_number")
+  vendorId                String?              @map("vendor_id")
+  vendorDetails           String?              @map("vendor_details")
+  remarks                 String?              @map("remarks")
+  assignableToEmployee    Boolean              @default(true) @map("assignable_to_employee")
+  description             String?              @map("description")
+  status                  AssetStatus          @default(available)
+  procuredOn              DateTime?            @map("procured_on")
+  disposedAt              DateTime?            @map("disposed_at")
+  disposalReason          String?              @map("disposal_reason")
+  archivedAt              DateTime?            @map("archived_at")
+  createdAt               DateTime             @default(now()) @map("created_at")
+  updatedAt               DateTime             @updatedAt @map("updated_at")
 
-  tenant             Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  assetCategoryRecord AssetCategory?           @relation(fields: [assetCategoryId], references: [id], onDelete: SetNull)
-  vendor             Vendor?                   @relation(fields: [vendorId], references: [id], onDelete: SetNull)
-  rentalVendor       Vendor?                   @relation("AssetRentalVendor", fields: [rentalVendorId], references: [id], onDelete: SetNull)
-  amcVendor          Vendor?                   @relation("AssetAmcVendor", fields: [amcVendorId], references: [id], onDelete: SetNull)
-  images             AssetImage[]
-  allocations        EmployeeAssetAllocation[]
-  spaceAllocations   AssetSpaceAllocation[]
-  events             EmployeeAssetEvent[]
-  maintenanceEvents  AssetMaintenanceEvent[]
-  disposals          AssetDisposal[]
-  rentalContracts    AssetRentalContract[]
-  amcContracts       AssetAmcContract[]
+  tenant              Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  assetCategoryRecord AssetCategory?            @relation(fields: [assetCategoryId], references: [id], onDelete: SetNull)
+  vendor              Vendor?                   @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  rentalVendor        Vendor?                   @relation("AssetRentalVendor", fields: [rentalVendorId], references: [id], onDelete: SetNull)
+  amcVendor           Vendor?                   @relation("AssetAmcVendor", fields: [amcVendorId], references: [id], onDelete: SetNull)
+  images              AssetImage[]
+  allocations         EmployeeAssetAllocation[]
+  spaceAllocations    AssetSpaceAllocation[]
+  events              EmployeeAssetEvent[]
+  maintenanceEvents   AssetMaintenanceEvent[]
+  disposals           AssetDisposal[]
+  rentalContracts     AssetRentalContract[]
+  amcContracts        AssetAmcContract[]
 
   @@unique([tenantId, assetTag])
   @@unique([tenantId, assetCode])
@@ -1654,34 +1753,34 @@ model Asset {
 }
 
 model Vendor {
-  id            String   @id @default(cuid())
-  tenantId      String   @map("tenant_id")
-  vendorName    String   @map("vendor_name")
-  vendorCode    String?  @map("vendor_code")
-  contactPerson String?  @map("contact_person")
-  email         String?  @map("email")
-  phone         String?  @map("phone")
-  addressLine1  String?  @map("address_line_1")
-  addressLine2  String?  @map("address_line_2")
-  city          String?  @map("city")
-  state         String?  @map("state")
-  postalCode    String?  @map("postal_code")
-  country       String?  @map("country")
-  taxId         String?  @map("tax_id")
-  website       String?  @map("website")
-  notes         String?  @map("notes")
-  isActive      Boolean  @default(true) @map("is_active")
+  id            String    @id @default(cuid())
+  tenantId      String    @map("tenant_id")
+  vendorName    String    @map("vendor_name")
+  vendorCode    String?   @map("vendor_code")
+  contactPerson String?   @map("contact_person")
+  email         String?   @map("email")
+  phone         String?   @map("phone")
+  addressLine1  String?   @map("address_line_1")
+  addressLine2  String?   @map("address_line_2")
+  city          String?   @map("city")
+  state         String?   @map("state")
+  postalCode    String?   @map("postal_code")
+  country       String?   @map("country")
+  taxId         String?   @map("tax_id")
+  website       String?   @map("website")
+  notes         String?   @map("notes")
+  isActive      Boolean   @default(true) @map("is_active")
   archivedAt    DateTime? @map("archived_at")
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  assets Asset[]
-  rentalAssets Asset[] @relation("AssetRentalVendor")
-  amcAssets Asset[] @relation("AssetAmcVendor")
+  tenant            Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  assets            Asset[]
+  rentalAssets      Asset[]                 @relation("AssetRentalVendor")
+  amcAssets         Asset[]                 @relation("AssetAmcVendor")
   maintenanceEvents AssetMaintenanceEvent[]
-  rentalContracts AssetRentalContract[]
-  amcContracts AssetAmcContract[]
+  rentalContracts   AssetRentalContract[]
+  amcContracts      AssetAmcContract[]
 
   @@unique([tenantId, vendorName])
   @@unique([tenantId, vendorCode])
@@ -1692,21 +1791,21 @@ model Vendor {
 }
 
 model AssetRentalContract {
-  id            String              @id @default(cuid())
-  tenantId      String              @map("tenant_id")
-  assetId       String              @map("asset_id")
-  vendorId      String?             @map("vendor_id")
-  startDate     DateTime            @map("start_date")
-  endDate       DateTime?           @map("end_date")
-  billingCycle  AssetBillingCycle   @map("billing_cycle")
-  amount        Decimal?            @map("amount") @db.Decimal(12, 2)
-  isActive      Boolean             @default(true) @map("is_active")
-  endedAt       DateTime?           @map("ended_at")
-  createdAt     DateTime            @default(now()) @map("created_at")
-  updatedAt     DateTime            @updatedAt @map("updated_at")
+  id           String            @id @default(cuid())
+  tenantId     String            @map("tenant_id")
+  assetId      String            @map("asset_id")
+  vendorId     String?           @map("vendor_id")
+  startDate    DateTime          @map("start_date")
+  endDate      DateTime?         @map("end_date")
+  billingCycle AssetBillingCycle @map("billing_cycle")
+  amount       Decimal?          @map("amount") @db.Decimal(12, 2)
+  isActive     Boolean           @default(true) @map("is_active")
+  endedAt      DateTime?         @map("ended_at")
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  asset  Asset  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset  Asset   @relation(fields: [assetId], references: [id], onDelete: Cascade)
   vendor Vendor? @relation(fields: [vendorId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, assetId, isActive, startDate])
@@ -1715,21 +1814,21 @@ model AssetRentalContract {
 }
 
 model AssetAmcContract {
-  id            String              @id @default(cuid())
-  tenantId      String              @map("tenant_id")
-  assetId       String              @map("asset_id")
-  vendorId      String?             @map("vendor_id")
-  startDate     DateTime            @map("start_date")
-  endDate       DateTime?           @map("end_date")
-  billingCycle  AssetBillingCycle   @map("billing_cycle")
-  amount        Decimal?            @map("amount") @db.Decimal(12, 2)
-  isActive      Boolean             @default(true) @map("is_active")
-  endedAt       DateTime?           @map("ended_at")
-  createdAt     DateTime            @default(now()) @map("created_at")
-  updatedAt     DateTime            @updatedAt @map("updated_at")
+  id           String            @id @default(cuid())
+  tenantId     String            @map("tenant_id")
+  assetId      String            @map("asset_id")
+  vendorId     String?           @map("vendor_id")
+  startDate    DateTime          @map("start_date")
+  endDate      DateTime?         @map("end_date")
+  billingCycle AssetBillingCycle @map("billing_cycle")
+  amount       Decimal?          @map("amount") @db.Decimal(12, 2)
+  isActive     Boolean           @default(true) @map("is_active")
+  endedAt      DateTime?         @map("ended_at")
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  asset  Asset  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset  Asset   @relation(fields: [assetId], references: [id], onDelete: Cascade)
   vendor Vendor? @relation(fields: [vendorId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, assetId, isActive, startDate])
@@ -1799,11 +1898,11 @@ model EmployeeAssetEvent {
   payloadJson       Json?                  @map("payload_json")
   createdAt         DateTime               @default(now()) @map("created_at")
 
-  tenant          Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  asset           Asset                    @relation(fields: [assetId], references: [id], onDelete: Cascade)
-  employee        Employee?                @relation(fields: [employeeId], references: [id], onDelete: SetNull)
-  allocation      EmployeeAssetAllocation? @relation(fields: [allocationId], references: [id], onDelete: SetNull)
-  actorMembership Membership               @relation("EmployeeAssetEventActorMembership", fields: [actorMembershipId], references: [id], onDelete: Restrict)
+  tenant          Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset           Asset                     @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  employee        Employee?                 @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  allocation      EmployeeAssetAllocation?  @relation(fields: [allocationId], references: [id], onDelete: SetNull)
+  actorMembership Membership                @relation("EmployeeAssetEventActorMembership", fields: [actorMembershipId], references: [id], onDelete: Restrict)
   images          EmployeeAssetEventImage[]
 
   @@index([tenantId, assetId, eventAt])
@@ -1814,21 +1913,21 @@ model EmployeeAssetEvent {
 }
 
 model EmployeeAssetEventImage {
-  id                    String   @id @default(cuid())
-  tenantId              String   @map("tenant_id")
-  employeeAssetEventId  String   @map("employee_asset_event_id")
-  uploadedByMembershipId String  @map("uploaded_by_membership_id")
-  fileName              String   @map("file_name")
-  fileUrl               String   @map("file_url")
-  storagePath           String   @map("storage_path")
-  mimeType              String?  @map("mime_type")
-  fileSizeBytes         Int      @map("file_size_bytes")
-  sortOrder             Int      @default(0) @map("sort_order")
-  createdAt             DateTime @default(now()) @map("created_at")
+  id                     String   @id @default(cuid())
+  tenantId               String   @map("tenant_id")
+  employeeAssetEventId   String   @map("employee_asset_event_id")
+  uploadedByMembershipId String   @map("uploaded_by_membership_id")
+  fileName               String   @map("file_name")
+  fileUrl                String   @map("file_url")
+  storagePath            String   @map("storage_path")
+  mimeType               String?  @map("mime_type")
+  fileSizeBytes          Int      @map("file_size_bytes")
+  sortOrder              Int      @default(0) @map("sort_order")
+  createdAt              DateTime @default(now()) @map("created_at")
 
-  tenant          Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  event           EmployeeAssetEvent @relation(fields: [employeeAssetEventId], references: [id], onDelete: Cascade)
-  uploadedByMembership Membership   @relation("EmployeeAssetEventImageUploadedByMembership", fields: [uploadedByMembershipId], references: [id], onDelete: Restrict)
+  tenant               Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  event                EmployeeAssetEvent @relation(fields: [employeeAssetEventId], references: [id], onDelete: Cascade)
+  uploadedByMembership Membership         @relation("EmployeeAssetEventImageUploadedByMembership", fields: [uploadedByMembershipId], references: [id], onDelete: Restrict)
 
   @@index([tenantId, employeeAssetEventId, sortOrder])
   @@index([uploadedByMembershipId])
@@ -1848,10 +1947,10 @@ model AssetMaintenanceEvent {
   actorMembershipId String                    @map("actor_membership_id")
   createdAt         DateTime                  @default(now()) @map("created_at")
 
-  tenant          Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  asset           Asset      @relation(fields: [assetId], references: [id], onDelete: Cascade)
-  vendor          Vendor?    @relation(fields: [vendorId], references: [id], onDelete: SetNull)
-  actorMembership Membership @relation("AssetMaintenanceEventActorMembership", fields: [actorMembershipId], references: [id], onDelete: Restrict)
+  tenant          Tenant                       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset           Asset                        @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  vendor          Vendor?                      @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  actorMembership Membership                   @relation("AssetMaintenanceEventActorMembership", fields: [actorMembershipId], references: [id], onDelete: Restrict)
   images          AssetMaintenanceEventImage[]
 
   @@index([tenantId, assetId, eventDate])
@@ -1862,21 +1961,21 @@ model AssetMaintenanceEvent {
 }
 
 model AssetMaintenanceEventImage {
-  id                    String   @id @default(cuid())
-  tenantId              String   @map("tenant_id")
-  assetMaintenanceEventId String  @map("asset_maintenance_event_id")
-  uploadedByMembershipId String  @map("uploaded_by_membership_id")
-  fileName              String   @map("file_name")
-  fileUrl               String   @map("file_url")
-  storagePath           String   @map("storage_path")
-  mimeType              String?  @map("mime_type")
-  fileSizeBytes         Int      @map("file_size_bytes")
-  sortOrder             Int      @default(0) @map("sort_order")
-  createdAt             DateTime @default(now()) @map("created_at")
+  id                      String   @id @default(cuid())
+  tenantId                String   @map("tenant_id")
+  assetMaintenanceEventId String   @map("asset_maintenance_event_id")
+  uploadedByMembershipId  String   @map("uploaded_by_membership_id")
+  fileName                String   @map("file_name")
+  fileUrl                 String   @map("file_url")
+  storagePath             String   @map("storage_path")
+  mimeType                String?  @map("mime_type")
+  fileSizeBytes           Int      @map("file_size_bytes")
+  sortOrder               Int      @default(0) @map("sort_order")
+  createdAt               DateTime @default(now()) @map("created_at")
 
-  tenant          Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  maintenanceEvent AssetMaintenanceEvent @relation(fields: [assetMaintenanceEventId], references: [id], onDelete: Cascade)
-  uploadedByMembership Membership   @relation("AssetMaintenanceEventImageUploadedByMembership", fields: [uploadedByMembershipId], references: [id], onDelete: Restrict)
+  tenant               Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  maintenanceEvent     AssetMaintenanceEvent @relation(fields: [assetMaintenanceEventId], references: [id], onDelete: Cascade)
+  uploadedByMembership Membership            @relation("AssetMaintenanceEventImageUploadedByMembership", fields: [uploadedByMembershipId], references: [id], onDelete: Restrict)
 
   @@index([tenantId, assetMaintenanceEventId, sortOrder])
   @@index([uploadedByMembershipId])
@@ -1894,9 +1993,9 @@ model AssetDisposal {
   remarks                String?  @map("remarks")
   createdAt              DateTime @default(now()) @map("created_at")
 
-  tenant               Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  asset                Asset      @relation(fields: [assetId], references: [id], onDelete: Cascade)
-  approvedByMembership Membership @relation("AssetDisposalApprovedByMembership", fields: [approvedByMembershipId], references: [id], onDelete: Restrict)
+  tenant               Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset                Asset                @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  approvedByMembership Membership           @relation("AssetDisposalApprovedByMembership", fields: [approvedByMembershipId], references: [id], onDelete: Restrict)
   images               AssetDisposalImage[]
 
   @@index([tenantId, assetId, disposalDate])
@@ -1905,21 +2004,21 @@ model AssetDisposal {
 }
 
 model AssetDisposalImage {
-  id                    String   @id @default(cuid())
-  tenantId              String   @map("tenant_id")
-  assetDisposalId       String   @map("asset_disposal_id")
-  uploadedByMembershipId String  @map("uploaded_by_membership_id")
-  fileName              String   @map("file_name")
-  fileUrl               String   @map("file_url")
-  storagePath           String   @map("storage_path")
-  mimeType              String?  @map("mime_type")
-  fileSizeBytes         Int      @map("file_size_bytes")
-  sortOrder             Int      @default(0) @map("sort_order")
-  createdAt             DateTime @default(now()) @map("created_at")
+  id                     String   @id @default(cuid())
+  tenantId               String   @map("tenant_id")
+  assetDisposalId        String   @map("asset_disposal_id")
+  uploadedByMembershipId String   @map("uploaded_by_membership_id")
+  fileName               String   @map("file_name")
+  fileUrl                String   @map("file_url")
+  storagePath            String   @map("storage_path")
+  mimeType               String?  @map("mime_type")
+  fileSizeBytes          Int      @map("file_size_bytes")
+  sortOrder              Int      @default(0) @map("sort_order")
+  createdAt              DateTime @default(now()) @map("created_at")
 
-  tenant          Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  disposal        AssetDisposal @relation(fields: [assetDisposalId], references: [id], onDelete: Cascade)
-  uploadedByMembership Membership @relation("AssetDisposalImageUploadedByMembership", fields: [uploadedByMembershipId], references: [id], onDelete: Restrict)
+  tenant               Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  disposal             AssetDisposal @relation(fields: [assetDisposalId], references: [id], onDelete: Cascade)
+  uploadedByMembership Membership    @relation("AssetDisposalImageUploadedByMembership", fields: [uploadedByMembershipId], references: [id], onDelete: Restrict)
 
   @@index([tenantId, assetDisposalId, sortOrder])
   @@index([uploadedByMembershipId])
@@ -1937,7 +2036,7 @@ model AssetSpace {
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
 
-  tenant      Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant      Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   allocations AssetSpaceAllocation[]
 
   @@unique([tenantId, code])
@@ -1959,9 +2058,9 @@ model AssetSpaceAllocation {
   createdAt               DateTime                   @default(now()) @map("created_at")
   updatedAt               DateTime                   @updatedAt @map("updated_at")
 
-  tenant               Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  asset                Asset       @relation(fields: [assetId], references: [id], onDelete: Restrict)
-  assetSpace           AssetSpace  @relation(fields: [assetSpaceId], references: [id], onDelete: Restrict)
+  tenant                Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset                 Asset      @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  assetSpace            AssetSpace @relation(fields: [assetSpaceId], references: [id], onDelete: Restrict)
   allocatedByMembership Membership @relation("AssetSpaceAllocationAllocatedByMembership", fields: [allocatedByMembershipId], references: [id], onDelete: Restrict)
 
   @@index([tenantId, assetId, status, allocationDate])
@@ -1971,41 +2070,41 @@ model AssetSpaceAllocation {
 }
 
 model LeaveRequest {
-  id                            String                   @id @default(cuid())
-  tenantId                      String                   @map("tenant_id")
-  employeeId                    String                   @map("employee_id")
-  leaveType                     String                   @map("leave_type")
-  startDate                     DateTime                 @map("start_date")
-  endDate                       DateTime                 @map("end_date")
+  id                            String                    @id @default(cuid())
+  tenantId                      String                    @map("tenant_id")
+  employeeId                    String                    @map("employee_id")
+  leaveType                     String                    @map("leave_type")
+  startDate                     DateTime                  @map("start_date")
+  endDate                       DateTime                  @map("end_date")
   halfDayPlacement              LeaveDayFractionPlacement @default(none) @map("half_day_placement")
-  reason                        String?                  @map("reason")
-  status                        LeaveRequestStatus       @default(pending)
-  managerApprovalStatus         LeaveApprovalStageStatus @default(not_required) @map("manager_approval_status")
-  managerReviewReason           String?                  @map("manager_review_reason")
-  managerReviewedByMembershipId String?                  @map("manager_reviewed_by_membership_id")
-  managerReviewedAt             DateTime?                @map("manager_reviewed_at")
-  hrApprovalStatus              LeaveApprovalStageStatus @default(not_required) @map("hr_approval_status")
-  hrReviewReason                String?                  @map("hr_review_reason")
-  hrReviewedByMembershipId      String?                  @map("hr_reviewed_by_membership_id")
-  hrReviewedAt                  DateTime?                @map("hr_reviewed_at")
-  reviewReason                  String?                  @map("review_reason")
-  reviewedByMembershipId        String?                  @map("reviewed_by_membership_id")
-  reviewedAt                    DateTime?                @map("reviewed_at")
-  cancelledAt                   DateTime?                @map("cancelled_at")
-  cancelledByMembershipId       String?                  @map("cancelled_by_membership_id")
-  cancelReason                  String?                  @map("cancel_reason")
-  cancelSource                  LeaveCancellationSource? @map("cancel_source")
-  createdAt                     DateTime                 @default(now()) @map("created_at")
-  updatedAt                     DateTime                 @updatedAt @map("updated_at")
+  reason                        String?                   @map("reason")
+  status                        LeaveRequestStatus        @default(pending)
+  managerApprovalStatus         LeaveApprovalStageStatus  @default(not_required) @map("manager_approval_status")
+  managerReviewReason           String?                   @map("manager_review_reason")
+  managerReviewedByMembershipId String?                   @map("manager_reviewed_by_membership_id")
+  managerReviewedAt             DateTime?                 @map("manager_reviewed_at")
+  hrApprovalStatus              LeaveApprovalStageStatus  @default(not_required) @map("hr_approval_status")
+  hrReviewReason                String?                   @map("hr_review_reason")
+  hrReviewedByMembershipId      String?                   @map("hr_reviewed_by_membership_id")
+  hrReviewedAt                  DateTime?                 @map("hr_reviewed_at")
+  reviewReason                  String?                   @map("review_reason")
+  reviewedByMembershipId        String?                   @map("reviewed_by_membership_id")
+  reviewedAt                    DateTime?                 @map("reviewed_at")
+  cancelledAt                   DateTime?                 @map("cancelled_at")
+  cancelledByMembershipId       String?                   @map("cancelled_by_membership_id")
+  cancelReason                  String?                   @map("cancel_reason")
+  cancelSource                  LeaveCancellationSource?  @map("cancel_source")
+  createdAt                     DateTime                  @default(now()) @map("created_at")
+  updatedAt                     DateTime                  @updatedAt @map("updated_at")
 
-  tenant                      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  employee                    Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  managerReviewedByMembership Membership? @relation("LeaveRequestManagerReviewedByMembership", fields: [managerReviewedByMembershipId], references: [id], onDelete: SetNull)
-  hrReviewedByMembership      Membership? @relation("LeaveRequestHrReviewedByMembership", fields: [hrReviewedByMembershipId], references: [id], onDelete: SetNull)
-  reviewedByMembership        Membership? @relation("LeaveRequestReviewedByMembership", fields: [reviewedByMembershipId], references: [id], onDelete: SetNull)
-  cancelledByMembership       Membership? @relation("LeaveRequestCancelledByMembership", fields: [cancelledByMembershipId], references: [id], onDelete: SetNull)
-  allocations                  LeaveRequestAllocation[]
-  balanceLedgerEntries         LeaveBalanceLedger[]
+  tenant                      Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee                    Employee                 @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  managerReviewedByMembership Membership?              @relation("LeaveRequestManagerReviewedByMembership", fields: [managerReviewedByMembershipId], references: [id], onDelete: SetNull)
+  hrReviewedByMembership      Membership?              @relation("LeaveRequestHrReviewedByMembership", fields: [hrReviewedByMembershipId], references: [id], onDelete: SetNull)
+  reviewedByMembership        Membership?              @relation("LeaveRequestReviewedByMembership", fields: [reviewedByMembershipId], references: [id], onDelete: SetNull)
+  cancelledByMembership       Membership?              @relation("LeaveRequestCancelledByMembership", fields: [cancelledByMembershipId], references: [id], onDelete: SetNull)
+  allocations                 LeaveRequestAllocation[]
+  balanceLedgerEntries        LeaveBalanceLedger[]
 
   @@index([tenantId])
   @@index([employeeId])
@@ -2019,24 +2118,24 @@ model LeaveRequest {
 }
 
 model LeaveBalanceSnapshot {
-  id              String   @id @default(cuid())
-  tenantId        String   @map("tenant_id")
-  employeeId      String   @map("employee_id")
-  leaveYear       Int      @map("leave_year")
-  openingBalance  Decimal  @default(0) @map("opening_balance") @db.Decimal(8, 2)
-  carryForward    Decimal  @default(0) @map("carry_forward") @db.Decimal(8, 2)
-  accrued         Decimal  @default(0) @map("accrued") @db.Decimal(8, 2)
-  reserved        Decimal  @default(0) @map("reserved") @db.Decimal(8, 2)
-  consumed        Decimal  @default(0) @map("consumed") @db.Decimal(8, 2)
-  released        Decimal  @default(0) @map("released") @db.Decimal(8, 2)
-  correction      Decimal  @default(0) @map("correction") @db.Decimal(8, 2)
-  availablePaid   Decimal  @default(0) @map("available_paid") @db.Decimal(8, 2)
-  calculatedAt    DateTime @default(now()) @map("calculated_at")
-  createdAt       DateTime @default(now()) @map("created_at")
-  updatedAt       DateTime @updatedAt @map("updated_at")
+  id             String   @id @default(cuid())
+  tenantId       String   @map("tenant_id")
+  employeeId     String   @map("employee_id")
+  leaveYear      Int      @map("leave_year")
+  openingBalance Decimal  @default(0) @map("opening_balance") @db.Decimal(8, 2)
+  carryForward   Decimal  @default(0) @map("carry_forward") @db.Decimal(8, 2)
+  accrued        Decimal  @default(0) @map("accrued") @db.Decimal(8, 2)
+  reserved       Decimal  @default(0) @map("reserved") @db.Decimal(8, 2)
+  consumed       Decimal  @default(0) @map("consumed") @db.Decimal(8, 2)
+  released       Decimal  @default(0) @map("released") @db.Decimal(8, 2)
+  correction     Decimal  @default(0) @map("correction") @db.Decimal(8, 2)
+  availablePaid  Decimal  @default(0) @map("available_paid") @db.Decimal(8, 2)
+  calculatedAt   DateTime @default(now()) @map("calculated_at")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
 
-  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  employee        Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@unique([tenantId, employeeId, leaveYear])
   @@index([tenantId, leaveYear])
@@ -2044,21 +2143,21 @@ model LeaveBalanceSnapshot {
 }
 
 model LeaveBalanceLedger {
-  id          String                   @id @default(cuid())
-  tenantId    String                   @map("tenant_id")
-  employeeId  String                   @map("employee_id")
-  leaveYear   Int                      @map("leave_year")
-  requestId   String?                  @map("request_id")
-  entryType   LeaveAccountingEntryType  @map("entry_type")
-  amount      Decimal                  @db.Decimal(8, 2)
-  paidDays    Decimal                  @default(0) @map("paid_days") @db.Decimal(8, 2)
-  lopDays     Decimal                  @default(0) @map("lop_days") @db.Decimal(8, 2)
-  reason      String?                  @map("reason")
-  createdAt   DateTime                 @default(now()) @map("created_at")
+  id         String                   @id @default(cuid())
+  tenantId   String                   @map("tenant_id")
+  employeeId String                   @map("employee_id")
+  leaveYear  Int                      @map("leave_year")
+  requestId  String?                  @map("request_id")
+  entryType  LeaveAccountingEntryType @map("entry_type")
+  amount     Decimal                  @db.Decimal(8, 2)
+  paidDays   Decimal                  @default(0) @map("paid_days") @db.Decimal(8, 2)
+  lopDays    Decimal                  @default(0) @map("lop_days") @db.Decimal(8, 2)
+  reason     String?                  @map("reason")
+  createdAt  DateTime                 @default(now()) @map("created_at")
 
-  tenant      Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  employee    Employee                 @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  request     LeaveRequest?            @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  tenant   Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee Employee      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  request  LeaveRequest? @relation(fields: [requestId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, employeeId, leaveYear, createdAt])
   @@index([requestId])
@@ -2066,23 +2165,23 @@ model LeaveBalanceLedger {
 }
 
 model LeaveRequestAllocation {
-  id          String                     @id @default(cuid())
-  tenantId    String                     @map("tenant_id")
-  requestId   String                     @map("request_id")
-  employeeId  String                     @map("employee_id")
-  leaveYear   Int                        @map("leave_year")
-  startDate   DateTime                   @map("start_date")
-  endDate     DateTime                   @map("end_date")
-  totalDays   Decimal                    @db.Decimal(8, 2)
-  paidDays    Decimal                    @default(0) @map("paid_days") @db.Decimal(8, 2)
-  lopDays     Decimal                    @default(0) @map("lop_days") @db.Decimal(8, 2)
-  status      LeaveRequestAllocationStatus @default(reserved)
-  createdAt   DateTime                   @default(now()) @map("created_at")
-  updatedAt   DateTime                   @updatedAt @map("updated_at")
+  id         String                       @id @default(cuid())
+  tenantId   String                       @map("tenant_id")
+  requestId  String                       @map("request_id")
+  employeeId String                       @map("employee_id")
+  leaveYear  Int                          @map("leave_year")
+  startDate  DateTime                     @map("start_date")
+  endDate    DateTime                     @map("end_date")
+  totalDays  Decimal                      @db.Decimal(8, 2)
+  paidDays   Decimal                      @default(0) @map("paid_days") @db.Decimal(8, 2)
+  lopDays    Decimal                      @default(0) @map("lop_days") @db.Decimal(8, 2)
+  status     LeaveRequestAllocationStatus @default(reserved)
+  createdAt  DateTime                     @default(now()) @map("created_at")
+  updatedAt  DateTime                     @updatedAt @map("updated_at")
 
-  tenant      Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  employee    Employee                   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  request     LeaveRequest               @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  tenant   Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  request  LeaveRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, employeeId, leaveYear])
   @@index([requestId])
@@ -2101,8 +2200,8 @@ model LeaveAccrualRun {
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
-  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  employee        Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@unique([tenantId, employeeId, accrualMonthKey])
   @@index([tenantId, employeeId, leaveYear])
@@ -2195,9 +2294,9 @@ model Department {
   createdAt DateTime         @default(now()) @map("created_at")
   updatedAt DateTime         @updatedAt @map("updated_at")
 
-  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  employees Employee[]
-  holidays  Holiday[]
+  tenant                Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employees             Employee[]
+  holidays              Holiday[]
   announcementAudiences AnnouncementAudience[]
 
   @@unique([tenantId, name])
@@ -2219,7 +2318,7 @@ model Office {
   createdAt     DateTime     @default(now()) @map("created_at")
   updatedAt     DateTime     @updatedAt @map("updated_at")
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant                Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   announcementAudiences AnnouncementAudience[]
 
   @@unique([tenantId, name])
@@ -2236,7 +2335,7 @@ model JobTitle {
   createdAt   DateTime       @default(now()) @map("created_at")
   updatedAt   DateTime       @updatedAt @map("updated_at")
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant                Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   announcementAudiences AnnouncementAudience[]
 
   @@unique([tenantId, title])

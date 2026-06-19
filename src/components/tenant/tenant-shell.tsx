@@ -61,6 +61,7 @@ const navigationGroups = [
           { label: 'Work Schedule', href: '/app/settings/work-schedules', icon: 'clock' as const },
           { label: 'Holidays', href: '/app/settings/holidays', icon: 'calendar' as const },
           { label: 'Leave', href: '/app/settings/leave', icon: 'calendar' as const },
+          { label: 'Performance Review', href: '/app/settings/performance', icon: 'folder' as const },
           { label: 'Helpdesk', href: '/app/settings/helpdesk', icon: 'bell' as const },
           { label: 'Notifications', href: '/app/settings/notifications', icon: 'bell' as const },
           { label: 'Templates', href: '/app/settings/templates', icon: 'layers' as const },
