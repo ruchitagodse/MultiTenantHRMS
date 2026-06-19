@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import {
   InfoCard,
@@ -20,6 +20,15 @@ export type EssAssetAllocation = {
   employeeAcknowledgedAt: string | null;
   employeeAcknowledgedEventId: string | null;
   employeeAcknowledged: boolean;
+  acknowledgementSummary: {
+    receipt: EssAcknowledgementSummary;
+    return: EssAcknowledgementSummary;
+    replacement: EssAcknowledgementSummary;
+    issueLogged: EssAcknowledgementSummary;
+    issueResolved: EssAcknowledgementSummary;
+    current: EssAcknowledgementSummary;
+    latestRelevantMaintenanceEvent: EssMaintenanceEventSummary | null;
+  };
   events?: Array<{
     id: string;
     eventType: string;
@@ -41,31 +50,50 @@ export type EssAssetAllocation = {
     latestMaintenanceEventType?: 'repair' | 'inspection' | 'issue_logged' | 'audit' | 'issue_resolved' | 'sent_to_repair' | 'received_from_repair' | null;
     latestMaintenanceEventAt?: string | null;
     latestMaintenanceEventId?: string | null;
-    latestMaintenanceEvent?: {
-      id: string;
-      eventType: 'repair' | 'inspection' | 'issue_logged' | 'audit' | 'issue_resolved' | 'sent_to_repair' | 'received_from_repair';
-      eventDate: string;
-      notes: string | null;
-      vendorId: string | null;
-      vendorDetails: string | null;
-      costAmount: number | null;
-      vendor: {
-        id: string;
-        vendorName: string;
-        vendorCode: string | null;
-      } | null;
-      images: Array<{
-        id: string;
-        fileName: string;
-        fileUrl: string;
-      }>;
-    } | null;
+    latestMaintenanceEvent?: EssMaintenanceEventSummary | null;
     images: Array<{
       id: string;
       fileName: string;
       fileUrl: string;
     }>;
   } | null;
+};
+
+type EssMaintenanceEventSummary = {
+  id: string;
+  eventType: 'repair' | 'inspection' | 'issue_logged' | 'audit' | 'issue_resolved' | 'sent_to_repair' | 'received_from_repair';
+  eventDate: string;
+  notes: string | null;
+  vendorId: string | null;
+  vendorDetails: string | null;
+  costAmount: number | null;
+  vendor: {
+    id: string;
+    vendorName: string;
+    vendorCode: string | null;
+  } | null;
+  images: Array<{
+    id: string;
+    fileName: string;
+    fileUrl: string;
+  }>;
+};
+
+type EssAcknowledgementSummary = {
+  context: 'receipt' | 'return' | 'replacement' | 'issue_logged' | 'issue_resolved';
+  label: string;
+  statusLabel: string;
+  required: boolean;
+  acknowledged: boolean;
+  acknowledgedAt: string | null;
+  acknowledgementEventId: string | null;
+  evidenceImages: Array<{
+    id: string;
+    fileName: string;
+    fileUrl: string;
+  }>;
+  maintenanceEventId: string | null;
+  maintenanceEvent: EssMaintenanceEventSummary | null;
 };
 
 export type EssAssetFilterState = {
@@ -91,6 +119,12 @@ type AssetImageViewerState = {
   }>;
 } | null;
 
+type SelectedAcknowledgementEvidencePreview = {
+  id: string;
+  file: File;
+  previewUrl: string;
+};
+
 const valueOrFallback = (value: string | null | undefined, fallback = 'Not set') =>
   value && value.trim() ? value : fallback;
 
@@ -115,111 +149,6 @@ const requestForm = async <T,>(input: RequestInfo, formData: FormData): Promise<
 
   return data as T;
 };
-
-const getAcknowledgementEvent = (allocation: EssAssetAllocation) =>
-  allocation.events?.find((event) => event.id === allocation.employeeAcknowledgedEventId) ??
-  allocation.events?.find(
-    (event) =>
-      event.eventType === 'acknowledged' &&
-      getAcknowledgementEventContext(event) === 'receipt'
-  ) ??
-  null;
-
-const getAcknowledgementEventContext = (event?: NonNullable<EssAssetAllocation['events']>[number]) => {
-  const payloadJson = event?.payloadJson;
-  if (!payloadJson || typeof payloadJson !== 'object' || Array.isArray(payloadJson)) {
-    return 'receipt' as const;
-  }
-
-  const context = (payloadJson as { acknowledgementContext?: unknown }).acknowledgementContext;
-  if (
-    context === 'receipt' ||
-    context === 'return' ||
-    context === 'replacement' ||
-    context === 'issue_logged' ||
-    context === 'issue_resolved' ||
-    context === 'maintenance_handover' ||
-    context === 'repair_return'
-  ) {
-    if (context === 'maintenance_handover') {
-      return 'issue_logged';
-    }
-
-    if (context === 'repair_return') {
-      return 'issue_resolved';
-    }
-
-    return context;
-  }
-
-  return 'receipt' as const;
-};
-
-const getAcknowledgementEventForContext = (
-  allocation: EssAssetAllocation,
-  context: AcknowledgementContext,
-  maintenanceEventId?: string | null
-) => {
-  const events = allocation.events ?? [];
-
-  if (context === 'issue_logged' || context === 'issue_resolved') {
-    if (!maintenanceEventId) {
-      return null;
-    }
-
-    return (
-      events.find((event) => {
-        if (event.eventType !== 'acknowledged' || getAcknowledgementEventContext(event) !== context) {
-          return false;
-        }
-
-        const payloadJson = event.payloadJson;
-        if (!payloadJson || typeof payloadJson !== 'object' || Array.isArray(payloadJson)) {
-          return false;
-        }
-
-        return (payloadJson as { maintenanceEventId?: unknown }).maintenanceEventId === maintenanceEventId;
-      }) ?? null
-    );
-  }
-
-  return (
-    events.find(
-      (event) =>
-        event.eventType === 'acknowledged' && getAcknowledgementEventContext(event) === context
-    ) ?? null
-  );
-};
-
-const getPrimaryAcknowledgementContext = (allocation: EssAssetAllocation): AcknowledgementContext => {
-  const latestMaintenanceEventType = allocation.asset?.latestMaintenanceEventType ?? null;
-
-  if (allocation.status === 'returned') {
-    return 'return' as const;
-  }
-
-  if (allocation.status === 'replaced') {
-    return 'replacement' as const;
-  }
-
-  if (latestMaintenanceEventType === 'issue_logged') {
-    return 'issue_logged' as const;
-  }
-
-  if (latestMaintenanceEventType === 'issue_resolved') {
-    return 'issue_resolved' as const;
-  }
-
-  return 'receipt' as const;
-};
-
-const getLatestMaintenanceReference = (allocation: EssAssetAllocation) => ({
-  id: allocation.asset?.latestMaintenanceEventId ?? allocation.asset?.latestMaintenanceEvent?.id ?? null,
-  eventType:
-    allocation.asset?.latestMaintenanceEventType ??
-    allocation.asset?.latestMaintenanceEvent?.eventType ??
-    null
-});
 
 const getAcknowledgementActionLabel = (context: AcknowledgementContext) => {
   switch (context) {
@@ -314,6 +243,134 @@ const renderRows = (
       </p>
     </div>
   ));
+
+const getAllocationAcknowledgementItems = (allocation: EssAssetAllocation) => [
+  allocation.acknowledgementSummary.receipt,
+  allocation.acknowledgementSummary.return,
+  allocation.acknowledgementSummary.replacement,
+  allocation.acknowledgementSummary.issueLogged,
+  allocation.acknowledgementSummary.issueResolved
+];
+
+const getAcknowledgementEvidenceButtonLabel = (context: AcknowledgementContext) => {
+  switch (context) {
+    case 'return':
+      return 'View return evidence';
+    case 'replacement':
+      return 'View replacement evidence';
+    case 'issue_logged':
+      return 'View issue logged evidence';
+    case 'issue_resolved':
+      return 'View issue resolved evidence';
+    case 'maintenance_handover':
+      return 'View issue logged evidence';
+    case 'repair_return':
+      return 'View issue resolved evidence';
+    default:
+      return 'View receipt evidence';
+  }
+};
+
+const renderAllocationAcknowledgements = ({
+  allocation,
+  assetName,
+  onOpenImages,
+  onOpenAcknowledgement,
+  showRecordedAcknowledgements = true,
+  allowActions = true
+}: {
+  allocation: EssAssetAllocation;
+  assetName: string;
+  onOpenImages: (viewer: NonNullable<AssetImageViewerState>) => void;
+  onOpenAcknowledgement: (allocation: EssAssetAllocation, context: AcknowledgementContext) => void;
+  showRecordedAcknowledgements?: boolean;
+  allowActions?: boolean;
+}) => {
+  const acknowledgementItems = getAllocationAcknowledgementItems(allocation);
+  const pendingAcknowledgements = acknowledgementItems.filter(
+    (item) => item.required && !item.acknowledged
+  );
+  const recordedAcknowledgements = acknowledgementItems.filter(
+    (item) => item.required && item.acknowledged
+  );
+
+  return (
+    <div className="space-y-3">
+      {pendingAcknowledgements.length ? (
+        <div className="space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+            Pending acknowledgements
+          </p>
+          <div className="space-y-2">
+            {pendingAcknowledgements.map((item) => (
+              <div
+                key={`${allocation.id}-${item.context}-pending-${item.maintenanceEventId ?? 'base'}`}
+                className="rounded-2xl border border-[color:var(--border)] bg-white px-3 py-3"
+              >
+                <p className="text-sm font-medium text-slate-800">{item.statusLabel}</p>
+                <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                  {item.maintenanceEvent
+                    ? `${getMaintenanceEventLabel(item.maintenanceEvent.eventType)} on ${formatDisplayDate(item.maintenanceEvent.eventDate)}`
+                    : 'Employee confirmation required'}
+                </p>
+                {allowActions ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenAcknowledgement(allocation, item.context);
+                    }}
+                    className="btn-primary mt-3 !rounded-full !px-4 !py-2"
+                  >
+                    {getAcknowledgementActionLabel(item.context)}
+                  </button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <p className="text-sm text-slate-700">No pending acknowledgements.</p>
+      )}
+
+      {showRecordedAcknowledgements && recordedAcknowledgements.length ? (
+        <div className="space-y-2 border-t border-[color:var(--border)] pt-3">
+          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+            Recorded acknowledgements
+          </p>
+          <div className="space-y-2">
+            {recordedAcknowledgements.map((item) => (
+              <div
+                key={`${allocation.id}-${item.context}-recorded-${item.acknowledgementEventId ?? item.maintenanceEventId ?? 'base'}`}
+                className="rounded-2xl border border-[color:var(--border)] bg-white px-3 py-3"
+              >
+                <p className="text-sm font-medium text-slate-800">{item.statusLabel}</p>
+                <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                  {item.acknowledgedAt
+                    ? `Recorded on ${formatDisplayDate(item.acknowledgedAt)}`
+                    : 'Recorded'}
+                </p>
+                {item.evidenceImages.length ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenImages({
+                        title: `${assetName} acknowledgement evidence`,
+                        images: item.evidenceImages
+                      });
+                    }}
+                    className="btn-secondary mt-3 !rounded-full !px-4 !py-2"
+                  >
+                    {getAcknowledgementEvidenceButtonLabel(item.context)} ({item.evidenceImages.length})
+                  </button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+};
 
 export function ProfileOverviewTab({
   profile,
@@ -638,6 +695,33 @@ export function AssetsTab({
   const [acknowledgeEvidenceFiles, setAcknowledgeEvidenceFiles] = useState<File[]>([]);
   const [acknowledging, setAcknowledging] = useState(false);
   const [acknowledgeError, setAcknowledgeError] = useState<string | null>(null);
+  const [acknowledgeEvidencePreviews, setAcknowledgeEvidencePreviews] = useState<
+    SelectedAcknowledgementEvidencePreview[]
+  >([]);
+
+  useEffect(() => {
+    const previews = acknowledgeEvidenceFiles.map((file, index) => ({
+      id: `${file.name}-${String(file.size)}-${String(index)}`,
+      file,
+      previewUrl: URL.createObjectURL(file)
+    }));
+
+    setAcknowledgeEvidencePreviews(previews);
+
+    return () => {
+      previews.forEach((preview) => {
+        URL.revokeObjectURL(preview.previewUrl);
+      });
+    };
+  }, [acknowledgeEvidenceFiles]);
+
+  const resetAcknowledgementDrawer = () => {
+    setAcknowledgeTarget(null);
+    setAcknowledgeContext('receipt');
+    setAcknowledgeNotes('');
+    setAcknowledgeEvidenceFiles([]);
+    setAcknowledgeError(null);
+  };
 
   const openAcknowledgementDrawer = (
     allocation: EssAssetAllocation,
@@ -650,21 +734,35 @@ export function AssetsTab({
     setAcknowledgeError(null);
   };
 
+  const removeAcknowledgementEvidenceFile = (previewId: string) => {
+    setAcknowledgeEvidenceFiles((current) =>
+      current.filter((file, index) => `${file.name}-${String(file.size)}-${String(index)}` !== previewId)
+    );
+  };
+
   const submitAcknowledgement = () => {
     if (!acknowledgeTarget) {
       return;
     }
 
     setAcknowledgeError(null);
+    if (!acknowledgeNotes.trim()) {
+      setAcknowledgeError('Notes are required');
+      return;
+    }
+
+    if (acknowledgeEvidenceFiles.length === 0) {
+      setAcknowledgeError('At least one evidence image is required');
+      return;
+    }
+
     setAcknowledging(true);
     void (async () => {
       try {
         const formData = new FormData();
         formData.set('allocationId', acknowledgeTarget.id);
         formData.set('acknowledgementContext', acknowledgeContext);
-        if (acknowledgeNotes.trim()) {
-          formData.set('notes', acknowledgeNotes.trim());
-        }
+        formData.set('notes', acknowledgeNotes.trim());
         acknowledgeEvidenceFiles.forEach((file) => {
           formData.append('evidence', file);
         });
@@ -674,10 +772,7 @@ export function AssetsTab({
           formData
         );
 
-        setAcknowledgeTarget(null);
-        setAcknowledgeContext('receipt');
-        setAcknowledgeNotes('');
-        setAcknowledgeEvidenceFiles([]);
+        resetAcknowledgementDrawer();
         onAcknowledgementSubmitted();
       } catch (ackError) {
         setAcknowledgeError(
@@ -715,37 +810,9 @@ export function AssetsTab({
               </div>
               {filteredAssets.map((allocation) => {
                 const asset = allocation.asset;
-                const receiptContext = 'receipt' as const;
-                const primaryContext = getPrimaryAcknowledgementContext(allocation);
-                const latestMaintenanceEvent = asset?.latestMaintenanceEvent ?? null;
-                const latestMaintenanceReference = getLatestMaintenanceReference(allocation);
-                const latestMaintenanceEventId = latestMaintenanceReference.id;
-                const maintenanceAcknowledgementRequired =
-                  primaryContext === 'issue_logged' || primaryContext === 'issue_resolved';
-                const showAcknowledgementPrompt =
-                  maintenanceAcknowledgementRequired ||
-                  (primaryContext === receiptContext && !latestMaintenanceEvent);
-                const primaryAcknowledgementEvent =
-                  getAcknowledgementEventForContext(
-                    allocation,
-                    primaryContext,
-                    latestMaintenanceEventId
-                  ) ??
-                  (primaryContext === receiptContext ? getAcknowledgementEvent(allocation) : null);
-                const needsPrimaryAcknowledgement = showAcknowledgementPrompt && !primaryAcknowledgementEvent;
-                const evidenceImages = primaryAcknowledgementEvent?.images ?? [];
-                const primaryAcknowledgementRecordedAt = primaryAcknowledgementEvent?.eventAt ?? null;
+                const latestMaintenanceEvent =
+                  allocation.acknowledgementSummary.latestRelevantMaintenanceEvent ?? asset?.latestMaintenanceEvent ?? null;
                 const maintenanceEventImages = latestMaintenanceEvent?.images ?? [];
-                const evidenceButtonLabel =
-                  primaryContext === 'return'
-                    ? 'View return evidence'
-                    : primaryContext === 'replacement'
-                      ? 'View replacement evidence'
-                      : primaryContext === 'issue_logged'
-                        ? 'View issue logged evidence'
-                        : primaryContext === 'issue_resolved'
-                          ? 'View issue resolved evidence'
-                          : 'View receipt evidence';
 
                 return (
                   <div
@@ -805,45 +872,13 @@ export function AssetsTab({
                       ) : null}
                     </div>
                     <div className="space-y-2">
-                      <p className="text-sm text-slate-700">
-                        {primaryAcknowledgementEvent
-                          ? 'Acknowledged'
-                          : showAcknowledgementPrompt
-                            ? 'Pending acknowledgement'
-                            : 'Not required'}
-                      </p>
-                      <p className="text-xs text-[color:var(--text-muted)]">
-                        {primaryAcknowledgementEvent
-                          ? `Recorded on ${formatDisplayDate(primaryAcknowledgementRecordedAt)}`
-                          : showAcknowledgementPrompt
-                            ? 'Employee confirmation required'
-                            : 'No employee confirmation needed for this maintenance event'}
-                      </p>
-                      {evidenceImages.length ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onOpenImages({
-                              title: `${asset?.assetName ?? 'Asset'} acknowledgement evidence`,
-                              images: evidenceImages
-                            });
-                          }}
-                          className="btn-secondary !rounded-full !px-4 !py-2"
-                        >
-                          {evidenceButtonLabel} ({evidenceImages.length})
-                        </button>
-                      ) : null}
-                      {needsPrimaryAcknowledgement ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            openAcknowledgementDrawer(allocation, primaryContext);
-                          }}
-                          className="btn-primary !rounded-full !px-4 !py-2"
-                        >
-                          {getAcknowledgementActionLabel(primaryContext)}
-                        </button>
-                      ) : null}
+                      {renderAllocationAcknowledgements({
+                        allocation,
+                        assetName: asset?.assetName ?? 'Asset',
+                        onOpenImages,
+                        onOpenAcknowledgement: openAcknowledgementDrawer,
+                        showRecordedAcknowledgements: false
+                      })}
                     </div>
                     <div>
                       {asset && asset.images.length ? (
@@ -890,51 +925,23 @@ export function AssetsTab({
 
           {filteredAssetHistory.length ? (
             <div className="table-shell">
-              <div className="table-grid-header lg:grid-cols-[1.1fr_0.8fr_0.8fr_0.8fr_0.95fr_0.8fr_1fr]">
+              <div className="table-grid-header lg:grid-cols-[1.1fr_0.8fr_0.8fr_0.8fr_0.8fr_1fr]">
                 <span>Asset</span>
                 <span>Allocated</span>
                 <span>Returned</span>
                 <span>Status</span>
-                <span>Acknowledgement</span>
                 <span>Images</span>
                 <span>Notes</span>
               </div>
               {filteredAssetHistory.map((allocation) => {
                 const asset = allocation.asset;
-                const primaryContext = getPrimaryAcknowledgementContext(allocation);
-                const latestMaintenanceEvent = asset?.latestMaintenanceEvent ?? null;
-                const latestMaintenanceReference = getLatestMaintenanceReference(allocation);
-                const latestMaintenanceEventId = latestMaintenanceReference.id;
-                const maintenanceAcknowledgementRequired =
-                  primaryContext === 'issue_logged' || primaryContext === 'issue_resolved';
-                const showAcknowledgementPrompt =
-                  maintenanceAcknowledgementRequired ||
-                  (primaryContext === 'receipt' && !latestMaintenanceEvent);
-                const primaryAcknowledgementEvent =
-                  getAcknowledgementEventForContext(
-                    allocation,
-                    primaryContext,
-                    latestMaintenanceEventId
-                  ) ??
-                  (primaryContext === 'receipt' ? getAcknowledgementEvent(allocation) : null);
-                const needsPrimaryAcknowledgement = showAcknowledgementPrompt && !primaryAcknowledgementEvent;
-                const evidenceImages = primaryAcknowledgementEvent?.images ?? [];
-                const primaryAcknowledgementRecordedAt = primaryAcknowledgementEvent?.eventAt ?? null;
-                const evidenceButtonLabel =
-                  primaryContext === 'return'
-                    ? 'View return evidence'
-                    : primaryContext === 'replacement'
-                      ? 'View replacement evidence'
-                      : primaryContext === 'issue_logged'
-                        ? 'View issue logged evidence'
-                        : primaryContext === 'issue_resolved'
-                          ? 'View issue resolved evidence'
-                          : 'View receipt evidence';
+                const latestMaintenanceEvent =
+                  allocation.acknowledgementSummary.latestRelevantMaintenanceEvent ?? asset?.latestMaintenanceEvent ?? null;
 
                 return (
                   <div
                     key={allocation.id}
-                    className="table-grid-row lg:grid-cols-[1.1fr_0.8fr_0.8fr_0.8fr_0.95fr_0.8fr_1fr]"
+                    className="table-grid-row lg:grid-cols-[1.1fr_0.8fr_0.8fr_0.8fr_0.8fr_1fr]"
                   >
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-slate-900">
@@ -954,8 +961,8 @@ export function AssetsTab({
                     </p>
                     <span
                       className={
-                        latestMaintenanceReference.eventType === 'issue_logged' ||
-                        latestMaintenanceReference.eventType === 'issue_resolved'
+                        latestMaintenanceEvent?.eventType === 'issue_logged' ||
+                        latestMaintenanceEvent?.eventType === 'issue_resolved'
                           ? 'status-pill-warning'
                           : allocation.status === 'active'
                             ? 'status-pill-brand'
@@ -964,47 +971,6 @@ export function AssetsTab({
                     >
                       {getAllocationLifecycleLabel(allocation)}
                     </span>
-                    <div className="space-y-2">
-                      <p className="text-sm text-slate-700">
-                        {primaryAcknowledgementEvent
-                          ? 'Acknowledged'
-                          : showAcknowledgementPrompt
-                            ? 'Pending acknowledgement'
-                            : 'Not required'}
-                      </p>
-                      <p className="text-xs text-[color:var(--text-muted)]">
-                        {primaryAcknowledgementEvent
-                          ? `Recorded on ${formatDisplayDate(primaryAcknowledgementRecordedAt)}`
-                          : showAcknowledgementPrompt
-                            ? 'Employee confirmation required'
-                            : 'No employee confirmation needed for this maintenance event'}
-                      </p>
-                      {evidenceImages.length ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onOpenImages({
-                              title: `${asset?.assetName ?? 'Asset'} acknowledgement evidence`,
-                              images: evidenceImages
-                            });
-                          }}
-                          className="btn-secondary !rounded-full !px-4 !py-2"
-                        >
-                          {evidenceButtonLabel} ({evidenceImages.length})
-                        </button>
-                      ) : null}
-                      {needsPrimaryAcknowledgement ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            openAcknowledgementDrawer(allocation, primaryContext);
-                          }}
-                          className="btn-primary !rounded-full !px-4 !py-2"
-                        >
-                          {getAcknowledgementActionLabel(primaryContext)}
-                        </button>
-                      ) : null}
-                    </div>
                     <div>
                       {asset && asset.images.length ? (
                         <button
@@ -1042,11 +1008,7 @@ export function AssetsTab({
             aria-label="Close acknowledgement drawer"
             onClick={() => {
               if (!acknowledging) {
-                setAcknowledgeTarget(null);
-                setAcknowledgeContext('receipt');
-                setAcknowledgeNotes('');
-                setAcknowledgeEvidenceFiles([]);
-                setAcknowledgeError(null);
+                resetAcknowledgementDrawer();
               }
             }}
           />
@@ -1071,18 +1033,14 @@ export function AssetsTab({
                         ? 'Confirm the issue log and document the condition you observed.'
                         : acknowledgeContext === 'issue_resolved'
                           ? 'Confirm the issue resolution and document the recovered condition.'
-                      : 'Confirm the condition of the asset you received. Evidence is optional, but you can attach multiple images if needed.'}
+                          : 'Confirm the condition of the asset you received and attach supporting evidence.'}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => {
                   if (!acknowledging) {
-                    setAcknowledgeTarget(null);
-                    setAcknowledgeContext('receipt');
-                    setAcknowledgeNotes('');
-                    setAcknowledgeEvidenceFiles([]);
-                    setAcknowledgeError(null);
+                    resetAcknowledgementDrawer();
                   }
                 }}
                 className="btn-secondary !px-4 !py-2"
@@ -1103,8 +1061,8 @@ export function AssetsTab({
                 </p>
               </div>
 
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Notes
+              <label className="grid gap-2 text-sm text-red-600">
+                Notes *
                 <textarea
                   value={acknowledgeNotes}
                   onChange={(event) => {
@@ -1112,37 +1070,75 @@ export function AssetsTab({
                   }}
                   rows={4}
                   className="min-h-28 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-[color:var(--accent)]"
-                  placeholder="Optional notes about the received condition, missing items, or accessories"
+                  placeholder="Describe the condition, visible issues, missing items, or accessories"
+                  required
                 />
               </label>
 
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Attach evidence
+              <label className="grid gap-2 text-sm text-red-600">
+                Attach evidence *
                 <input
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
                   multiple
                   onChange={(event) => {
-                    setAcknowledgeEvidenceFiles(Array.from(event.target.files ?? []));
+                    setAcknowledgeEvidenceFiles((current) => [
+                      ...current,
+                      ...Array.from(event.target.files ?? [])
+                    ]);
+                    event.target.value = '';
                   }}
                   className="block w-full rounded-2xl border border-[color:var(--border)] bg-white px-4 py-3 text-sm text-slate-700 file:mr-4 file:rounded-full file:border-0 file:bg-[color:var(--surface-muted)] file:px-4 file:py-2 file:text-sm file:font-medium file:text-slate-700"
+                  required
                 />
               </label>
 
-              {acknowledgeEvidenceFiles.length ? (
+              {acknowledgeEvidencePreviews.length ? (
                 <div className="space-y-2">
                   <p className="text-xs uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
-                    Selected files
+                    Selected evidence
                   </p>
-                  <ul className="space-y-1 text-sm text-slate-700">
-                    {acknowledgeEvidenceFiles.map((file) => (
-                      <li key={`${file.name}-${String(file.size)}`}>{file.name}</li>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {acknowledgeEvidencePreviews.map((preview) => (
+                      <div
+                        key={preview.id}
+                        className="overflow-hidden rounded-2xl border border-[color:var(--border)] bg-white"
+                      >
+                        <div className="relative aspect-[4/3] w-full bg-slate-100">
+                          <Image
+                            src={preview.previewUrl}
+                            alt={preview.file.name}
+                            fill
+                            className="object-cover"
+                            unoptimized
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-3 p-3">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium text-slate-800">
+                              {preview.file.name}
+                            </p>
+                            <p className="text-xs text-[color:var(--text-muted)]">
+                              {Math.max(1, Math.round(preview.file.size / 1024))} KB
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              removeAcknowledgementEvidenceFile(preview.id);
+                            }}
+                            className="btn-secondary !rounded-full !px-3 !py-2"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
                     ))}
-                  </ul>
+                  </div>
                 </div>
               ) : (
                 <p className="text-sm text-[color:var(--text-muted)]">
-                  No evidence attached. You can still submit the acknowledgement.
+                  Add at least one image before submitting the acknowledgement.
                 </p>
               )}
 
@@ -1161,11 +1157,7 @@ export function AssetsTab({
                   type="button"
                   onClick={() => {
                     if (!acknowledging) {
-                      setAcknowledgeTarget(null);
-                      setAcknowledgeContext('receipt');
-                      setAcknowledgeNotes('');
-                      setAcknowledgeEvidenceFiles([]);
-                      setAcknowledgeError(null);
+                      resetAcknowledgementDrawer();
                     }
                   }}
                   className="btn-secondary !rounded-full !px-5 !py-2"
