@@ -340,7 +340,7 @@ export function AssetCategoryMasterManager({
             asset creation.
           </div>
         ) : null}
-        <div className="table-shell overflow-x-auto">
+        <div className="table-shell max-h-[400px] overflow-x-auto">
           <table className="min-w-full text-sm">
             <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
               <tr>
