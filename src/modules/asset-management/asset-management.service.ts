@@ -2352,6 +2352,7 @@ type ListAssetsFilter = {
   holder?: 'all' | 'employee' | 'space' | 'unallocated';
   vendorId?: string;
   search?: string;
+  employeeName?: string;
   sortBy?: 'updatedAt' | 'assetName' | 'status';
   sortDirection?: 'asc' | 'desc';
   hasWarranty?: 'all' | 'yes' | 'no';
@@ -2446,6 +2447,7 @@ export const listAssetsWithFilter = async (
   const holder = filter.holder ?? 'all';
   const vendorId = normalizeValue(filter.vendorId);
   const searchTerm = normalizeValue(filter.search);
+  const employeeName = normalizeValue(filter.employeeName);
   const sortBy = filter.sortBy ?? 'updatedAt';
   const sortDirection = filter.sortDirection ?? 'desc';
   const commercialFlagsWhere = resolveCommercialFlagsWhere(filter);
@@ -2481,7 +2483,27 @@ export const listAssetsWithFilter = async (
                   { currentUserDisplayName: { contains: searchTerm, mode: 'insensitive' as const } }
                 ]
               }
-            : {})
+            : {}),
+            ...(employeeName
+              ? {
+                  OR: [
+                    { currentUserDisplayName: { contains: employeeName, mode: 'insensitive' as const } },
+                    {
+                      allocations: {
+                        some: {
+                          status: 'active' as const,
+                          employee: {
+                            displayName: {
+                              contains: employeeName,
+                              mode: 'insensitive' as const
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              : {})
         }
       : status === 'archived'
         ? {
@@ -2503,6 +2525,26 @@ export const listAssetsWithFilter = async (
                     { manufacturer: { contains: searchTerm, mode: 'insensitive' as const } },
                     { model: { contains: searchTerm, mode: 'insensitive' as const } },
                     { currentUserDisplayName: { contains: searchTerm, mode: 'insensitive' as const } }
+                  ]
+                }
+              : {}),
+            ...(employeeName
+              ? {
+                  OR: [
+                    { currentUserDisplayName: { contains: employeeName, mode: 'insensitive' as const } },
+                    {
+                      allocations: {
+                        some: {
+                          status: 'active' as const,
+                          employee: {
+                            displayName: {
+                              contains: employeeName,
+                              mode: 'insensitive' as const
+                            }
+                          }
+                        }
+                      }
+                    }
                   ]
                 }
               : {})
@@ -2527,6 +2569,26 @@ export const listAssetsWithFilter = async (
                     { manufacturer: { contains: searchTerm, mode: 'insensitive' as const } },
                     { model: { contains: searchTerm, mode: 'insensitive' as const } },
                     { currentUserDisplayName: { contains: searchTerm, mode: 'insensitive' as const } }
+                  ]
+                }
+              : {}),
+            ...(employeeName
+              ? {
+                  OR: [
+                    { currentUserDisplayName: { contains: employeeName, mode: 'insensitive' as const } },
+                    {
+                      allocations: {
+                        some: {
+                          status: 'active' as const,
+                          employee: {
+                            displayName: {
+                              contains: employeeName,
+                              mode: 'insensitive' as const
+                            }
+                          }
+                        }
+                      }
+                    }
                   ]
                 }
               : {})
@@ -2584,6 +2646,7 @@ export const listAssetsPage = async (
   const holder = filter.holder ?? 'all';
   const vendorId = normalizeValue(filter.vendorId);
   const searchTerm = normalizeValue(filter.search);
+  const employeeName = normalizeValue(filter.employeeName);
   const sortBy = filter.sortBy ?? 'updatedAt';
   const sortDirection = filter.sortDirection ?? 'desc';
   const commercialFlagsWhere = resolveCommercialFlagsWhere(filter);
@@ -2609,7 +2672,27 @@ export const listAssetsPage = async (
                   { serialNumber: { contains: searchTerm, mode: 'insensitive' as const } }
                 ]
               }
-            : {})
+            : {}),
+            ...(employeeName
+              ? {
+                  OR: [
+                    { currentUserDisplayName: { contains: employeeName, mode: 'insensitive' as const } },
+                    {
+                      allocations: {
+                        some: {
+                          status: 'active' as const,
+                          employee: {
+                            displayName: {
+                              contains: employeeName,
+                              mode: 'insensitive' as const
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              : {})
         }
       : status === 'archived'
         ? {
@@ -2625,6 +2708,26 @@ export const listAssetsPage = async (
                     { assetCategory: { contains: searchTerm, mode: 'insensitive' as const } },
                     { assetCode: { contains: searchTerm, mode: 'insensitive' as const } },
                     { serialNumber: { contains: searchTerm, mode: 'insensitive' as const } }
+                  ]
+                }
+              : {}),
+            ...(employeeName
+              ? {
+                  OR: [
+                    { currentUserDisplayName: { contains: employeeName, mode: 'insensitive' as const } },
+                    {
+                      allocations: {
+                        some: {
+                          status: 'active' as const,
+                          employee: {
+                            displayName: {
+                              contains: employeeName,
+                              mode: 'insensitive' as const
+                            }
+                          }
+                        }
+                      }
+                    }
                   ]
                 }
               : {})
@@ -2643,6 +2746,26 @@ export const listAssetsPage = async (
                     { assetCategory: { contains: searchTerm, mode: 'insensitive' as const } },
                     { assetCode: { contains: searchTerm, mode: 'insensitive' as const } },
                     { serialNumber: { contains: searchTerm, mode: 'insensitive' as const } }
+                  ]
+                }
+              : {}),
+            ...(employeeName
+              ? {
+                  OR: [
+                    { currentUserDisplayName: { contains: employeeName, mode: 'insensitive' as const } },
+                    {
+                      allocations: {
+                        some: {
+                          status: 'active' as const,
+                          employee: {
+                            displayName: {
+                              contains: employeeName,
+                              mode: 'insensitive' as const
+                            }
+                          }
+                        }
+                      }
+                    }
                   ]
                 }
               : {})
