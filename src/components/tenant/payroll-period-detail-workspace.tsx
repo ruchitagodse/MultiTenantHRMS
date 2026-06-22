@@ -3,7 +3,13 @@
 import Link from 'next/link';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
+import { PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import {
+  getPayrollPeriodJourney,
+  getPayrollPeriodNextAction,
+  getPayrollPeriodProgress,
+  getPayrollPeriodStatusLabel
+} from '@/components/tenant/payroll-workflow-utils';
 
 type FrozenAttendanceSummary = {
   employeeId: string;
@@ -186,12 +192,14 @@ export function PayrollPeriodDetailWorkspace({
     }
   };
 
+  const latestRunId = data.runs[0]?.id ?? null;
+
   return (
     <div className="space-y-6">
       <PageHeader
         label="Payroll period"
         title={data.period.periodLabel}
-        subtitle="Freeze attendance, freeze inputs, capture variables, and run payroll for this month."
+        subtitle="Follow the monthly payroll steps in order, from attendance confirmation to closure."
         actions={
           <div className="flex flex-wrap gap-2">
             <Link href="/app/payroll/periods" className="btn-secondary no-underline">
@@ -212,22 +220,126 @@ export function PayrollPeriodDetailWorkspace({
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
 
-      <SectionCard title="Workflow" description="Run the payroll lifecycle in order for this period.">
-        <div className="flex flex-wrap gap-3">
-          <span className="status-pill-brand">{data.period.status}</span>
-          <button type="button" className="btn-secondary" disabled={pending} onClick={() => { runAction(`/api/tenant/payroll/periods/${periodId}/freeze-attendance`, 'Attendance frozen.'); }}>
-            Freeze attendance
-          </button>
-          <button type="button" className="btn-secondary" disabled={pending} onClick={() => { runAction(`/api/tenant/payroll/periods/${periodId}/freeze-inputs`, 'Inputs frozen.'); }}>
-            Freeze inputs
-          </button>
-          <button type="button" className="btn-primary" disabled={pending} onClick={() => { runAction(`/api/tenant/payroll/periods/${periodId}/run`, 'Payroll calculation started.'); }}>
-            Run payroll
-          </button>
+      <div className="grid gap-4 md:grid-cols-3">
+        <StatCard
+          label="Current stage"
+          value={getPayrollPeriodStatusLabel(data.period.status)}
+          hint="Where this month is right now in the payroll cycle."
+        />
+        <StatCard
+          label="Next action"
+          value={getPayrollPeriodNextAction(data.period.status) ?? 'Payroll closed'}
+          hint="The next business action for HR to complete."
+          tone={data.period.status === 'finalized' ? 'success' : 'warning'}
+        />
+        <StatCard
+          label="Progress"
+          value={`${getPayrollPeriodProgress(data.period.status)} of 5`}
+          hint="Monthly steps completed for this payroll period."
+          tone={data.period.status === 'finalized' ? 'success' : 'brand'}
+        />
+      </div>
+
+      <SectionCard title="Payroll journey" description="Complete these monthly steps in order.">
+        <div className="grid gap-3 md:grid-cols-5">
+          {getPayrollPeriodJourney(data.period.status).map((step) => (
+            <div
+              key={step.key}
+              className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
+            >
+              <p
+                className={`text-xs uppercase tracking-[0.18em] ${
+                  step.state === 'complete'
+                    ? 'text-emerald-600'
+                    : step.state === 'current'
+                      ? 'text-[color:var(--brand)]'
+                      : 'text-[color:var(--text-soft)]'
+                }`}
+              >
+                {step.state === 'complete'
+                  ? 'Completed'
+                  : step.state === 'current'
+                    ? 'Current step'
+                    : 'Pending'}
+              </p>
+              <p className="mt-2 font-semibold text-slate-900">{step.label}</p>
+              <p className="mt-2 text-sm text-[color:var(--text-muted)]">{step.description}</p>
+            </div>
+          ))}
+        </div>
+        <div className="mt-4 flex flex-wrap gap-3">
+          {data.period.status === 'open' ? (
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={pending}
+              onClick={() => {
+                runAction(
+                  `/api/tenant/payroll/periods/${periodId}/freeze-attendance`,
+                  'Attendance confirmed for payroll.'
+                );
+              }}
+            >
+              Confirm attendance
+            </button>
+          ) : null}
+          {data.period.status === 'attendance_frozen' ? (
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={pending}
+              onClick={() => {
+                runAction(
+                  `/api/tenant/payroll/periods/${periodId}/freeze-inputs`,
+                  'Payroll adjustments locked.'
+                );
+              }}
+            >
+              Lock adjustments
+            </button>
+          ) : null}
+          {data.period.status === 'input_frozen' ? (
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={pending}
+              onClick={() => {
+                runAction(
+                  `/api/tenant/payroll/periods/${periodId}/run`,
+                  'Payroll preview generated.'
+                );
+              }}
+            >
+              Generate payroll preview
+            </button>
+          ) : null}
+          {data.period.status === 'draft_calculated' && latestRunId ? (
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={pending}
+              onClick={() => {
+                runAction(
+                  `/api/tenant/payroll/runs/${latestRunId}/review`,
+                  'Payroll approved for closure.'
+                );
+              }}
+            >
+              Approve payroll
+            </button>
+          ) : null}
+          {data.period.status === 'reviewed' ? (
+            <p className="text-sm text-[color:var(--text-muted)]">
+              The payroll preview is approved. Open the latest run to close payroll and publish payslips.
+            </p>
+          ) : null}
+          {data.period.status === 'finalized' ? (
+            <p className="text-sm text-emerald-700">This payroll period is closed.</p>
+          ) : null}
         </div>
       </SectionCard>
 
-      <SectionCard title="Variable payroll inputs" description="Capture employee-period input values before the payroll run.">
+      <SectionCard title="Additional payroll inputs" description="Capture bonuses, deductions, and other payroll inputs for this month.">
         <div className="grid gap-4 md:grid-cols-4">
           <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
             Employee
@@ -261,7 +373,7 @@ export function PayrollPeriodDetailWorkspace({
 
       <SectionCard
         title="Frozen attendance summary"
-        description="Attendance, leave, holidays, and payable days snapshotted when attendance was frozen."
+        description="Attendance, leave, holidays, and payable days are snapshotted when attendance is frozen. Unpaid absences are treated as LOP for payroll."
       >
         {frozenAttendanceInputs.length === 0 ? (
           <p className="text-sm text-[color:var(--text-muted)]">
@@ -343,22 +455,29 @@ export function PayrollPeriodDetailWorkspace({
         )}
       </SectionCard>
 
-      <SectionCard title="Runs" description="Open a run to review employee results and finalize payroll.">
+      <SectionCard title="Payroll preview" description="Open the month's calculated preview to review and approve payroll.">
         <div className="space-y-3">
           {data.runs.length === 0 ? (
-            <p className="text-sm text-[color:var(--text-muted)]">No payroll runs have been created yet.</p>
+            <p className="text-sm text-[color:var(--text-muted)]">No payroll preview has been generated yet.</p>
           ) : (
             data.runs.map((run) => (
               <div key={run.id} className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <p className="font-semibold text-slate-900">{run.runType}</p>
+                    <p className="font-semibold text-slate-900">Payroll preview</p>
                     <p className="text-sm text-[color:var(--text-muted)]">
-                      {run.status} | {run.employeeCount} employees
+                      {run.status === 'draft'
+                        ? 'Ready for approval'
+                        : run.status === 'reviewed'
+                          ? 'Approved for closure'
+                          : run.status === 'finalized'
+                            ? 'Payroll closed'
+                            : run.status}{' '}
+                      | {run.employeeCount} employees
                     </p>
                   </div>
                   <Link href={`/app/payroll/runs/${run.id}`} className="btn-secondary no-underline">
-                    Open run
+                    Review preview
                   </Link>
                 </div>
               </div>

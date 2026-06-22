@@ -332,6 +332,39 @@ const getDayOverlapCount = (rangeStart: Date, rangeEnd: Date, periodStart: Date,
   return Math.floor((end.getTime() - start.getTime()) / millisecondsPerDay) + 1;
 };
 
+const calculateFrozenAttendanceSummary = (input: {
+  employeeId: string;
+  employeeName: string;
+  employeeCode: string | null;
+  workingDays: number;
+  presentDays: number;
+  paidLeaveDays: number;
+  holidayDays: number;
+  periodLabel: string;
+}) => {
+  const roundedPaidLeaveDays = Number(input.paidLeaveDays.toFixed(2));
+  const absentDays = Math.max(
+    0,
+    Number((input.workingDays - input.presentDays - roundedPaidLeaveDays).toFixed(2))
+  );
+  const lopDays = absentDays;
+  const payableDays = Math.max(0, Number((input.workingDays - lopDays).toFixed(2)));
+
+  return {
+    employeeId: input.employeeId,
+    employeeName: input.employeeName,
+    employeeCode: input.employeeCode,
+    workingDays: input.workingDays,
+    payableDays,
+    lopDays,
+    paidLeaveDays: roundedPaidLeaveDays,
+    presentDays: input.presentDays,
+    absentDays,
+    holidayDays: input.holidayDays,
+    notes: `Frozen from attendance + approved leave for ${input.periodLabel}. Unpaid absences are treated as LOP for payroll.`
+  };
+};
+
 const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) => {
   const period = await getPayrollPeriodOrThrow(periodId, tenantId);
   const activeEmployees = await prisma.employee.findMany({
@@ -400,15 +433,14 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
           status: 'approved'
         }
       },
-      select: {
-        employeeId: true,
-        startDate: true,
-        endDate: true,
-        totalDays: true,
-        paidDays: true,
-        lopDays: true
-      }
-    }),
+        select: {
+          employeeId: true,
+          startDate: true,
+          endDate: true,
+          totalDays: true,
+          paidDays: true
+        }
+      }),
     prisma.holiday.findMany({
       where: {
         tenantId,
@@ -464,7 +496,6 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
     const presentDays = attendanceCountByEmployee[employee.id] ?? 0;
 
     let paidLeaveDays = 0;
-    let lopDays = 0;
 
     allocations
       .filter((allocation) => allocation.employeeId === employee.id)
@@ -482,30 +513,18 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
         const totalDays = Math.max(1, toNumber(allocation.totalDays));
         const ratio = overlapDays / totalDays;
         paidLeaveDays += toNumber(allocation.paidDays) * ratio;
-        lopDays += toNumber(allocation.lopDays) * ratio;
       });
 
-    const roundedPaidLeaveDays = Number(paidLeaveDays.toFixed(2));
-    const roundedLopDays = Number(lopDays.toFixed(2));
-    const payableDays = Math.max(0, Number((workingDays - roundedLopDays).toFixed(2)));
-    const absentDays = Math.max(
-      0,
-      Number((workingDays - presentDays - roundedPaidLeaveDays - roundedLopDays).toFixed(2))
-    );
-
-    return {
+    return calculateFrozenAttendanceSummary({
       employeeId: employee.id,
       employeeName: employee.displayName,
       employeeCode: employee.employeeCode ?? null,
       workingDays,
-      payableDays,
-      lopDays: roundedLopDays,
-      paidLeaveDays: roundedPaidLeaveDays,
       presentDays,
-      absentDays,
+      paidLeaveDays,
       holidayDays,
-      notes: `Frozen from attendance + approved leave for ${period.periodLabel}.`
-    };
+      periodLabel: period.periodLabel
+    });
   });
 };
 
@@ -1662,8 +1681,37 @@ export const getPayrollRunDetail = async (runId: string, session: TenantScopedSe
       employeeName: item.employee.displayName,
       employeeCode: item.employee.employeeCode,
       status: item.status,
-      attendanceSummary: item.attendanceSummaryJson,
-      calculationSummary: item.calculationSummaryJson,
+      attendanceSummary: item.attendanceSummaryJson as {
+        employeeId?: string;
+        employeeName?: string;
+        employeeCode?: string | null;
+        workingDays?: number;
+        payableDays?: number;
+        lopDays?: number;
+        paidLeaveDays?: number;
+        presentDays?: number;
+        absentDays?: number;
+        holidayDays?: number;
+        notes?: string;
+      },
+      calculationSummary: item.calculationSummaryJson as {
+        reason?: string;
+        assignment?: {
+          id: string;
+          salaryStructureId: string;
+          salaryStructureName: string;
+          monthlyGross: number;
+          monthlyCtc: number | null;
+        };
+        lines?: Array<{
+          componentId: string | null;
+          componentName: string;
+          componentCode: string;
+          componentType: 'earning' | 'deduction';
+          calculationMode: 'fixed' | 'formula' | 'input_based';
+          amount: number;
+        }>;
+      },
       earningsTotal: toNumber(item.earningsTotal),
       deductionsTotal: toNumber(item.deductionsTotal),
       netPay: toNumber(item.netPay)
@@ -1893,5 +1941,6 @@ export const listPayrollPayslipsForEmployee = async (
 export const payrollManagementUtils = {
   normalizeCode,
   getMonthDateRange,
-  getDayOverlapCount
+  getDayOverlapCount,
+  calculateFrozenAttendanceSummary
 };

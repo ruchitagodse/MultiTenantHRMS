@@ -2,7 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
-import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import {
+  FormLabel,
+  HeadingWithInfo,
+  SectionCard,
+  StatCard
+} from '@/components/ui/workspace-primitives';
+import { buildCsv, triggerCsvDownload } from '@/components/tenant/master-export-utils';
 
 type AssetCategory = {
   id: string;
@@ -267,6 +273,22 @@ export function AssetCategoryMasterManager({
     Number.isFinite(Number(counterPadding)) ? Number(counterPadding) : 4
   );
 
+  const downloadCategoriesCsv = () => {
+    const csv = buildCsv(
+      ['Name', 'Code', 'Template', 'Next counter', 'Next code', 'Status'],
+      categories.map((category) => [
+        category.categoryName,
+        category.categoryCode,
+        category.generationTemplate,
+        String(category.counterNextValue),
+        category.nextGeneratedAssetCode,
+        category.archivedAt ? 'Archived' : category.isActive ? 'Active' : 'Inactive'
+      ])
+    );
+
+    triggerCsvDownload('asset-categories.csv', csv);
+  };
+
   return (
     <div className="space-y-6">
       <div className="grid gap-4 xl:grid-cols-3">
@@ -296,10 +318,14 @@ export function AssetCategoryMasterManager({
       <SectionCard
         title="Asset categories"
         description="Manage governed categories and the code generation rules used when new assets are created."
+        descriptionDisplay="popover"
         actions={
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" onClick={loadCategories} className="btn-secondary">
               Refresh
+            </button>
+            <button type="button" onClick={downloadCategoriesCsv} className="btn-secondary">
+              Export
             </button>
             <button type="button" onClick={openCreateDrawer} className="btn-primary">
               Add category
@@ -314,7 +340,7 @@ export function AssetCategoryMasterManager({
             asset creation.
           </div>
         ) : null}
-        <div className="table-shell overflow-x-auto">
+        <div className="table-shell max-h-[400px] overflow-x-auto">
           <table className="min-w-full text-sm">
             <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
               <tr>
@@ -411,12 +437,12 @@ export function AssetCategoryMasterManager({
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-label">Asset category master</p>
-                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  {editingCategoryId ? 'Update category' : 'Add category'}
-                </h2>
-                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Keep category names, codes, and generated asset identifiers consistent for new assets.
-                </p>
+                <HeadingWithInfo
+                  title={editingCategoryId ? 'Update category' : 'Add category'}
+                  description="Keep category names, codes, and generated asset identifiers consistent for new assets."
+                  titleClassName="text-3xl font-semibold tracking-tight text-slate-900"
+                  infoLabel="Show asset category form information"
+                />
               </div>
               <button type="button" onClick={resetForm} className="btn-secondary !px-4 !py-2">
                 Close

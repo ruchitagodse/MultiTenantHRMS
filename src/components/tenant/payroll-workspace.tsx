@@ -4,6 +4,10 @@ import Link from 'next/link';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import {
+  getPayrollPeriodNextAction,
+  getPayrollPeriodStatusLabel
+} from '@/components/tenant/payroll-workflow-utils';
 
 type PayrollPeriod = {
   id: string;
@@ -120,17 +124,17 @@ export function PayrollWorkspace({ initialPeriods }: { initialPeriods?: PayrollP
     <div className="space-y-6">
       <PageHeader
         label="Payroll"
-        title="Payroll periods and runs"
-        subtitle="Freeze attendance, capture inputs, calculate payroll, review, finalize, and publish payslips."
+        title="Monthly payroll workspace"
+        subtitle="Track each payroll month from attendance confirmation through closure."
       />
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
 
       <div className="grid gap-4 md:grid-cols-3">
-        <StatCard label="Payroll periods" value={periods.length} hint="Tenant-scoped monthly payroll periods." />
-        <StatCard label="Finalized" value={finalizedCount} hint="Locked periods that already generated payslips." tone="success" />
-        <StatCard label="Open work" value={periods.length - finalizedCount} hint="Periods still awaiting freeze, run, or approval." tone="warning" />
+        <StatCard label="Payroll months" value={periods.length} hint="All month-by-month payroll cycles for this tenant." />
+        <StatCard label="Closed" value={finalizedCount} hint="Payroll periods already completed and locked." tone="success" />
+        <StatCard label="In progress" value={periods.length - finalizedCount} hint="Months still waiting on payroll steps." tone="warning" />
       </div>
 
       <SectionCard title="Create payroll period" description="Create one unique payroll period per month and year.">
@@ -151,7 +155,7 @@ export function PayrollWorkspace({ initialPeriods }: { initialPeriods?: PayrollP
         </div>
       </SectionCard>
 
-      <SectionCard title="Payroll periods" description="Open a period to freeze inputs and operate the payroll lifecycle.">
+      <SectionCard title="Payroll months" description="Open a month to continue the payroll journey.">
         <div className="space-y-3">
           {periods.map((period) => (
             <div key={period.id} className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
@@ -161,11 +165,17 @@ export function PayrollWorkspace({ initialPeriods }: { initialPeriods?: PayrollP
                   <p className="text-sm text-[color:var(--text-muted)]">
                     {period.startDate.slice(0, 10)} to {period.endDate.slice(0, 10)}
                   </p>
+                  <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                    Stage: {getPayrollPeriodStatusLabel(period.status)}
+                  </p>
+                  <p className="text-sm text-[color:var(--text-muted)]">
+                    Next: {getPayrollPeriodNextAction(period.status) ?? 'Payroll closed'}
+                  </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <span className="status-pill-brand">{period.status}</span>
+                  <span className="status-pill-brand">{getPayrollPeriodStatusLabel(period.status)}</span>
                   <Link href={`/app/payroll/periods/${period.id}`} className="btn-secondary no-underline">
-                    Open period
+                    Continue month
                   </Link>
                   <button
                     type="button"
@@ -175,7 +185,7 @@ export function PayrollWorkspace({ initialPeriods }: { initialPeriods?: PayrollP
                     disabled={pending || period.status === 'finalized'}
                     className="btn-secondary"
                   >
-                    Delete
+                    Delete month
                   </button>
                 </div>
               </div>

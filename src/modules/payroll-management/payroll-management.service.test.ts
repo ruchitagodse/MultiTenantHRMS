@@ -28,3 +28,23 @@ describe('payrollManagementUtils.getDayOverlapCount', () => {
     expect(overlap).toBe(6);
   });
 });
+
+describe('payrollManagementUtils.calculateFrozenAttendanceSummary', () => {
+  it('treats unpaid absences as LOP for payroll freeze', () => {
+    const summary = payrollManagementUtils.calculateFrozenAttendanceSummary({
+      employeeId: 'emp-1',
+      employeeName: 'Khizar Shaikh',
+      employeeCode: 'EMP001',
+      workingDays: 30,
+      presentDays: 16,
+      paidLeaveDays: 0,
+      holidayDays: 0,
+      periodLabel: 'June 2026'
+    });
+
+    expect(summary.absentDays).toBe(14);
+    expect(summary.lopDays).toBe(14);
+    expect(summary.payableDays).toBe(16);
+    expect(summary.notes).toContain('treated as LOP');
+  });
+});

@@ -2,7 +2,12 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
-import { FormLabel, PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import {
+  FormLabel,
+  InfoPopover,
+  SectionCard,
+  StatCard
+} from '@/components/ui/workspace-primitives';
 
 type InventoryVendor = {
   id: string;
@@ -757,22 +762,6 @@ export function InventoryManagementManager({
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        label="Tenant setup"
-        title="Inventory"
-        subtitle="Track quantity-based stock items separately from Asset Master, with low-stock visibility built into the setup area."
-        actions={
-          <div className="flex flex-wrap gap-3">
-            <button type="button" onClick={openCreateDrawer} className="btn-secondary">
-              Add item
-            </button>
-            <button type="button" onClick={() => void loadInventoryItems()} disabled={refreshing} className="btn-primary">
-              {refreshing ? 'Refreshing...' : 'Refresh inventory'}
-            </button>
-          </div>
-        }
-      />
-
       <div className="grid gap-4 xl:grid-cols-4">
         <StatCard
           label="Total items"
@@ -804,33 +793,30 @@ export function InventoryManagementManager({
       {error ? <p className="feedback-error">{error}</p> : null}
 
       <SectionCard
-        label="Inventory list"
-        title="Inventory master records"
+        title="Inventory master record"
         description="Search, filter, and inspect quantity-based stock items without mixing them into asset lifecycle flows."
+        descriptionDisplay="popover"
         actions={
           <div className="flex flex-wrap gap-3">
             <button
               type="button"
-              onClick={() => {
-                setShowArchived((current) => !current);
-              }}
+              onClick={openCreateDrawer}
               className="btn-secondary"
             >
-              {showArchived ? 'Hide archived' : 'Show archived'}
+              Add item
             </button>
             <button
               type="button"
-              onClick={() => {
-                setLowStockOnly((current) => !current);
-              }}
-              className="btn-secondary"
+              onClick={() => void loadInventoryItems()}
+              disabled={refreshing}
+              className="btn-primary"
             >
-              {lowStockOnly ? 'Show all stock' : 'Low stock only'}
+              {refreshing ? 'Refreshing...' : 'Refresh inventory'}
             </button>
           </div>
         }
       >
-        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_14rem_12rem]">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_14rem_14rem_14rem]">
           <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
             Search
             <input
@@ -861,22 +847,33 @@ export function InventoryManagementManager({
             </select>
           </label>
 
-          <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-            Visibility
-            <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-3">
-              <label className="inline-flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={showArchived}
-                  onChange={(event) => {
-                    setShowArchived(event.target.checked);
-                  }}
-                  className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
-                />
-                <span>Archived</span>
-              </label>
-            </div>
-          </div>
+          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+            Archived records
+            <select
+              value={showArchived ? 'include' : 'active-only'}
+              onChange={(event) => {
+                setShowArchived(event.target.value === 'include');
+              }}
+              className="control-input"
+            >
+              <option value="active-only">Active only</option>
+              <option value="include">Include archived</option>
+            </select>
+          </label>
+
+          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+            Stock filter
+            <select
+              value={lowStockOnly ? 'low-stock' : 'all-stock'}
+              onChange={(event) => {
+                setLowStockOnly(event.target.value === 'low-stock');
+              }}
+              className="control-input"
+            >
+              <option value="all-stock">All stock</option>
+              <option value="low-stock">Low stock only</option>
+            </select>
+          </label>
         </div>
 
         <div className="mt-4 rounded-2xl border border-[color:var(--border)] bg-slate-50 px-4 py-3 text-sm text-[color:var(--text-muted)]">
@@ -1185,7 +1182,29 @@ export function InventoryManagementManager({
 
                   <div className="mt-5 grid gap-4 md:grid-cols-2">
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      <FormLabel required>Transaction type</FormLabel>
+                      <span className="inline-flex items-center gap-2">
+                        <FormLabel required>Transaction type</FormLabel>
+                        <InfoPopover
+                          label="Show transaction type help"
+                          content={
+                            <div className="space-y-2 text-sm leading-6">
+                              <p>
+                                Opening balance seeds the very first stock quantity for an item. It is
+                                only allowed before any other stock movement exists.
+                              </p>
+                              <p>Stock in adds quantity to stock.</p>
+                              <p>Stock out subtracts quantity from stock.</p>
+                              <p>Adjustment in adds quantity when you are correcting stock upward.</p>
+                              <p>Adjustment out subtracts quantity when you are correcting stock downward.</p>
+                              <p>
+                                Damaged subtracts quantity because broken or lost stock is removed from
+                                usable inventory.
+                              </p>
+                              <p>Returned adds quantity back into stock.</p>
+                            </div>
+                          }
+                        />
+                      </span>
                       <select
                         value={transactionForm.transactionType}
                         onChange={(event) => {
