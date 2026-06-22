@@ -535,7 +535,10 @@ export function PayrollPeriodDetailWorkspace({
         return compareText(leftValue, rightValue) * direction;
       }
 
-      return (leftValue - rightValue) * direction;
+      const numericLeftValue = typeof leftValue === 'number' ? leftValue : 0;
+      const numericRightValue = typeof rightValue === 'number' ? rightValue : 0;
+
+      return (numericLeftValue - numericRightValue) * direction;
     });
 
   const freezeTotalPages = Math.max(1, Math.ceil(freezeRows.length / PAGE_SIZE));
