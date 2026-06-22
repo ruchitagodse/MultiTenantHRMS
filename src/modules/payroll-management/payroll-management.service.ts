@@ -10,11 +10,131 @@ import {
   ValidationError
 } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
+import { formatWorkSchedule } from '@/modules/work-schedules';
 
 const decimal = (value: number | string | Prisma.Decimal) => new Prisma.Decimal(value);
 const zero = () => decimal(0);
 const toNumber = (value: Prisma.Decimal | number | null | undefined) =>
   value == null ? 0 : value instanceof Prisma.Decimal ? value.toNumber() : value;
+
+const weekdayOrder = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const;
+
+const addUtcDays = (date: Date, days: number) => {
+  const next = new Date(date);
+  next.setUTCDate(next.getUTCDate() + days);
+  return next;
+};
+
+const getPayrollBusinessDateKey = (value: Date) => value.toISOString().slice(0, 10);
+
+const parsePayrollBusinessDateKey = (businessDateKey: string) => {
+  const [year, month, day] = businessDateKey.split('-').map((part) => Number(part));
+
+  if (!year || !month || !day) {
+    throw new ValidationError('Business date key is invalid');
+  }
+
+  return {
+    year,
+    month,
+    day
+  };
+};
+
+const getPayrollWeekdayFromBusinessDateKey = (businessDateKey: string) => {
+  const { year, month, day } = parsePayrollBusinessDateKey(businessDateKey);
+  const weekdayIndex = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return weekdayOrder[weekdayIndex];
+};
+
+const getPayrollOccurrenceNumberInMonth = (businessDateKey: string) => {
+  const { day } = parsePayrollBusinessDateKey(businessDateKey);
+  return Math.floor((day - 1) / 7) + 1;
+};
+
+const getPayrollScheduleDaySnapshot = (
+  resolution: {
+    workSchedule: ReturnType<typeof formatWorkSchedule>;
+  },
+  businessDateKey: string
+) => {
+  const weekday = getPayrollWeekdayFromBusinessDateKey(businessDateKey);
+  const weekdayConfig = resolution.workSchedule.days.find((day) => day.dayOfWeek === weekday);
+
+  if (!weekdayConfig) {
+    return {
+      weekday,
+      label: weekday,
+      enabled: false,
+      dailyMinutes: 0,
+      dailyHoursLabel: '0h 00m',
+      startTime: null,
+      endTime: null,
+      occurrenceNumber: null
+    };
+  }
+
+  const occurrenceNumber = weekday === 'saturday' ? getPayrollOccurrenceNumberInMonth(businessDateKey) : null;
+  const occurrenceRule =
+    weekday === 'saturday'
+      ? resolution.workSchedule.occurrenceRules.find(
+          (rule) => rule.dayOfWeek === 'saturday' && rule.occurrenceNumber === occurrenceNumber
+        )
+      : null;
+  const enabled =
+    weekday === 'saturday' && occurrenceNumber
+      ? resolution.workSchedule.saturdayPattern === 'second_fourth'
+        ? occurrenceNumber === 2 || occurrenceNumber === 4
+        : resolution.workSchedule.saturdayPattern === 'second_fourth_fifth'
+          ? occurrenceNumber === 2 || occurrenceNumber === 4 || occurrenceNumber === 5
+          : occurrenceRule
+            ? occurrenceRule.enabled
+            : weekdayConfig.enabled
+      : occurrenceRule
+        ? occurrenceRule.enabled
+        : weekdayConfig.enabled;
+  const dailyMinutes = enabled ? weekdayConfig.dailyMinutes ?? 0 : 0;
+
+  return {
+    weekday,
+    label: weekdayConfig.label,
+    enabled,
+    dailyMinutes,
+    dailyHoursLabel: `${String(Math.floor(dailyMinutes / 60))}h ${String(dailyMinutes % 60).padStart(2, '0')}m`,
+    startTime: enabled ? weekdayConfig.startTime : null,
+    endTime: enabled ? weekdayConfig.endTime : null,
+    occurrenceNumber
+  };
+};
+
+type PayrollScheduleResolutionSubject = {
+  id: string;
+  tenantId: string;
+  departmentId: string | null;
+  office: string | null;
+};
+
+type PayrollResolvedMonthScheduleAssignment = {
+  id: string;
+  assigneeType: 'employee' | 'department' | 'office' | 'tenant';
+  assigneeId: string | null;
+  effectiveFrom: Date;
+  effectiveTo: Date | null;
+  workSchedule: ReturnType<typeof formatWorkSchedule>;
+};
+
+type PayrollResolvedMonthScheduleContext = {
+  resolution: {
+    source: 'employee' | 'department' | 'office' | 'tenant';
+    sourceLabel: string;
+    assignmentId: string | null;
+    effectiveFrom: string;
+    effectiveTo: string | null;
+    workSchedule: ReturnType<typeof formatWorkSchedule>;
+  };
+  scheduleDay: ReturnType<typeof getPayrollScheduleDaySnapshot>;
+  holidayLookupKey: string;
+};
 
 const ensureTenantAdmin = (session: TenantScopedSession) => {
   if (session.role !== 'tenant_admin') {
@@ -251,6 +371,66 @@ const formatPayrollInput = (input: {
   updatedAt: input.updatedAt.toISOString()
 });
 
+const parseFrozenAttendanceSummaryNotes = (notes: string | null) => {
+  if (!notes) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(notes) as {
+      employeeId: string;
+      employeeName: string;
+      employeeCode: string | null;
+      monthDays: number;
+      workingDays: number;
+      offDays?: number;
+      payableDays: number;
+      lopDays: number;
+      paidLeaveDays: number;
+      presentDays: number;
+      absentDays: number;
+      holidayDays: number;
+      notes: string;
+    };
+  } catch {
+    return null;
+  }
+};
+
+const getPayrollOffDaysForEmployee = async (
+  employee: PayrollScheduleResolutionSubject,
+  periodStart: Date,
+  periodEnd: Date
+) => {
+  const scheduleContextMap = await resolvePayrollMonthScheduleContextMap(
+    employee,
+    periodStart,
+    periodEnd,
+    periodStart,
+    periodEnd
+  ).catch(() => null);
+
+  if (!scheduleContextMap) {
+    return 0;
+  }
+
+  let offDays = 0;
+
+  for (
+    let cursor = periodStart;
+    cursor <= periodEnd;
+    cursor = addUtcDays(cursor, 1)
+  ) {
+    const businessDateKey = getPayrollBusinessDateKey(cursor);
+    const scheduleContext = scheduleContextMap.get(businessDateKey);
+    if (scheduleContext && !scheduleContext.scheduleDay.enabled) {
+      offDays += 1;
+    }
+  }
+
+  return offDays;
+};
+
 const normalizeCode = (value: string) =>
   value
     .trim()
@@ -332,11 +512,211 @@ const getDayOverlapCount = (rangeStart: Date, rangeEnd: Date, periodStart: Date,
   return Math.floor((end.getTime() - start.getTime()) / millisecondsPerDay) + 1;
 };
 
+const buildPayrollScheduleResolutionLayers = (
+  employee: PayrollScheduleResolutionSubject,
+  officeId: string | null
+) => [
+  { assigneeType: 'employee' as const, assigneeId: employee.id, label: 'Employee override' },
+  { assigneeType: 'department' as const, assigneeId: employee.departmentId, label: 'Department assignment' },
+  { assigneeType: 'office' as const, assigneeId: officeId, label: 'Office assignment' },
+  { assigneeType: 'tenant' as const, assigneeId: null, label: 'Tenant default schedule' }
+];
+
+const resolvePayrollScheduleResolutionForDate = ({
+  targetDate,
+  layers,
+  assignments,
+  fallbackResolution
+}: {
+  targetDate: Date;
+  layers: ReturnType<typeof buildPayrollScheduleResolutionLayers>;
+  assignments: PayrollResolvedMonthScheduleAssignment[];
+  fallbackResolution: PayrollResolvedMonthScheduleContext['resolution'] | null;
+}) => {
+  for (const layer of layers) {
+    if (layer.assigneeType !== 'tenant' && !layer.assigneeId) {
+      continue;
+    }
+
+    const assignment = assignments.find(
+      (currentAssignment) =>
+        currentAssignment.assigneeType === layer.assigneeType &&
+        currentAssignment.assigneeId === layer.assigneeId &&
+        currentAssignment.effectiveFrom <= targetDate &&
+        (!currentAssignment.effectiveTo || currentAssignment.effectiveTo >= targetDate)
+    );
+
+    if (assignment) {
+      return {
+        source: layer.assigneeType,
+        sourceLabel: layer.label,
+        assignmentId: assignment.id,
+        effectiveFrom: assignment.effectiveFrom.toISOString(),
+        effectiveTo: assignment.effectiveTo?.toISOString() ?? null,
+        workSchedule: assignment.workSchedule
+      } satisfies PayrollResolvedMonthScheduleContext['resolution'];
+    }
+  }
+
+  return fallbackResolution;
+};
+
+const resolvePayrollMonthScheduleContextMap = async (
+  employee: PayrollScheduleResolutionSubject,
+  monthCursorStart: Date,
+  monthCursorEnd: Date,
+  monthQueryStart: Date,
+  monthQueryEnd: Date
+): Promise<Map<string, PayrollResolvedMonthScheduleContext> | null> => {
+  const office = employee.office
+    ? await prisma.office.findFirst({
+        where: {
+          tenantId: employee.tenantId,
+          name: {
+            equals: employee.office,
+            mode: 'insensitive'
+          }
+        },
+        select: {
+          id: true
+        }
+      })
+    : null;
+
+  const [assignmentRows, defaultSchedule] = await Promise.all([
+    prisma.workScheduleAssignment.findMany({
+      where: {
+        tenantId: employee.tenantId,
+        AND: [
+          {
+            OR: [
+              {
+                assigneeType: 'employee',
+                assigneeId: employee.id
+              },
+              ...(employee.departmentId
+                ? [
+                    {
+                      assigneeType: 'department' as const,
+                      assigneeId: employee.departmentId
+                    }
+                  ]
+                : []),
+              ...(office
+                ? [
+                    {
+                      assigneeType: 'office' as const,
+                      assigneeId: office.id
+                    }
+                  ]
+                : []),
+              {
+                assigneeType: 'tenant',
+                assigneeId: null
+              }
+            ]
+          },
+          {
+            effectiveFrom: {
+              lte: monthQueryEnd
+            }
+          },
+          {
+            OR: [{ effectiveTo: null }, { effectiveTo: { gte: monthQueryStart } }]
+          }
+        ],
+        workSchedule: {
+          status: 'active'
+        }
+      },
+      include: {
+        workSchedule: {
+          include: {
+            days: {
+              include: {
+                occurrences: true
+              }
+            }
+          }
+        }
+      },
+      orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }]
+    }),
+    prisma.workSchedule.findFirst({
+      where: {
+        tenantId: employee.tenantId,
+        isDefault: true,
+        status: 'active'
+      },
+      include: {
+        days: {
+          include: {
+            occurrences: true
+          }
+        }
+      }
+    })
+  ]);
+
+  const layers = buildPayrollScheduleResolutionLayers(employee, office?.id ?? null);
+  const assignments = assignmentRows
+    .filter((assignment) => assignment.assigneeType !== 'office' || assignment.assigneeId === office?.id)
+    .map((assignment) => ({
+      id: assignment.id,
+      assigneeType: assignment.assigneeType,
+      assigneeId: assignment.assigneeId,
+      effectiveFrom: assignment.effectiveFrom,
+      effectiveTo: assignment.effectiveTo,
+      workSchedule: formatWorkSchedule(assignment.workSchedule)
+    }));
+
+  const fallbackResolution: PayrollResolvedMonthScheduleContext['resolution'] | null = defaultSchedule
+    ? {
+        source: 'tenant',
+        sourceLabel: 'Tenant default schedule',
+        assignmentId: null,
+        effectiveFrom: defaultSchedule.effectiveFrom.toISOString(),
+        effectiveTo: null,
+        workSchedule: formatWorkSchedule(defaultSchedule)
+      }
+    : null;
+
+  const scheduleContextByDateKey = new Map<string, PayrollResolvedMonthScheduleContext>();
+
+  for (
+    let cursor = monthCursorStart;
+    cursor <= monthCursorEnd;
+    cursor = addUtcDays(cursor, 1)
+  ) {
+    const businessDateKey = getPayrollBusinessDateKey(cursor);
+    const resolution = resolvePayrollScheduleResolutionForDate({
+      targetDate: cursor,
+      layers,
+      assignments,
+      fallbackResolution
+    });
+
+    if (!resolution) {
+      return null;
+    }
+
+    scheduleContextByDateKey.set(businessDateKey, {
+      resolution,
+      scheduleDay: getPayrollScheduleDaySnapshot(resolution, businessDateKey),
+      holidayLookupKey: businessDateKey
+    });
+  }
+
+  return scheduleContextByDateKey;
+};
+
 const calculateFrozenAttendanceSummary = (input: {
   employeeId: string;
   employeeName: string;
   employeeCode: string | null;
+  monthDays: number;
   workingDays: number;
+  offDays: number;
   presentDays: number;
   paidLeaveDays: number;
   holidayDays: number;
@@ -354,24 +734,27 @@ const calculateFrozenAttendanceSummary = (input: {
     employeeId: input.employeeId,
     employeeName: input.employeeName,
     employeeCode: input.employeeCode,
+    monthDays: input.monthDays,
     workingDays: input.workingDays,
+    offDays: input.offDays,
     payableDays,
     lopDays,
     paidLeaveDays: roundedPaidLeaveDays,
     presentDays: input.presentDays,
     absentDays,
     holidayDays: input.holidayDays,
-    notes: `Frozen from attendance + approved leave for ${input.periodLabel}. Unpaid absences are treated as LOP for payroll.`
+    notes: `Frozen from attendance, approved leave, holidays, and resolved work schedule off-days for ${input.periodLabel}. Unpaid absences are treated as LOP for payroll.`
   };
 };
 
 const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) => {
   const period = await getPayrollPeriodOrThrow(periodId, tenantId);
+  const monthDays = getDayOverlapCount(period.startDate, period.endDate, period.startDate, period.endDate);
   const activeEmployees = await prisma.employee.findMany({
     where: {
       tenantId,
       employmentStatus: {
-        not: 'terminated'
+        equals: 'active'
       },
       OR: [
         {
@@ -390,7 +773,7 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
       employeeCode: true,
       departmentId: true,
       joinDate: true,
-      standardWorkingDays: true
+      office: true
     },
     orderBy: {
       displayName: 'asc'
@@ -400,7 +783,7 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
   const employeeIds = activeEmployees.map((employee) => employee.id);
   const departmentIds = activeEmployees.map((employee) => employee.departmentId).filter(Boolean) as string[];
 
-  const [attendanceDays, allocations, holidays] = await Promise.all([
+  const [attendanceDays, allocations, holidays, scheduleContextEntries] = await Promise.all([
     prisma.attendanceDay.findMany({
       where: {
         tenantId,
@@ -465,13 +848,33 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
         scope: true,
         departmentId: true
       }
-    })
+    }),
+    Promise.all(
+      activeEmployees.map(async (employee) => [
+        employee.id,
+        await resolvePayrollMonthScheduleContextMap(
+          {
+            id: employee.id,
+            tenantId,
+            departmentId: employee.departmentId,
+            office: employee.office
+          },
+          period.startDate,
+          period.endDate,
+          period.startDate,
+          period.endDate
+        ).catch(() => null)
+      ] as const)
+    )
   ]);
 
-  const attendanceCountByEmployee = attendanceDays.reduce<Record<string, number>>((acc, day) => {
-    acc[day.employeeId] = (acc[day.employeeId] ?? 0) + 1;
+  const attendanceKeysByEmployee = attendanceDays.reduce<Record<string, Set<string>>>((acc, day) => {
+    acc[day.employeeId] ??= new Set<string>();
+    acc[day.employeeId].add(day.businessDateKey);
     return acc;
   }, {});
+
+  const scheduleContextByEmployee = new Map(scheduleContextEntries);
 
   const holidayKeySetByDepartment = holidays.reduce<Partial<Record<string, Set<string>>>>((acc, holiday) => {
     const key = holiday.scope === 'tenant' ? 'tenant' : holiday.departmentId ?? 'tenant';
@@ -484,16 +887,50 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
   return activeEmployees.map((employee) => {
     const employeeStartDate =
       employee.joinDate && employee.joinDate > period.startDate ? employee.joinDate : period.startDate;
-    const eligibleDays = getDayOverlapCount(employeeStartDate, period.endDate, period.startDate, period.endDate);
     const tenantHolidayKeys = holidayKeySetByDepartment.tenant ?? new Set<string>();
     const departmentHolidayKeys =
       employee.departmentId ? holidayKeySetByDepartment[employee.departmentId] ?? new Set<string>() : new Set<string>();
-    const holidayDays = new Set<string>([
+    const holidayKeys = new Set<string>([
       ...Array.from(tenantHolidayKeys),
       ...Array.from(departmentHolidayKeys)
-    ]).size;
-    const workingDays = Math.max(0, eligibleDays - holidayDays);
-    const presentDays = attendanceCountByEmployee[employee.id] ?? 0;
+    ]);
+    const scheduleContextMap = scheduleContextByEmployee.get(employee.id) ?? null;
+    const attendanceKeys = attendanceKeysByEmployee[employee.id] ?? new Set<string>();
+
+    const workingDateKeys = new Set<string>();
+    const offDayKeys = new Set<string>();
+
+    if (scheduleContextMap) {
+      for (
+        let cursor = employeeStartDate;
+        cursor <= period.endDate;
+        cursor = addUtcDays(cursor, 1)
+      ) {
+        const businessDateKey = getPayrollBusinessDateKey(cursor);
+        const scheduleContext = scheduleContextMap.get(businessDateKey);
+        if (scheduleContext?.scheduleDay.enabled) {
+          workingDateKeys.add(businessDateKey);
+        } else if (scheduleContext) {
+          offDayKeys.add(businessDateKey);
+        }
+      }
+    } else {
+      for (
+        let cursor = employeeStartDate;
+        cursor <= period.endDate;
+        cursor = addUtcDays(cursor, 1)
+      ) {
+        workingDateKeys.add(getPayrollBusinessDateKey(cursor));
+      }
+    }
+
+    const holidayDays = Array.from(workingDateKeys).filter((dateKey) => holidayKeys.has(dateKey)).length;
+    const effectiveWorkingDateKeys = new Set(
+      Array.from(workingDateKeys).filter((dateKey) => !holidayKeys.has(dateKey))
+    );
+    const workingDays = Math.max(0, effectiveWorkingDateKeys.size);
+    const offDays = offDayKeys.size;
+    const presentDays = Array.from(attendanceKeys).filter((dateKey) => effectiveWorkingDateKeys.has(dateKey)).length;
 
     let paidLeaveDays = 0;
 
@@ -519,7 +956,9 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
       employeeId: employee.id,
       employeeName: employee.displayName,
       employeeCode: employee.employeeCode ?? null,
+      monthDays,
       workingDays,
+      offDays,
       presentDays,
       paidLeaveDays,
       holidayDays,
@@ -1146,7 +1585,7 @@ export const deleteEmployeeSalaryAssignment = async (
     employeeId: assignment.employeeId,
     assignmentId: assignment.id,
     salaryStructureId: assignment.salaryStructureId,
-    salaryStructureName: assignment.salaryStructure?.name ?? null,
+    salaryStructureName: assignment.salaryStructure.name,
     actorMembershipId: session.membershipId
   });
 };
@@ -1201,7 +1640,9 @@ export const getPayrollPeriodDetail = async (periodId: string, session: TenantSc
         employee: {
           select: {
             displayName: true,
-            employeeCode: true
+            employeeCode: true,
+            departmentId: true,
+            office: true
           }
         }
       },
@@ -1214,6 +1655,32 @@ export const getPayrollPeriodDetail = async (periodId: string, session: TenantSc
     })
   ]);
 
+  const attendanceSummaryInputs = inputs.filter((input) => input.inputType === 'attendance_summary');
+  const attendanceSummaryOffDaysEntries = await Promise.all(
+    attendanceSummaryInputs.map(async (input) => {
+      const summary = parseFrozenAttendanceSummaryNotes(input.notes);
+      if (summary && summary.offDays !== undefined) {
+        return [input.employeeId, summary.offDays] as const;
+      }
+
+      return [
+        input.employeeId,
+        await getPayrollOffDaysForEmployee(
+          {
+            id: input.employeeId,
+            tenantId: period.tenantId,
+            departmentId: input.employee.departmentId,
+            office: input.employee.office
+          },
+          period.startDate,
+          period.endDate
+        )
+      ] as const;
+    })
+  );
+  const attendanceSummaryOffDaysByEmployee = new Map(attendanceSummaryOffDaysEntries);
+  const monthDays = getDayOverlapCount(period.startDate, period.endDate, period.startDate, period.endDate);
+
   return {
     period: formatPayrollPeriod(period),
     runs: runs.map((run) => ({
@@ -1224,7 +1691,28 @@ export const getPayrollPeriodDetail = async (periodId: string, session: TenantSc
       updatedAt: run.updatedAt.toISOString(),
       employeeCount: run._count.employees
     })),
-    inputs: inputs.map(formatPayrollInput),
+    inputs: inputs.map((input) => {
+      const formatted = formatPayrollInput(input);
+      if (input.inputType !== 'attendance_summary') {
+        return formatted;
+      }
+
+      const summary = parseFrozenAttendanceSummaryNotes(input.notes);
+      const offDays = summary?.offDays ?? attendanceSummaryOffDaysByEmployee.get(input.employeeId) ?? null;
+
+      return {
+        ...formatted,
+        monthDays,
+        offDays,
+        attendanceSummary: summary
+          ? {
+              ...summary,
+              monthDays,
+              offDays: summary.offDays ?? offDays ?? 0
+            }
+          : null
+      };
+    }),
     payslipCount: payslips
   };
 };
@@ -1249,6 +1737,77 @@ export const deletePayrollPeriod = async (periodId: string, session: TenantScope
   return {
     id: period.id
   };
+};
+
+export const restorePayrollCheckpoint = async (periodId: string, session: TenantScopedSession) => {
+  const period = await getPayrollPeriodOrThrow(periodId, session.tenantId);
+  ensureTenantScope(period.tenantId, session);
+  ensurePeriodMutable(period.status);
+
+  if (period.status === 'open') {
+    throw new ConflictError('Payroll period is already at the attendance checkpoint');
+  }
+
+  const [payslipCount, runCount, inputCount] = await Promise.all([
+    prisma.payslip.count({
+      where: {
+        payrollPeriodId: period.id
+      }
+    }),
+    prisma.payrollRun.count({
+      where: {
+        payrollPeriodId: period.id
+      }
+    }),
+    prisma.payrollInput.count({
+      where: {
+        payrollPeriodId: period.id
+      }
+    })
+  ]);
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.payslip.deleteMany({
+      where: {
+        payrollPeriodId: period.id
+      }
+    });
+
+    await tx.payrollRun.deleteMany({
+      where: {
+        payrollPeriodId: period.id
+      }
+    });
+
+    await tx.payrollInput.deleteMany({
+      where: {
+        payrollPeriodId: period.id
+      }
+    });
+
+    return tx.payrollPeriod.update({
+      where: {
+        id: period.id
+      },
+      data: {
+        status: 'open',
+        attendanceFrozenAt: null,
+        variableInputFrozenAt: null,
+        finalizedAt: null
+      }
+    });
+  });
+
+  logAuditEvent('payroll checkpoint restored', {
+    tenantId: session.tenantId,
+    periodId,
+    membershipId: session.membershipId,
+    payslipCount,
+    runCount,
+    inputCount
+  });
+
+  return formatPayrollPeriod(updated);
 };
 
 export const createPayrollPeriod = async (
@@ -1547,10 +2106,6 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
           amount = inputTotals[normalizeCode(component.code)] ?? 0;
         }
 
-        if (component.isProratable) {
-          amount *= ratio;
-        }
-
         amount = Number(amount.toFixed(2));
 
         return {
@@ -1562,6 +2117,24 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
           amount
         };
       });
+
+      const attendanceSensitiveEarningsTotal = Number(
+        lines
+          .filter(
+            (line) =>
+              line.componentType === 'earning' &&
+              line.calculationMode !== 'input_based'
+          )
+          .reduce((total, line) => total + Math.max(0, line.amount), 0)
+          .toFixed(2)
+      );
+      const lossOfPayDeduction = Number(
+        (
+          ratio < 1 && attendanceSensitiveEarningsTotal > 0
+            ? attendanceSensitiveEarningsTotal * (1 - ratio)
+            : 0
+        ).toFixed(2)
+      );
 
       Object.entries(inputTotals).forEach(([key, value]) => {
         const alreadyCovered = lines.some((line) => normalizeCode(line.componentCode) === key);
@@ -1579,6 +2152,17 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
           amount: Number(value.toFixed(2))
         });
       });
+
+      if (lossOfPayDeduction > 0) {
+        lines.push({
+          componentId: null,
+          componentName: 'Loss of Pay',
+          componentCode: 'LOP',
+          componentType: 'deduction',
+          calculationMode: 'formula',
+          amount: lossOfPayDeduction
+        });
+      }
 
       const earningsTotal = Number(
         lines
@@ -1647,6 +2231,8 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
 export const getPayrollRunDetail = async (runId: string, session: TenantScopedSession) => {
   const run = await getPayrollRunOrThrow(runId, session.tenantId);
   ensureTenantScope(run.tenantId, session);
+  const period = await getPayrollPeriodOrThrow(run.payrollPeriodId, run.tenantId);
+  const monthDays = getDayOverlapCount(period.startDate, period.endDate, period.startDate, period.endDate);
 
   const runEmployees = await prisma.payrollRunEmployee.findMany({
     where: {
@@ -1657,7 +2243,9 @@ export const getPayrollRunDetail = async (runId: string, session: TenantScopedSe
         select: {
           id: true,
           displayName: true,
-          employeeCode: true
+          employeeCode: true,
+          departmentId: true,
+          office: true
         }
       }
     },
@@ -1668,54 +2256,87 @@ export const getPayrollRunDetail = async (runId: string, session: TenantScopedSe
     }
   });
 
+  const employees = await Promise.all(
+    runEmployees.map(async (item) => {
+      const parsedAttendanceSummary = parseFrozenAttendanceSummaryNotes(
+        item.attendanceSummaryJson as string | null
+      );
+      const offDays =
+        parsedAttendanceSummary?.offDays ??
+        (await getPayrollOffDaysForEmployee(
+          {
+            id: item.employeeId,
+            tenantId: run.tenantId,
+            departmentId: item.employee.departmentId ?? null,
+            office: item.employee.office ?? null
+          },
+          period.startDate,
+          period.endDate
+        ).catch(() => null));
+
+      return {
+        id: item.id,
+        employeeId: item.employeeId,
+        employeeName: item.employee.displayName,
+        employeeCode: item.employee.employeeCode,
+        status: item.status,
+        attendanceSummary: parsedAttendanceSummary
+          ? {
+              ...parsedAttendanceSummary,
+              monthDays,
+              offDays: parsedAttendanceSummary.offDays ?? offDays ?? 0
+            }
+          : (item.attendanceSummaryJson as {
+              employeeId?: string;
+              employeeName?: string;
+              employeeCode?: string | null;
+              monthDays?: number;
+              workingDays?: number;
+              offDays?: number;
+              payableDays?: number;
+              lopDays?: number;
+              paidLeaveDays?: number;
+              presentDays?: number;
+              absentDays?: number;
+              holidayDays?: number;
+              notes?: string;
+            }),
+        calculationSummary: item.calculationSummaryJson as {
+          reason?: string;
+          assignment?: {
+            id: string;
+            salaryStructureId: string;
+            salaryStructureName: string;
+            monthlyGross: number;
+            monthlyCtc: number | null;
+          };
+          lines?: Array<{
+            componentId: string | null;
+            componentName: string;
+            componentCode: string;
+            componentType: 'earning' | 'deduction';
+            calculationMode: 'fixed' | 'formula' | 'input_based';
+            amount: number;
+          }>;
+        },
+        earningsTotal: toNumber(item.earningsTotal),
+        deductionsTotal: toNumber(item.deductionsTotal),
+        netPay: toNumber(item.netPay)
+      };
+    })
+  );
+
   return {
     id: run.id,
     status: run.status,
     runType: run.runType,
     payrollPeriodId: run.payrollPeriodId,
+    payrollPeriodLabel: period.periodLabel,
+    payrollPeriodStartDate: period.startDate.toISOString(),
+    payrollPeriodEndDate: period.endDate.toISOString(),
     createdAt: run.createdAt.toISOString(),
     updatedAt: run.updatedAt.toISOString(),
-    employees: runEmployees.map((item) => ({
-      id: item.id,
-      employeeId: item.employeeId,
-      employeeName: item.employee.displayName,
-      employeeCode: item.employee.employeeCode,
-      status: item.status,
-      attendanceSummary: item.attendanceSummaryJson as {
-        employeeId?: string;
-        employeeName?: string;
-        employeeCode?: string | null;
-        workingDays?: number;
-        payableDays?: number;
-        lopDays?: number;
-        paidLeaveDays?: number;
-        presentDays?: number;
-        absentDays?: number;
-        holidayDays?: number;
-        notes?: string;
-      },
-      calculationSummary: item.calculationSummaryJson as {
-        reason?: string;
-        assignment?: {
-          id: string;
-          salaryStructureId: string;
-          salaryStructureName: string;
-          monthlyGross: number;
-          monthlyCtc: number | null;
-        };
-        lines?: Array<{
-          componentId: string | null;
-          componentName: string;
-          componentCode: string;
-          componentType: 'earning' | 'deduction';
-          calculationMode: 'fixed' | 'formula' | 'input_based';
-          amount: number;
-        }>;
-      },
-      earningsTotal: toNumber(item.earningsTotal),
-      deductionsTotal: toNumber(item.deductionsTotal),
-      netPay: toNumber(item.netPay)
-    }))
+    employees
   };
 };
 
@@ -1942,5 +2563,6 @@ export const payrollManagementUtils = {
   normalizeCode,
   getMonthDateRange,
   getDayOverlapCount,
-  calculateFrozenAttendanceSummary
+  calculateFrozenAttendanceSummary,
+  getPayrollScheduleDaySnapshot
 };
