@@ -366,11 +366,31 @@ type DocumentForm = {
 
 type DocumentFormMode = 'create' | 'edit';
 
-type PayslipForm = {
-  payMonth: number;
-  payYear: number;
-  title: string;
-  visibleToEmployee: boolean;
+type PayrollAssignment = {
+  id: string;
+  salaryStructureId: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  monthlyGross: number;
+  monthlyCtc: number | null;
+  isActive: boolean;
+  salaryStructure: {
+    id: string;
+    name: string;
+  } | null;
+};
+
+type PayrollStructureOption = {
+  id: string;
+  name: string;
+};
+
+type PayrollAssignmentForm = {
+  salaryStructureId: string;
+  effectiveFrom: string;
+  effectiveTo: string;
+  monthlyGross: string;
+  monthlyCtc: string;
 };
 
 type TabState = {
@@ -436,7 +456,7 @@ const tabs = [
   { value: 'banking', label: 'Banking' },
   { value: 'leave', label: 'Leave' },
   { value: 'documents', label: 'Documents' },
-  { value: 'payslips', label: 'Payslips' },
+  { value: 'payroll', label: 'Payroll' },
   { value: 'exit', label: 'Exit' },
   { value: 'settings', label: 'Settings' },
   { value: 'scheduleOverride', label: 'Schedule Override' },
@@ -536,7 +556,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     banking: { loaded: false, loading: false, error: null },
     leave: { loaded: false, loading: false, error: null },
     documents: { loaded: false, loading: false, error: null },
-    payslips: { loaded: false, loading: false, error: null },
+    payroll: { loaded: false, loading: false, error: null },
     exit: { loaded: false, loading: false, error: null },
     settings: { loaded: false, loading: false, error: null },
     scheduleOverride: { loaded: false, loading: false, error: null },
@@ -623,14 +643,16 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     visibleToEmployee: true
   });
   const [documentUploadFile, setDocumentUploadFile] = useState<File | null>(null);
-  const [payslips, setPayslips] = useState<EmployeePayslip[]>([]);
-  const [payslipForm, setPayslipForm] = useState<PayslipForm>({
-    payMonth: new Date().getMonth() + 1,
-    payYear: new Date().getFullYear(),
-    title: '',
-    visibleToEmployee: true
+  const [payrollAssignments, setPayrollAssignments] = useState<PayrollAssignment[]>([]);
+  const [payrollStructures, setPayrollStructures] = useState<PayrollStructureOption[]>([]);
+  const [legacyPayslips, setLegacyPayslips] = useState<EmployeePayslip[]>([]);
+  const [payrollForm, setPayrollForm] = useState<PayrollAssignmentForm>({
+    salaryStructureId: '',
+    effectiveFrom: new Date().toISOString().slice(0, 10),
+    effectiveTo: '',
+    monthlyGross: '',
+    monthlyCtc: ''
   });
-  const [payslipUploadFile, setPayslipUploadFile] = useState<File | null>(null);
 
   const updateTabState = useCallback((tab: EmployeeTab, patch: Partial<TabState>) => {
     setTabState((current) => ({
@@ -684,11 +706,21 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                 ? current.visibleToEmployee
                 : categoryResponse.categories[0]?.visibleToEmployeeByDefault ?? true
           }));
-        } else if (tab === 'payslips') {
-          const response = await requestJson<{ payslips: EmployeePayslip[] }>(
-            `/api/tenant/employees/${employeeId}/payslips`
+        } else if (tab === 'payroll') {
+          const response = await requestJson<{
+            assignments: PayrollAssignment[];
+            salaryStructures: PayrollStructureOption[];
+            legacyPayslips: EmployeePayslip[];
+          }>(
+            `/api/tenant/payroll/salary-assignments?employeeId=${employeeId}`
           );
-          setPayslips(response.payslips);
+          setPayrollAssignments(response.assignments);
+          setPayrollStructures(response.salaryStructures);
+          setLegacyPayslips(response.legacyPayslips);
+          setPayrollForm((current) => ({
+            ...current,
+            salaryStructureId: current.salaryStructureId || response.salaryStructures[0]?.id || ''
+          }));
         } else if (tab === 'leave') {
           const response = await requestJson<EmployeeTabDataResponse>(
             `/api/tenant/employees/${employeeId}?tab=leave`
@@ -853,7 +885,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
 
   const saveSection = useCallback(
     (
-      tab: Exclude<EmployeeTab, 'documents' | 'payslips' | 'assets' | 'scheduleOverride'>,
+      tab: Exclude<EmployeeTab, 'documents' | 'payroll' | 'assets' | 'scheduleOverride'>,
       body: Record<string, unknown>,
       successMessage: string
     ) => {
@@ -1100,54 +1132,83 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     [employeeId, loadTab, updateTabState]
   );
 
-  const createPayslip = useCallback(() => {
-    updateTabState('payslips', { error: null });
+  const savePayrollAssignment = useCallback(() => {
+    updateTabState('payroll', { error: null });
     setStatusMessage(null);
 
-    if (!payslipUploadFile) {
-      updateTabState('payslips', { error: 'Select a payslip file before saving.' });
+    if (!payrollForm.salaryStructureId) {
+      updateTabState('payroll', { error: 'Select a salary structure before saving.' });
       return;
     }
 
-    setSavingSection('payslips');
+    setSavingSection('payroll');
 
     startTransition(async () => {
       try {
-        const formData = new FormData();
-        formData.set('payMonth', String(payslipForm.payMonth));
-        formData.set('payYear', String(payslipForm.payYear));
-        formData.set('title', payslipForm.title);
-        formData.set('visibleToEmployee', String(payslipForm.visibleToEmployee));
-        formData.set('file', payslipUploadFile);
-
-        const response = await fetch(`/api/tenant/employees/${employeeId}/payslips`, {
+        await requestJson(`/api/tenant/payroll/salary-assignments`, {
           method: 'POST',
-          body: formData,
-          credentials: 'include'
+          body: JSON.stringify({
+            employeeId,
+            salaryStructureId: payrollForm.salaryStructureId,
+            effectiveFrom: payrollForm.effectiveFrom,
+            effectiveTo: payrollForm.effectiveTo || null,
+            monthlyGross: Number(payrollForm.monthlyGross),
+            monthlyCtc: payrollForm.monthlyCtc ? Number(payrollForm.monthlyCtc) : null
+          })
         });
 
-        const data = await parseApiErrorResponse(response);
-        if (!response.ok) {
-          throw new Error(data?.error?.message ?? 'Request failed');
-        }
-
-        setPayslipForm((current) => ({
+        setPayrollForm((current) => ({
           ...current,
-          title: '',
-          visibleToEmployee: true
+          effectiveFrom: new Date().toISOString().slice(0, 10),
+          effectiveTo: '',
+          monthlyGross: '',
+          monthlyCtc: ''
         }));
-        setPayslipUploadFile(null);
-        setStatusMessage('Payslip saved.');
-        await loadTab('payslips', true);
+        setStatusMessage('Payroll assignment saved.');
+        await loadTab('payroll', true);
       } catch (error) {
-        updateTabState('payslips', {
-          error: error instanceof Error ? error.message : 'Unable to save payslip'
+        updateTabState('payroll', {
+          error: error instanceof Error ? error.message : 'Unable to save payroll assignment'
         });
       } finally {
         setSavingSection(null);
       }
     });
-  }, [employeeId, loadTab, payslipForm, payslipUploadFile, updateTabState]);
+  }, [employeeId, loadTab, payrollForm, updateTabState]);
+
+  const deletePayrollAssignment = useCallback(
+    (assignment: PayrollAssignment) => {
+      updateTabState('payroll', { error: null });
+      setStatusMessage(null);
+
+      const confirmed = window.confirm(
+        `Delete the salary assignment "${assignment.salaryStructure?.name ?? 'Unknown structure'}" starting ${assignment.effectiveFrom}? Historical payroll runs and payslips that were already generated will remain available.`
+      );
+
+      if (!confirmed) {
+        return;
+      }
+
+      setSavingSection('payroll');
+
+      startTransition(async () => {
+        try {
+          await requestJson(`/api/tenant/payroll/salary-assignments/${assignment.id}`, {
+            method: 'DELETE'
+          });
+          setStatusMessage('Payroll assignment deleted.');
+          await loadTab('payroll', true);
+        } catch (error) {
+          updateTabState('payroll', {
+            error: error instanceof Error ? error.message : 'Unable to delete payroll assignment'
+          });
+        } finally {
+          setSavingSection(null);
+        }
+      });
+    },
+    [loadTab, updateTabState]
+  );
 
   const saveLeaveOpeningBalance = useCallback(() => {
     updateTabState('leave', { error: null });
@@ -1376,16 +1437,17 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         />
       ) : null}
 
-      {!activeTabState.loading && activeTab === 'payslips' ? (
-        <PayslipsTab
-          error={tabState.payslips.error}
-          form={payslipForm}
-          payslips={payslips}
-          saving={savingSection === 'payslips'}
-          uploadFile={payslipUploadFile}
-          onChange={(patch) => { setPayslipForm((current) => ({ ...current, ...patch })); }}
-          onFileChange={setPayslipUploadFile}
-          onSave={createPayslip}
+      {!activeTabState.loading && activeTab === 'payroll' ? (
+        <PayrollTab
+          error={tabState.payroll.error}
+          assignments={payrollAssignments}
+          salaryStructures={payrollStructures}
+          legacyPayslips={legacyPayslips}
+          form={payrollForm}
+          saving={savingSection === 'payroll'}
+          onChange={(patch) => { setPayrollForm((current) => ({ ...current, ...patch })); }}
+          onSave={savePayrollAssignment}
+          onDeleteAssignment={deletePayrollAssignment}
         />
       ) : null}
 
@@ -2773,88 +2835,94 @@ function DocumentsTab({
   );
 }
 
-type PayslipsTabProps = {
+type PayrollTabProps = {
   error: string | null;
-  form: PayslipForm;
-  payslips: EmployeePayslip[];
+  form: PayrollAssignmentForm;
+  assignments: PayrollAssignment[];
+  salaryStructures: PayrollStructureOption[];
+  legacyPayslips: EmployeePayslip[];
   saving: boolean;
-  uploadFile: File | null;
-  onChange: (patch: Partial<PayslipForm>) => void;
-  onFileChange: (file: File | null) => void;
+  onChange: (patch: Partial<PayrollAssignmentForm>) => void;
   onSave: () => void;
+  onDeleteAssignment: (assignment: PayrollAssignment) => void;
 };
 
-function PayslipsTab({
+function PayrollTab({
   error,
   form,
-  payslips,
+  assignments,
+  salaryStructures,
+  legacyPayslips,
   saving,
-  uploadFile,
   onChange,
-  onFileChange,
-  onSave
-}: PayslipsTabProps) {
+  onSave,
+  onDeleteAssignment
+}: PayrollTabProps) {
   return (
     <SectionCard
-      title="Employee payslips"
-      description="Register payslips by month and year so they become available in ESS."
+      title="Employee payroll"
+      description="Assign salary structures by effective date and review legacy manually uploaded payslips during the transition."
     >
       {renderTabFeedback(error)}
       <div className="relative">
-        {renderSavingOverlay(saving, 'Saving payslip...')}
+        {renderSavingOverlay(saving, 'Saving payroll assignment...')}
         <div className={getSavingClass(saving)}>
           <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
             <div className="grid gap-4 md:grid-cols-2">
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Title
-                <input
-                  value={form.title}
-                  onChange={(event) => { onChange({ title: event.target.value }); }}
-                  className="control-input"
-                />
-              </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                File
-                <input
-                  type="file"
-                  onChange={(event) => { onFileChange(event.target.files?.[0] ?? null); }}
-                  className="control-input"
-                />
-              </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Month
-                <input
-                  type="number"
-                  min="1"
-                  max="12"
-                  value={form.payMonth}
-                  onChange={(event) => { onChange({ payMonth: Number(event.target.value) }); }}
-                  className="control-input"
-                />
-              </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Year
-                <input
-                  type="number"
-                  min="2000"
-                  max="2100"
-                  value={form.payYear}
-                  onChange={(event) => { onChange({ payYear: Number(event.target.value) }); }}
-                  className="control-input"
-                />
-              </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
-                Visible to employee
+                Salary structure
                 <select
-                  value={String(form.visibleToEmployee)}
-                  onChange={(event) =>
-                    { onChange({ visibleToEmployee: event.target.value === 'true' }); }
-                  }
+                  value={form.salaryStructureId}
+                  onChange={(event) => { onChange({ salaryStructureId: event.target.value }); }}
                   className="control-input"
                 >
-                  <option value="true">Yes</option>
-                  <option value="false">No</option>
+                  <option value="">Select structure</option>
+                  {salaryStructures.map((structure) => (
+                    <option key={structure.id} value={structure.id}>
+                      {structure.name}
+                    </option>
+                  ))}
                 </select>
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Effective from
+                <input
+                  type="date"
+                  value={form.effectiveFrom}
+                  onChange={(event) => { onChange({ effectiveFrom: event.target.value }); }}
+                  className="control-input"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Effective to
+                <input
+                  type="date"
+                  value={form.effectiveTo}
+                  onChange={(event) => { onChange({ effectiveTo: event.target.value }); }}
+                  className="control-input"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Monthly gross
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={form.monthlyGross}
+                  onChange={(event) => { onChange({ monthlyGross: event.target.value }); }}
+                  className="control-input"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Monthly CTC
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={form.monthlyCtc}
+                  onChange={(event) => { onChange({ monthlyCtc: event.target.value }); }}
+                  className="control-input"
+                />
               </label>
             </div>
 
@@ -2862,24 +2930,84 @@ function PayslipsTab({
               <button
                 type="button"
                 onClick={onSave}
-                disabled={saving || !uploadFile}
+                disabled={saving || !form.salaryStructureId || !form.monthlyGross}
                 className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {saving ? 'Saving...' : 'Save Payslip'}
+                {saving ? 'Saving...' : 'Save Payroll Assignment'}
               </button>
             </div>
           </div>
 
           <div className="mt-6 space-y-3">
-            {payslips.length === 0 ? (
+            <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <h3 className="text-base font-semibold text-slate-900">Salary assignment history</h3>
+                <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                  {assignments.length} assignments
+                </span>
+              </div>
+              {assignments.length === 0 ? (
+                <p className="text-sm text-[color:var(--text-muted)]">
+                  No salary assignments have been configured yet.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {assignments.map((assignment) => (
+                    <div
+                      key={assignment.id}
+                      className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <p className="font-semibold text-slate-900">
+                            {assignment.salaryStructure?.name ?? 'Unknown structure'}
+                          </p>
+                          <p className="text-sm text-[color:var(--text-muted)]">
+                            {assignment.effectiveFrom}
+                            {assignment.effectiveTo ? ` to ${assignment.effectiveTo}` : ' onward'}
+                          </p>
+                        </div>
+                        <span className="status-pill-brand">
+                          Gross {assignment.monthlyGross.toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="mt-2 text-sm text-[color:var(--text-muted)]">
+                        CTC: {assignment.monthlyCtc?.toFixed(2) ?? 'Not set'}
+                      </div>
+                      <div className="mt-3 flex justify-end">
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          disabled={saving}
+                          onClick={() => {
+                            onDeleteAssignment(assignment);
+                          }}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <h3 className="text-base font-semibold text-slate-900">Legacy manual payslips</h3>
+                <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                  Transition only
+                </span>
+              </div>
+              {legacyPayslips.length === 0 ? (
               <p className="text-sm text-[color:var(--text-muted)]">
-                No payslips have been added yet.
+                No legacy manual payslips are attached.
               </p>
             ) : (
-              payslips.map((payslip) => (
+              legacyPayslips.map((payslip) => (
                 <div
                   key={payslip.id}
-                  className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
+                  className="mb-3 rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
@@ -2905,6 +3033,7 @@ function PayslipsTab({
                 </div>
               ))
             )}
+            </div>
           </div>
         </div>
       </div>

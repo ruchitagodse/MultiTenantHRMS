@@ -432,6 +432,7 @@ type AssetFilterState = {
   hasRental: AssetTriStateFilter;
   hasAmc: AssetTriStateFilter;
   search: string;
+  employeeName: string;
   sortBy: 'updatedAt' | 'assetName' | 'status';
   sortDirection: 'asc' | 'desc';
 };
@@ -444,6 +445,7 @@ const DEFAULT_ASSET_FILTERS: AssetFilterState = {
   hasRental: 'all',
   hasAmc: 'all',
   search: '',
+  employeeName: '',
   sortBy: 'updatedAt',
   sortDirection: 'desc'
 };
@@ -456,6 +458,7 @@ const areAssetFiltersEqual = (left: AssetFilterState, right: AssetFilterState) =
   left.hasRental === right.hasRental &&
   left.hasAmc === right.hasAmc &&
   left.search === right.search &&
+  left.employeeName === right.employeeName &&
   left.sortBy === right.sortBy &&
   left.sortDirection === right.sortDirection;
 
@@ -654,6 +657,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     Array<AssetImage & { markedForRemoval: boolean }>
   >([]);
   const deferredSearch = useDeferredValue(filters.search);
+  const deferredEmployeeName = useDeferredValue(filters.employeeName);
   const [editingAssetRecord, setEditingAssetRecord] = useState<Asset | null>(null);
   const [historyForAsset, setHistoryForAsset] = useState<Asset | null>(null);
   const [historyItems, setHistoryItems] = useState<AssetAllocationHistoryItem[]>([]);
@@ -1388,6 +1392,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     hasRental?: AssetTriStateFilter;
     hasAmc?: AssetTriStateFilter;
     search?: string;
+    employeeName?: string;
     sortBy?: 'updatedAt' | 'assetName' | 'status';
     sortDirection?: 'asc' | 'desc';
   }) => {
@@ -1401,6 +1406,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     const nextHasRental = overrides?.hasRental ?? filters.hasRental;
     const nextHasAmc = overrides?.hasAmc ?? filters.hasAmc;
     const nextSearch = overrides?.search ?? deferredSearch;
+    const nextEmployeeName = overrides?.employeeName ?? deferredEmployeeName;
     const nextSortBy = overrides?.sortBy ?? filters.sortBy;
     const nextSortDirection = overrides?.sortDirection ?? filters.sortDirection;
     setError(null);
@@ -1422,6 +1428,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         });
         if (nextSearch.trim()) {
           query.set('search', nextSearch.trim());
+        }
+        if (nextEmployeeName.trim()) {
+          query.set('employeeName', nextEmployeeName.trim());
         }
 
         const response = await requestJson<AssetsResponse>(`/api/tenant/assets?${query.toString()}`);
@@ -1446,6 +1455,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     })();
   }, [
     deferredSearch,
+    deferredEmployeeName,
     filters.holder,
     filters.hasAmc,
     filters.hasRental,
@@ -1614,6 +1624,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       hasRental: filters.hasRental,
       hasAmc: filters.hasAmc,
       search: deferredSearch.trim(),
+      employeeName: deferredEmployeeName.trim(),
       sortBy: filters.sortBy,
       sortDirection: filters.sortDirection
     });
@@ -1635,7 +1646,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       filters.hasAmc === 'all' &&
       filters.sortBy === 'updatedAt' &&
       filters.sortDirection === 'desc' &&
-      deferredSearch.trim().length === 0
+      deferredSearch.trim().length === 0 &&
+      deferredEmployeeName.trim().length === 0
     ) {
       setSkipInitialLoad(false);
       loadSummary();
@@ -1645,6 +1657,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     loadAssets();
   }, [
     deferredSearch,
+    deferredEmployeeName,
     filters.holder,
     filters.hasAmc,
     filters.hasRental,
@@ -2461,6 +2474,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       hasRental: draftFilters.hasRental,
       hasAmc: draftFilters.hasAmc,
       search: draftFilters.search,
+      employeeName: draftFilters.employeeName,
       sortBy: draftFilters.sortBy,
       sortDirection: draftFilters.sortDirection
     });
@@ -2787,6 +2801,20 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
               />
             </label>
             <label className="space-y-1">
+              <FormLabel>Employee Name</FormLabel>
+              <input
+                value={draftFilters.employeeName}
+                onChange={(event) => {
+                  const nextEmployee = event.target.value;
+                  setDraftFilters((current) => ({ ...current, employeeName: nextEmployee }));
+                  setPage(1);
+                  setFilters((current) => ({ ...current, employeeName: nextEmployee }));
+                }}
+                className="control-input"
+                placeholder="Search by employee"
+              />
+            </label>
+            <label className="space-y-1">
               <FormLabel>Vendor</FormLabel>
               <select
                 value={draftFilters.vendorId}
@@ -2951,7 +2979,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
             </button>
           </div>
 
-          <div className="table-shell overflow-x-auto">
+          <div className="table-shell max-h-[600px] overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
                 <tr>

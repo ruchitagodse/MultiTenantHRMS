@@ -15,6 +15,7 @@ import { formatDisplayDate } from '@/shared/config/date-display';
 
 type TenantAttendanceWorkspaceProps = {
   data: Awaited<ReturnType<typeof getTenantAttendanceWorkspaceData>>;
+  focusEmployeeId?: string | null;
 };
 
 type AttendanceReport = TenantAttendanceWorkspaceProps['data']['reports'][number];
@@ -231,7 +232,15 @@ const getInclusiveDayCount = (fromDateKey: string, toDateKey: string) => {
   return Math.floor((end.getTime() - start.getTime()) / 86_400_000) + 1;
 };
 
-export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspaceProps) {
+const buildAttendanceDateTimeLocalValue = (
+  businessDateKey: string,
+  time: string
+) => `${businessDateKey}T${time}`;
+
+export function TenantAttendanceWorkspace({
+  data,
+  focusEmployeeId = null
+}: TenantAttendanceWorkspaceProps) {
   const router = useRouter();
   const todayDateKey = formatDateKeyInTimeZone(new Date(), 'Asia/Kolkata');
   const todayMonthKey = todayDateKey.slice(0, 7);
@@ -382,6 +391,7 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
     const searchTerm = appliedFilters.search.trim().toLowerCase();
 
     return data.reports.filter((report) => {
+      const matchesEmployeeFocus = !focusEmployeeId || report.employeeId === focusEmployeeId;
       const matchesSearch =
         !searchTerm ||
         (report.employeeCode ?? '').toLowerCase().includes(searchTerm) ||
@@ -396,9 +406,9 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
         !appliedFilters.attendanceState ||
         report.attendanceState === appliedFilters.attendanceState;
 
-      return matchesSearch && matchesDepartment && matchesAttendanceState;
+      return matchesEmployeeFocus && matchesSearch && matchesDepartment && matchesAttendanceState;
     });
-  }, [appliedFilters, data.reports]);
+  }, [appliedFilters, data.reports, focusEmployeeId]);
 
   const exportRangeState = useMemo<ExportRangeState>(() => {
     if (exportMode === 'month') {
@@ -652,8 +662,12 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
         detail.days.map((day) => [
           day.businessDateKey ?? '',
           {
-            loginAt: '',
-            logoutAt: ''
+            loginAt: day.businessDateKey
+              ? buildAttendanceDateTimeLocalValue(day.businessDateKey, '09:00')
+              : '',
+            logoutAt: day.businessDateKey
+              ? buildAttendanceDateTimeLocalValue(day.businessDateKey, '18:00')
+              : ''
           }
         ])
       )
@@ -800,20 +814,24 @@ export function TenantAttendanceWorkspace({ data }: TenantAttendanceWorkspacePro
         }
       );
 
-      if (detailData) {
-        await loadDetail(
-          detailData.employee.id,
-          detailData.filters.fromDateKey,
-          detailData.filters.toDateKey,
-          {
-            cacheKey: getDetailCacheKey(
-              detailData.employee.id,
-              detailData.filters.fromDateKey,
-              detailData.filters.toDateKey
-            )
-          }
-        );
+      const currentDetail = detailData;
+      if (currentDetail === null) {
+        router.refresh();
+        return;
       }
+
+      await loadDetail(
+        currentDetail.employee.id,
+        currentDetail.filters.fromDateKey,
+        currentDetail.filters.toDateKey,
+        {
+          cacheKey: getDetailCacheKey(
+            currentDetail.employee.id,
+            currentDetail.filters.fromDateKey,
+            currentDetail.filters.toDateKey
+          )
+        }
+      );
       router.refresh();
     } catch (error) {
       setDetailError(error instanceof Error ? error.message : 'Unable to save attendance correction');

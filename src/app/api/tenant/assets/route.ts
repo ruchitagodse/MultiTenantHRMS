@@ -118,10 +118,17 @@ const parseOptionalBooleanLike = (value: string | null) => {
   throw new ValidationError('Invalid boolean value');
 };
 
-const getImageFiles = (formData: FormData) =>
-  [...formData.entries()]
-    .filter(([key, value]) => (key === 'images' || key === 'images[]') && value instanceof File)
-    .map(([, value]) => value as File);
+const getImageFiles = (formData: FormData) => {
+  const files: File[] = [];
+
+  for (const [key, value] of formData.entries()) {
+    if ((key === 'images' || key === 'images[]') && value instanceof File) {
+      files.push(value);
+    }
+  }
+
+  return files;
+};
 
 export async function GET(request: NextRequest) {
   try {
@@ -133,6 +140,7 @@ export async function GET(request: NextRequest) {
 
     const statusParam = request.nextUrl.searchParams.get('status');
     const searchParam = request.nextUrl.searchParams.get('search');
+    const employeeNameParam = request.nextUrl.searchParams.get('employeeName');
     const pageParam = Number(request.nextUrl.searchParams.get('page') ?? '1');
     const pageSizeParam = Number(request.nextUrl.searchParams.get('pageSize') ?? '10');
     const sortByParam = request.nextUrl.searchParams.get('sortBy');
@@ -183,11 +191,13 @@ export async function GET(request: NextRequest) {
       hasAmc,
       assignableToEmployee,
       search: searchParam ?? undefined,
+      employeeName: employeeNameParam ?? undefined,
       page: Number.isFinite(pageParam) ? pageParam : 1,
       pageSize: Number.isFinite(pageSizeParam) ? pageSizeParam : 10,
       sortBy,
       sortDirection
     });
+
     return NextResponse.json({ assets, pageInfo });
   } catch (error) {
     return toErrorResponse(error);
