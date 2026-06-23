@@ -207,6 +207,43 @@ enum EmployeeDocumentEventType {
   replaced
 }
 
+enum PayrollPeriodStatus {
+  open
+  attendance_frozen
+  input_frozen
+  draft_calculated
+  approved
+  finalized
+}
+
+enum PayrollRunStatus {
+  draft
+  reviewed
+  finalized
+}
+
+enum SalaryComponentType {
+  earning
+  deduction
+}
+
+enum SalaryCalculationMode {
+  fixed
+  formula
+  input_based
+}
+
+enum SalaryStructureValueMode {
+  amount
+  percent
+}
+
+enum PayrollRunEmployeeStatus {
+  calculated
+  missing_assignment
+  finalized
+}
+
 enum AssetStatus {
   available
   allocated
@@ -516,6 +553,14 @@ model Tenant {
   employeeDocuments                    EmployeeDocument[]
   employeeDocumentEvents               EmployeeDocumentEvent[]
   employeePayslips                     EmployeePayslip[]
+  payrollPeriods                       PayrollPeriod[]
+  salaryComponents                     SalaryComponent[]
+  salaryStructures                     SalaryStructure[]
+  employeeSalaryAssignments            EmployeeSalaryAssignment[]
+  payrollRuns                          PayrollRun[]
+  payrollRunEmployees                  PayrollRunEmployee[]
+  payrollInputs                        PayrollInput[]
+  payslips                             Payslip[]
   tenantDocuments                      TenantDocument[]
   vendors                              Vendor[]
   assets                               Asset[]
@@ -885,6 +930,9 @@ model Membership {
   announcementReadStatuses     AnnouncementReadStatus[]
   announcementActivities       AnnouncementActivity[]       @relation("AnnouncementActivityActorMembership")
   employeeDocumentEvents       EmployeeDocumentEvent[]
+  createdPayrollRuns           PayrollRun[]                 @relation("PayrollRunCreatedByMembership")
+  reviewedPayrollRuns          PayrollRun[]                 @relation("PayrollRunReviewedByMembership")
+  finalizedPayrollRuns         PayrollRun[]                 @relation("PayrollRunFinalizedByMembership")
   createdHelpdeskTickets       HelpdeskTicket[]             @relation("HelpdeskTicketCreatedByMembership")
   lineManagedHelpdeskTickets   HelpdeskTicket[]             @relation("HelpdeskTicketLineManagerMembership")
   closedHelpdeskTickets        HelpdeskTicket[]             @relation("HelpdeskTicketClosedByMembership")
@@ -981,6 +1029,10 @@ model Employee {
   exitDetails                          EmployeeExitDetails?
   documents                            EmployeeDocument[]
   payslips                             EmployeePayslip[]
+  salaryAssignments                    EmployeeSalaryAssignment[]
+  payrollRunEmployees                  PayrollRunEmployee[]
+  payrollInputs                        PayrollInput[]
+  payrollPayslips                      Payslip[]
   performanceReviewTemplateAssignments PerformanceReviewTemplateAssignment[]
   employeePerformanceReviews           EmployeePerformanceReview[]
   assetAllocations                     EmployeeAssetAllocation[]
@@ -1823,6 +1875,207 @@ model EmployeePayslip {
   @@index([tenantId])
   @@index([employeeId])
   @@map("employee_payslips")
+}
+
+model PayrollPeriod {
+  id                    String              @id @default(cuid())
+  tenantId              String              @map("tenant_id")
+  periodLabel           String              @map("period_label")
+  periodYear            Int                 @map("period_year")
+  periodMonth           Int                 @map("period_month")
+  startDate             DateTime            @map("start_date")
+  endDate               DateTime            @map("end_date")
+  status                PayrollPeriodStatus @default(open)
+  attendanceFrozenAt    DateTime?           @map("attendance_frozen_at")
+  variableInputFrozenAt DateTime?           @map("variable_input_frozen_at")
+  finalizedAt           DateTime?           @map("finalized_at")
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  tenant   Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  runs     PayrollRun[]
+  inputs   PayrollInput[]
+  payslips Payslip[]
+
+  @@unique([tenantId, periodYear, periodMonth])
+  @@index([tenantId, status, startDate])
+  @@map("payroll_periods")
+}
+
+model SalaryComponent {
+  id              String                @id @default(cuid())
+  tenantId        String                @map("tenant_id")
+  name            String
+  code            String
+  componentType   SalaryComponentType   @map("component_type")
+  calculationMode SalaryCalculationMode @map("calculation_mode")
+  isTaxable       Boolean               @default(false) @map("is_taxable")
+  isProratable    Boolean               @default(false) @map("is_proratable")
+  isActive        Boolean               @default(true) @map("is_active")
+  createdAt       DateTime              @default(now()) @map("created_at")
+  updatedAt       DateTime              @updatedAt @map("updated_at")
+
+  tenant     Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  structures SalaryStructureComponent[]
+
+  @@unique([tenantId, name])
+  @@unique([tenantId, code])
+  @@index([tenantId, isActive, componentType])
+  @@map("salary_components")
+}
+
+model SalaryStructure {
+  id          String   @id @default(cuid())
+  tenantId    String   @map("tenant_id")
+  name        String
+  description String?  @map("description")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  tenant      Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  components  SalaryStructureComponent[]
+  assignments EmployeeSalaryAssignment[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId, isActive, updatedAt])
+  @@map("salary_structures")
+}
+
+model SalaryStructureComponent {
+  id                String                   @id @default(cuid())
+  salaryStructureId String                   @map("salary_structure_id")
+  salaryComponentId String                   @map("salary_component_id")
+  amountOrPercent   Decimal                  @map("amount_or_percent") @db.Decimal(12, 2)
+  valueMode         SalaryStructureValueMode @map("value_mode")
+  sortOrder         Int                      @default(0) @map("sort_order")
+
+  salaryStructure SalaryStructure @relation(fields: [salaryStructureId], references: [id], onDelete: Cascade)
+  salaryComponent SalaryComponent @relation(fields: [salaryComponentId], references: [id], onDelete: Restrict)
+
+  @@unique([salaryStructureId, salaryComponentId])
+  @@index([salaryStructureId, sortOrder])
+  @@index([salaryComponentId])
+  @@map("salary_structure_components")
+}
+
+model EmployeeSalaryAssignment {
+  id                String    @id @default(cuid())
+  tenantId          String    @map("tenant_id")
+  employeeId        String    @map("employee_id")
+  salaryStructureId String    @map("salary_structure_id")
+  effectiveFrom     DateTime  @map("effective_from")
+  effectiveTo       DateTime? @map("effective_to")
+  monthlyCtc        Decimal?  @map("monthly_ctc") @db.Decimal(12, 2)
+  monthlyGross      Decimal   @map("monthly_gross") @db.Decimal(12, 2)
+  isActive          Boolean   @default(true) @map("is_active")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee        Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  salaryStructure SalaryStructure @relation(fields: [salaryStructureId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, employeeId, effectiveFrom, effectiveTo])
+  @@index([salaryStructureId])
+  @@map("employee_salary_assignments")
+}
+
+model PayrollRun {
+  id                      String           @id @default(cuid())
+  tenantId                String           @map("tenant_id")
+  payrollPeriodId         String           @map("payroll_period_id")
+  status                  PayrollRunStatus @default(draft)
+  runType                 String           @default("monthly") @map("run_type")
+  createdByMembershipId   String           @map("created_by_membership_id")
+  reviewedByMembershipId  String?          @map("reviewed_by_membership_id")
+  finalizedByMembershipId String?          @map("finalized_by_membership_id")
+  createdAt               DateTime         @default(now()) @map("created_at")
+  updatedAt               DateTime         @updatedAt @map("updated_at")
+
+  tenant                Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  payrollPeriod         PayrollPeriod        @relation(fields: [payrollPeriodId], references: [id], onDelete: Cascade)
+  createdByMembership   Membership           @relation("PayrollRunCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
+  reviewedByMembership  Membership?          @relation("PayrollRunReviewedByMembership", fields: [reviewedByMembershipId], references: [id], onDelete: SetNull)
+  finalizedByMembership Membership?          @relation("PayrollRunFinalizedByMembership", fields: [finalizedByMembershipId], references: [id], onDelete: SetNull)
+  employees             PayrollRunEmployee[]
+
+  @@index([tenantId, payrollPeriodId, status])
+  @@index([createdByMembershipId])
+  @@index([reviewedByMembershipId])
+  @@index([finalizedByMembershipId])
+  @@map("payroll_runs")
+}
+
+model PayrollRunEmployee {
+  id                     String                   @id @default(cuid())
+  payrollRunId           String                   @map("payroll_run_id")
+  employeeId             String                   @map("employee_id")
+  attendanceSummaryJson  Json                     @map("attendance_summary_json")
+  calculationSummaryJson Json?                    @map("calculation_summary_json")
+  earningsTotal          Decimal                  @map("earnings_total") @db.Decimal(12, 2)
+  deductionsTotal        Decimal                  @map("deductions_total") @db.Decimal(12, 2)
+  netPay                 Decimal                  @map("net_pay") @db.Decimal(12, 2)
+  status                 PayrollRunEmployeeStatus @default(calculated)
+  createdAt              DateTime                 @default(now()) @map("created_at")
+  updatedAt              DateTime                 @updatedAt @map("updated_at")
+
+  payrollRun PayrollRun @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  employee   Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  payslip    Payslip?
+  tenant     Tenant?    @relation(fields: [tenantId], references: [id])
+  tenantId   String?
+
+  @@unique([payrollRunId, employeeId])
+  @@index([employeeId])
+  @@map("payroll_run_employees")
+}
+
+model PayrollInput {
+  id              String   @id @default(cuid())
+  tenantId        String   @map("tenant_id")
+  payrollPeriodId String   @map("payroll_period_id")
+  employeeId      String   @map("employee_id")
+  inputType       String   @map("input_type")
+  amountOrValue   Decimal  @map("amount_or_value") @db.Decimal(12, 2)
+  notes           String?  @map("notes")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  payrollPeriod PayrollPeriod @relation(fields: [payrollPeriodId], references: [id], onDelete: Cascade)
+  employee      Employee      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, payrollPeriodId, employeeId])
+  @@index([tenantId, payrollPeriodId, inputType])
+  @@map("payroll_inputs")
+}
+
+model Payslip {
+  id                   String    @id @default(cuid())
+  tenantId             String    @map("tenant_id")
+  payrollPeriodId      String    @map("payroll_period_id")
+  employeeId           String    @map("employee_id")
+  payrollRunEmployeeId String    @unique @map("payroll_run_employee_id")
+  title                String
+  fileName             String?   @map("file_name")
+  fileUrl              String?   @map("file_url")
+  grossEarnings        Decimal   @map("gross_earnings") @db.Decimal(12, 2)
+  totalDeductions      Decimal   @map("total_deductions") @db.Decimal(12, 2)
+  netPay               Decimal   @map("net_pay") @db.Decimal(12, 2)
+  publishedAt          DateTime? @map("published_at")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  tenant             Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  payrollPeriod      PayrollPeriod      @relation(fields: [payrollPeriodId], references: [id], onDelete: Cascade)
+  employee           Employee           @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  payrollRunEmployee PayrollRunEmployee @relation(fields: [payrollRunEmployeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, payrollPeriodId])
+  @@index([tenantId, employeeId, publishedAt])
+  @@index([payrollPeriodId])
+  @@map("payslips")
 }
 
 model TenantDocument {

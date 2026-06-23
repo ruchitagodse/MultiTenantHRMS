@@ -951,13 +951,61 @@ export const listEmployeePayslips = async (
 
   await ensureEmployeeInTenant(employeeId, tenantId);
 
-  return prisma.employeePayslip.findMany({
-    where: {
+  const [legacyPayslips, payrollPayslips] = await Promise.all([
+    prisma.employeePayslip.findMany({
+      where: {
+        tenantId,
+        employeeId
+      },
+      orderBy: [{ payYear: 'desc' }, { payMonth: 'desc' }]
+    }),
+    prisma.payslip.findMany({
+      where: {
+        tenantId,
+        employeeId,
+        publishedAt: {
+          not: null
+        }
+      },
+      include: {
+        payrollPeriod: {
+          select: {
+            periodMonth: true,
+            periodYear: true
+          }
+        }
+      },
+      orderBy: [
+        {
+          payrollPeriod: {
+            periodYear: 'desc'
+          }
+        },
+        {
+          payrollPeriod: {
+            periodMonth: 'desc'
+          }
+        }
+      ]
+    })
+  ]);
+
+  return [
+    ...payrollPayslips.map((payslip) => ({
+      id: payslip.id,
       tenantId,
-      employeeId
-    },
-    orderBy: [{ payYear: 'desc' }, { payMonth: 'desc' }]
-  });
+      employeeId,
+      payMonth: payslip.payrollPeriod.periodMonth,
+      payYear: payslip.payrollPeriod.periodYear,
+      title: payslip.title,
+      fileName: payslip.fileName,
+      fileUrl: payslip.fileUrl ?? '',
+      visibleToEmployee: true,
+      createdAt: payslip.createdAt,
+      updatedAt: payslip.updatedAt
+    })),
+    ...legacyPayslips
+  ];
 };
 
 export const createEmployeePayslip = async (
@@ -1056,12 +1104,60 @@ export const listEssEmployeeDocuments = async (session: TenantScopedSession) => 
 export const listEssEmployeePayslips = async (session: TenantScopedSession) => {
   const employee = await getEssEmployee(session);
 
-  return prisma.employeePayslip.findMany({
-    where: {
+  const [legacyPayslips, payrollPayslips] = await Promise.all([
+    prisma.employeePayslip.findMany({
+      where: {
+        tenantId: session.tenantId,
+        employeeId: employee.id,
+        visibleToEmployee: true
+      },
+      orderBy: [{ payYear: 'desc' }, { payMonth: 'desc' }]
+    }),
+    prisma.payslip.findMany({
+      where: {
+        tenantId: session.tenantId,
+        employeeId: employee.id,
+        publishedAt: {
+          not: null
+        }
+      },
+      include: {
+        payrollPeriod: {
+          select: {
+            periodMonth: true,
+            periodYear: true
+          }
+        }
+      },
+      orderBy: [
+        {
+          payrollPeriod: {
+            periodYear: 'desc'
+          }
+        },
+        {
+          payrollPeriod: {
+            periodMonth: 'desc'
+          }
+        }
+      ]
+    })
+  ]);
+
+  return [
+    ...payrollPayslips.map((payslip) => ({
+      id: payslip.id,
       tenantId: session.tenantId,
       employeeId: employee.id,
-      visibleToEmployee: true
-    },
-    orderBy: [{ payYear: 'desc' }, { payMonth: 'desc' }]
-  });
+      payMonth: payslip.payrollPeriod.periodMonth,
+      payYear: payslip.payrollPeriod.periodYear,
+      title: payslip.title,
+      fileName: payslip.fileName,
+      fileUrl: payslip.fileUrl ?? '',
+      visibleToEmployee: true,
+      createdAt: payslip.createdAt,
+      updatedAt: payslip.updatedAt
+    })),
+    ...legacyPayslips
+  ];
 };

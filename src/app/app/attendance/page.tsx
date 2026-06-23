@@ -7,6 +7,7 @@ type TenantAttendancePageProps = {
   searchParams?: Promise<{
     fromDate?: string;
     toDate?: string;
+    employeeId?: string;
   }>;
 };
 
@@ -20,5 +21,10 @@ export default async function TenantAttendancePage({
     toDate: params.toDate
   });
 
-  return <TenantAttendanceWorkspace data={data} />;
+  return (
+    <TenantAttendanceWorkspace
+      data={data}
+      focusEmployeeId={params.employeeId ?? null}
+    />
+  );
 }

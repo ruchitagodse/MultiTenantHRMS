@@ -2,7 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
-import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import {
+  FormLabel,
+  HeadingWithInfo,
+  SectionCard,
+  StatCard
+} from '@/components/ui/workspace-primitives';
+import { buildCsv, triggerCsvDownload } from '@/components/tenant/master-export-utils';
 
 type Vendor = {
   id: string;
@@ -291,6 +297,23 @@ export function VendorMasterManager({ initialVendors = [] }: VendorMasterManager
     [vendors]
   );
 
+  const downloadVendorsCsv = () => {
+    const csv = buildCsv(
+      ['Vendor', 'Vendor Code', 'Contact Person', 'Email', 'Phone', 'Usage Count', 'Status'],
+      filteredVendors.map((vendor) => [
+        vendor.vendorName,
+        vendor.vendorCode ?? '',
+        vendor.contactPerson ?? '',
+        vendor.email ?? '',
+        vendor.phone ?? '',
+        String(vendor.usageCount),
+        vendor.archivedAt ? 'Archived' : vendor.isActive ? 'Active' : 'Inactive'
+      ])
+    );
+
+    triggerCsvDownload('vendors.csv', csv);
+  };
+
   return (
     <div className="space-y-6">
       <div className="grid gap-4 xl:grid-cols-3">
@@ -320,10 +343,14 @@ export function VendorMasterManager({ initialVendors = [] }: VendorMasterManager
       <SectionCard
         title="Vendor master"
         description="Manage tenant-scoped vendor identity for asset records and future procurement workflows."
+        descriptionDisplay="popover"
         actions={
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" onClick={loadVendors} className="btn-secondary">
               Refresh
+            </button>
+            <button type="button" onClick={downloadVendorsCsv} className="btn-secondary">
+              Export
             </button>
             <button type="button" onClick={openCreateDrawer} className="btn-primary">
               Add vendor
@@ -353,7 +380,7 @@ export function VendorMasterManager({ initialVendors = [] }: VendorMasterManager
           </div>
         </div>
 
-        <div className="table-shell overflow-x-auto">
+        <div className="table-shell max-h-[400px] overflow-x-auto">
           <table className="min-w-full text-sm">
             <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
               <tr>
@@ -454,12 +481,12 @@ export function VendorMasterManager({ initialVendors = [] }: VendorMasterManager
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-label">Vendor master</p>
-                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  {editingVendorId ? 'Update vendor' : 'Add vendor'}
-                </h2>
-                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Keep tenant vendor identity consistent and safe for downstream asset references.
-                </p>
+                <HeadingWithInfo
+                  title={editingVendorId ? 'Update vendor' : 'Add vendor'}
+                  description="Keep tenant vendor identity consistent and safe for downstream asset references."
+                  titleClassName="text-3xl font-semibold tracking-tight text-slate-900"
+                  infoLabel="Show vendor form information"
+                />
               </div>
               <button type="button" onClick={resetForm} className="btn-secondary !px-4 !py-2">
                 Close

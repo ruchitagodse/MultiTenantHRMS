@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 type PageHeaderProps = {
   label?: string;
@@ -80,14 +81,114 @@ type SectionCardProps = {
   label?: string;
   title: string;
   description?: string;
+  descriptionDisplay?: 'inline' | 'popover';
   actions?: ReactNode;
   children: ReactNode;
 };
+
+type InfoPopoverProps = {
+  content: ReactNode;
+  label?: string;
+};
+
+export function InfoPopover({
+  content,
+  label = 'Show section information'
+}: InfoPopoverProps) {
+  const [open, setOpen] = useState(false);
+  const popoverId = useId();
+  const containerRef = useRef<HTMLSpanElement | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    const handlePointerDown = (event: MouseEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [open]);
+
+  return (
+    <span
+      ref={containerRef}
+      className="relative inline-flex"
+      onMouseEnter={() => {
+        setOpen(true);
+      }}
+      onMouseLeave={() => {
+        setOpen(false);
+      }}
+    >
+      <button
+        type="button"
+        aria-label={label}
+        aria-expanded={open}
+        aria-controls={popoverId}
+        onClick={() => {
+          setOpen((current) => !current);
+        }}
+        onFocus={() => {
+          setOpen(true);
+        }}
+        className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-sm font-semibold text-[color:var(--text-muted)] transition hover:bg-[color:var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand)]"
+      >
+        i
+      </button>
+      {open ? (
+        <span
+          id={popoverId}
+          role="tooltip"
+          className="absolute left-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-[color:var(--border)] bg-white p-4 text-sm leading-6 text-[color:var(--text-muted)] shadow-xl"
+        >
+          {content}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+type HeadingWithInfoProps = {
+  title: string;
+  description: ReactNode;
+  titleClassName?: string;
+  infoLabel?: string;
+};
+
+export function HeadingWithInfo({
+  title,
+  description,
+  titleClassName = 'text-2xl font-semibold tracking-tight text-slate-900',
+  infoLabel
+}: HeadingWithInfoProps) {
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <h2 className={titleClassName}>{title}</h2>
+      <InfoPopover content={description} label={infoLabel} />
+    </div>
+  );
+}
 
 export function SectionCard({
   label,
   title,
   description,
+  descriptionDisplay = 'inline',
   actions,
   children
 }: SectionCardProps) {
@@ -96,10 +197,14 @@ export function SectionCard({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="max-w-3xl">
           {label ? <p className="section-label">{label}</p> : null}
-          <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
-            {title}
-          </h2>
-          {description ? (
+          {description && descriptionDisplay === 'popover' ? (
+            <HeadingWithInfo title={title} description={description} />
+          ) : (
+            <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
+              {title}
+            </h2>
+          )}
+          {description && descriptionDisplay !== 'popover' ? (
             <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
               {description}
             </p>

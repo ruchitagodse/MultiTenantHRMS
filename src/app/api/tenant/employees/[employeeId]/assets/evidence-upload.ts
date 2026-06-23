@@ -102,3 +102,18 @@ export const uploadEmployeeAssetEvidenceImages = async ({
 
   return uploadedImages;
 };
+
+export const deleteEmployeeAssetEvidenceImages = async (storagePaths: string[]) => {
+  if (storagePaths.length === 0) {
+    return;
+  }
+
+  const bucket = getFirebaseAdminStorage().bucket();
+  await Promise.all(
+    storagePaths.map(async (storagePath) => {
+      await bucket.file(storagePath).delete({
+        ignoreNotFound: true
+      });
+    })
+  );
+};
