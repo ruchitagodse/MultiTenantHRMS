@@ -11,3 +11,4 @@ dist
 prisma/dev.db
 data
 db-sync
+tsconfig.tsbuildinfo
