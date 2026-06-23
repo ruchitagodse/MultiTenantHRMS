@@ -4,7 +4,11 @@ import {
   getCurrentSessionFromRequest
 } from '@/modules/auth-session';
 import {
+  PerformanceReviewOwner
+} from '@prisma/client';
+import {
   createPerformanceReviewDefinition,
+  listPerformanceReviewDefinitionsByOwner,
   listPerformanceReviewDefinitions
 } from '@/modules/performance-settings';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
@@ -25,10 +29,11 @@ export async function GET(request: NextRequest) {
       throw new ValidationError('Tenant context is required');
     }
 
-    const performanceReviews = await listPerformanceReviewDefinitions(
-      tenant.tenantId,
-      session
-    );
+    const ownedBy = request.nextUrl.searchParams.get('ownedBy');
+    const performanceReviews =
+      ownedBy === PerformanceReviewOwner.hr || ownedBy === PerformanceReviewOwner.manager
+        ? await listPerformanceReviewDefinitionsByOwner(tenant.tenantId, ownedBy, session)
+        : await listPerformanceReviewDefinitions(tenant.tenantId, session);
 
     return NextResponse.json({ performanceReviews });
   } catch (error) {

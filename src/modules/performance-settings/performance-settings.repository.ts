@@ -1,9 +1,12 @@
-import type {
+import {
+  Prisma,
   PerformanceReviewColumnDataType,
   PerformanceReviewColumnFilledBy,
   PerformanceReviewColumnType,
   PerformanceReviewComputedScope,
-  PerformanceReviewOwner
+  PerformanceReviewOwner,
+  PerformanceReviewTemplateCadence,
+  PerformanceReviewTemplateStatus
 } from '@prisma/client';
 import { prisma } from '@/shared/db/prisma';
 
@@ -42,6 +45,189 @@ type PerformanceReviewColumnRecord = {
   }>;
 };
 
+type PerformanceReviewTemplateRecord = {
+  id: string;
+  tenantId: string;
+  performanceReviewDefinitionId: string;
+  createdByMembershipId?: string | null;
+  templateName: string;
+  description: string | null;
+  cycleName: string;
+  cadence: PerformanceReviewTemplateCadence;
+  periodStart: Date;
+  periodEnd: Date;
+  status: PerformanceReviewTemplateStatus;
+  createdAt: Date;
+  updatedAt: Date;
+  performanceReviewDefinition: {
+    id: string;
+    name: string;
+    ownedBy: PerformanceReviewOwner;
+  };
+  _count?: {
+    employeePerformanceReviews: number;
+  };
+  assignments?: Array<{
+    employeeId: string;
+  }>;
+  assignmentCount?: number;
+  performanceReviewCount?: number;
+};
+
+type PerformanceReviewTemplatePreparationRecord = {
+  id: string;
+  tenantId: string;
+  templateName: string;
+  description: string | null;
+  cycleName: string;
+  cadence: PerformanceReviewTemplateCadence;
+  periodStart: Date;
+  periodEnd: Date;
+  status: PerformanceReviewTemplateStatus;
+  performanceReviewDefinitionId: string;
+  performanceReviewDefinition: {
+    id: string;
+    name: string;
+    ownedBy: PerformanceReviewOwner;
+    columns: PerformanceReviewColumnRecord[];
+  };
+  rows: Array<{
+    id: string;
+    rowOrder: number;
+    cells: Array<{
+      id: string;
+      performanceReviewDefinitionColumnId: string;
+      valueText: string | null;
+      valueNumber: Prisma.Decimal | null;
+      valueDate: Date | null;
+    }>;
+  }>;
+};
+
+type PerformanceReviewTemplateAssignmentRecord = {
+  id: string;
+  tenantId: string;
+  performanceReviewTemplateId: string;
+  employeeId: string;
+  createdAt: Date;
+  updatedAt: Date;
+  employee: {
+    id: string;
+    displayName: string;
+    employeeCode: string | null;
+    email: string;
+    designation: string | null;
+    employmentStatus: string;
+  };
+};
+
+type EmployeePerformanceReviewRecord = {
+  id: string;
+  tenantId: string;
+  performanceReviewTemplateId: string;
+  performanceReviewDefinitionId: string;
+  performanceReviewTemplateAssignmentId: string;
+  employeeId: string;
+  createdAt: Date;
+  updatedAt: Date;
+  employee: {
+    id: string;
+    displayName: string;
+    employeeCode: string | null;
+    email: string;
+    designation: string | null;
+  };
+  performanceReviewDefinition: {
+    id: string;
+    columns: Array<{
+      id: string;
+      filledBy: PerformanceReviewColumnFilledBy;
+      columnType: PerformanceReviewColumnType;
+    }>;
+  };
+  cells: Array<{
+    id: string;
+    valueText: string | null;
+    valueNumber: Prisma.Decimal | null;
+    valueDate: Date | null;
+    performanceReviewDefinitionColumn: {
+      id: string;
+      filledBy: PerformanceReviewColumnFilledBy;
+      columnType: PerformanceReviewColumnType;
+    };
+  }>;
+};
+
+type EmployeePerformanceReviewDetailRecord = {
+  id: string;
+  tenantId: string;
+  performanceReviewTemplateId: string;
+  performanceReviewDefinitionId: string;
+  performanceReviewTemplateAssignmentId: string;
+  employeeId: string;
+  createdAt: Date;
+  updatedAt: Date;
+  employee: {
+    id: string;
+    displayName: string;
+    employeeCode: string | null;
+    email: string;
+    designation: string | null;
+  };
+  performanceReviewTemplate: PerformanceReviewTemplatePreparationRecord;
+  performanceReviewDefinition: EmployeePerformanceReviewRecord['performanceReviewDefinition'];
+  cells: EmployeePerformanceReviewRecord['cells'];
+  rows: Array<{
+    id: string;
+    rowOrder: number;
+    performanceReviewTemplateRowId: string;
+    cells: Array<{
+      id: string;
+      performanceReviewDefinitionColumnId: string;
+      valueText: string | null;
+      valueNumber: Prisma.Decimal | null;
+      valueDate: Date | null;
+    }>;
+  }>;
+};
+
+type EmployeeSelfPerformanceReviewRecord = {
+  id: string;
+  tenantId: string;
+  performanceReviewTemplateId: string;
+  performanceReviewDefinitionId: string;
+  performanceReviewTemplateAssignmentId: string;
+  employeeId: string;
+  createdAt: Date;
+  updatedAt: Date;
+  performanceReviewTemplate: {
+    id: string;
+    templateName: string;
+    cycleName: string;
+    periodStart: Date;
+    periodEnd: Date;
+    status: PerformanceReviewTemplateStatus;
+    performanceReviewDefinition: {
+      id: string;
+      name: string;
+      ownedBy: PerformanceReviewOwner;
+    };
+  };
+  performanceReviewDefinition: EmployeePerformanceReviewRecord['performanceReviewDefinition'];
+  cells: EmployeePerformanceReviewRecord['cells'];
+};
+
+type AssignableEmployeeRecord = {
+  id: string;
+  tenantId: string;
+  displayName: string;
+  employeeCode: string | null;
+  email: string;
+  designation: string | null;
+  employmentStatus: string;
+  managerEmployeeId?: string | null;
+};
+
 const performanceReviewColumnInclude = {
   computedSources: {
     orderBy: [{ sortOrder: 'asc' as const }, { createdAt: 'asc' as const }],
@@ -53,6 +239,202 @@ const performanceReviewColumnInclude = {
         select: {
           id: true,
           columnName: true
+        }
+      }
+    }
+  }
+};
+
+const performanceReviewTemplateInclude = {
+  performanceReviewDefinition: {
+    select: {
+      id: true,
+      name: true,
+      ownedBy: true
+    }
+  },
+  _count: {
+    select: {
+      employeePerformanceReviews: true
+    }
+  },
+  assignments: {
+    select: {
+      employeeId: true
+    }
+  }
+};
+
+const performanceReviewTemplatePreparationInclude = {
+  performanceReviewDefinition: {
+    select: {
+      id: true,
+      name: true,
+      ownedBy: true,
+      columns: {
+        orderBy: [{ displayOrder: 'asc' as const }, { createdAt: 'asc' as const }],
+        include: performanceReviewColumnInclude
+      }
+    }
+  },
+  rows: {
+    orderBy: [{ rowOrder: 'asc' as const }],
+    select: {
+      id: true,
+      rowOrder: true,
+      cells: {
+        select: {
+          id: true,
+          performanceReviewDefinitionColumnId: true,
+          valueText: true,
+          valueNumber: true,
+          valueDate: true
+        }
+      }
+    }
+  }
+};
+
+const employeePerformanceReviewListInclude = {
+  employee: {
+    select: {
+      id: true,
+      displayName: true,
+      employeeCode: true,
+      email: true,
+      designation: true
+    }
+  },
+  performanceReviewDefinition: {
+    select: {
+      id: true,
+      columns: {
+        select: {
+          id: true,
+          filledBy: true,
+          columnType: true
+        }
+      }
+    }
+  },
+  cells: {
+    select: {
+      id: true,
+      valueText: true,
+      valueNumber: true,
+      valueDate: true,
+      performanceReviewDefinitionColumn: {
+        select: {
+          id: true,
+          filledBy: true,
+          columnType: true
+        }
+      }
+    }
+  }
+};
+
+const employeeSelfPerformanceReviewListInclude = {
+  performanceReviewTemplate: {
+    select: {
+      id: true,
+      templateName: true,
+      cycleName: true,
+      periodStart: true,
+      periodEnd: true,
+      status: true,
+      performanceReviewDefinition: {
+        select: {
+          id: true,
+          name: true,
+          ownedBy: true
+        }
+      }
+    }
+  },
+  performanceReviewDefinition: {
+    select: {
+      id: true,
+      columns: {
+        select: {
+          id: true,
+          filledBy: true,
+          columnType: true
+        }
+      }
+    }
+  },
+  cells: {
+    select: {
+      id: true,
+      valueText: true,
+      valueNumber: true,
+      valueDate: true,
+      performanceReviewDefinitionColumn: {
+        select: {
+          id: true,
+          filledBy: true,
+          columnType: true
+        }
+      }
+    }
+  }
+};
+
+const employeePerformanceReviewDetailInclude = {
+  employee: {
+    select: {
+      id: true,
+      displayName: true,
+      employeeCode: true,
+      email: true,
+      designation: true,
+      managerEmployeeId: true
+    }
+  },
+  performanceReviewTemplate: {
+    include: performanceReviewTemplatePreparationInclude
+  },
+  performanceReviewDefinition: {
+    select: {
+      id: true,
+      columns: {
+        select: {
+          id: true,
+          filledBy: true,
+          columnType: true
+        }
+      }
+    }
+  },
+  cells: {
+    select: {
+      id: true,
+      valueText: true,
+      valueNumber: true,
+      valueDate: true,
+      performanceReviewDefinitionColumn: {
+        select: {
+          id: true,
+          filledBy: true,
+          columnType: true
+        }
+      }
+    }
+  },
+  rows: {
+    orderBy: [{ rowOrder: 'asc' as const }],
+    select: {
+      id: true,
+      rowOrder: true,
+      performanceReviewTemplateRowId: true,
+      cells: {
+        select: {
+          id: true,
+          performanceReviewDefinitionColumnId: true,
+          valueText: true,
+          valueNumber: true,
+          valueDate: true
         }
       }
     }
@@ -107,6 +489,48 @@ const createPerformanceReviewDefinition = async (input: {
       name: input.name,
       ownedBy: input.ownedBy
     }
+  });
+
+const listPerformanceReviewDefinitionsByOwner = async (
+  tenantId: string,
+  ownedBy: PerformanceReviewOwner
+) =>
+  prisma.performanceReviewDefinition.findMany({
+    where: {
+      tenantId,
+      ownedBy
+    },
+    orderBy: [{ name: 'asc' }]
+  });
+
+const listManagerVisiblePerformanceReviewDefinitions = async (input: {
+  tenantId: string;
+  managerEmployeeId: string;
+}) =>
+  prisma.performanceReviewDefinition.findMany({
+    where: {
+      tenantId: input.tenantId,
+      OR: [
+        {
+          ownedBy: PerformanceReviewOwner.manager
+        },
+        {
+          ownedBy: PerformanceReviewOwner.hr,
+          templates: {
+            some: {
+              assignments: {
+                some: {
+                  employee: {
+                    managerEmployeeId: input.managerEmployeeId
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    orderBy: [{ name: 'asc' }]
   });
 
 const updatePerformanceReviewDefinition = async (
@@ -313,22 +737,821 @@ const updatePerformanceReviewColumn = async (
     });
   });
 
+const listPerformanceReviewTemplates = async (input: {
+  tenantId: string;
+  ownedBy?: PerformanceReviewOwner;
+  creatorMembershipId?: string;
+  managerEmployeeId?: string;
+  performanceReviewDefinitionId?: string;
+  templateName?: string;
+  cycleName?: string;
+  cadence?: PerformanceReviewTemplateCadence;
+  periodStartFrom?: Date;
+  periodEndTo?: Date;
+}) =>
+  prisma.performanceReviewTemplate.findMany({
+    where: {
+      tenantId: input.tenantId,
+      ...(input.creatorMembershipId && input.managerEmployeeId
+        ? {
+            OR: [
+              {
+                performanceReviewDefinition: {
+                  ownedBy: PerformanceReviewOwner.manager
+                },
+                OR: [
+                  {
+                    createdByMembershipId: input.creatorMembershipId
+                  },
+                  {
+                    createdByMembershipId: null,
+                    assignments: {
+                      some: {
+                        employee: {
+                          managerEmployeeId: input.managerEmployeeId
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                performanceReviewDefinition: {
+                  ownedBy: PerformanceReviewOwner.hr
+                },
+                assignments: {
+                  some: {
+                    employee: {
+                      managerEmployeeId: input.managerEmployeeId
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        : input.ownedBy
+          ? {
+              performanceReviewDefinition: {
+                ownedBy: input.ownedBy
+              }
+            }
+          : {}),
+      ...(input.performanceReviewDefinitionId
+        ? {
+            performanceReviewDefinitionId: input.performanceReviewDefinitionId
+          }
+        : {}),
+      ...(input.templateName
+        ? {
+            templateName: {
+              contains: input.templateName,
+              mode: 'insensitive'
+            }
+          }
+        : {}),
+      ...(input.cycleName
+        ? {
+            cycleName: {
+              contains: input.cycleName,
+              mode: 'insensitive'
+            }
+          }
+        : {}),
+      ...(input.cadence ? { cadence: input.cadence } : {}),
+      ...(input.periodStartFrom ? { periodEnd: { gte: input.periodStartFrom } } : {}),
+      ...(input.periodEndTo ? { periodStart: { lte: input.periodEndTo } } : {})
+    },
+    orderBy: [{ periodStart: 'desc' }, { createdAt: 'desc' }],
+    include: performanceReviewTemplateInclude
+  });
+
+const createPerformanceReviewTemplate = async (input: {
+  tenantId: string;
+  performanceReviewDefinitionId: string;
+  createdByMembershipId: string;
+  templateName: string;
+  description: string | null;
+  cycleName: string;
+  cadence: PerformanceReviewTemplateCadence;
+  periodStart: Date;
+  periodEnd: Date;
+  status: PerformanceReviewTemplateStatus;
+}) =>
+  prisma.performanceReviewTemplate.create({
+    data: {
+      tenantId: input.tenantId,
+      performanceReviewDefinitionId: input.performanceReviewDefinitionId,
+      createdByMembershipId: input.createdByMembershipId,
+      templateName: input.templateName,
+      description: input.description,
+      cycleName: input.cycleName,
+      cadence: input.cadence,
+      periodStart: input.periodStart,
+      periodEnd: input.periodEnd,
+      status: input.status
+    },
+    include: performanceReviewTemplateInclude
+  });
+
+const managerHasTemplateVisibility = async (input: {
+  tenantId: string;
+  performanceReviewTemplateId: string;
+  creatorMembershipId: string;
+  managerEmployeeId: string;
+}) =>
+  prisma.performanceReviewTemplate.findFirst({
+    where: {
+      tenantId: input.tenantId,
+      id: input.performanceReviewTemplateId,
+      OR: [
+        {
+          performanceReviewDefinition: {
+            ownedBy: PerformanceReviewOwner.manager
+          },
+          OR: [
+            {
+              createdByMembershipId: input.creatorMembershipId
+            },
+            {
+              createdByMembershipId: null,
+              assignments: {
+                some: {
+                  employee: {
+                    managerEmployeeId: input.managerEmployeeId
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          performanceReviewDefinition: {
+            ownedBy: PerformanceReviewOwner.hr
+          },
+          assignments: {
+            some: {
+              employee: {
+                managerEmployeeId: input.managerEmployeeId
+              }
+            }
+          }
+        }
+      ]
+    },
+    select: {
+      id: true
+    }
+  });
+
+const findPerformanceReviewTemplateById = async (
+  tenantId: string,
+  performanceReviewTemplateId: string
+) =>
+  prisma.performanceReviewTemplate.findFirst({
+    where: {
+      tenantId,
+      id: performanceReviewTemplateId
+    },
+    include: performanceReviewTemplateInclude
+  });
+
+const findPerformanceReviewTemplatePreparationById = async (
+  tenantId: string,
+  performanceReviewTemplateId: string
+) =>
+  prisma.performanceReviewTemplate.findFirst({
+    where: {
+      tenantId,
+      id: performanceReviewTemplateId
+    },
+    include: performanceReviewTemplatePreparationInclude
+  });
+
+const listAssignableEmployees = async (input: {
+  tenantId: string;
+  search?: string;
+  excludeEmployeeIds?: string[];
+  managerEmployeeId?: string;
+}) =>
+  prisma.employee.findMany({
+    where: {
+      tenantId: input.tenantId,
+      employmentStatus: 'active',
+      ...(input.managerEmployeeId
+        ? {
+            managerEmployeeId: input.managerEmployeeId
+          }
+        : {}),
+      ...(input.excludeEmployeeIds?.length
+        ? {
+            id: {
+              notIn: input.excludeEmployeeIds
+            }
+          }
+        : {}),
+      ...(input.search
+        ? {
+            OR: [
+              { displayName: { contains: input.search, mode: 'insensitive' } },
+              { employeeCode: { contains: input.search, mode: 'insensitive' } },
+              { email: { contains: input.search, mode: 'insensitive' } }
+            ]
+          }
+        : {})
+    },
+    select: {
+      id: true,
+      tenantId: true,
+      displayName: true,
+      employeeCode: true,
+      email: true,
+      designation: true,
+      employmentStatus: true,
+      managerEmployeeId: true
+    },
+    orderBy: [{ displayName: 'asc' }],
+    take: 25
+  });
+
+const listEmployeesByIds = async (input: { tenantId: string; employeeIds: string[] }) =>
+  prisma.employee.findMany({
+    where: {
+      tenantId: input.tenantId,
+      id: {
+        in: input.employeeIds
+      }
+    },
+    select: {
+      id: true,
+      tenantId: true,
+      displayName: true,
+      employeeCode: true,
+      email: true,
+      designation: true,
+      employmentStatus: true,
+      managerEmployeeId: true
+    }
+  });
+
+const findEmployeeByMembershipId = async (tenantId: string, membershipId: string) =>
+  prisma.employee.findFirst({
+    where: {
+      tenantId,
+      membershipId
+    },
+    select: {
+      id: true,
+      tenantId: true,
+      displayName: true,
+      employeeCode: true,
+      email: true,
+      designation: true,
+      employmentStatus: true,
+      managerEmployeeId: true
+    }
+  });
+
+const listPerformanceReviewTemplateAssignments = async (
+  tenantId: string,
+  performanceReviewTemplateId: string
+) =>
+  prisma.performanceReviewTemplateAssignment.findMany({
+    where: {
+      tenantId,
+      performanceReviewTemplateId
+    },
+    include: {
+      employee: {
+        select: {
+          id: true,
+          displayName: true,
+          employeeCode: true,
+          email: true,
+          designation: true,
+          employmentStatus: true
+        }
+      }
+    },
+    orderBy: [{ createdAt: 'desc' }, { employee: { displayName: 'asc' } }]
+  });
+
+const createPerformanceReviewTemplateAssignments = async (input: {
+  tenantId: string;
+  performanceReviewTemplateId: string;
+  employeeIds: string[];
+}) =>
+  prisma.performanceReviewTemplateAssignment.createMany({
+    data: input.employeeIds.map((employeeId) => ({
+      tenantId: input.tenantId,
+      performanceReviewTemplateId: input.performanceReviewTemplateId,
+      employeeId
+    }))
+  });
+
+const deletePerformanceReviewTemplateAssignment = async (
+  tenantId: string,
+  performanceReviewTemplateId: string,
+  employeeId: string
+) =>
+  prisma.performanceReviewTemplateAssignment.deleteMany({
+    where: {
+      tenantId,
+      performanceReviewTemplateId,
+      employeeId
+    }
+  });
+
+const listAssignedPerformanceReviewTemplateIdsForEmployee = async (
+  tenantId: string,
+  employeeId: string
+) =>
+  prisma.performanceReviewTemplateAssignment.findMany({
+    where: {
+      tenantId,
+      employeeId
+    },
+    select: {
+      performanceReviewTemplateId: true
+    }
+  });
+
+const ensureEmployeePerformanceReviewsForTemplate = async (
+  tenantId: string,
+  performanceReviewTemplateId: string
+) =>
+  prisma.$transaction(async (transaction) => {
+    const template = await transaction.performanceReviewTemplate.findFirst({
+      where: {
+        tenantId,
+        id: performanceReviewTemplateId
+      },
+      select: {
+        id: true,
+        performanceReviewDefinitionId: true,
+        assignments: {
+          select: {
+            id: true,
+            employeeId: true
+          }
+        },
+        rows: {
+          select: {
+            id: true,
+            rowOrder: true
+          },
+          orderBy: [{ rowOrder: 'asc' }]
+        }
+      }
+    });
+
+    if (!template) {
+      return;
+    }
+
+    const existingReviews = await transaction.employeePerformanceReview.findMany({
+      where: {
+        tenantId,
+        performanceReviewTemplateId
+      },
+      select: {
+        id: true,
+        performanceReviewTemplateAssignmentId: true
+      }
+    });
+
+    const existingAssignmentIdSet = new Set(
+      existingReviews.map((review) => review.performanceReviewTemplateAssignmentId)
+    );
+    const missingAssignments = template.assignments.filter(
+      (assignment) => !existingAssignmentIdSet.has(assignment.id)
+    );
+
+    if (missingAssignments.length > 0) {
+      await transaction.employeePerformanceReview.createMany({
+        data: missingAssignments.map((assignment) => ({
+          tenantId,
+          performanceReviewTemplateId,
+          performanceReviewDefinitionId: template.performanceReviewDefinitionId,
+          performanceReviewTemplateAssignmentId: assignment.id,
+          employeeId: assignment.employeeId
+        }))
+      });
+
+      const createdReviews = await transaction.employeePerformanceReview.findMany({
+        where: {
+          tenantId,
+          performanceReviewTemplateId,
+          performanceReviewTemplateAssignmentId: {
+            in: missingAssignments.map((assignment) => assignment.id)
+          }
+        },
+        select: {
+          id: true
+        }
+      });
+
+      if (template.rows.length > 0 && createdReviews.length > 0) {
+        await transaction.employeePerformanceReviewRow.createMany({
+          data: createdReviews.flatMap((review) =>
+            template.rows.map((row) => ({
+              tenantId,
+              employeePerformanceReviewId: review.id,
+              performanceReviewTemplateRowId: row.id,
+              rowOrder: row.rowOrder
+            }))
+          )
+        });
+      }
+    }
+  });
+
+const listEmployeePerformanceReviews = async (input: {
+  tenantId: string;
+  performanceReviewTemplateId: string;
+  managerEmployeeId?: string;
+  employeeName?: string;
+  createdFrom?: Date;
+  createdTo?: Date;
+}) =>
+  prisma.employeePerformanceReview.findMany({
+    where: {
+      tenantId: input.tenantId,
+      performanceReviewTemplateId: input.performanceReviewTemplateId,
+      ...(input.employeeName || input.managerEmployeeId
+        ? {
+            employee: {
+              ...(input.employeeName
+                ? {
+                    displayName: {
+                      contains: input.employeeName,
+                      mode: 'insensitive'
+                    }
+                  }
+                : {}),
+              ...(input.managerEmployeeId
+                ? {
+                    managerEmployeeId: input.managerEmployeeId
+                  }
+                : {})
+            }
+          }
+        : {}),
+      ...(input.createdFrom || input.createdTo
+        ? {
+            createdAt: {
+              ...(input.createdFrom ? { gte: input.createdFrom } : {}),
+              ...(input.createdTo ? { lte: input.createdTo } : {})
+            }
+          }
+        : {})
+    },
+    include: employeePerformanceReviewListInclude,
+    orderBy: [{ employee: { displayName: 'asc' } }, { createdAt: 'asc' }]
+  });
+
+const listEmployeeSelfPerformanceReviews = async (input: {
+  tenantId: string;
+  employeeId: string;
+  performanceReviewName?: string;
+  templateName?: string;
+  cycleName?: string;
+  periodStartFrom?: Date;
+  periodEndTo?: Date;
+}) =>
+  prisma.employeePerformanceReview.findMany({
+    where: {
+      tenantId: input.tenantId,
+      employeeId: input.employeeId,
+      ...(input.performanceReviewName
+        ? {
+            performanceReviewTemplate: {
+              performanceReviewDefinition: {
+                name: {
+                  contains: input.performanceReviewName,
+                  mode: 'insensitive'
+                }
+              }
+            }
+          }
+        : {}),
+      ...(input.templateName
+        ? {
+            performanceReviewTemplate: {
+              templateName: {
+                contains: input.templateName,
+                mode: 'insensitive'
+              }
+            }
+          }
+        : {}),
+      ...(input.cycleName
+        ? {
+            performanceReviewTemplate: {
+              cycleName: {
+                contains: input.cycleName,
+                mode: 'insensitive'
+              }
+            }
+          }
+        : {}),
+      ...(input.periodStartFrom
+        ? {
+            performanceReviewTemplate: {
+              periodEnd: {
+                gte: input.periodStartFrom
+              }
+            }
+          }
+        : {}),
+      ...(input.periodEndTo
+        ? {
+            performanceReviewTemplate: {
+              periodStart: {
+                lte: input.periodEndTo
+              }
+            }
+          }
+        : {})
+    },
+    include: employeeSelfPerformanceReviewListInclude,
+    orderBy: [
+      { performanceReviewTemplate: { periodStart: 'desc' } },
+      { createdAt: 'desc' }
+    ]
+  });
+
+const findEmployeePerformanceReviewById = async (
+  tenantId: string,
+  employeePerformanceReviewId: string
+) =>
+  prisma.employeePerformanceReview.findFirst({
+    where: {
+      tenantId,
+      id: employeePerformanceReviewId
+    },
+    include: employeePerformanceReviewDetailInclude
+  });
+
+const findEmployeePerformanceReviewByIdForEmployee = async (
+  tenantId: string,
+  employeeId: string,
+  employeePerformanceReviewId: string
+) =>
+  prisma.employeePerformanceReview.findFirst({
+    where: {
+      tenantId,
+      employeeId,
+      id: employeePerformanceReviewId
+    },
+    include: employeePerformanceReviewDetailInclude
+  });
+
+const saveEmployeePerformanceReviewCells = async (input: {
+  tenantId: string;
+  employeePerformanceReviewId: string;
+  cells: Array<{
+    employeePerformanceReviewRowId: string;
+    performanceReviewDefinitionColumnId: string;
+    valueText: string | null;
+    valueNumber: Prisma.Decimal | null;
+    valueDate: Date | null;
+  }>;
+}) =>
+  prisma.$transaction(async (transaction) => {
+    if (input.cells.length > 0) {
+      for (const cell of input.cells) {
+        await transaction.employeePerformanceReviewCell.upsert({
+          where: {
+            tenantId_employeePerformanceReviewRowId_performanceReviewDefinitionColumnId: {
+              tenantId: input.tenantId,
+              employeePerformanceReviewRowId: cell.employeePerformanceReviewRowId,
+              performanceReviewDefinitionColumnId: cell.performanceReviewDefinitionColumnId
+            }
+          },
+          update: {
+            valueText: cell.valueText,
+            valueNumber: cell.valueNumber,
+            valueDate: cell.valueDate
+          },
+          create: {
+            tenantId: input.tenantId,
+            employeePerformanceReviewId: input.employeePerformanceReviewId,
+            employeePerformanceReviewRowId: cell.employeePerformanceReviewRowId,
+            performanceReviewDefinitionColumnId: cell.performanceReviewDefinitionColumnId,
+            valueText: cell.valueText,
+            valueNumber: cell.valueNumber,
+            valueDate: cell.valueDate
+          }
+        });
+      }
+    }
+
+    return transaction.employeePerformanceReview.findUniqueOrThrow({
+      where: {
+        id: input.employeePerformanceReviewId
+      },
+      include: employeePerformanceReviewDetailInclude
+    });
+  });
+
+const updatePerformanceReviewTemplate = async (
+  performanceReviewTemplateId: string,
+  input: {
+    performanceReviewDefinitionId: string;
+    templateName: string;
+    description: string | null;
+    cycleName: string;
+    cadence: PerformanceReviewTemplateCadence;
+    periodStart: Date;
+    periodEnd: Date;
+  }
+) =>
+  prisma.performanceReviewTemplate.update({
+    where: {
+      id: performanceReviewTemplateId
+    },
+    data: {
+      performanceReviewDefinitionId: input.performanceReviewDefinitionId,
+      templateName: input.templateName,
+      description: input.description,
+      cycleName: input.cycleName,
+      cadence: input.cadence,
+      periodStart: input.periodStart,
+      periodEnd: input.periodEnd
+    },
+    include: performanceReviewTemplateInclude
+  });
+
+const updatePerformanceReviewTemplateStatus = async (
+  performanceReviewTemplateId: string,
+  status: PerformanceReviewTemplateStatus
+) =>
+  prisma.performanceReviewTemplate.update({
+    where: {
+      id: performanceReviewTemplateId
+    },
+    data: {
+      status
+    },
+    include: performanceReviewTemplateInclude
+  });
+
+const deletePerformanceReviewTemplate = async (performanceReviewTemplateId: string) =>
+  prisma.performanceReviewTemplate.delete({
+    where: {
+      id: performanceReviewTemplateId
+    }
+  });
+
+const savePerformanceReviewTemplatePreparation = async (input: {
+  tenantId: string;
+  performanceReviewTemplateId: string;
+  status: PerformanceReviewTemplateStatus;
+  rows: Array<{
+    rowOrder: number;
+    cells: Array<{
+      performanceReviewDefinitionColumnId: string;
+      valueText: string | null;
+      valueNumber: Prisma.Decimal | null;
+      valueDate: Date | null;
+    }>;
+  }>;
+}) =>
+  prisma.$transaction(async (transaction) => {
+    const existingRows = await transaction.performanceReviewTemplateRow.findMany({
+      where: {
+        tenantId: input.tenantId,
+        performanceReviewTemplateId: input.performanceReviewTemplateId
+      },
+      select: {
+        id: true,
+        rowOrder: true
+      }
+    });
+
+    const existingRowOrderSet = new Set(existingRows.map((row) => row.rowOrder));
+    const missingRows = input.rows.filter((row) => !existingRowOrderSet.has(row.rowOrder));
+
+    if (missingRows.length > 0) {
+      await transaction.performanceReviewTemplateRow.createMany({
+        data: missingRows.map((row) => ({
+          tenantId: input.tenantId,
+          performanceReviewTemplateId: input.performanceReviewTemplateId,
+          rowOrder: row.rowOrder
+        }))
+      });
+    }
+
+    const persistedRows = await transaction.performanceReviewTemplateRow.findMany({
+      where: {
+        tenantId: input.tenantId,
+        performanceReviewTemplateId: input.performanceReviewTemplateId
+      },
+      select: {
+        id: true,
+        rowOrder: true
+      }
+    });
+
+    const rowIdByOrder = new Map(
+      persistedRows.map((row) => [row.rowOrder, row.id] as const)
+    );
+
+    await transaction.performanceReviewTemplateCell.deleteMany({
+      where: {
+        tenantId: input.tenantId,
+        performanceReviewTemplateId: input.performanceReviewTemplateId
+      }
+    });
+
+    const cellsToCreate = input.rows.flatMap((row) => {
+      const rowId = rowIdByOrder.get(row.rowOrder);
+
+      if (!rowId) {
+        return [];
+      }
+
+      return row.cells.map((cell) => ({
+        tenantId: input.tenantId,
+        performanceReviewTemplateRowId: rowId,
+        performanceReviewTemplateId: input.performanceReviewTemplateId,
+        performanceReviewDefinitionColumnId: cell.performanceReviewDefinitionColumnId,
+        valueText: cell.valueText,
+        valueNumber: cell.valueNumber,
+        valueDate: cell.valueDate
+      }));
+    });
+
+    if (cellsToCreate.length > 0) {
+      await transaction.performanceReviewTemplateCell.createMany({
+        data: cellsToCreate
+      });
+    }
+
+    await transaction.performanceReviewTemplate.update({
+      where: {
+        id: input.performanceReviewTemplateId
+      },
+      data: {
+        status: input.status
+      }
+    });
+
+    return transaction.performanceReviewTemplate.findUniqueOrThrow({
+      where: {
+        id: input.performanceReviewTemplateId
+      },
+      include: performanceReviewTemplatePreparationInclude
+    });
+  });
+
 export const performanceSettingsRepository = {
-  createPerformanceReviewColumn,
   createPerformanceReviewDefinition,
+  createPerformanceReviewColumn,
+  createPerformanceReviewTemplate,
+  createPerformanceReviewTemplateAssignments,
+  deletePerformanceReviewTemplateAssignment,
   findPerformanceReviewColumnByDisplayOrder,
   findPerformanceReviewColumnById,
   findPerformanceReviewColumnByName,
   findPerformanceReviewDefinitionById,
   findPerformanceReviewDefinitionByName,
+  findEmployeePerformanceReviewByIdForEmployee,
+  findEmployeePerformanceReviewById,
+  findEmployeeByMembershipId,
+  findPerformanceReviewTemplateById,
+  findPerformanceReviewTemplatePreparationById,
+  ensureEmployeePerformanceReviewsForTemplate,
+  listAssignedPerformanceReviewTemplateIdsForEmployee,
+  listAssignableEmployees,
+  listEmployeePerformanceReviews,
+  listEmployeeSelfPerformanceReviews,
+  listEmployeesByIds,
+  listPerformanceReviewDefinitionsByOwner,
+  listManagerVisiblePerformanceReviewDefinitions,
+  managerHasTemplateVisibility,
   listPerformanceReviewColumns,
   listPerformanceReviewColumnsByIds,
   listPerformanceReviewDefinitions,
+  listPerformanceReviewTemplateAssignments,
+  listPerformanceReviewTemplates,
+  saveEmployeePerformanceReviewCells,
+  savePerformanceReviewTemplatePreparation,
   updatePerformanceReviewColumn,
-  updatePerformanceReviewDefinition
+  updatePerformanceReviewDefinition,
+  updatePerformanceReviewTemplate,
+  updatePerformanceReviewTemplateStatus,
+  deletePerformanceReviewTemplate
 };
 
 export type {
+  AssignableEmployeeRecord,
+  EmployeePerformanceReviewDetailRecord,
+  EmployeePerformanceReviewRecord,
+  EmployeeSelfPerformanceReviewRecord,
   PerformanceReviewColumnRecord,
-  PerformanceReviewDefinitionRecord
+  PerformanceReviewDefinitionRecord,
+  PerformanceReviewTemplateAssignmentRecord,
+  PerformanceReviewTemplatePreparationRecord,
+  PerformanceReviewTemplateRecord
 };

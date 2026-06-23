@@ -1,9 +1,12 @@
 import {
+  Prisma,
   PerformanceReviewColumnDataType,
   PerformanceReviewColumnFilledBy,
   PerformanceReviewColumnType,
   PerformanceReviewComputedScope,
-  PerformanceReviewOwner
+  PerformanceReviewOwner,
+  PerformanceReviewTemplateCadence,
+  PerformanceReviewTemplateStatus
 } from '@prisma/client';
 import { z } from 'zod';
 import type {
@@ -12,8 +15,15 @@ import type {
 } from '@/modules/auth-session/types';
 import {
   performanceSettingsRepository,
+  type AssignableEmployeeRecord,
+  type EmployeePerformanceReviewDetailRecord,
+  type EmployeePerformanceReviewRecord,
+  type EmployeeSelfPerformanceReviewRecord,
   type PerformanceReviewColumnRecord,
-  type PerformanceReviewDefinitionRecord
+  type PerformanceReviewDefinitionRecord,
+  type PerformanceReviewTemplateAssignmentRecord,
+  type PerformanceReviewTemplatePreparationRecord,
+  type PerformanceReviewTemplateRecord
 } from '@/modules/performance-settings/performance-settings.repository';
 import {
   ConflictError,
@@ -26,6 +36,17 @@ import { logger } from '@/shared/logging/logger';
 type PerformanceSettingsContext = TenantScopedSession | PlatformAdminSession;
 
 const SUPPORTED_COMPUTED_OPERATIONS = ['sum', 'average', 'min', 'max', 'multiply'] as const;
+const PERFORMANCE_REVIEW_TEMPLATE_CADENCE_VALUES = [
+  'weekly',
+  'monthly',
+  'quarterly',
+  'half_yearly',
+  'yearly'
+] as const;
+const PERFORMANCE_REVIEW_TEMPLATE_OWNER_PATH_VALUES = ['hr', 'manager'] as const;
+const PERFORMANCE_REVIEW_TEMPLATE_TRANSITION_VALUES = ['closed'] as const;
+const PERFORMANCE_REVIEW_PREPARE_DEFAULT_ROW_COUNT = 10 as const;
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 const performanceReviewDefinitionSchema = z.object({
   tenantId: z.string().min(1),
@@ -44,6 +65,215 @@ const updatePerformanceReviewDefinitionSchema = performanceReviewDefinitionSchem
     tenantId: z.string().min(1)
   });
 
+const performanceReviewTemplateOwnerPathSchema = z.enum(
+  PERFORMANCE_REVIEW_TEMPLATE_OWNER_PATH_VALUES
+);
+const performanceReviewTemplateCadenceSchema = z.enum(
+  PERFORMANCE_REVIEW_TEMPLATE_CADENCE_VALUES
+);
+const performanceReviewTemplateDateSchema = z
+  .string()
+  .regex(ISO_DATE_PATTERN, 'Use YYYY-MM-DD date format');
+const performanceReviewTemplateTransitionSchema = z.enum(
+  PERFORMANCE_REVIEW_TEMPLATE_TRANSITION_VALUES
+);
+
+const performanceReviewTemplateFields = {
+  tenantId: z.string().min(1),
+  ownerPath: performanceReviewTemplateOwnerPathSchema,
+  performanceReviewDefinitionId: z.string().min(1),
+  templateName: z
+    .string()
+    .trim()
+    .min(2, 'Template name must be at least 2 characters')
+    .max(120, 'Template name must be 120 characters or fewer'),
+  description: z
+    .string()
+    .trim()
+    .max(500, 'Description must be 500 characters or fewer')
+    .optional()
+    .nullable(),
+  cycleName: z
+    .string()
+    .trim()
+    .min(2, 'Cycle name must be at least 2 characters')
+    .max(120, 'Cycle name must be 120 characters or fewer'),
+  cadence: performanceReviewTemplateCadenceSchema,
+  periodStart: performanceReviewTemplateDateSchema,
+  periodEnd: performanceReviewTemplateDateSchema
+} satisfies Record<string, z.ZodTypeAny>;
+
+const performanceReviewTemplateBaseSchema = z.object(performanceReviewTemplateFields);
+
+const performanceReviewTemplateSchema = performanceReviewTemplateBaseSchema.superRefine((input, ctx) => {
+    if (new Date(input.periodEnd) < new Date(input.periodStart)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Period end must be on or after period start',
+        path: ['periodEnd']
+      });
+    }
+  });
+
+const updatePerformanceReviewTemplateSchema = performanceReviewTemplateBaseSchema.extend({
+  performanceReviewTemplateId: z.string().min(1)
+}).superRefine((input, ctx) => {
+  if (new Date(input.periodEnd) < new Date(input.periodStart)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Period end must be on or after period start',
+      path: ['periodEnd']
+    });
+  }
+});
+
+const updatePerformanceReviewTemplateStatusSchema = z.object({
+  tenantId: z.string().min(1),
+  ownerPath: performanceReviewTemplateOwnerPathSchema,
+  performanceReviewTemplateId: z.string().min(1),
+  status: performanceReviewTemplateTransitionSchema
+});
+
+const performanceReviewTemplatePrepareCellSchema = z.object({
+  performanceReviewColumnId: z.string().min(1),
+  value: z.string().max(500).nullable().optional()
+});
+
+const performanceReviewTemplatePrepareRowSchema = z.object({
+  rowOrder: z.number().int().min(1).max(PERFORMANCE_REVIEW_PREPARE_DEFAULT_ROW_COUNT),
+  cells: z.array(performanceReviewTemplatePrepareCellSchema)
+});
+
+const performanceReviewTemplatePrepareSaveSchema = z.object({
+  tenantId: z.string().min(1),
+  ownerPath: performanceReviewTemplateOwnerPathSchema,
+  performanceReviewTemplateId: z.string().min(1),
+  rows: z
+    .array(performanceReviewTemplatePrepareRowSchema)
+    .length(PERFORMANCE_REVIEW_PREPARE_DEFAULT_ROW_COUNT)
+});
+
+const performanceReviewTemplateAssignmentsFiltersSchema = z.object({
+  tenantId: z.string().min(1),
+  ownerPath: performanceReviewTemplateOwnerPathSchema,
+  performanceReviewTemplateId: z.string().min(1),
+  search: z.string().trim().max(120).optional()
+});
+
+const createPerformanceReviewTemplateAssignmentsSchema = z.object({
+  tenantId: z.string().min(1),
+  ownerPath: performanceReviewTemplateOwnerPathSchema,
+  performanceReviewTemplateId: z.string().min(1),
+  assignMode: z.enum(['selected', 'all']).default('selected'),
+  employeeIds: z.array(z.string().min(1)).default([]),
+  search: z.string().trim().max(120).optional()
+});
+
+const deletePerformanceReviewTemplateAssignmentSchema = z.object({
+  tenantId: z.string().min(1),
+  ownerPath: performanceReviewTemplateOwnerPathSchema,
+  performanceReviewTemplateId: z.string().min(1),
+  employeeId: z.string().min(1)
+});
+
+const performanceReviewRecordFiltersSchema = z
+  .object({
+    tenantId: z.string().min(1),
+    ownerPath: performanceReviewTemplateOwnerPathSchema,
+    performanceReviewTemplateId: z.string().min(1),
+    employeeName: z.string().trim().max(120).optional(),
+    createdFrom: performanceReviewTemplateDateSchema.optional(),
+    createdTo: performanceReviewTemplateDateSchema.optional()
+  })
+  .superRefine((input, ctx) => {
+    if (input.createdFrom && input.createdTo) {
+      if (new Date(input.createdTo) < new Date(input.createdFrom)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Filter end date must be on or after filter start date',
+          path: ['createdTo']
+        });
+      }
+    }
+  });
+
+const performanceReviewRecordDetailSchema = z.object({
+  tenantId: z.string().min(1),
+  ownerPath: performanceReviewTemplateOwnerPathSchema,
+  performanceReviewTemplateId: z.string().min(1),
+  employeePerformanceReviewId: z.string().min(1)
+});
+
+const employeeSelfPerformanceReviewFiltersSchema = z
+  .object({
+    tenantId: z.string().min(1),
+    performanceReviewName: z.string().trim().max(120).optional(),
+    templateName: z.string().trim().max(120).optional(),
+    cycleName: z.string().trim().max(120).optional(),
+    periodStartFrom: performanceReviewTemplateDateSchema.optional(),
+    periodEndTo: performanceReviewTemplateDateSchema.optional()
+  })
+  .superRefine((input, ctx) => {
+    if (input.periodStartFrom && input.periodEndTo) {
+      if (new Date(input.periodEndTo) < new Date(input.periodStartFrom)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Filter end date must be on or after filter start date',
+          path: ['periodEndTo']
+        });
+      }
+    }
+  });
+
+const employeeSelfPerformanceReviewDetailSchema = z.object({
+  tenantId: z.string().min(1),
+  employeePerformanceReviewId: z.string().min(1)
+});
+
+const employeeSelfPerformanceReviewSaveCellSchema = z.object({
+  rowOrder: z.number().int().min(1).max(PERFORMANCE_REVIEW_PREPARE_DEFAULT_ROW_COUNT),
+  performanceReviewColumnId: z.string().min(1),
+  value: z.string().max(500).nullable().optional()
+});
+
+const employeeSelfPerformanceReviewSaveSchema = z.object({
+  tenantId: z.string().min(1),
+  employeePerformanceReviewId: z.string().min(1),
+  cells: z.array(employeeSelfPerformanceReviewSaveCellSchema)
+});
+
+const ownerPerformanceReviewSaveSchema = z.object({
+  tenantId: z.string().min(1),
+  ownerPath: performanceReviewTemplateOwnerPathSchema,
+  performanceReviewTemplateId: z.string().min(1),
+  employeePerformanceReviewId: z.string().min(1),
+  cells: z.array(employeeSelfPerformanceReviewSaveCellSchema)
+});
+
+const performanceReviewTemplateFiltersSchema = z
+  .object({
+    tenantId: z.string().min(1),
+    ownerPath: performanceReviewTemplateOwnerPathSchema,
+    visibilityScope: z.enum(['owner', 'all']).optional(),
+    performanceReviewDefinitionId: z.string().trim().optional(),
+    templateName: z.string().trim().optional(),
+    cycleName: z.string().trim().optional(),
+    cadence: performanceReviewTemplateCadenceSchema.optional(),
+    periodStartFrom: performanceReviewTemplateDateSchema.optional(),
+    periodEndTo: performanceReviewTemplateDateSchema.optional()
+  })
+  .superRefine((input, ctx) => {
+    if (input.periodStartFrom && input.periodEndTo) {
+      if (new Date(input.periodEndTo) < new Date(input.periodStartFrom)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Filter end date must be on or after filter start date',
+          path: ['periodEndTo']
+        });
+      }
+    }
+  });
+
 const performanceReviewColumnSchema = z.object({
   tenantId: z.string().min(1),
   performanceReviewDefinitionId: z.string().min(1),
@@ -60,7 +290,9 @@ const performanceReviewColumnSchema = z.object({
   ratingMax: z.number().int().optional().nullable(),
   computedOperation: z.string().trim().max(80).optional().nullable(),
   computedSourceColumnIds: z.array(z.string().min(1)).optional().nullable(),
-  computedScope: z.nativeEnum(PerformanceReviewComputedScope).optional().nullable()
+  computedScope: z
+    .union([z.literal(PerformanceReviewComputedScope.per_row), z.null()])
+    .optional()
 });
 
 const updatePerformanceReviewColumnSchema = performanceReviewColumnSchema.partial().extend({
@@ -98,6 +330,18 @@ const ensureTenantAdmin = (ctx: PerformanceSettingsContext) => {
 
   if (ctx.role !== 'tenant_admin') {
     throw new ForbiddenError('Tenant admin session required for performance review settings');
+  }
+};
+
+const ensureManagerEssActor = (ctx: PerformanceSettingsContext) => {
+  if (ctx.scope === 'platform') {
+    return;
+  }
+
+  if (ctx.role !== 'employee') {
+    throw new ForbiddenError(
+      'Manager ESS session required for manager-owned performance review templates'
+    );
   }
 };
 
@@ -154,6 +398,685 @@ const formatPerformanceReviewColumn = (column: PerformanceReviewColumnRecord) =>
   updatedAt: column.updatedAt.toISOString()
 });
 
+const formatPerformanceReviewTemplate = (template: PerformanceReviewTemplateRecord) => ({
+  id: template.id,
+  tenantId: template.tenantId,
+  performanceReviewDefinitionId: template.performanceReviewDefinitionId,
+  performanceReviewName: template.performanceReviewDefinition.name,
+  performanceReviewOwnedBy: template.performanceReviewDefinition.ownedBy,
+  templateName: template.templateName,
+  description: template.description,
+  cycleName: template.cycleName,
+  cadence: template.cadence,
+  periodStart: template.periodStart.toISOString().slice(0, 10),
+  periodEnd: template.periodEnd.toISOString().slice(0, 10),
+  status: template.status,
+  assignmentCount: template.assignmentCount ?? template.assignments?.length ?? 0,
+  hasAssignedEmployees: (template.assignmentCount ?? template.assignments?.length ?? 0) > 0,
+  performanceReviewCount:
+    template.performanceReviewCount ?? template._count?.employeePerformanceReviews ?? 0,
+  actions: ['Prepare', 'Assign', 'View Performance Review'] as const,
+  createdAt: template.createdAt.toISOString(),
+  updatedAt: template.updatedAt.toISOString()
+});
+
+const formatAssignableEmployee = (employee: AssignableEmployeeRecord) => ({
+  id: employee.id,
+  tenantId: employee.tenantId,
+  displayName: employee.displayName,
+  employeeCode: employee.employeeCode,
+  email: employee.email,
+  designation: employee.designation,
+  employmentStatus: employee.employmentStatus,
+  managerEmployeeId: employee.managerEmployeeId ?? null
+});
+
+const formatPerformanceReviewTemplateAssignment = (
+  assignment: PerformanceReviewTemplateAssignmentRecord
+) => ({
+  id: assignment.id,
+  tenantId: assignment.tenantId,
+  performanceReviewTemplateId: assignment.performanceReviewTemplateId,
+  employeeId: assignment.employeeId,
+  employee: formatAssignableEmployee({
+    id: assignment.employee.id,
+    tenantId: assignment.tenantId,
+    displayName: assignment.employee.displayName,
+    employeeCode: assignment.employee.employeeCode,
+    email: assignment.employee.email,
+    designation: assignment.employee.designation,
+    employmentStatus: assignment.employee.employmentStatus
+  }),
+  createdAt: assignment.createdAt.toISOString(),
+  updatedAt: assignment.updatedAt.toISOString()
+});
+
+const hasPersistedEmployeePerformanceReviewValue = (cell: {
+  valueText: string | null;
+  valueNumber: Prisma.Decimal | null;
+  valueDate: Date | null;
+}) =>
+  Boolean(
+    (cell.valueText && cell.valueText.trim().length > 0) ||
+      cell.valueNumber !== null ||
+      cell.valueDate !== null
+  );
+
+const derivePerformanceReviewCompletionFlags = (
+  review: Pick<EmployeePerformanceReviewRecord, 'cells' | 'performanceReviewDefinition'>
+) => {
+  const employeeRoleExists = review.performanceReviewDefinition.columns.some(
+    (column) =>
+      column.filledBy === PerformanceReviewColumnFilledBy.employee &&
+      column.columnType === PerformanceReviewColumnType.variable
+  );
+  const managerRoleExists = review.performanceReviewDefinition.columns.some(
+    (column) =>
+      column.filledBy === PerformanceReviewColumnFilledBy.manager &&
+      column.columnType === PerformanceReviewColumnType.variable
+  );
+  const hrRoleExists = review.performanceReviewDefinition.columns.some(
+    (column) =>
+      column.filledBy === PerformanceReviewColumnFilledBy.hr &&
+      column.columnType === PerformanceReviewColumnType.variable
+  );
+
+  return {
+    filledByEmployee: !employeeRoleExists
+        ? ('na' as const)
+        : review.cells.some(
+            (cell) =>
+              cell.performanceReviewDefinitionColumn.filledBy ===
+                PerformanceReviewColumnFilledBy.employee &&
+              cell.performanceReviewDefinitionColumn.columnType ===
+                PerformanceReviewColumnType.variable &&
+              hasPersistedEmployeePerformanceReviewValue(cell)
+          ),
+    filledByManager: !managerRoleExists
+        ? ('na' as const)
+        : review.cells.some(
+            (cell) =>
+              cell.performanceReviewDefinitionColumn.filledBy ===
+                PerformanceReviewColumnFilledBy.manager &&
+              cell.performanceReviewDefinitionColumn.columnType ===
+                PerformanceReviewColumnType.variable &&
+              hasPersistedEmployeePerformanceReviewValue(cell)
+          ),
+    filledByHr: !hrRoleExists
+        ? ('na' as const)
+        : review.cells.some(
+            (cell) =>
+              cell.performanceReviewDefinitionColumn.filledBy ===
+                PerformanceReviewColumnFilledBy.hr &&
+              cell.performanceReviewDefinitionColumn.columnType ===
+                PerformanceReviewColumnType.variable &&
+              hasPersistedEmployeePerformanceReviewValue(cell)
+          )
+  };
+};
+
+const formatEmployeePerformanceReviewSummary = (
+  review: EmployeePerformanceReviewRecord
+) => {
+  const completion = derivePerformanceReviewCompletionFlags(review);
+
+  return {
+    id: review.id,
+    tenantId: review.tenantId,
+    performanceReviewTemplateId: review.performanceReviewTemplateId,
+    performanceReviewDefinitionId: review.performanceReviewDefinitionId,
+    employeeId: review.employeeId,
+    employee: {
+      id: review.employee.id,
+      displayName: review.employee.displayName,
+      employeeCode: review.employee.employeeCode,
+      email: review.employee.email,
+      designation: review.employee.designation
+    },
+    filledByEmployee: completion.filledByEmployee,
+    filledByManager: completion.filledByManager,
+    filledByHr: completion.filledByHr,
+    createdAt: review.createdAt.toISOString(),
+    updatedAt: review.updatedAt.toISOString()
+  };
+};
+
+const formatEmployeeSelfPerformanceReviewSummary = (
+  review: EmployeeSelfPerformanceReviewRecord
+) => {
+  const completion = derivePerformanceReviewCompletionFlags(review);
+
+  return {
+    id: review.id,
+    tenantId: review.tenantId,
+    performanceReviewTemplateId: review.performanceReviewTemplateId,
+    performanceReviewDefinitionId: review.performanceReviewDefinitionId,
+    performanceReviewName: review.performanceReviewTemplate.performanceReviewDefinition.name,
+    performanceReviewOwnedBy: review.performanceReviewTemplate.performanceReviewDefinition.ownedBy,
+    templateName: review.performanceReviewTemplate.templateName,
+    cycleName: review.performanceReviewTemplate.cycleName,
+    periodStart: review.performanceReviewTemplate.periodStart.toISOString().slice(0, 10),
+    periodEnd: review.performanceReviewTemplate.periodEnd.toISOString().slice(0, 10),
+    templateStatus: review.performanceReviewTemplate.status,
+    filledByEmployee: completion.filledByEmployee,
+    filledByManager: completion.filledByManager,
+    filledByHr: completion.filledByHr,
+    createdAt: review.createdAt.toISOString(),
+    updatedAt: review.updatedAt.toISOString()
+  };
+};
+
+const formatEmployeePerformanceReviewCellValue = (
+  column: {
+    dataType: PerformanceReviewColumnDataType;
+  },
+  cell:
+    | {
+        valueText: string | null;
+        valueNumber: Prisma.Decimal | null;
+        valueDate: Date | null;
+      }
+    | undefined
+) => {
+  if (!cell) {
+    return '';
+  }
+
+  switch (column.dataType) {
+    case PerformanceReviewColumnDataType.number:
+    case PerformanceReviewColumnDataType.rating:
+    case PerformanceReviewColumnDataType.computed:
+      return cell.valueNumber ? cell.valueNumber.toString() : '';
+    case PerformanceReviewColumnDataType.date:
+      return cell.valueDate ? cell.valueDate.toISOString().slice(0, 10) : '';
+    case PerformanceReviewColumnDataType.text:
+    case PerformanceReviewColumnDataType.attachment:
+    default:
+      return cell.valueText ?? '';
+  }
+};
+
+const isEditableEmployeeReviewColumnForActor = (
+  column: PerformanceReviewColumnRecord,
+  actor: 'employee' | 'manager' | 'hr'
+) => column.columnType === PerformanceReviewColumnType.variable && column.filledBy === actor;
+
+const normalizeEmployeeReviewCellValue = (input: {
+  column: PerformanceReviewColumnRecord;
+  rawValue: string | null | undefined;
+  actor: 'employee' | 'manager' | 'hr';
+}) => {
+  const trimmedValue = input.rawValue?.trim() ?? '';
+  const isEditable = isEditableEmployeeReviewColumnForActor(input.column, input.actor);
+
+  if (!isEditable) {
+    throw new ValidationError(
+      `${input.column.columnName} cannot be edited by ${input.actor} in this Performance Review`
+    );
+  }
+
+  if (trimmedValue.length === 0) {
+    return {
+      valueText: null,
+      valueNumber: null as Prisma.Decimal | null,
+      valueDate: null as Date | null
+    };
+  }
+
+  switch (input.column.dataType) {
+    case PerformanceReviewColumnDataType.rating: {
+      const valueNumber = Number(trimmedValue);
+
+      if (!Number.isFinite(valueNumber) || !Number.isInteger(valueNumber)) {
+        throw new ValidationError(`${input.column.columnName} must be a whole number between 1 and 5`);
+      }
+
+      const ratingMin = input.column.ratingMin ?? 1;
+      const ratingMax = input.column.ratingMax ?? 5;
+
+      if (valueNumber < ratingMin || valueNumber > ratingMax) {
+        throw new ValidationError(
+          `${input.column.columnName} must be between ${String(ratingMin)} and ${String(ratingMax)}`
+        );
+      }
+
+      return {
+        valueText: null,
+        valueNumber: new Prisma.Decimal(valueNumber),
+        valueDate: null
+      };
+    }
+    case PerformanceReviewColumnDataType.number: {
+      const valueNumber = Number(trimmedValue);
+
+      if (!Number.isFinite(valueNumber)) {
+        throw new ValidationError(`${input.column.columnName} must be numeric`);
+      }
+
+      return {
+        valueText: null,
+        valueNumber: new Prisma.Decimal(trimmedValue),
+        valueDate: null
+      };
+    }
+    case PerformanceReviewColumnDataType.date:
+      return {
+        valueText: null,
+        valueNumber: null,
+        valueDate: parseDateOnlyValue(trimmedValue)
+      };
+    case PerformanceReviewColumnDataType.computed:
+      throw new ValidationError(`${input.column.columnName} is system-controlled and cannot be edited manually`);
+    case PerformanceReviewColumnDataType.text:
+    case PerformanceReviewColumnDataType.attachment:
+    default:
+      return {
+        valueText: trimmedValue,
+        valueNumber: null,
+        valueDate: null
+      };
+  }
+};
+
+type PersistedEmployeeReviewCellValue = {
+  employeePerformanceReviewRowId: string;
+  performanceReviewDefinitionColumnId: string;
+  valueText: string | null;
+  valueNumber: Prisma.Decimal | null;
+  valueDate: Date | null;
+};
+
+const getPersistedCellMapKey = (rowOrder: number, columnId: string) => `${String(rowOrder)}:${columnId}`;
+
+const readNumericCellValue = (
+  dataType: PerformanceReviewColumnDataType,
+  cell:
+    | {
+        valueText: string | null;
+        valueNumber: Prisma.Decimal | null;
+        valueDate: Date | null;
+      }
+    | undefined
+) => {
+  if (!cell) {
+    return null;
+  }
+
+  switch (dataType) {
+    case PerformanceReviewColumnDataType.number:
+    case PerformanceReviewColumnDataType.rating:
+    case PerformanceReviewColumnDataType.computed:
+      return cell.valueNumber;
+    default:
+      return null;
+  }
+};
+
+const computePerformanceReviewOperationValue = (
+  operation: string,
+  values: Prisma.Decimal[]
+) => {
+  const numericValues = values.map((value) => Number(value.toString()));
+
+  if (!numericValues.length || numericValues.some((value) => !Number.isFinite(value))) {
+    return null;
+  }
+
+  switch (operation) {
+    case 'sum':
+      return new Prisma.Decimal(numericValues.reduce((sum, value) => sum + value, 0).toFixed(2));
+    case 'average':
+      return new Prisma.Decimal(
+        (numericValues.reduce((sum, value) => sum + value, 0) / numericValues.length).toFixed(2)
+      );
+    case 'min':
+      return new Prisma.Decimal(Math.min(...numericValues).toFixed(2));
+    case 'max':
+      return new Prisma.Decimal(Math.max(...numericValues).toFixed(2));
+    case 'multiply':
+      return new Prisma.Decimal(
+        numericValues.reduce((product, value) => product * value, 1).toFixed(2)
+      );
+    default:
+      return null;
+  }
+};
+
+const deriveComputedPerformanceReviewValues = (
+  review: EmployeePerformanceReviewDetailRecord,
+  overrides?: PersistedEmployeeReviewCellValue[]
+) => {
+  const columnsById = new Map(
+    review.performanceReviewTemplate.performanceReviewDefinition.columns.map((column) => [
+      column.id,
+      column
+    ] as const)
+  );
+  const templateRowsByOrder = new Map(
+    review.performanceReviewTemplate.rows.map((row) => [row.rowOrder, row] as const)
+  );
+  const employeeRowsByOrder = new Map(review.rows.map((row) => [row.rowOrder, row] as const));
+  const overrideByRowAndColumn = new Map(
+    (overrides ?? []).map((cell) => {
+      const employeeRow = review.rows.find((row) => row.id === cell.employeePerformanceReviewRowId);
+      return [
+        getPersistedCellMapKey(employeeRow?.rowOrder ?? 0, cell.performanceReviewDefinitionColumnId),
+        cell
+      ] as const;
+    })
+  );
+  const memo = new Map<string, Prisma.Decimal | null>();
+
+  const resolveValue = (
+    rowOrder: number,
+    columnId: string,
+    path: Set<string>
+  ): Prisma.Decimal | null => {
+    const memoKey = getPersistedCellMapKey(rowOrder, columnId);
+    if (memo.has(memoKey)) {
+      return memo.get(memoKey) ?? null;
+    }
+
+    if (path.has(memoKey)) {
+      return null;
+    }
+
+    const column = columnsById.get(columnId);
+    if (!column) {
+      return null;
+    }
+
+    if (
+      column.columnType === PerformanceReviewColumnType.fixed &&
+      column.filledBy === PerformanceReviewColumnFilledBy.owner
+    ) {
+      const templateCell = templateRowsByOrder
+        .get(rowOrder)
+        ?.cells.find((cell) => cell.performanceReviewDefinitionColumnId === columnId);
+      return readNumericCellValue(column.dataType, templateCell);
+    }
+
+    if (
+      column.columnType === PerformanceReviewColumnType.computed &&
+      column.dataType === PerformanceReviewColumnDataType.computed
+    ) {
+      const nextPath = new Set(path);
+      nextPath.add(memoKey);
+
+      const sourceValues = column.computedSources
+        .map((source) => resolveValue(rowOrder, source.sourceColumnId, nextPath))
+        .filter((value): value is Prisma.Decimal => value !== null);
+
+      if (sourceValues.length !== column.computedSources.length) {
+        memo.set(memoKey, null);
+        return null;
+      }
+
+      const computedValue = computePerformanceReviewOperationValue(
+        column.computedOperation ?? '',
+        sourceValues
+      );
+      memo.set(memoKey, computedValue);
+      return computedValue;
+    }
+
+    const overrideCell = overrideByRowAndColumn.get(memoKey);
+    if (overrideCell) {
+      return readNumericCellValue(column.dataType, overrideCell);
+    }
+
+    const employeeCell = employeeRowsByOrder
+      .get(rowOrder)
+      ?.cells.find((cell) => cell.performanceReviewDefinitionColumnId === columnId);
+
+    return readNumericCellValue(column.dataType, employeeCell);
+  };
+
+  const computedColumns = review.performanceReviewTemplate.performanceReviewDefinition.columns.filter(
+    (column) =>
+      column.columnType === PerformanceReviewColumnType.computed &&
+      column.dataType === PerformanceReviewColumnDataType.computed &&
+      column.computedScope === PerformanceReviewComputedScope.per_row
+  );
+
+  return new Map(
+    review.rows.flatMap((row) =>
+      computedColumns.map((column) => [
+        getPersistedCellMapKey(row.rowOrder, column.id),
+        resolveValue(row.rowOrder, column.id, new Set())
+      ] as const)
+    )
+  );
+};
+
+const formatEmployeePerformanceReviewDetail = (input: {
+  review: EmployeePerformanceReviewDetailRecord;
+  currentActor: 'employee' | 'manager' | 'hr';
+}) => {
+  const templatePreparation = formatPerformanceReviewTemplatePreparation(
+    input.review.performanceReviewTemplate
+  );
+  const completion = derivePerformanceReviewCompletionFlags(input.review);
+  const employeeRowsByTemplateRowId = new Map(
+    input.review.rows.map((row) => [row.performanceReviewTemplateRowId, row] as const)
+  );
+  const templateRowIdByOrder = new Map(
+    input.review.performanceReviewTemplate.rows.map((row) => [row.rowOrder, row.id] as const)
+  );
+  const computedValues = deriveComputedPerformanceReviewValues(input.review);
+
+  return {
+    review: {
+      id: input.review.id,
+      tenantId: input.review.tenantId,
+      performanceReviewTemplateId: input.review.performanceReviewTemplateId,
+      performanceReviewDefinitionId: input.review.performanceReviewDefinitionId,
+      employeeId: input.review.employeeId,
+      currentActor: input.currentActor,
+      employee: {
+        id: input.review.employee.id,
+        displayName: input.review.employee.displayName,
+        employeeCode: input.review.employee.employeeCode,
+        email: input.review.employee.email,
+        designation: input.review.employee.designation
+      },
+      completion: completion,
+      createdAt: input.review.createdAt.toISOString(),
+      updatedAt: input.review.updatedAt.toISOString()
+    },
+    template: templatePreparation.template,
+    performanceReview: templatePreparation.performanceReview,
+    columns: templatePreparation.columns.map((column) => ({
+      ...column,
+      isEditableForCurrentActor:
+        column.type === 'variable' && column.filledBy === input.currentActor
+    })),
+    rows: templatePreparation.rows
+      .filter((templateRow) => templateRow.isUsed)
+      .map((templateRow) => {
+      const employeeRow = employeeRowsByTemplateRowId.get(
+        templateRowIdByOrder.get(templateRow.rowOrder) ?? ''
+      );
+      const employeeCellByColumnId = new Map(
+        (employeeRow?.cells ?? []).map((cell) => [
+          cell.performanceReviewDefinitionColumnId,
+          cell
+        ])
+      );
+
+        return {
+          rowOrder: templateRow.rowOrder,
+          isUsed: templateRow.isUsed,
+          isTemplateRowComplete: templateRow.isComplete,
+          cells: templatePreparation.columns.map((column) => {
+            const employeeCell = employeeCellByColumnId.get(column.id);
+            const templateCell = templateRow.cells.find(
+              (cell) => cell.performanceReviewColumnId === column.id
+            );
+            const source =
+              column.filledBy === 'owner' && column.type === 'fixed'
+                ? ('template' as const)
+                : employeeCell ||
+                    (column.type === 'computed' &&
+                    computedValues.get(getPersistedCellMapKey(templateRow.rowOrder, column.id)))
+                  ? ('employee_review' as const)
+                  : ('empty' as const);
+            const displayValue =
+              column.filledBy === 'owner' && column.type === 'fixed'
+                ? templateCell?.value ?? ''
+                : column.type === 'computed'
+                  ? computedValues
+                      .get(getPersistedCellMapKey(templateRow.rowOrder, column.id))
+                      ?.toString() ?? formatEmployeePerformanceReviewCellValue(column, employeeCell)
+                : formatEmployeePerformanceReviewCellValue(column, employeeCell);
+
+            return {
+              performanceReviewColumnId: column.id,
+              value: displayValue,
+              dataType: column.dataType,
+              filledBy: column.filledBy,
+              type: column.type,
+              isEditableForCurrentActor:
+                column.type === 'variable' && column.filledBy === input.currentActor,
+              source
+            };
+          })
+        };
+      })
+  };
+};
+
+const isEditablePrepareColumn = (column: PerformanceReviewColumnRecord) =>
+  column.filledBy === PerformanceReviewColumnFilledBy.owner &&
+  column.columnType === PerformanceReviewColumnType.fixed;
+
+const formatPrepareCellValue = (
+  column: {
+    dataType: PerformanceReviewColumnDataType;
+  },
+  cell:
+    | {
+        valueText: string | null;
+        valueNumber: Prisma.Decimal | null;
+        valueDate: Date | null;
+      }
+    | undefined
+) => {
+  if (!cell) {
+    return '';
+  }
+
+  switch (column.dataType) {
+    case PerformanceReviewColumnDataType.number:
+    case PerformanceReviewColumnDataType.rating:
+      return cell.valueNumber ? cell.valueNumber.toString() : '';
+    case PerformanceReviewColumnDataType.date:
+      return cell.valueDate ? cell.valueDate.toISOString().slice(0, 10) : '';
+    case PerformanceReviewColumnDataType.text:
+    case PerformanceReviewColumnDataType.attachment:
+    default:
+      return cell.valueText ?? '';
+  }
+};
+
+const formatPerformanceReviewTemplatePreparation = (
+  template: PerformanceReviewTemplatePreparationRecord
+) => {
+  const columns = template.performanceReviewDefinition.columns.map((column) => {
+    const formattedColumn = formatPerformanceReviewColumn(column);
+
+    return {
+      ...formattedColumn,
+      isEditable: isEditablePrepareColumn(column)
+    };
+  });
+  const editableColumnIds = columns
+    .filter((column) => column.isEditable)
+    .map((column) => column.id);
+
+  const persistedRows = new Map(
+    template.rows.map((row) => [row.rowOrder, row] as const)
+  );
+
+  const rows = Array.from(
+    { length: PERFORMANCE_REVIEW_PREPARE_DEFAULT_ROW_COUNT },
+    (_, index) => {
+      const rowOrder = index + 1;
+      const persistedRow = persistedRows.get(rowOrder);
+      const cellByColumnId = new Map(
+        (persistedRow?.cells ?? []).map((cell) => [
+          cell.performanceReviewDefinitionColumnId,
+          cell
+        ])
+      );
+
+      const cells = columns.map((column) => ({
+        performanceReviewColumnId: column.id,
+        value: formatPrepareCellValue(column, cellByColumnId.get(column.id)),
+        isEditable: column.isEditable,
+        dataType: column.dataType
+      }));
+
+      const hasAnyValue = cells.some((cell) => cell.value.trim().length > 0);
+      const isUsed = cells.some(
+        (cell) =>
+          editableColumnIds.includes(cell.performanceReviewColumnId) &&
+          cell.value.trim().length > 0
+      );
+      const isComplete =
+        editableColumnIds.length === 0 ||
+        (isUsed &&
+          cells
+            .filter((cell) => editableColumnIds.includes(cell.performanceReviewColumnId))
+            .every((cell) => cell.value.trim().length > 0));
+
+      return {
+        rowOrder,
+        isUsed,
+        isComplete,
+        hasAnyValue,
+        cells
+      };
+    }
+  );
+
+  const usedRows = rows.filter((row) => row.isUsed);
+  const isComplete =
+    editableColumnIds.length === 0
+      ? true
+      : usedRows.length > 0 && usedRows.every((row) => row.isComplete);
+
+  return {
+    template: {
+      id: template.id,
+      tenantId: template.tenantId,
+      performanceReviewDefinitionId: template.performanceReviewDefinitionId,
+      performanceReviewName: template.performanceReviewDefinition.name,
+      performanceReviewOwnedBy: template.performanceReviewDefinition.ownedBy,
+      templateName: template.templateName,
+      cycleName: template.cycleName,
+      periodStart: template.periodStart.toISOString().slice(0, 10),
+      periodEnd: template.periodEnd.toISOString().slice(0, 10),
+      status: template.status
+    },
+    performanceReview: {
+      id: template.performanceReviewDefinition.id,
+      name: template.performanceReviewDefinition.name,
+      ownedBy: template.performanceReviewDefinition.ownedBy
+    },
+    columns,
+    rows,
+    completion: {
+      isComplete,
+      usedRowCount: usedRows.length,
+      editableColumnCount: editableColumnIds.length,
+      statusAfterSave: isComplete
+        ? PerformanceReviewTemplateStatus.active
+        : PerformanceReviewTemplateStatus.draft
+    }
+  };
+};
+
 const resolvePerformanceReviewDefinition = async (
   performanceReviewDefinitionId: string,
   tenantId: string
@@ -187,6 +1110,389 @@ const resolvePerformanceReviewColumn = async (
   }
 
   return column;
+};
+
+const resolvePerformanceReviewTemplate = async (
+  performanceReviewTemplateId: string,
+  tenantId: string
+) => {
+  const template = await performanceSettingsRepository.findPerformanceReviewTemplateById(
+    tenantId,
+    performanceReviewTemplateId
+  );
+
+  if (!template) {
+    throw new NotFoundError('Performance review template', performanceReviewTemplateId);
+  }
+
+  return template;
+};
+
+const resolvePerformanceReviewTemplatePreparation = async (
+  performanceReviewTemplateId: string,
+  tenantId: string
+) => {
+  const template =
+    await performanceSettingsRepository.findPerformanceReviewTemplatePreparationById(
+      tenantId,
+      performanceReviewTemplateId
+    );
+
+  if (!template) {
+    throw new NotFoundError('Performance review template', performanceReviewTemplateId);
+  }
+
+  return template;
+};
+
+const assertTemplateOwnerAccess = (input: {
+  ownerPath: z.infer<typeof performanceReviewTemplateOwnerPathSchema>;
+  performanceReviewOwnedBy: PerformanceReviewOwner;
+  ctx: PerformanceSettingsContext;
+}) => {
+  if (input.ownerPath === 'hr') {
+    ensureTenantAdmin(input.ctx);
+
+    if (input.performanceReviewOwnedBy !== PerformanceReviewOwner.hr) {
+      throw new ForbiddenError(
+        'This performance review template must be created from the manager flow'
+      );
+    }
+
+    return;
+  }
+  ensureManagerEssActor(input.ctx);
+
+  if (input.performanceReviewOwnedBy !== PerformanceReviewOwner.manager) {
+    throw new ForbiddenError(
+      'This performance review template must be created from the HR flow'
+    );
+  }
+};
+
+const assertTemplateViewAccess = (input: {
+  ownerPath: z.infer<typeof performanceReviewTemplateOwnerPathSchema>;
+  performanceReviewOwnedBy: PerformanceReviewOwner;
+  ctx: PerformanceSettingsContext;
+}) => {
+  if (input.ownerPath === 'hr') {
+    ensureTenantAdmin(input.ctx);
+    return;
+  }
+
+  ensureManagerEssActor(input.ctx);
+};
+
+const assertManagerCanViewTemplate = async (input: {
+  tenantId: string;
+  performanceReviewTemplateId: string;
+  ctx: PerformanceSettingsContext;
+}) => {
+  const actorEmployee = await resolveActorEmployeeForManagerFlow(input.tenantId, input.ctx);
+  const visible = await performanceSettingsRepository.managerHasTemplateVisibility({
+    tenantId: input.tenantId,
+    performanceReviewTemplateId: input.performanceReviewTemplateId,
+    creatorMembershipId:
+      input.ctx.scope === 'tenant' ? input.ctx.membershipId : '',
+    managerEmployeeId: actorEmployee.id
+  });
+
+  if (!visible) {
+    throw new ForbiddenError(
+      'Managers can view only their own templates or HR templates assigned to their reportees'
+    );
+  }
+};
+
+const assertTemplateStatusTransition = (input: {
+  currentStatus: PerformanceReviewTemplateStatus;
+  nextStatus: z.infer<typeof performanceReviewTemplateTransitionSchema>;
+}) => {
+  if (
+    input.currentStatus === PerformanceReviewTemplateStatus.active &&
+    input.nextStatus === PerformanceReviewTemplateStatus.closed
+  ) {
+    return;
+  }
+
+  throw new ValidationError(
+    `Unsupported performance review template status transition: ${input.currentStatus} -> ${input.nextStatus}`
+  );
+};
+
+const assertTemplateCanDelete = (template: PerformanceReviewTemplateRecord) => {
+  const assignmentCount = template.assignmentCount ?? template.assignments?.length ?? 0;
+  const performanceReviewCount = template.performanceReviewCount ?? 0;
+
+  if (assignmentCount > 0 || performanceReviewCount > 0) {
+    throw new ValidationError(
+      'Only unused performance review templates can be deleted'
+    );
+  }
+};
+
+const assertTemplateReadyForAssignment = (template: PerformanceReviewTemplateRecord) => {
+  if (template.status !== PerformanceReviewTemplateStatus.active) {
+    throw new ValidationError(
+      'Performance Review template must be prepared before employees can be assigned'
+    );
+  }
+};
+
+const resolveActorEmployeeForManagerFlow = async (
+  tenantId: string,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureManagerEssActor(ctx);
+
+  if (ctx.scope === 'platform') {
+    throw new ForbiddenError('Manager ESS session required for manager-owned performance review templates');
+  }
+
+  const actorEmployee = await performanceSettingsRepository.findEmployeeByMembershipId(
+    tenantId,
+    ctx.membershipId
+  );
+
+  if (!actorEmployee) {
+    throw new NotFoundError('Employee');
+  }
+
+  return actorEmployee;
+};
+
+const resolveActorEmployeeForEss = async (
+  tenantId: string,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureManagerEssActor(ctx);
+
+  if (ctx.scope === 'platform') {
+    throw new ForbiddenError('Employee ESS session required for employee Performance Review access');
+  }
+
+  const actorEmployee = await performanceSettingsRepository.findEmployeeByMembershipId(
+    tenantId,
+    ctx.membershipId
+  );
+
+  if (!actorEmployee) {
+    throw new NotFoundError('Employee');
+  }
+
+  return actorEmployee;
+};
+
+const parseDateOnlyValue = (value: string) => {
+  if (!ISO_DATE_PATTERN.test(value)) {
+    throw new ValidationError('Date values must use YYYY-MM-DD format');
+  }
+
+  const [yearValue, monthValue, dayValue] = value.split('-').map((segment) => Number(segment));
+  const parsed = new Date(Date.UTC(yearValue, monthValue - 1, dayValue));
+
+  if (Number.isNaN(parsed.getTime())) {
+    throw new ValidationError('Date values must be valid calendar dates');
+  }
+
+  if (
+    parsed.getUTCFullYear() !== yearValue ||
+    parsed.getUTCMonth() !== monthValue - 1 ||
+    parsed.getUTCDate() !== dayValue
+  ) {
+    throw new ValidationError('Date values must be valid calendar dates');
+  }
+
+  return parsed;
+};
+
+const normalizePrepareCellValue = (input: {
+  column: PerformanceReviewColumnRecord;
+  rawValue: string | null | undefined;
+}) => {
+  const trimmedValue = input.rawValue?.trim() ?? '';
+  const isEditable = isEditablePrepareColumn(input.column);
+
+  if (!isEditable) {
+    if (trimmedValue.length > 0) {
+      throw new ValidationError(
+        `${input.column.columnName} is system-controlled and cannot be prepared manually`
+      );
+    }
+
+    return {
+      rawValue: '',
+      hasValue: false,
+      persistedValue: null as
+        | null
+        | { valueText: string | null; valueNumber: Prisma.Decimal | null; valueDate: Date | null }
+    };
+  }
+
+  if (trimmedValue.length === 0) {
+    return {
+      rawValue: '',
+      hasValue: false,
+      persistedValue: null
+    };
+  }
+
+  switch (input.column.dataType) {
+    case PerformanceReviewColumnDataType.text:
+    case PerformanceReviewColumnDataType.attachment:
+      return {
+        rawValue: trimmedValue,
+        hasValue: true,
+        persistedValue: {
+          valueText: trimmedValue,
+          valueNumber: null,
+          valueDate: null
+        }
+      };
+    case PerformanceReviewColumnDataType.number: {
+      const parsedValue = Number(trimmedValue);
+
+      if (!Number.isFinite(parsedValue)) {
+        throw new ValidationError(`${input.column.columnName} must use a numeric value`);
+      }
+
+      return {
+        rawValue: trimmedValue,
+        hasValue: true,
+        persistedValue: {
+          valueText: null,
+          valueNumber: new Prisma.Decimal(trimmedValue),
+          valueDate: null
+        }
+      };
+    }
+    case PerformanceReviewColumnDataType.rating: {
+      const parsedValue = Number(trimmedValue);
+      const ratingMin = input.column.ratingMin ?? 1;
+      const ratingMax = input.column.ratingMax ?? 5;
+
+      if (!Number.isInteger(parsedValue) || parsedValue < ratingMin || parsedValue > ratingMax) {
+        throw new ValidationError(
+          `${input.column.columnName} must be a whole number between ${ratingMin} and ${ratingMax}`
+        );
+      }
+
+      return {
+        rawValue: trimmedValue,
+        hasValue: true,
+        persistedValue: {
+          valueText: null,
+          valueNumber: new Prisma.Decimal(parsedValue),
+          valueDate: null
+        }
+      };
+    }
+    case PerformanceReviewColumnDataType.date:
+      return {
+        rawValue: trimmedValue,
+        hasValue: true,
+        persistedValue: {
+          valueText: null,
+          valueNumber: null,
+          valueDate: parseDateOnlyValue(trimmedValue)
+        }
+      };
+    case PerformanceReviewColumnDataType.computed:
+    default:
+      throw new ValidationError(
+        `${input.column.columnName} cannot be prepared manually`
+      );
+  }
+};
+
+const buildPreparedTemplateRows = (input: {
+  columns: PerformanceReviewColumnRecord[];
+  rows: Array<z.infer<typeof performanceReviewTemplatePrepareRowSchema>>;
+}) => {
+  const columnById = new Map(input.columns.map((column) => [column.id, column] as const));
+  const editableColumns = input.columns.filter(isEditablePrepareColumn);
+  const rowOrderSet = new Set<number>();
+
+  const normalizedRows = input.rows
+    .slice()
+    .sort((left, right) => left.rowOrder - right.rowOrder)
+    .map((row) => {
+      if (rowOrderSet.has(row.rowOrder)) {
+        throw new ValidationError('Each prepare row order must be unique');
+      }
+
+      rowOrderSet.add(row.rowOrder);
+
+      const incomingValues = new Map<string, string | null | undefined>();
+      for (const cell of row.cells) {
+        if (incomingValues.has(cell.performanceReviewColumnId)) {
+          throw new ValidationError('Each prepare row can include a column only once');
+        }
+
+        incomingValues.set(cell.performanceReviewColumnId, cell.value);
+      }
+
+      const normalizedEditableCells = editableColumns.map((column) => {
+        const normalized = normalizePrepareCellValue({
+          column,
+          rawValue: incomingValues.get(column.id)
+        });
+
+        return {
+          columnId: column.id,
+          ...normalized
+        };
+      });
+
+      for (const [columnId, rawValue] of incomingValues.entries()) {
+        const column = columnById.get(columnId);
+
+        if (!column) {
+          throw new ValidationError('Prepare values must belong to the linked Performance Review');
+        }
+
+        if (!isEditablePrepareColumn(column)) {
+          normalizePrepareCellValue({
+            column,
+            rawValue
+          });
+        }
+      }
+
+      const isUsed = normalizedEditableCells.some((cell) => cell.hasValue);
+      const isComplete =
+        editableColumns.length === 0 ||
+        (isUsed && normalizedEditableCells.every((cell) => cell.hasValue));
+
+      return {
+        rowOrder: row.rowOrder,
+        isUsed,
+        isComplete,
+        cells: normalizedEditableCells
+          .filter((cell) => cell.persistedValue !== null)
+          .map((cell) => ({
+            performanceReviewDefinitionColumnId: cell.columnId,
+            valueText: cell.persistedValue?.valueText ?? null,
+            valueNumber: cell.persistedValue?.valueNumber ?? null,
+            valueDate: cell.persistedValue?.valueDate ?? null
+          }))
+      };
+    });
+
+  if (rowOrderSet.size !== PERFORMANCE_REVIEW_PREPARE_DEFAULT_ROW_COUNT) {
+    throw new ValidationError('Prepare grid must include the default 10 rows');
+  }
+
+  const usedRows = normalizedRows.filter((row) => row.isUsed);
+  const isComplete =
+    editableColumns.length === 0
+      ? true
+      : usedRows.length > 0 && usedRows.every((row) => row.isComplete);
+
+  return {
+    rows: normalizedRows,
+    isComplete
+  };
 };
 
 const assertColumnCombination = (input: {
@@ -227,6 +1533,13 @@ const assertColumnCombination = (input: {
 
     if (!computedSourceColumnIds.length) {
       throw new ValidationError('Computed columns require at least one source column');
+    }
+
+    if (
+      input.computedScope &&
+      input.computedScope !== PerformanceReviewComputedScope.per_row
+    ) {
+      throw new ValidationError('Computed columns in this phase must use per_row scope');
     }
 
     return {
@@ -594,11 +1907,973 @@ export const updatePerformanceReviewColumn = async (
   return formatPerformanceReviewColumn(updatedColumn);
 };
 
+export const listPerformanceReviewDefinitionsByOwner = async (
+  tenantId: string,
+  ownedBy: PerformanceReviewOwner,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(tenantId, ctx);
+  if (ownedBy === PerformanceReviewOwner.hr) {
+    ensureTenantAdmin(ctx);
+  } else {
+    ensureManagerEssActor(ctx);
+  }
+
+  const definitions = await performanceSettingsRepository.listPerformanceReviewDefinitionsByOwner(
+    tenantId,
+    ownedBy
+  );
+
+  return definitions.map(formatPerformanceReviewDefinition);
+};
+
+export const listManagerVisiblePerformanceReviewDefinitions = async (
+  tenantId: string,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(tenantId, ctx);
+  const actorEmployee = await resolveActorEmployeeForManagerFlow(tenantId, ctx);
+  const definitions =
+    await performanceSettingsRepository.listManagerVisiblePerformanceReviewDefinitions({
+      tenantId,
+      managerEmployeeId: actorEmployee.id
+    });
+
+  return definitions.map(formatPerformanceReviewDefinition);
+};
+
+export const listPerformanceReviewTemplates = async (
+  input: z.input<typeof performanceReviewTemplateFiltersSchema>,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = performanceReviewTemplateFiltersSchema.parse(input);
+  const visibilityScope = parsedInput.visibilityScope ?? 'owner';
+
+  if (parsedInput.ownerPath === 'hr') {
+    ensureTenantAdmin(ctx);
+  } else {
+    ensureManagerEssActor(ctx);
+  }
+
+  if (visibilityScope === 'all' && parsedInput.ownerPath !== 'hr') {
+    throw new ForbiddenError(
+      'Only HR can load all visible Performance Review templates'
+    );
+  }
+
+  const templates = await performanceSettingsRepository.listPerformanceReviewTemplates({
+    tenantId: parsedInput.tenantId,
+    ownedBy:
+      visibilityScope === 'all'
+        ? undefined
+        : parsedInput.ownerPath === 'hr'
+          ? PerformanceReviewOwner.hr
+          : undefined,
+    creatorMembershipId:
+      parsedInput.ownerPath === 'manager' && ctx.scope === 'tenant'
+        ? ctx.membershipId
+        : undefined,
+    managerEmployeeId:
+      parsedInput.ownerPath === 'manager'
+        ? (await resolveActorEmployeeForManagerFlow(parsedInput.tenantId, ctx)).id
+        : undefined,
+    performanceReviewDefinitionId: parsedInput.performanceReviewDefinitionId || undefined,
+    templateName: parsedInput.templateName || undefined,
+    cycleName: parsedInput.cycleName || undefined,
+    cadence: parsedInput.cadence,
+    periodStartFrom: parsedInput.periodStartFrom
+      ? new Date(parsedInput.periodStartFrom)
+      : undefined,
+    periodEndTo: parsedInput.periodEndTo ? new Date(parsedInput.periodEndTo) : undefined
+  });
+
+  return templates.map(formatPerformanceReviewTemplate);
+};
+
+export const createPerformanceReviewTemplate = async (
+  input: z.input<typeof performanceReviewTemplateSchema>,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = performanceReviewTemplateSchema.parse(input);
+  const definition = await resolvePerformanceReviewDefinition(
+    parsedInput.performanceReviewDefinitionId,
+    parsedInput.tenantId
+  );
+
+  assertTemplateOwnerAccess({
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewOwnedBy: definition.ownedBy,
+    ctx
+  });
+
+  const template = await performanceSettingsRepository.createPerformanceReviewTemplate({
+    tenantId: parsedInput.tenantId,
+    performanceReviewDefinitionId: parsedInput.performanceReviewDefinitionId,
+    createdByMembershipId: ctx.scope === 'tenant' ? ctx.membershipId : '',
+    templateName: parsedInput.templateName,
+    description: parsedInput.description?.trim() || null,
+    cycleName: parsedInput.cycleName,
+    cadence: parsedInput.cadence,
+    periodStart: new Date(parsedInput.periodStart),
+    periodEnd: new Date(parsedInput.periodEnd),
+    status: PerformanceReviewTemplateStatus.draft
+  });
+
+  logAuditEvent('Performance review template created', {
+    actorUserId: ctx.userId,
+    tenantId: parsedInput.tenantId,
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewDefinitionId: parsedInput.performanceReviewDefinitionId,
+    performanceReviewTemplateId: template.id
+  });
+
+  return formatPerformanceReviewTemplate(template);
+};
+
+export const updatePerformanceReviewTemplate = async (
+  input: z.input<typeof updatePerformanceReviewTemplateSchema>,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = updatePerformanceReviewTemplateSchema.parse(input);
+  const existingTemplate = await resolvePerformanceReviewTemplate(
+    parsedInput.performanceReviewTemplateId,
+    parsedInput.tenantId
+  );
+  const definition = await resolvePerformanceReviewDefinition(
+    parsedInput.performanceReviewDefinitionId,
+    parsedInput.tenantId
+  );
+
+  assertTemplateOwnerAccess({
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewOwnedBy: definition.ownedBy,
+    ctx
+  });
+
+  const updatedTemplate = await performanceSettingsRepository.updatePerformanceReviewTemplate(
+    existingTemplate.id,
+    {
+      performanceReviewDefinitionId: parsedInput.performanceReviewDefinitionId,
+      templateName: parsedInput.templateName,
+      description: parsedInput.description?.trim() || null,
+      cycleName: parsedInput.cycleName,
+      cadence: parsedInput.cadence,
+      periodStart: new Date(parsedInput.periodStart),
+      periodEnd: new Date(parsedInput.periodEnd)
+    }
+  );
+
+  logAuditEvent('Performance review template updated', {
+    actorUserId: ctx.userId,
+    tenantId: parsedInput.tenantId,
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewDefinitionId: parsedInput.performanceReviewDefinitionId,
+    performanceReviewTemplateId: existingTemplate.id
+  });
+
+  return formatPerformanceReviewTemplate(updatedTemplate);
+};
+
+export const updatePerformanceReviewTemplateStatus = async (
+  input: z.input<typeof updatePerformanceReviewTemplateStatusSchema>,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = updatePerformanceReviewTemplateStatusSchema.parse(input);
+  const existingTemplate = await resolvePerformanceReviewTemplate(
+    parsedInput.performanceReviewTemplateId,
+    parsedInput.tenantId
+  );
+
+  assertTemplateOwnerAccess({
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewOwnedBy: existingTemplate.performanceReviewDefinition.ownedBy,
+    ctx
+  });
+  assertTemplateStatusTransition({
+    currentStatus: existingTemplate.status,
+    nextStatus: parsedInput.status
+  });
+
+  const updatedTemplate = await performanceSettingsRepository.updatePerformanceReviewTemplateStatus(
+    existingTemplate.id,
+    parsedInput.status
+  );
+
+  logAuditEvent('Performance review template status updated', {
+    actorUserId: ctx.userId,
+    tenantId: parsedInput.tenantId,
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewDefinitionId: existingTemplate.performanceReviewDefinitionId,
+    performanceReviewTemplateId: existingTemplate.id,
+    previousStatus: existingTemplate.status,
+    nextStatus: parsedInput.status
+  });
+
+  return formatPerformanceReviewTemplate(updatedTemplate);
+};
+
+export const getPerformanceReviewTemplatePreparation = async (
+  input: {
+    tenantId: string;
+    ownerPath: z.infer<typeof performanceReviewTemplateOwnerPathSchema>;
+    performanceReviewTemplateId: string;
+  },
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const template = await resolvePerformanceReviewTemplatePreparation(
+    input.performanceReviewTemplateId,
+    input.tenantId
+  );
+
+  assertTemplateOwnerAccess({
+    ownerPath: input.ownerPath,
+    performanceReviewOwnedBy: template.performanceReviewDefinition.ownedBy,
+    ctx
+  });
+
+  return formatPerformanceReviewTemplatePreparation(template);
+};
+
+export const savePerformanceReviewTemplatePreparation = async (
+  input: z.input<typeof performanceReviewTemplatePrepareSaveSchema>,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = performanceReviewTemplatePrepareSaveSchema.parse(input);
+  const template = await resolvePerformanceReviewTemplatePreparation(
+    parsedInput.performanceReviewTemplateId,
+    parsedInput.tenantId
+  );
+
+  assertTemplateOwnerAccess({
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewOwnedBy: template.performanceReviewDefinition.ownedBy,
+    ctx
+  });
+
+  if (template.status === PerformanceReviewTemplateStatus.closed) {
+    throw new ValidationError('Closed performance review templates cannot be prepared');
+  }
+
+  const preparedRows = buildPreparedTemplateRows({
+    columns: template.performanceReviewDefinition.columns,
+    rows: parsedInput.rows
+  });
+  const nextStatus = preparedRows.isComplete
+    ? PerformanceReviewTemplateStatus.active
+    : PerformanceReviewTemplateStatus.draft;
+
+  const savedTemplate = await performanceSettingsRepository.savePerformanceReviewTemplatePreparation(
+    {
+      tenantId: parsedInput.tenantId,
+      performanceReviewTemplateId: template.id,
+      status: nextStatus,
+      rows: preparedRows.rows.map((row) => ({
+        rowOrder: row.rowOrder,
+        cells: row.cells
+      }))
+    }
+  );
+
+  logAuditEvent('Performance review template prepared', {
+    actorUserId: ctx.userId,
+    tenantId: parsedInput.tenantId,
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewDefinitionId: template.performanceReviewDefinitionId,
+    performanceReviewTemplateId: template.id,
+    nextStatus
+  });
+
+  return formatPerformanceReviewTemplatePreparation(savedTemplate);
+};
+
+export const listPerformanceReviewTemplateAssignments = async (
+  input: z.input<typeof performanceReviewTemplateAssignmentsFiltersSchema>,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = performanceReviewTemplateAssignmentsFiltersSchema.parse(input);
+  const template = await resolvePerformanceReviewTemplate(
+    parsedInput.performanceReviewTemplateId,
+    parsedInput.tenantId
+  );
+
+  assertTemplateOwnerAccess({
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewOwnedBy: template.performanceReviewDefinition.ownedBy,
+    ctx
+  });
+  assertTemplateReadyForAssignment(template);
+
+  const managerActorEmployeeId =
+    parsedInput.ownerPath === 'manager'
+      ? (await resolveActorEmployeeForManagerFlow(parsedInput.tenantId, ctx)).id
+      : undefined;
+
+  const assignments = await performanceSettingsRepository.listPerformanceReviewTemplateAssignments(
+    parsedInput.tenantId,
+    template.id
+  );
+  const assignedEmployeeIds = assignments.map((assignment) => assignment.employeeId);
+  const employees = await performanceSettingsRepository.listAssignableEmployees({
+    tenantId: parsedInput.tenantId,
+    search: parsedInput.search?.trim() || undefined,
+    excludeEmployeeIds: assignedEmployeeIds,
+    managerEmployeeId: managerActorEmployeeId
+  });
+
+  return {
+    template: formatPerformanceReviewTemplate(template),
+    assignments: assignments.map(formatPerformanceReviewTemplateAssignment),
+    employees: employees.map(formatAssignableEmployee),
+    assignmentModeOptions:
+      parsedInput.ownerPath === 'hr'
+        ? (['selected', 'all'] as const)
+        : (['selected'] as const)
+  };
+};
+
+export const createPerformanceReviewTemplateAssignments = async (
+  input: z.input<typeof createPerformanceReviewTemplateAssignmentsSchema>,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = createPerformanceReviewTemplateAssignmentsSchema.parse(input);
+  const template = await resolvePerformanceReviewTemplate(
+    parsedInput.performanceReviewTemplateId,
+    parsedInput.tenantId
+  );
+
+  assertTemplateOwnerAccess({
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewOwnedBy: template.performanceReviewDefinition.ownedBy,
+    ctx
+  });
+  assertTemplateReadyForAssignment(template);
+
+  const managerActorEmployeeId =
+    parsedInput.ownerPath === 'manager'
+      ? (await resolveActorEmployeeForManagerFlow(parsedInput.tenantId, ctx)).id
+      : undefined;
+
+  const existingAssignments =
+    await performanceSettingsRepository.listPerformanceReviewTemplateAssignments(
+      parsedInput.tenantId,
+      template.id
+    );
+  const assignedEmployeeIdSet = new Set(
+    existingAssignments.map((assignment) => assignment.employeeId)
+  );
+  let employees: AssignableEmployeeRecord[] = [];
+  let employeeIds: string[] = [];
+
+  if (parsedInput.assignMode === 'all') {
+    if (parsedInput.ownerPath !== 'hr') {
+      throw new ValidationError('Assign all employees is available only from the HR flow');
+    }
+
+    employees = await performanceSettingsRepository.listAssignableEmployees({
+      tenantId: parsedInput.tenantId,
+      search: parsedInput.search?.trim() || undefined,
+      excludeEmployeeIds: Array.from(assignedEmployeeIdSet)
+    });
+    employeeIds = employees.map((employee) => employee.id);
+
+    if (employeeIds.length === 0) {
+      throw new ValidationError('No active employees are available to assign');
+    }
+  } else {
+    employeeIds = Array.from(
+      new Set(parsedInput.employeeIds.map((employeeId) => employeeId.trim()).filter(Boolean))
+    );
+
+    if (employeeIds.length === 0) {
+      throw new ValidationError('Select at least one employee');
+    }
+
+    employees = await performanceSettingsRepository.listEmployeesByIds({
+      tenantId: parsedInput.tenantId,
+      employeeIds
+    });
+
+    if (employees.length !== employeeIds.length) {
+      throw new NotFoundError('Employee');
+    }
+
+    if (managerActorEmployeeId) {
+      const hasNonReport = employees.some(
+        (employee) => employee.managerEmployeeId !== managerActorEmployeeId
+      );
+
+      if (hasNonReport) {
+        throw new ForbiddenError(
+          'Managers can assign Performance Reviews only to their direct reports'
+        );
+      }
+    }
+
+    const inactiveEmployee = employees.find(
+      (employee) => employee.employmentStatus !== 'active'
+    );
+
+    if (inactiveEmployee) {
+      throw new ValidationError('Inactive employees cannot be assigned');
+    }
+
+    const duplicateEmployee = employees.find((employee) =>
+      assignedEmployeeIdSet.has(employee.id)
+    );
+
+    if (duplicateEmployee) {
+      throw new ConflictError('Employee is already assigned to this Performance Review template');
+    }
+  }
+
+  await performanceSettingsRepository.createPerformanceReviewTemplateAssignments({
+    tenantId: parsedInput.tenantId,
+    performanceReviewTemplateId: template.id,
+    employeeIds
+  });
+
+  logAuditEvent('Performance review template assignments created', {
+    actorUserId: ctx.userId,
+    tenantId: parsedInput.tenantId,
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewTemplateId: template.id,
+    employeeIds
+  });
+
+  return listPerformanceReviewTemplateAssignments(
+    {
+      tenantId: parsedInput.tenantId,
+      ownerPath: parsedInput.ownerPath,
+      performanceReviewTemplateId: template.id,
+      search: parsedInput.search?.trim() || undefined
+    },
+    ctx
+  );
+};
+
+export const deletePerformanceReviewTemplateAssignment = async (
+  input: z.input<typeof deletePerformanceReviewTemplateAssignmentSchema>,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = deletePerformanceReviewTemplateAssignmentSchema.parse(input);
+  const template = await resolvePerformanceReviewTemplate(
+    parsedInput.performanceReviewTemplateId,
+    parsedInput.tenantId
+  );
+
+  assertTemplateOwnerAccess({
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewOwnedBy: template.performanceReviewDefinition.ownedBy,
+    ctx
+  });
+  assertTemplateReadyForAssignment(template);
+
+  const deleted = await performanceSettingsRepository.deletePerformanceReviewTemplateAssignment(
+    parsedInput.tenantId,
+    template.id,
+    parsedInput.employeeId
+  );
+
+  if (deleted.count === 0) {
+    throw new NotFoundError('Performance review template assignment');
+  }
+
+  logAuditEvent('Performance review template assignment deleted', {
+    actorUserId: ctx.userId,
+    tenantId: parsedInput.tenantId,
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewTemplateId: template.id,
+    employeeId: parsedInput.employeeId
+  });
+
+  return listPerformanceReviewTemplateAssignments(
+    {
+      tenantId: parsedInput.tenantId,
+      ownerPath: parsedInput.ownerPath,
+      performanceReviewTemplateId: template.id
+    },
+    ctx
+  );
+};
+
+export const listEmployeePerformanceReviews = async (
+  input: z.input<typeof performanceReviewRecordFiltersSchema>,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = performanceReviewRecordFiltersSchema.parse(input);
+  const template = await resolvePerformanceReviewTemplate(
+    parsedInput.performanceReviewTemplateId,
+    parsedInput.tenantId
+  );
+
+  assertTemplateViewAccess({
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewOwnedBy: template.performanceReviewDefinition.ownedBy,
+    ctx
+  });
+  if (parsedInput.ownerPath === 'manager') {
+    await assertManagerCanViewTemplate({
+      tenantId: parsedInput.tenantId,
+      performanceReviewTemplateId: template.id,
+      ctx
+    });
+  }
+
+  await performanceSettingsRepository.ensureEmployeePerformanceReviewsForTemplate(
+    parsedInput.tenantId,
+    template.id
+  );
+
+  const createdFrom = parsedInput.createdFrom
+    ? parseDateOnlyValue(parsedInput.createdFrom)
+    : undefined;
+  const createdTo = parsedInput.createdTo
+    ? (() => {
+        const value = parseDateOnlyValue(parsedInput.createdTo);
+        value.setUTCHours(23, 59, 59, 999);
+        return value;
+      })()
+    : undefined;
+  const managerActorEmployeeId =
+    parsedInput.ownerPath === 'manager'
+      ? (await resolveActorEmployeeForManagerFlow(parsedInput.tenantId, ctx)).id
+      : undefined;
+
+  const reviews = await performanceSettingsRepository.listEmployeePerformanceReviews({
+    tenantId: parsedInput.tenantId,
+    performanceReviewTemplateId: template.id,
+    managerEmployeeId: managerActorEmployeeId,
+    employeeName: parsedInput.employeeName?.trim() || undefined,
+    createdFrom,
+    createdTo
+  });
+
+  return {
+    template: formatPerformanceReviewTemplate(template),
+    performanceReviews: reviews.map(formatEmployeePerformanceReviewSummary)
+  };
+};
+
+export const getEmployeePerformanceReview = async (
+  input: z.input<typeof performanceReviewRecordDetailSchema>,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = performanceReviewRecordDetailSchema.parse(input);
+  const template = await resolvePerformanceReviewTemplate(
+    parsedInput.performanceReviewTemplateId,
+    parsedInput.tenantId
+  );
+
+  assertTemplateViewAccess({
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewOwnedBy: template.performanceReviewDefinition.ownedBy,
+    ctx
+  });
+  if (parsedInput.ownerPath === 'manager') {
+    await assertManagerCanViewTemplate({
+      tenantId: parsedInput.tenantId,
+      performanceReviewTemplateId: template.id,
+      ctx
+    });
+  }
+
+  await performanceSettingsRepository.ensureEmployeePerformanceReviewsForTemplate(
+    parsedInput.tenantId,
+    template.id
+  );
+
+  const review = await performanceSettingsRepository.findEmployeePerformanceReviewById(
+    parsedInput.tenantId,
+    parsedInput.employeePerformanceReviewId
+  );
+
+  if (!review || review.performanceReviewTemplateId !== template.id) {
+    throw new NotFoundError(
+      'Employee performance review',
+      parsedInput.employeePerformanceReviewId
+    );
+  }
+
+  if (
+    parsedInput.ownerPath === 'manager' &&
+    review.employee.managerEmployeeId !==
+      (await resolveActorEmployeeForManagerFlow(parsedInput.tenantId, ctx)).id
+  ) {
+    throw new ForbiddenError(
+      'Managers can view Performance Reviews only for their direct reportees'
+    );
+  }
+
+  logAuditEvent('Employee performance review opened', {
+    actorUserId: ctx.userId,
+    tenantId: parsedInput.tenantId,
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewTemplateId: template.id,
+    employeePerformanceReviewId: review.id,
+    employeeId: review.employeeId
+  });
+
+  return formatEmployeePerformanceReviewDetail({
+    review,
+    currentActor: parsedInput.ownerPath === 'hr' ? 'hr' : 'manager'
+  });
+};
+
+export const listEssEmployeePerformanceReviews = async (
+  input: z.input<typeof employeeSelfPerformanceReviewFiltersSchema>,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = employeeSelfPerformanceReviewFiltersSchema.parse(input);
+  const actorEmployee = await resolveActorEmployeeForEss(parsedInput.tenantId, ctx);
+  const assignedTemplateIds =
+    await performanceSettingsRepository.listAssignedPerformanceReviewTemplateIdsForEmployee(
+      parsedInput.tenantId,
+      actorEmployee.id
+    );
+
+  await Promise.all(
+    Array.from(new Set(assignedTemplateIds.map((item) => item.performanceReviewTemplateId))).map(
+      (performanceReviewTemplateId) =>
+        performanceSettingsRepository.ensureEmployeePerformanceReviewsForTemplate(
+          parsedInput.tenantId,
+          performanceReviewTemplateId
+        )
+    )
+  );
+
+  const periodStartFrom = parsedInput.periodStartFrom
+    ? parseDateOnlyValue(parsedInput.periodStartFrom)
+    : undefined;
+  const periodEndTo = parsedInput.periodEndTo
+    ? (() => {
+        const value = parseDateOnlyValue(parsedInput.periodEndTo);
+        value.setUTCHours(23, 59, 59, 999);
+        return value;
+      })()
+    : undefined;
+
+  const reviews = await performanceSettingsRepository.listEmployeeSelfPerformanceReviews({
+    tenantId: parsedInput.tenantId,
+    employeeId: actorEmployee.id,
+    performanceReviewName: parsedInput.performanceReviewName?.trim() || undefined,
+    templateName: parsedInput.templateName?.trim() || undefined,
+    cycleName: parsedInput.cycleName?.trim() || undefined,
+    periodStartFrom,
+    periodEndTo
+  });
+
+  return {
+    actorEmployee: {
+      id: actorEmployee.id,
+      displayName: actorEmployee.displayName,
+      employeeCode: actorEmployee.employeeCode,
+      email: actorEmployee.email,
+      designation: actorEmployee.designation
+    },
+    performanceReviews: reviews.map(formatEmployeeSelfPerformanceReviewSummary)
+  };
+};
+
+export const getEssEmployeePerformanceReview = async (
+  input: z.input<typeof employeeSelfPerformanceReviewDetailSchema>,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = employeeSelfPerformanceReviewDetailSchema.parse(input);
+  const actorEmployee = await resolveActorEmployeeForEss(parsedInput.tenantId, ctx);
+  const review = await performanceSettingsRepository.findEmployeePerformanceReviewByIdForEmployee(
+    parsedInput.tenantId,
+    actorEmployee.id,
+    parsedInput.employeePerformanceReviewId
+  );
+
+  if (!review) {
+    throw new NotFoundError('Employee performance review', parsedInput.employeePerformanceReviewId);
+  }
+
+  logAuditEvent('Employee self performance review opened', {
+    actorUserId: ctx.userId,
+    tenantId: parsedInput.tenantId,
+    employeePerformanceReviewId: review.id,
+    employeeId: review.employeeId
+  });
+
+  return formatEmployeePerformanceReviewDetail({
+    review,
+    currentActor: 'employee'
+  });
+};
+
+export const saveEssEmployeePerformanceReview = async (
+  input: z.input<typeof employeeSelfPerformanceReviewSaveSchema>,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = employeeSelfPerformanceReviewSaveSchema.parse(input);
+  const actorEmployee = await resolveActorEmployeeForEss(parsedInput.tenantId, ctx);
+  const review = await performanceSettingsRepository.findEmployeePerformanceReviewByIdForEmployee(
+    parsedInput.tenantId,
+    actorEmployee.id,
+    parsedInput.employeePerformanceReviewId
+  );
+
+  if (!review) {
+    throw new NotFoundError('Employee performance review', parsedInput.employeePerformanceReviewId);
+  }
+
+  const columnsById = new Map(
+    review.performanceReviewTemplate.performanceReviewDefinition.columns.map((column) => [
+      column.id,
+      column
+    ] as const)
+  );
+  const employeeRowsByOrder = new Map(
+    review.rows.map((row) => [row.rowOrder, row] as const)
+  );
+
+  const persistedCells = parsedInput.cells.map((cell) => {
+    const column = columnsById.get(cell.performanceReviewColumnId);
+
+    if (!column) {
+      throw new ValidationError('Performance review column is not part of this Performance Review');
+    }
+
+    const employeeRow = employeeRowsByOrder.get(cell.rowOrder);
+
+    if (!employeeRow) {
+      throw new ValidationError('Performance Review row is not available');
+    }
+
+    const normalizedValue = normalizeEmployeeReviewCellValue({
+      column,
+      rawValue: cell.value,
+      actor: 'employee'
+    });
+
+    return {
+      employeePerformanceReviewRowId: employeeRow.id,
+      performanceReviewDefinitionColumnId: column.id,
+      ...normalizedValue
+    };
+  });
+  const computedValues = deriveComputedPerformanceReviewValues(review, persistedCells);
+  const computedPersistedCells = review.rows.flatMap((row) =>
+    review.performanceReviewTemplate.performanceReviewDefinition.columns
+      .filter(
+        (column) =>
+          column.columnType === PerformanceReviewColumnType.computed &&
+          column.dataType === PerformanceReviewColumnDataType.computed &&
+          column.computedScope === PerformanceReviewComputedScope.per_row
+      )
+      .map((column) => ({
+        employeePerformanceReviewRowId: row.id,
+        performanceReviewDefinitionColumnId: column.id,
+        valueText: null,
+        valueNumber:
+          computedValues.get(getPersistedCellMapKey(row.rowOrder, column.id)) ?? null,
+        valueDate: null
+      }))
+  );
+
+  const savedReview = await performanceSettingsRepository.saveEmployeePerformanceReviewCells({
+    tenantId: parsedInput.tenantId,
+    employeePerformanceReviewId: review.id,
+    cells: [...persistedCells, ...computedPersistedCells]
+  });
+
+  logAuditEvent('Employee self performance review saved', {
+    actorUserId: ctx.userId,
+    tenantId: parsedInput.tenantId,
+    employeePerformanceReviewId: review.id,
+    employeeId: review.employeeId,
+    updatedCellCount: persistedCells.length
+  });
+
+  return formatEmployeePerformanceReviewDetail({
+    review: savedReview,
+    currentActor: 'employee'
+  });
+};
+
+export const saveEmployeePerformanceReview = async (
+  input: z.input<typeof ownerPerformanceReviewSaveSchema>,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = ownerPerformanceReviewSaveSchema.parse(input);
+  const template = await resolvePerformanceReviewTemplate(
+    parsedInput.performanceReviewTemplateId,
+    parsedInput.tenantId
+  );
+
+  assertTemplateViewAccess({
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewOwnedBy: template.performanceReviewDefinition.ownedBy,
+    ctx
+  });
+  if (parsedInput.ownerPath === 'manager') {
+    await assertManagerCanViewTemplate({
+      tenantId: parsedInput.tenantId,
+      performanceReviewTemplateId: template.id,
+      ctx
+    });
+  }
+
+  await performanceSettingsRepository.ensureEmployeePerformanceReviewsForTemplate(
+    parsedInput.tenantId,
+    template.id
+  );
+
+  const review = await performanceSettingsRepository.findEmployeePerformanceReviewById(
+    parsedInput.tenantId,
+    parsedInput.employeePerformanceReviewId
+  );
+
+  if (!review || review.performanceReviewTemplateId !== template.id) {
+    throw new NotFoundError(
+      'Employee performance review',
+      parsedInput.employeePerformanceReviewId
+    );
+  }
+
+  const actor = parsedInput.ownerPath === 'hr' ? 'hr' : 'manager';
+  const columnsById = new Map(
+    review.performanceReviewTemplate.performanceReviewDefinition.columns.map((column) => [
+      column.id,
+      column
+    ] as const)
+  );
+  const employeeRowsByOrder = new Map(review.rows.map((row) => [row.rowOrder, row] as const));
+
+  const persistedCells = parsedInput.cells.map((cell) => {
+    const column = columnsById.get(cell.performanceReviewColumnId);
+
+    if (!column) {
+      throw new ValidationError('Performance review column is not part of this Performance Review');
+    }
+
+    const employeeRow = employeeRowsByOrder.get(cell.rowOrder);
+
+    if (!employeeRow) {
+      throw new ValidationError('Performance Review row is not available');
+    }
+
+    const normalizedValue = normalizeEmployeeReviewCellValue({
+      column,
+      rawValue: cell.value,
+      actor
+    });
+
+    return {
+      employeePerformanceReviewRowId: employeeRow.id,
+      performanceReviewDefinitionColumnId: column.id,
+      ...normalizedValue
+    };
+  });
+  const computedValues = deriveComputedPerformanceReviewValues(review, persistedCells);
+  const computedPersistedCells = review.rows.flatMap((row) =>
+    review.performanceReviewTemplate.performanceReviewDefinition.columns
+      .filter(
+        (column) =>
+          column.columnType === PerformanceReviewColumnType.computed &&
+          column.dataType === PerformanceReviewColumnDataType.computed &&
+          column.computedScope === PerformanceReviewComputedScope.per_row
+      )
+      .map((column) => ({
+        employeePerformanceReviewRowId: row.id,
+        performanceReviewDefinitionColumnId: column.id,
+        valueText: null,
+        valueNumber:
+          computedValues.get(getPersistedCellMapKey(row.rowOrder, column.id)) ?? null,
+        valueDate: null
+      }))
+  );
+
+  const savedReview = await performanceSettingsRepository.saveEmployeePerformanceReviewCells({
+    tenantId: parsedInput.tenantId,
+    employeePerformanceReviewId: review.id,
+    cells: [...persistedCells, ...computedPersistedCells]
+  });
+
+  logAuditEvent('Employee performance review saved by owner', {
+    actorUserId: ctx.userId,
+    tenantId: parsedInput.tenantId,
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewTemplateId: template.id,
+    employeePerformanceReviewId: review.id,
+    employeeId: review.employeeId,
+    updatedCellCount: persistedCells.length
+  });
+
+  return formatEmployeePerformanceReviewDetail({
+    review: savedReview,
+    currentActor: actor
+  });
+};
+
+export const deletePerformanceReviewTemplate = async (
+  input: {
+    tenantId: string;
+    ownerPath: z.infer<typeof performanceReviewTemplateOwnerPathSchema>;
+    performanceReviewTemplateId: string;
+  },
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const existingTemplate = await resolvePerformanceReviewTemplate(
+    input.performanceReviewTemplateId,
+    input.tenantId
+  );
+
+  assertTemplateOwnerAccess({
+    ownerPath: input.ownerPath,
+    performanceReviewOwnedBy: existingTemplate.performanceReviewDefinition.ownedBy,
+    ctx
+  });
+  assertTemplateCanDelete(existingTemplate);
+
+  await performanceSettingsRepository.deletePerformanceReviewTemplate(existingTemplate.id);
+
+  logAuditEvent('Performance review template deleted', {
+    actorUserId: ctx.userId,
+    tenantId: input.tenantId,
+    ownerPath: input.ownerPath,
+    performanceReviewDefinitionId: existingTemplate.performanceReviewDefinitionId,
+    performanceReviewTemplateId: existingTemplate.id
+  });
+};
+
 export const performanceSettingsUtils = {
+  buildPreparedTemplateRows,
+  assertTemplateReadyForAssignment,
+  assertTemplateOwnerAccess,
+  assertTemplateViewAccess,
+  assertTemplateCanDelete,
+  assertTemplateStatusTransition,
   assertColumnCombination,
+  derivePerformanceReviewCompletionFlags,
   isScorableDataType,
   isNumericComputedSourceDataType,
+  isEditablePrepareColumn,
+  formatEmployeePerformanceReviewDetail,
+  normalizePrepareCellValue,
   performanceReviewColumnSchema,
   performanceReviewDefinitionSchema,
+  performanceReviewRecordFiltersSchema,
+  performanceReviewTemplatePrepareSaveSchema,
+  performanceReviewTemplateFiltersSchema,
+  performanceReviewTemplateSchema,
   supportedComputedOperations: SUPPORTED_COMPUTED_OPERATIONS
 };

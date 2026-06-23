@@ -1,9 +1,27 @@
 export {
+  createPerformanceReviewTemplateAssignments,
+  deletePerformanceReviewTemplate,
+  deletePerformanceReviewTemplateAssignment,
+  createPerformanceReviewTemplate,
   createPerformanceReviewColumn,
   createPerformanceReviewDefinition,
+  getEssEmployeePerformanceReview,
+  getEmployeePerformanceReview,
+  getPerformanceReviewTemplatePreparation,
+  listEssEmployeePerformanceReviews,
+  listEmployeePerformanceReviews,
+  listManagerVisiblePerformanceReviewDefinitions,
+  listPerformanceReviewTemplateAssignments,
   listPerformanceReviewColumns,
+  listPerformanceReviewDefinitionsByOwner,
   listPerformanceReviewDefinitions,
+  listPerformanceReviewTemplates,
   performanceSettingsUtils,
+  saveEmployeePerformanceReview,
+  saveEssEmployeePerformanceReview,
+  savePerformanceReviewTemplatePreparation,
   updatePerformanceReviewColumn,
-  updatePerformanceReviewDefinition
+  updatePerformanceReviewDefinition,
+  updatePerformanceReviewTemplate,
+  updatePerformanceReviewTemplateStatus
 } from './performance-settings.service';

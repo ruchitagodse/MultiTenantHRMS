@@ -43,13 +43,14 @@ export default async function TenantSettingsPerformancePage() {
     <TenantSettingsWorkspace
       currentKey="performance"
       title="Performance Review"
-      subtitle="Start the new performance review design here by defining tenant-scoped performance reviews, their owners, and the columns that later templates and review instances will reuse."
+      subtitle="Start the new settings-first Performance Review design here by defining tenant-scoped performance reviews, their owners, and the reusable columns that later template and review flows will use."
       showSectionIntro={false}
     >
       <PerformanceSettingsManager
         initialPerformanceReviews={initialPerformanceReviews}
         initialSelectedPerformanceReviewId={initialSelectedPerformanceReviewId}
         initialReviewColumns={initialReviewColumns}
+        showTemplateSection={false}
       />
     </TenantSettingsWorkspace>
   );

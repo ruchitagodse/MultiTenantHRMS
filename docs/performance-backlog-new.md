@@ -79,8 +79,8 @@ Column data types and scoring meaning:
 **Business rules**
 
 1. Performance review ownership controls where templates are created later:
-- `manager` owned performance reviews will be created from ESS manager navigation
-- `hr` owned performance reviews will be created from tenant workspace navigation
+- `manager` owned performance reviews will be created from ESS portal Manager section, for example `/ess/...`
+- `hr` owned performance reviews will be created from tenant Work nav, for example `/app/work/performance`
 
 2. `filledBy=owner` with `type=fixed` means:
 - values are entered during template preparation
@@ -103,6 +103,7 @@ Column data types and scoring meaning:
 - initial supported operations: `sum`, `average`, `min`, `max`, `multiply`
 - source column picker filtered to operation-compatible columns
 - internal default scope of `per_row`
+- per-row examples such as `Score = Weightage * Rating`
 
 7. Scope is not user-configurable in this story.
 
@@ -134,10 +135,11 @@ Column data types and scoring meaning:
 18. Computed column scope is stored as `per_row` by default and is not exposed in the main form UI.
 19. Source columns shown for a computed column must be filtered to operation-compatible columns only.
 20. In this story, numeric computed operations may use only compatible numeric source columns such as `rating`, `number`, or compatible numeric computed columns if supported by the implementation design.
-21. Any unsupported combination is rejected with validation error.
-22. Performance review definitions and column definitions are tenant-scoped.
-23. Cross-tenant access returns `404`.
-24. Create and update actions are audited.
+21. Row-aggregate behavior such as `down_rows` totals or footer summary calculations is not part of this story and will be handled later when the grid runtime is introduced.
+22. Any unsupported combination is rejected with validation error.
+23. Performance review definitions and column definitions are tenant-scoped.
+24. Cross-tenant access returns `404`.
+25. Create and update actions are audited.
 
 **Out of scope**
 
@@ -147,6 +149,7 @@ Column data types and scoring meaning:
 - employee performance review instance creation
 - workflow execution
 - advanced computed scopes like `down_rows` or `across_sheets`
+- runtime row-aggregate or footer-total calculations
 
 These will be handled in later stories.
 
@@ -228,7 +231,7 @@ Do not store source-column relationships as JSON arrays or name-based links.
 
 ## PERF-N2 · Template create, list, and action entry points
 
-**Screen:** `/app/settings/performance` for HR-owned performance reviews and ESS manager navigation for manager-owned performance reviews
+**Screen:** `/app/work/performance` for HR-owned performance reviews and `/ess/...` under the Manager section for manager-owned performance reviews
 
 **Goal:** Let the correct owner create a reusable template from a performance review definition, list created templates with filters, and access the next actions:
 - `Prepare`
@@ -240,8 +243,8 @@ Do not store source-column relationships as JSON arrays or name-based links.
 After performance review definitions and column definitions exist, the owner should be able to create a template for a selected performance review.
 
 Template creation must respect performance review ownership:
-- if `ownedBy=hr`, template is created from tenant workspace navigation
-- if `ownedBy=manager`, template is created from ESS manager navigation
+- if `ownedBy=hr`, template is created from `/app/work/performance` in the tenant Work nav
+- if `ownedBy=manager`, template is created from `/ess/...` in the ESS portal Manager section
 
 The create form stores:
 - `templateName`
