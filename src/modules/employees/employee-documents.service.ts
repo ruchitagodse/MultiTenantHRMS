@@ -5,6 +5,73 @@ import { prisma } from '@/shared/db/prisma';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
 
+const toNumber = (value: Prisma.Decimal | number | null | undefined) =>
+  value == null ? 0 : value instanceof Prisma.Decimal ? value.toNumber() : value;
+
+const parseAttendanceSummaryDetails = (
+  value: unknown
+): {
+  employeeId?: string;
+  employeeName?: string;
+  employeeCode?: string | null;
+  monthDays?: number;
+  workingDays?: number;
+  offDays?: number;
+  payableDays?: number;
+  lopDays?: number;
+  paidLeaveDays?: number;
+  presentDays?: number;
+  absentDays?: number;
+  holidayDays?: number;
+  notes?: string;
+} | null => {
+  if (!value) {
+    return null;
+  }
+
+  if (typeof value === 'object') {
+    return value as {
+      employeeId?: string;
+      employeeName?: string;
+      employeeCode?: string | null;
+      monthDays?: number;
+      workingDays?: number;
+      offDays?: number;
+      payableDays?: number;
+      lopDays?: number;
+      paidLeaveDays?: number;
+      presentDays?: number;
+      absentDays?: number;
+      holidayDays?: number;
+      notes?: string;
+    };
+  }
+
+  if (typeof value !== 'string') {
+    return null;
+  }
+
+  try {
+    return JSON.parse(value) as {
+      employeeId?: string;
+      employeeName?: string;
+      employeeCode?: string | null;
+      monthDays?: number;
+      workingDays?: number;
+      offDays?: number;
+      payableDays?: number;
+      lopDays?: number;
+      paidLeaveDays?: number;
+      presentDays?: number;
+      absentDays?: number;
+      holidayDays?: number;
+      notes?: string;
+    };
+  } catch {
+    return null;
+  }
+};
+
 const createCategorySchema = z.object({
   tenantId: z.string().min(1),
   name: z.string().trim().min(2).max(80),
@@ -1160,4 +1227,161 @@ export const listEssEmployeePayslips = async (session: TenantScopedSession) => {
     })),
     ...legacyPayslips
   ];
+};
+
+export const getEssEmployeePayslipDetail = async (payslipId: string, session: TenantScopedSession) => {
+  const employee = await getEssEmployee(session);
+
+  const [payrollPayslip, legacyPayslip] = await Promise.all([
+    prisma.payslip.findFirst({
+      where: {
+        id: payslipId,
+        tenantId: session.tenantId,
+        employeeId: employee.id,
+        publishedAt: {
+          not: null
+        }
+      },
+      include: {
+        payrollPeriod: {
+          select: {
+            periodLabel: true,
+            periodMonth: true,
+            periodYear: true,
+            startDate: true,
+            endDate: true
+          }
+        },
+        payrollRunEmployee: {
+          select: {
+            id: true,
+            attendanceSummaryJson: true,
+            calculationSummaryJson: true,
+            earningsTotal: true,
+            deductionsTotal: true,
+            netPay: true,
+            createdAt: true,
+            payrollRun: {
+              select: {
+                id: true,
+                status: true,
+                runType: true,
+                createdAt: true
+              }
+            }
+          }
+        }
+      }
+    }),
+    prisma.employeePayslip.findFirst({
+      where: {
+        id: payslipId,
+        tenantId: session.tenantId,
+        employeeId: employee.id,
+        visibleToEmployee: true
+      }
+    })
+  ]);
+
+  if (payrollPayslip) {
+    const calculationSummary = payrollPayslip.payrollRunEmployee.calculationSummaryJson as
+      | {
+          reason?: string;
+          assignment?: {
+            id: string;
+            salaryStructureId: string;
+            salaryStructureName: string;
+            monthlyGross: number;
+            monthlyCtc: number | null;
+          };
+          lines?: Array<{
+            componentId: string | null;
+            componentName: string;
+            componentCode: string;
+            componentType: 'earning' | 'deduction';
+            calculationMode: 'fixed' | 'formula' | 'input_based';
+            amount: number;
+          }>;
+        }
+      | null
+      | undefined;
+    const parsedAttendanceSummary = parseAttendanceSummaryDetails(
+      payrollPayslip.payrollRunEmployee.attendanceSummaryJson
+    );
+    const rawAttendanceSummary = payrollPayslip.payrollRunEmployee.attendanceSummaryJson as {
+      employeeId?: string;
+      employeeName?: string;
+      employeeCode?: string | null;
+      monthDays?: number;
+      workingDays?: number;
+      offDays?: number;
+      payableDays?: number;
+      lopDays?: number;
+      paidLeaveDays?: number;
+      presentDays?: number;
+      absentDays?: number;
+      holidayDays?: number;
+      notes?: string;
+    } | null;
+
+      return {
+        id: payrollPayslip.id,
+        source: 'payroll' as const,
+        title: payrollPayslip.title,
+      fileName: payrollPayslip.fileName,
+      payMonth: payrollPayslip.payrollPeriod.periodMonth,
+      payYear: payrollPayslip.payrollPeriod.periodYear,
+      periodLabel: payrollPayslip.payrollPeriod.periodLabel,
+      startDate: payrollPayslip.payrollPeriod.startDate.toISOString(),
+      endDate: payrollPayslip.payrollPeriod.endDate.toISOString(),
+      fileUrl: payrollPayslip.fileUrl,
+      publishedAt: payrollPayslip.publishedAt?.toISOString() ?? null,
+      createdAt: payrollPayslip.createdAt.toISOString(),
+      updatedAt: payrollPayslip.updatedAt.toISOString(),
+      grossEarnings: toNumber(payrollPayslip.grossEarnings),
+      totalDeductions: toNumber(payrollPayslip.totalDeductions),
+      netPay: toNumber(payrollPayslip.netPay),
+      attendanceSummary: parsedAttendanceSummary
+        ? {
+            ...parsedAttendanceSummary,
+            monthDays: parsedAttendanceSummary.monthDays ?? 0
+          }
+        : rawAttendanceSummary,
+      payrollRun: {
+        id: payrollPayslip.payrollRunEmployee.payrollRun.id,
+        status: payrollPayslip.payrollRunEmployee.payrollRun.status,
+        runType: payrollPayslip.payrollRunEmployee.payrollRun.runType,
+        createdAt: payrollPayslip.payrollRunEmployee.payrollRun.createdAt.toISOString()
+      },
+      assignment: calculationSummary?.assignment ?? null,
+      lines: calculationSummary?.lines ?? []
+    };
+  }
+
+  if (legacyPayslip) {
+    return {
+      id: legacyPayslip.id,
+      source: 'legacy' as const,
+      title: legacyPayslip.title,
+      fileName: legacyPayslip.fileName,
+      payMonth: legacyPayslip.payMonth,
+      payYear: legacyPayslip.payYear,
+      periodLabel: `${String(legacyPayslip.payMonth).padStart(2, '0')}/${String(legacyPayslip.payYear)}`,
+      startDate: null,
+      endDate: null,
+      fileUrl: legacyPayslip.fileUrl,
+      publishedAt: legacyPayslip.createdAt.toISOString(),
+      createdAt: legacyPayslip.createdAt.toISOString(),
+      updatedAt: legacyPayslip.updatedAt.toISOString(),
+      grossEarnings: null,
+      totalDeductions: null,
+      netPay: null,
+      attendanceSummary: null,
+      payrollRun: null,
+      assignment: null,
+      lines: []
+    };
+  }
+
+  throw new NotFoundError('Payslip');
 };

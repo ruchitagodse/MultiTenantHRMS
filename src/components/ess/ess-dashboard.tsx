@@ -126,9 +126,12 @@ export function EssDashboard({ data, initialNowIso }: EssDashboardProps) {
                 <span className="font-semibold text-slate-900">Today:</span>{' '}
                 {attendance.businessDateKey ? formatDisplayDate(attendance.businessDateKey) : 'Not resolved'} - {attendance.timezone}
               </p>
-              <p className="mt-3">
+              <p className="mt-3 flex flex-wrap gap-3">
                 <Link href="/ess/attendance" className="text-[color:var(--brand)] no-underline">
                   Open attendance
+                </Link>
+                <Link href="/ess/profile?tab=payslips" className="text-[color:var(--brand)] no-underline">
+                  Open payslips
                 </Link>
               </p>
             </InfoCard>

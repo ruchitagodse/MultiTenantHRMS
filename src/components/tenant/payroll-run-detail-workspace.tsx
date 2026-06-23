@@ -234,10 +234,16 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
               <p className="text-sm font-semibold text-emerald-900">
                 Preview employees: {run.employees.length}
               </p>
+              <p className="mt-1 text-sm text-emerald-800">
+                These names are shown because they are included in the payroll preview that will be approved.
+              </p>
               {highlightedNames.length > 0 ? (
                 <div className="mt-2">
                   <p className="text-xs font-semibold uppercase tracking-[0.14em] text-rose-700">
                     LOP warning records
+                  </p>
+                  <p className="mt-1 text-sm text-rose-700">
+                    These names are highlighted because their frozen attendance shows LOP greater than or equal to 0.5.
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {highlightedNames.map((name) => (
@@ -260,18 +266,24 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
       confirmLabel: 'Close payroll',
       message: (
         <div className="space-y-4">
-          <div className="rounded-2xl border border-violet-200 bg-violet-50 px-4 py-3">
-            <p className="text-sm font-semibold text-violet-900">
-              Employees in run: {run.employees.length}
-            </p>
-            {highlightedNames.length > 0 ? (
-              <div className="mt-2">
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-rose-700">
-                  LOP warning records
-                </p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {highlightedNames.map((name) => (
-                    <span key={name} className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-rose-800">
+            <div className="rounded-2xl border border-violet-200 bg-violet-50 px-4 py-3">
+              <p className="text-sm font-semibold text-violet-900">
+                Employees in run: {run.employees.length}
+              </p>
+              <p className="mt-1 text-sm text-violet-800">
+                These names are shown because they are part of the payroll run that will be finalized.
+              </p>
+              {highlightedNames.length > 0 ? (
+                <div className="mt-2">
+                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-rose-700">
+                    LOP warning records
+                  </p>
+                  <p className="mt-1 text-sm text-rose-700">
+                    These names are highlighted because their frozen attendance shows LOP greater than or equal to 0.5.
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {highlightedNames.map((name) => (
+                      <span key={name} className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-rose-800">
                       {name}
                     </span>
                   ))}
