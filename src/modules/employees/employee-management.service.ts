@@ -2194,11 +2194,11 @@ export const updateEmployee = async (
       : toNullableDate(parsedInput.joinDate);
   const nextPanNumber =
     parsedInput.panNumber === undefined
-      ? existingEmployee.statutoryDetails?.panNumber ?? null
+      ? normalizePanNumber(existingEmployee.statutoryDetails?.panNumber ?? null)
       : normalizePanNumber(parsedInput.panNumber);
   const nextAadhaarNumber =
     parsedInput.aadhaarNumber === undefined
-      ? existingEmployee.statutoryDetails?.aadhaarNumber ?? null
+      ? normalizeAadhaarNumber(existingEmployee.statutoryDetails?.aadhaarNumber ?? null)
       : normalizeAadhaarNumber(parsedInput.aadhaarNumber);
   const nextUanNumber =
     parsedInput.uanNumber === undefined

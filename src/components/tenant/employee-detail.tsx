@@ -147,6 +147,16 @@ type GeneralTabData = {
   address: string | null;
 };
 
+type PersonalTabData = {
+  parentGuardianName: string | null;
+  parentGuardianPhone: string | null;
+  bloodGroup: string | null;
+  emergencyMedicalContactNumber: string | null;
+  medicalConditions: string | null;
+  allergies: string | null;
+  medicalNotes: string | null;
+};
+
 type EmploymentTabData = {
   employeeCode: string | null;
   joinDate: string | null;
@@ -247,6 +257,13 @@ type BankingTabData = {
   bankName: string | null;
   bankIfscCode: string | null;
   bankAccountNumber: string | null;
+  accountHolderName: string | null;
+  bankBranch: string | null;
+  cancelledChequeFileName: string | null;
+  cancelledChequeFileUrl: string | null;
+  cancelledChequeStoragePath: string | null;
+  cancelledChequeMimeType: string | null;
+  cancelledChequeFileSizeBytes: number | null;
 };
 
 type ExitTabData = {
@@ -306,6 +323,7 @@ type EmployeeShellResponse = EmployeeDetailInitialData['shell'];
 type EmployeeTabDataResponse = {
   shell: EmployeeShellResponse;
   general?: GeneralTabData;
+  personal?: PersonalTabData;
   employment?: EmploymentTabData;
   manager?: ManagerOption | null;
   compliance?: ComplianceTabData;
@@ -375,6 +393,31 @@ const parsePayrollJson = (value: unknown): Record<string, unknown> | null => {
   }
 };
 
+const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+const AADHAAR_REGEX = /^\d{4} \d{4} \d{4}$/;
+
+const normalizePanNumberInput = (value: string) =>
+  value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+
+const formatAadhaarNumberInput = (value: string) =>
+  value
+    .replace(/\D/g, '')
+    .slice(0, 12)
+    .match(/.{1,4}/g)
+    ?.join(' ') ?? '';
+
+const formatFileSize = (size: number) => {
+  if (size < 1024) {
+    return String(size) + ' B';
+  }
+
+  if (size < 1024 * 1024) {
+    return `${(size / 1024).toFixed(1)} KB`;
+  }
+
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+};
+
 type GeneralForm = {
   firstName: string;
   lastName: string;
@@ -403,6 +446,16 @@ type EmploymentForm = {
   employeeStatus: EmployeeStatus;
 };
 
+type PersonalForm = {
+  parentGuardianName: string;
+  parentGuardianPhone: string;
+  bloodGroup: string;
+  emergencyMedicalContactNumber: string;
+  medicalConditions: string;
+  allergies: string;
+  medicalNotes: string;
+};
+
 type ComplianceForm = {
   panNumber: string;
   aadhaarNumber: string;
@@ -414,6 +467,8 @@ type BankingForm = {
   bankName: string;
   bankIfscCode: string;
   bankAccountNumber: string;
+  accountHolderName: string;
+  bankBranch: string;
 };
 
 type ExitForm = {
@@ -501,6 +556,21 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
+const requestForm = async <T,>(input: RequestInfo, formData: FormData): Promise<T> => {
+  const response = await fetch(input, {
+    method: 'POST',
+    body: formData,
+    credentials: 'include'
+  });
+  const data = await parseApiErrorResponse(response);
+
+  if (!response.ok) {
+    throw new Error(data?.error?.message ?? 'Request failed');
+  }
+
+  return data as T;
+};
+
 const formatEmployeeAccessError = (message: string) => {
   if (message === 'Temporary password is required when password login is enabled') {
     return 'Enter a temporary password whenever Email and Password login is enabled.';
@@ -535,6 +605,7 @@ const parseApiErrorResponse = async (response: Response): Promise<ApiErrorRespon
 
 const tabs = [
   { value: 'general', label: 'General' },
+  { value: 'personal', label: 'Personal' },
   { value: 'employment', label: 'Employment' },
   { value: 'compliance', label: 'Compliance' },
   { value: 'banking', label: 'Banking' },
@@ -635,6 +706,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
       loading: false,
       error: null
     },
+    personal: { loaded: false, loading: false, error: null },
     employment: { loaded: false, loading: false, error: null },
     compliance: { loaded: false, loading: false, error: null },
     banking: { loaded: false, loading: false, error: null },
@@ -655,6 +727,15 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     dateOfBirth: initialGeneral?.dateOfBirth?.slice(0, 10) ?? '',
     gender: (initialGeneral?.gender ?? ''),
     address: initialGeneral?.address ?? ''
+  });
+  const [personalForm, setPersonalForm] = useState<PersonalForm>({
+    parentGuardianName: '',
+    parentGuardianPhone: '',
+    bloodGroup: '',
+    emergencyMedicalContactNumber: '',
+    medicalConditions: '',
+    allergies: '',
+    medicalNotes: ''
   });
   const [employmentForm, setEmploymentForm] = useState<EmploymentForm>({
     employeeCode: '',
@@ -682,8 +763,12 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
   const [bankingForm, setBankingForm] = useState<BankingForm>({
     bankName: '',
     bankIfscCode: '',
-    bankAccountNumber: ''
+    bankAccountNumber: '',
+    accountHolderName: '',
+    bankBranch: ''
   });
+  const [bankingDetails, setBankingDetails] = useState<BankingTabData | null>(null);
+  const [cancelledChequeFile, setCancelledChequeFile] = useState<File | null>(null);
   const [leaveData, setLeaveData] = useState<EmployeeLeaveTabData | null>(null);
   const [leaveOpeningBalanceForm, setLeaveOpeningBalanceForm] = useState<LeaveOpeningBalanceForm>({
     openingBalance: '',
@@ -857,6 +942,19 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
             });
           }
 
+          if (tab === 'personal' && response.personal) {
+            setPersonalForm({
+              parentGuardianName: response.personal.parentGuardianName ?? '',
+              parentGuardianPhone: response.personal.parentGuardianPhone ?? '',
+              bloodGroup: response.personal.bloodGroup ?? '',
+              emergencyMedicalContactNumber:
+                response.personal.emergencyMedicalContactNumber ?? '',
+              medicalConditions: response.personal.medicalConditions ?? '',
+              allergies: response.personal.allergies ?? '',
+              medicalNotes: response.personal.medicalNotes ?? ''
+            });
+          }
+
           if (tab === 'employment' && response.employment) {
             setEmploymentForm({
               employeeCode: response.employment.employeeCode ?? '',
@@ -895,19 +993,33 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
 
           if (tab === 'compliance' && response.compliance) {
             setComplianceForm({
-              panNumber: response.compliance.panNumber ?? '',
-              aadhaarNumber: response.compliance.aadhaarNumber ?? '',
+              panNumber: normalizePanNumberInput(response.compliance.panNumber ?? ''),
+              aadhaarNumber: formatAadhaarNumberInput(response.compliance.aadhaarNumber ?? ''),
               uanNumber: response.compliance.uanNumber ?? '',
               epsAccountNumber: response.compliance.epsAccountNumber ?? ''
             });
           }
 
           if (tab === 'banking' && response.banking) {
+            setBankingDetails(response.banking);
             setBankingForm({
               bankName: response.banking.bankName ?? '',
               bankIfscCode: response.banking.bankIfscCode ?? '',
-              bankAccountNumber: response.banking.bankAccountNumber ?? ''
+              bankAccountNumber: response.banking.bankAccountNumber ?? '',
+              accountHolderName: response.banking.accountHolderName ?? '',
+              bankBranch: response.banking.bankBranch ?? ''
             });
+            setCancelledChequeFile(null);
+          } else if (tab === 'banking') {
+            setBankingDetails(null);
+            setBankingForm({
+              bankName: '',
+              bankIfscCode: '',
+              bankAccountNumber: '',
+              accountHolderName: '',
+              bankBranch: ''
+            });
+            setCancelledChequeFile(null);
           }
 
           if (tab === 'exit' && response.exit) {
@@ -1018,6 +1130,54 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     },
     [employeeId, loadTab, updateTabState]
   );
+
+  const saveBankingSection = useCallback(() => {
+    updateTabState('banking', { error: null });
+    setStatusMessage(null);
+    setSavingSection('banking');
+
+    const payload = {
+      bankName: bankingForm.bankName || null,
+      bankIfscCode: bankingForm.bankIfscCode || null,
+      bankAccountNumber: bankingForm.bankAccountNumber || null,
+      accountHolderName: bankingForm.accountHolderName || null,
+      bankBranch: bankingForm.bankBranch || null
+    };
+
+    startTransition(async () => {
+      try {
+        await requestJson<{ employee?: { displayName?: string } }>(
+          `/api/tenant/employees/${employeeId}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify(payload)
+          }
+        );
+
+        if (cancelledChequeFile) {
+          const formData = new FormData();
+          formData.set('file', cancelledChequeFile);
+          await requestForm<{ banking?: BankingTabData }>(
+            `/api/tenant/employees/${employeeId}/banking/cancelled-cheque`,
+            formData
+          );
+          setCancelledChequeFile(null);
+        }
+
+        setStatusMessage('Banking details updated.');
+        await loadTab('banking', true);
+      } catch (error) {
+        updateTabState('banking', {
+          error:
+            error instanceof Error
+              ? error.message
+              : 'Unable to save banking details'
+        });
+      } finally {
+        setSavingSection(null);
+      }
+    });
+  }, [bankingForm, cancelledChequeFile, employeeId, loadTab, updateTabState]);
 
   const saveEmployeeScheduleOverride = useCallback(
     (endExisting = false) => {
@@ -1401,6 +1561,31 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         />
       ) : null}
 
+      {!activeTabState.loading && activeTab === 'personal' ? (
+        <PersonalTab
+          error={tabState.personal.error}
+          form={personalForm}
+          saving={savingSection === 'personal'}
+          onChange={(patch) => { setPersonalForm((current) => ({ ...current, ...patch })); }}
+          onSave={() =>
+            { saveSection(
+              'personal',
+              {
+                parentGuardianName: personalForm.parentGuardianName || null,
+                parentGuardianPhone: personalForm.parentGuardianPhone || null,
+                bloodGroup: personalForm.bloodGroup || null,
+                emergencyMedicalContactNumber:
+                  personalForm.emergencyMedicalContactNumber || null,
+                medicalConditions: personalForm.medicalConditions || null,
+                allergies: personalForm.allergies || null,
+                medicalNotes: personalForm.medicalNotes || null
+              },
+              'Personal information updated.'
+            ); }
+          }
+        />
+      ) : null}
+
       {!activeTabState.loading && activeTab === 'employment' ? (
         <EmploymentTab
           error={tabState.employment.error}
@@ -1442,18 +1627,53 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           error={tabState.compliance.error}
           form={complianceForm}
           saving={savingSection === 'compliance'}
-          onChange={(patch) => { setComplianceForm((current) => ({ ...current, ...patch })); }}
+          onChange={(patch) => {
+            setComplianceForm((current) => {
+              const nextForm = { ...current, ...patch };
+
+              if (patch.panNumber !== undefined) {
+                nextForm.panNumber = normalizePanNumberInput(patch.panNumber);
+              }
+
+              if (patch.aadhaarNumber !== undefined) {
+                nextForm.aadhaarNumber = formatAadhaarNumberInput(patch.aadhaarNumber);
+              }
+
+              return nextForm;
+            });
+          }}
           onSave={() =>
-            { saveSection(
-              'compliance',
-              {
-                panNumber: complianceForm.panNumber || null,
-                aadhaarNumber: complianceForm.aadhaarNumber || null,
-                uanNumber: complianceForm.uanNumber || null,
-                epsAccountNumber: complianceForm.epsAccountNumber || null
-              },
-              'Compliance details updated.'
-            ); }
+            {
+              const normalizedPanNumber = normalizePanNumberInput(complianceForm.panNumber);
+              const formattedAadhaarNumber = formatAadhaarNumberInput(
+                complianceForm.aadhaarNumber
+              );
+
+              if (normalizedPanNumber && !PAN_REGEX.test(normalizedPanNumber)) {
+                updateTabState('compliance', {
+                  error: 'PAN number must be in format AAAAA9999A.'
+                });
+                return;
+              }
+
+              if (formattedAadhaarNumber && !AADHAAR_REGEX.test(formattedAadhaarNumber)) {
+                updateTabState('compliance', {
+                  error: 'Aadhaar number must be 12 digits in the format 1234 5678 9012.'
+                });
+                return;
+              }
+
+              saveSection(
+                'compliance',
+                {
+                  panNumber: normalizedPanNumber || null,
+                  aadhaarNumber: formattedAadhaarNumber || null,
+                  uanNumber: complianceForm.uanNumber || null,
+                  epsAccountNumber: complianceForm.epsAccountNumber || null
+                },
+                'Compliance details updated.'
+              );
+            }
           }
         />
       ) : null}
@@ -1462,19 +1682,12 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         <BankingTab
           error={tabState.banking.error}
           form={bankingForm}
+          details={bankingDetails}
+          cancelledChequeFile={cancelledChequeFile}
           saving={savingSection === 'banking'}
           onChange={(patch) => { setBankingForm((current) => ({ ...current, ...patch })); }}
-          onSave={() =>
-            { saveSection(
-              'banking',
-              {
-                bankName: bankingForm.bankName || null,
-                bankIfscCode: bankingForm.bankIfscCode || null,
-                bankAccountNumber: bankingForm.bankAccountNumber || null
-              },
-              'Banking details updated.'
-            ); }
-          }
+          onCancelledChequeFileChange={setCancelledChequeFile}
+          onSave={saveBankingSection}
         />
       ) : null}
 
@@ -1730,6 +1943,118 @@ function GeneralTab({ error, form, saving, onChange, onSave }: GeneralTabProps) 
   );
 }
 
+type PersonalTabProps = {
+  error: string | null;
+  form: PersonalForm;
+  saving: boolean;
+  onChange: (patch: Partial<PersonalForm>) => void;
+  onSave: () => void;
+};
+
+function PersonalTab({ error, form, saving, onChange, onSave }: PersonalTabProps) {
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        {renderTabFeedback(error)}
+        <button
+          type="button"
+          onClick={onSave}
+          disabled={saving}
+          className="btn-primary ml-auto disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {saving ? 'Saving...' : 'Save Personal Information'}
+        </button>
+      </div>
+
+      <SectionCard
+        title="Parent info"
+        description="Add the parent or guardian contact details."
+      >
+        <div className="relative">
+          {renderSavingOverlay(saving, 'Saving personal information...')}
+          <div className={getSavingClass(saving)}>
+            <div className="grid gap-4 md:grid-cols-2">
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Parent / guardian name
+                <input
+                  value={form.parentGuardianName}
+                  onChange={(event) => { onChange({ parentGuardianName: event.target.value }); }}
+                  className="control-input"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Parent / guardian phone number
+                <input
+                  value={form.parentGuardianPhone}
+                  onChange={(event) => { onChange({ parentGuardianPhone: event.target.value }); }}
+                  className="control-input"
+                />
+              </label>
+            </div>
+          </div>
+        </div>
+      </SectionCard>
+
+      <SectionCard
+        title="Medical conditions"
+        description="Keep basic medical details and emergency notes in one place."
+      >
+        <div className="relative">
+          {renderSavingOverlay(saving, 'Saving personal information...')}
+          <div className={getSavingClass(saving)}>
+            <div className="grid gap-4 md:grid-cols-2">
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Blood group
+                <input
+                  value={form.bloodGroup}
+                  onChange={(event) => { onChange({ bloodGroup: event.target.value }); }}
+                  className="control-input"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Emergency medical contact number
+                <input
+                  value={form.emergencyMedicalContactNumber}
+                  onChange={(event) => {
+                    onChange({ emergencyMedicalContactNumber: event.target.value });
+                  }}
+                  className="control-input"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Allergies
+                <input
+                  value={form.allergies}
+                  onChange={(event) => { onChange({ allergies: event.target.value }); }}
+                  className="control-input"
+                />
+              </label>
+            </div>
+
+            <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Medical conditions
+              <textarea
+                value={form.medicalConditions}
+                onChange={(event) => { onChange({ medicalConditions: event.target.value }); }}
+                className="control-textarea"
+              />
+            </label>
+
+            <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Medical notes
+              <textarea
+                value={form.medicalNotes}
+                onChange={(event) => { onChange({ medicalNotes: event.target.value }); }}
+                className="control-textarea"
+              />
+            </label>
+          </div>
+        </div>
+      </SectionCard>
+    </div>
+  );
+}
+
 type EmploymentTabProps = {
   error: string | null;
   form: EmploymentForm;
@@ -1828,7 +2153,7 @@ function EmploymentTab({
               </select>
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Office
+              Work Location
               <select
                 value={form.office}
                 onChange={(event) => { onChange({ office: event.target.value }); }}
@@ -1843,7 +2168,7 @@ function EmploymentTab({
               </select>
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Line manager
+              Reporting manager
               <select
                 value={form.managerEmployeeId}
                 onChange={(event) =>
@@ -1971,6 +2296,7 @@ function ComplianceTab({ error, form, saving, onChange, onSave }: ComplianceTabP
                 value={form.panNumber}
                 onChange={(event) => { onChange({ panNumber: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. ABCDE1234F"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -1979,6 +2305,7 @@ function ComplianceTab({ error, form, saving, onChange, onSave }: ComplianceTabP
                 value={form.aadhaarNumber}
                 onChange={(event) => { onChange({ aadhaarNumber: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. 1234 5678 9012"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -2018,12 +2345,24 @@ function ComplianceTab({ error, form, saving, onChange, onSave }: ComplianceTabP
 type BankingTabProps = {
   error: string | null;
   form: BankingForm;
+  details: BankingTabData | null;
+  cancelledChequeFile: File | null;
   saving: boolean;
   onChange: (patch: Partial<BankingForm>) => void;
+  onCancelledChequeFileChange: (file: File | null) => void;
   onSave: () => void;
 };
 
-function BankingTab({ error, form, saving, onChange, onSave }: BankingTabProps) {
+function BankingTab({
+  error,
+  form,
+  details,
+  cancelledChequeFile,
+  saving,
+  onChange,
+  onCancelledChequeFileChange,
+  onSave
+}: BankingTabProps) {
   return (
     <SectionCard
       title="Banking details"
@@ -2058,6 +2397,69 @@ function BankingTab({ error, form, saving, onChange, onSave }: BankingTabProps) 
                 className="control-input"
               />
             </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Employee name on bank account
+              <input
+                value={form.accountHolderName}
+                onChange={(event) => { onChange({ accountHolderName: event.target.value }); }}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Branch
+              <input
+                value={form.bankBranch}
+                onChange={(event) => { onChange({ bankBranch: event.target.value }); }}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+              Cancelled cheque
+              <input
+                type="file"
+                accept="image/*,application/pdf"
+                onChange={(event) => {
+                  onCancelledChequeFileChange(event.target.files?.[0] ?? null);
+                }}
+                className="control-input"
+              />
+            </label>
+          </div>
+
+          <div className="mt-4 grid gap-3 text-sm text-[color:var(--text-muted)] md:grid-cols-2">
+            <div className="surface-muted rounded-2xl p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                Current cheque
+              </p>
+              {details?.cancelledChequeFileUrl ? (
+                <div className="mt-2 space-y-1">
+                  <p className="text-slate-900">{details.cancelledChequeFileName ?? 'Uploaded file'}</p>
+                  <a
+                    href={details.cancelledChequeFileUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[color:var(--brand)] underline"
+                  >
+                    Open current file
+                  </a>
+                  {details.cancelledChequeFileSizeBytes ? (
+                    <p>{formatFileSize(details.cancelledChequeFileSizeBytes)}</p>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="mt-2">No cancelled cheque uploaded yet.</p>
+              )}
+            </div>
+            <div className="surface-muted rounded-2xl p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                Selected file
+              </p>
+              {cancelledChequeFile ? (
+                <p className="mt-2 text-slate-900">{cancelledChequeFile.name}</p>
+              ) : (
+                <p className="mt-2">No file selected.</p>
+              )}
+            </div>
           </div>
 
           <div className="mt-4">
