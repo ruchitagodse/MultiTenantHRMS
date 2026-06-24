@@ -6,7 +6,7 @@
 **Reference Application:** `D:\projects\hrms`
 
 ## 1. Product Summary
-SaaSHRMS is a multi-tenant HR SaaS platform for organizations that need tenant-isolated employee management, attendance, leave, holidays, notifications, HR documents, and operational reporting.
+SaaSHRMS is a multi-tenant HR SaaS platform for organizations that need tenant-isolated employee management, attendance, leave, holidays, notifications, HR Policies, and operational reporting.
 
 The first production-ready milestone covers:
 - platform-admin-led tenant onboarding
@@ -16,7 +16,7 @@ The first production-ready milestone covers:
 - leave requests and approvals
 - holidays
 - notifications and announcements
-- HR document management and access
+- HR Policies management and access
 - basic reporting
 
 ## 2. Product Goals
@@ -66,7 +66,7 @@ These capability areas are represented in engineering through one or more techni
 - configure leave types
 - configure holidays
 - invite or create employees
-- manage HR documents, announcements, leave reviews, and reports
+- manage HR Policies, announcements, leave reviews, and reports
 
 ### Employee
 - sign in through tenant context
@@ -76,7 +76,7 @@ These capability areas are represented in engineering through one or more techni
 - start/end breaks
 - submit leave request
 - receive notifications
-- access tenant HR documents
+- access tenant HR Policies
 - access employee-specific personal documents
 - review attendance history
 
@@ -138,7 +138,7 @@ These capability areas are represented in engineering through one or more techni
 ### FR-005C Document Management
 - System shall support tenant-scoped document metadata and file association for employee and HR operations in v1.
 - System shall support employee document categories configured in Settings and employee-profile document uploads.
-- System shall support tenant-wide HR Documents in work navigation for files HR shares with employees.
+- System shall support tenant-wide HR Policies in work navigation for files HR shares with employees.
 - Document handling shall support secure storage references, access control, and future expansion for workflow attachments.
 
 ### FR-006 Attendance Core
@@ -172,9 +172,9 @@ These capability areas are represented in engineering through one or more techni
 - Tenant admins shall access read-oriented subscription and billing history surfaces from the Settings workspace.
 - Upgrade and checkout surfaces may be UI-contract-first in v1 while billing engine decisions remain deferred.
 
-### FR-009 HR Documents
-- Tenant admins shall upload, list, update, and remove tenant HR documents.
-- Employees shall list and view HR documents within their tenant when visible to employees.
+### FR-009 HR Policies
+- Tenant admins shall upload, list, update, and remove tenant HR Policies.
+- Employees shall list and view HR Policies within their tenant when visible to employees.
 
 ### FR-010 Reporting
 - Tenant admins shall access attendance summaries.

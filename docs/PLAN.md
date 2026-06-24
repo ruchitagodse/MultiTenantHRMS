@@ -2,7 +2,7 @@
 This file is a legacy plan snapshot and not the project SSOT.
 
 Terminology note for this legacy file:
-- historical `policies` references map to the current `HR Documents` domain.
+- historical `policies` references map to the current `HR Policies` domain.
 
 Use these files as the authoritative source instead:
 - `docs/INDEX.md`

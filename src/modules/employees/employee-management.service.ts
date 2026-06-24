@@ -9,6 +9,7 @@ import type {
   PlatformAdminSession,
   TenantScopedSession
 } from '@/modules/auth-session/types';
+import { getFirebaseAdminStorage } from '@/modules/auth-session/firebase-admin';
 import { getEffectiveLeavePolicy } from '@/modules/leave-settings/leave-settings.service';
 import {
   getEmployeeLeaveLedgerView,
@@ -26,6 +27,16 @@ import {
 import { logger } from '@/shared/logging/logger';
 
 type EmployeeContext = TenantScopedSession | PlatformAdminSession;
+
+type EmployeePersonalFields = {
+  parentGuardianName: string | null;
+  parentGuardianPhone: string | null;
+  bloodGroup: string | null;
+  emergencyMedicalContactNumber: string | null;
+  medicalConditions: string | null;
+  allergies: string | null;
+  medicalNotes: string | null;
+};
 
 const employeeStatusSchema = z.enum([
   'active',
@@ -115,6 +126,13 @@ const createEmployeeSchema = z.object({
     .nullable(),
   timezone: z.string().trim().min(2).max(64).optional().nullable(),
   address: z.string().trim().max(240).optional().nullable(),
+  parentGuardianName: z.string().trim().max(120).optional().nullable(),
+  parentGuardianPhone: z.string().trim().max(32).optional().nullable(),
+  bloodGroup: z.string().trim().max(12).optional().nullable(),
+  emergencyMedicalContactNumber: z.string().trim().max(32).optional().nullable(),
+  medicalConditions: z.string().trim().max(500).optional().nullable(),
+  allergies: z.string().trim().max(500).optional().nullable(),
+  medicalNotes: z.string().trim().max(1000).optional().nullable(),
   panNumber: z.string().trim().max(32).optional().nullable(),
   aadhaarNumber: z.string().trim().max(32).optional().nullable(),
   uanNumber: z.string().trim().max(32).optional().nullable(),
@@ -122,6 +140,8 @@ const createEmployeeSchema = z.object({
   bankName: z.string().trim().max(120).optional().nullable(),
   bankIfscCode: z.string().trim().max(32).optional().nullable(),
   bankAccountNumber: z.string().trim().max(64).optional().nullable(),
+  accountHolderName: z.string().trim().max(120).optional().nullable(),
+  bankBranch: z.string().trim().max(120).optional().nullable(),
   resignationDate: z.string().datetime().or(z.string().date()).optional().nullable(),
   lastWorkingDay: z.string().datetime().or(z.string().date()).optional().nullable(),
   fullAndFinalSettlementDate: z
@@ -215,6 +235,13 @@ const updateEmployeeSchema = z.object({
     .nullable(),
   timezone: z.string().trim().min(2).max(64).optional().nullable(),
   address: z.string().trim().max(240).optional().nullable(),
+  parentGuardianName: z.string().trim().max(120).optional().nullable(),
+  parentGuardianPhone: z.string().trim().max(32).optional().nullable(),
+  bloodGroup: z.string().trim().max(12).optional().nullable(),
+  emergencyMedicalContactNumber: z.string().trim().max(32).optional().nullable(),
+  medicalConditions: z.string().trim().max(500).optional().nullable(),
+  allergies: z.string().trim().max(500).optional().nullable(),
+  medicalNotes: z.string().trim().max(1000).optional().nullable(),
   panNumber: z.string().trim().max(32).optional().nullable(),
   aadhaarNumber: z.string().trim().max(32).optional().nullable(),
   uanNumber: z.string().trim().max(32).optional().nullable(),
@@ -222,6 +249,8 @@ const updateEmployeeSchema = z.object({
   bankName: z.string().trim().max(120).optional().nullable(),
   bankIfscCode: z.string().trim().max(32).optional().nullable(),
   bankAccountNumber: z.string().trim().max(64).optional().nullable(),
+  accountHolderName: z.string().trim().max(120).optional().nullable(),
+  bankBranch: z.string().trim().max(120).optional().nullable(),
   resignationDate: z.string().datetime().or(z.string().date()).optional().nullable(),
   lastWorkingDay: z.string().datetime().or(z.string().date()).optional().nullable(),
   fullAndFinalSettlementDate: z
@@ -297,6 +326,46 @@ const normalizePersonName = (value: string | null | undefined) => {
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ');
 };
+
+const PAN_NUMBER_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+const AADHAAR_NUMBER_REGEX = /^\d{4} \d{4} \d{4}$/;
+
+const normalizePanNumber = (value: string | null | undefined) => {
+  const normalized = value?.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return normalized ? normalized : null;
+};
+
+const normalizeAadhaarNumber = (value: string | null | undefined) => {
+  const digits = value?.replace(/\D/g, '').slice(0, 12);
+  return digits ? digits.match(/.{1,4}/g)?.join(' ') ?? digits : null;
+};
+
+const validatePanNumber = (value: string | null) => {
+  if (value && !PAN_NUMBER_REGEX.test(value)) {
+    throw new ValidationError('PAN number must be in format AAAAA9999A');
+  }
+};
+
+const validateAadhaarNumber = (value: string | null) => {
+  if (value && !AADHAAR_NUMBER_REGEX.test(value)) {
+    throw new ValidationError('Aadhaar number must be 12 digits in the format 1234 5678 9012');
+  }
+};
+
+const ALLOWED_CANCELLED_CHEQUE_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/pdf'
+]);
+const MAX_CANCELLED_CHEQUE_SIZE_BYTES = 25 * 1024 * 1024;
+
+const sanitizeFileName = (value: string) =>
+  value
+    .trim()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-zA-Z0-9._-]/g, '')
+    .toLowerCase();
 
 const buildDisplayName = ({
   firstName,
@@ -544,6 +613,18 @@ const employeeGeneralSelect = {
   lastName: true
 } as const;
 
+const employeePersonalSelect = {
+  id: true,
+  displayName: true,
+  parentGuardianName: true,
+  parentGuardianPhone: true,
+  bloodGroup: true,
+  emergencyMedicalContactNumber: true,
+  medicalConditions: true,
+  allergies: true,
+  medicalNotes: true
+} as const;
+
 const employeeEmploymentSelect = {
   id: true,
   displayName: true,
@@ -606,7 +687,14 @@ const employeeBankingSelect = {
     select: {
       bankName: true,
       bankIfscCode: true,
-      bankAccountNumber: true
+      bankAccountNumber: true,
+      accountHolderName: true,
+      bankBranch: true,
+      cancelledChequeFileName: true,
+      cancelledChequeFileUrl: true,
+      cancelledChequeStoragePath: true,
+      cancelledChequeMimeType: true,
+      cancelledChequeFileSizeBytes: true
     }
   }
 } as const;
@@ -657,6 +745,10 @@ type EmployeeGeneralRecord = Prisma.EmployeeGetPayload<{
   select: typeof employeeGeneralSelect;
 }>;
 
+type EmployeePersonalRecord = Prisma.EmployeeGetPayload<{
+  select: typeof employeePersonalSelect;
+}>;
+
 type EmployeeEmploymentRecord = Prisma.EmployeeGetPayload<{
   select: typeof employeeEmploymentSelect;
 }>;
@@ -683,6 +775,7 @@ type EmployeeSettingsRecord = Prisma.EmployeeGetPayload<{
 
 export type EmployeeDetailTab =
   | 'general'
+  | 'personal'
   | 'employment'
   | 'compliance'
   | 'banking'
@@ -773,6 +866,16 @@ const formatEmployeeGeneral = (employee: EmployeeGeneralRecord) => ({
   address: employee.address
 });
 
+const formatEmployeePersonal = (employee: EmployeePersonalRecord) => ({
+  parentGuardianName: employee.parentGuardianName,
+  parentGuardianPhone: employee.parentGuardianPhone,
+  bloodGroup: employee.bloodGroup,
+  emergencyMedicalContactNumber: employee.emergencyMedicalContactNumber,
+  medicalConditions: employee.medicalConditions,
+  allergies: employee.allergies,
+  medicalNotes: employee.medicalNotes
+});
+
 const formatEmployeeEmployment = (employee: EmployeeEmploymentRecord) => ({
   employeeCode: employee.employeeCode,
   joinDate: formatDate(employee.joinDate),
@@ -816,8 +919,8 @@ const formatEmployeeLeave = (
 });
 
 const formatEmployeeCompliance = (employee: EmployeeComplianceRecord) => ({
-  panNumber: employee.statutoryDetails?.panNumber ?? null,
-  aadhaarNumber: employee.statutoryDetails?.aadhaarNumber ?? null,
+  panNumber: normalizePanNumber(employee.statutoryDetails?.panNumber) ?? null,
+  aadhaarNumber: normalizeAadhaarNumber(employee.statutoryDetails?.aadhaarNumber),
   uanNumber: employee.statutoryDetails?.uanNumber ?? null,
   epsAccountNumber: employee.statutoryDetails?.epsAccountNumber ?? null
 });
@@ -825,8 +928,207 @@ const formatEmployeeCompliance = (employee: EmployeeComplianceRecord) => ({
 const formatEmployeeBanking = (employee: EmployeeBankingRecord) => ({
   bankName: employee.bankDetails?.bankName ?? null,
   bankIfscCode: employee.bankDetails?.bankIfscCode ?? null,
-  bankAccountNumber: employee.bankDetails?.bankAccountNumber ?? null
+  bankAccountNumber: employee.bankDetails?.bankAccountNumber ?? null,
+  accountHolderName: employee.bankDetails?.accountHolderName ?? null,
+  bankBranch: employee.bankDetails?.bankBranch ?? null,
+  cancelledChequeFileName: employee.bankDetails?.cancelledChequeFileName ?? null,
+  cancelledChequeFileUrl: employee.bankDetails?.cancelledChequeFileUrl ?? null,
+  cancelledChequeStoragePath: employee.bankDetails?.cancelledChequeStoragePath ?? null,
+  cancelledChequeMimeType: employee.bankDetails?.cancelledChequeMimeType ?? null,
+  cancelledChequeFileSizeBytes: employee.bankDetails?.cancelledChequeFileSizeBytes ?? null
 });
+
+type BankDetailsValues = {
+  bankName: string | null;
+  bankIfscCode: string | null;
+  bankAccountNumber: string | null;
+  accountHolderName: string | null;
+  bankBranch: string | null;
+  cancelledChequeFileName: string | null;
+  cancelledChequeFileUrl: string | null;
+  cancelledChequeStoragePath: string | null;
+  cancelledChequeMimeType: string | null;
+  cancelledChequeFileSizeBytes: number | null;
+};
+
+const bankDetailsSelect = {
+  id: true,
+  bankName: true,
+  bankIfscCode: true,
+  bankAccountNumber: true,
+  accountHolderName: true,
+  bankBranch: true,
+  cancelledChequeFileName: true,
+  cancelledChequeFileUrl: true,
+  cancelledChequeStoragePath: true,
+  cancelledChequeMimeType: true,
+  cancelledChequeFileSizeBytes: true
+} as const;
+
+const hasBankDetailsValues = (values: BankDetailsValues) =>
+  Object.values(values).some((value) => value !== null);
+
+const saveEmployeeBankDetails = async ({
+  employeeId,
+  tenantId,
+  values,
+  ctx
+}: {
+  employeeId: string;
+  tenantId: string;
+  values: BankDetailsValues;
+  ctx: EmployeeContext;
+}) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(tenantId, ctx);
+
+  const employee = await prisma.employee.findFirst({
+    where: {
+      id: employeeId,
+      tenantId
+    },
+    select: {
+      id: true,
+      bankDetails: {
+        select: bankDetailsSelect
+      }
+    }
+  });
+
+  if (!employee) {
+    throw new NotFoundError('Employee', employeeId);
+  }
+
+  if (!hasBankDetailsValues(values)) {
+    if (employee.bankDetails) {
+      await prisma.employeeBankDetails.delete({
+        where: {
+          employeeId: employee.id
+        }
+      });
+    }
+
+    return null;
+  }
+
+  const nextValues = {
+    bankName: values.bankName,
+    bankIfscCode: values.bankIfscCode,
+    bankAccountNumber: values.bankAccountNumber,
+    accountHolderName: values.accountHolderName,
+    bankBranch: values.bankBranch,
+    cancelledChequeFileName: values.cancelledChequeFileName,
+    cancelledChequeFileUrl: values.cancelledChequeFileUrl,
+    cancelledChequeStoragePath: values.cancelledChequeStoragePath,
+    cancelledChequeMimeType: values.cancelledChequeMimeType,
+    cancelledChequeFileSizeBytes: values.cancelledChequeFileSizeBytes
+  };
+
+  return prisma.employeeBankDetails.upsert({
+    where: {
+      employeeId: employee.id
+    },
+    update: nextValues,
+    create: {
+      tenantId,
+      employeeId: employee.id,
+      ...nextValues
+    }
+  });
+};
+
+export const uploadEmployeeCancelledChequeAttachment = async (
+  input: {
+    employeeId: string;
+    tenantId: string;
+    file: File;
+  },
+  ctx: EmployeeContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+
+  const employee = await prisma.employee.findFirst({
+    where: {
+      id: input.employeeId,
+      tenantId: input.tenantId
+    },
+    select: {
+      id: true,
+      bankDetails: {
+        select: bankDetailsSelect
+      }
+    }
+  });
+
+  if (!employee) {
+    throw new NotFoundError('Employee', input.employeeId);
+  }
+
+  if (input.file.size <= 0) {
+    throw new ValidationError('Uploaded file is empty');
+  }
+
+  if (input.file.size > MAX_CANCELLED_CHEQUE_SIZE_BYTES) {
+    throw new ValidationError('Cancelled cheque file size exceeds 25 MB limit');
+  }
+
+  if (!ALLOWED_CANCELLED_CHEQUE_TYPES.has(input.file.type)) {
+    throw new ValidationError('Only JPG, PNG, WEBP, and PDF cancelled cheque files are allowed');
+  }
+
+  const originalName = input.file.name || 'cancelled-cheque';
+  const safeName = sanitizeFileName(originalName) || 'cancelled-cheque';
+  const storagePath = `tenants/${input.tenantId}/employees/${input.employeeId}/banking/${String(Date.now())}-${safeName}`;
+  const buffer = Buffer.from(await input.file.arrayBuffer());
+  const bucket = getFirebaseAdminStorage().bucket();
+  const storageFile = bucket.file(storagePath);
+
+  await storageFile.save(buffer, {
+    resumable: false,
+    metadata: {
+      contentType: input.file.type || 'application/octet-stream'
+    }
+  });
+
+  try {
+    const [fileUrl] = await storageFile.getSignedUrl({
+      action: 'read',
+      expires: '03-01-2500'
+    });
+
+    const previousStoragePath = employee.bankDetails?.cancelledChequeStoragePath ?? null;
+
+    await saveEmployeeBankDetails({
+      employeeId: input.employeeId,
+      tenantId: input.tenantId,
+      ctx,
+      values: {
+        bankName: employee.bankDetails?.bankName ?? null,
+        bankIfscCode: employee.bankDetails?.bankIfscCode ?? null,
+        bankAccountNumber: employee.bankDetails?.bankAccountNumber ?? null,
+        accountHolderName: employee.bankDetails?.accountHolderName ?? null,
+        bankBranch: employee.bankDetails?.bankBranch ?? null,
+        cancelledChequeFileName: originalName,
+        cancelledChequeFileUrl: fileUrl,
+        cancelledChequeStoragePath: storagePath,
+        cancelledChequeMimeType: input.file.type || null,
+        cancelledChequeFileSizeBytes: input.file.size
+      }
+    });
+
+    if (previousStoragePath && previousStoragePath !== storagePath) {
+      await bucket.file(previousStoragePath).delete({ ignoreNotFound: true });
+    }
+
+    return formatEmployeeBanking(
+      await getEmployeeRecordBySelect(input.employeeId, input.tenantId, employeeBankingSelect)
+    );
+  } catch (error) {
+    await storageFile.delete({ ignoreNotFound: true });
+    throw error;
+  }
+};
 
 const formatEmployeeExit = (employee: EmployeeExitRecord) => ({
   employmentStatus: employee.employmentStatus,
@@ -1410,6 +1712,19 @@ export const getEmployeeTabDataById = async (
     };
   }
 
+  if (tab === 'personal') {
+    const employee = await getEmployeeRecordBySelect(
+      employeeId,
+      tenantId,
+      employeePersonalSelect
+    );
+
+    return {
+      shell: formatEmployeeShell(employee),
+      personal: formatEmployeePersonal(employee)
+    };
+  }
+
   if (tab === 'employment') {
     const employee = await getEmployeeRecordBySelect(
       employeeId,
@@ -1525,14 +1840,25 @@ export const createEmployee = async (
   const normalizedPhone = normalizeValue(parsedInput.phone);
   const normalizedTimezone = normalizeValue(parsedInput.timezone);
   const normalizedAddress = normalizeValue(parsedInput.address);
+  const normalizedParentGuardianName = normalizeValue(parsedInput.parentGuardianName);
+  const normalizedParentGuardianPhone = normalizeValue(parsedInput.parentGuardianPhone);
+  const normalizedBloodGroup = normalizeValue(parsedInput.bloodGroup);
+  const normalizedEmergencyMedicalContactNumber = normalizeValue(
+    parsedInput.emergencyMedicalContactNumber
+  );
+  const normalizedMedicalConditions = normalizeValue(parsedInput.medicalConditions);
+  const normalizedAllergies = normalizeValue(parsedInput.allergies);
+  const normalizedMedicalNotes = normalizeValue(parsedInput.medicalNotes);
   const normalizedJoiningCompanyName = normalizeValue(parsedInput.joiningCompanyName);
-  const normalizedPanNumber = normalizeValue(parsedInput.panNumber);
-  const normalizedAadhaarNumber = normalizeValue(parsedInput.aadhaarNumber);
+  const normalizedPanNumber = normalizePanNumber(parsedInput.panNumber);
+  const normalizedAadhaarNumber = normalizeAadhaarNumber(parsedInput.aadhaarNumber);
   const normalizedUanNumber = normalizeValue(parsedInput.uanNumber);
   const normalizedEpsAccountNumber = normalizeValue(parsedInput.epsAccountNumber);
   const normalizedBankName = normalizeValue(parsedInput.bankName);
   const normalizedBankIfscCode = normalizeValue(parsedInput.bankIfscCode);
   const normalizedBankAccountNumber = normalizeValue(parsedInput.bankAccountNumber);
+  const normalizedAccountHolderName = normalizeValue(parsedInput.accountHolderName);
+  const normalizedBankBranch = normalizeValue(parsedInput.bankBranch);
   const normalizedExperienceLetterSerialNumber = normalizeValue(
     parsedInput.experienceLetterSerialNumber
   );
@@ -1541,6 +1867,10 @@ export const createEmployee = async (
   );
   const normalizedFirstName = normalizePersonName(parsedInput.firstName);
   const normalizedLastName = normalizePersonName(parsedInput.lastName);
+
+  validatePanNumber(normalizedPanNumber);
+  validateAadhaarNumber(normalizedAadhaarNumber);
+
   const displayName = buildDisplayName({
     firstName: normalizedFirstName,
     lastName: normalizedLastName
@@ -1603,10 +1933,17 @@ export const createEmployee = async (
       phone: normalizedPhone,
       timezone: normalizedTimezone,
       address: normalizedAddress,
+      parentGuardianName: normalizedParentGuardianName,
+      parentGuardianPhone: normalizedParentGuardianPhone,
+      bloodGroup: normalizedBloodGroup,
+      emergencyMedicalContactNumber: normalizedEmergencyMedicalContactNumber,
+      medicalConditions: normalizedMedicalConditions,
+      allergies: normalizedAllergies,
+      medicalNotes: normalizedMedicalNotes,
       joinDate: toNullableDate(parsedInput.joinDate),
       employeeStatus: parsedInput.employeeStatus,
       employmentStatus: parsedInput.employmentStatus
-    },
+    } as unknown as Prisma.EmployeeUncheckedCreateInput,
     include: employeeInclude
   });
 
@@ -1635,25 +1972,23 @@ export const createEmployee = async (
           }
         })
       : Promise.resolve(),
-    normalizedBankName || normalizedBankIfscCode || normalizedBankAccountNumber
-      ? prisma.employeeBankDetails.upsert({
-          where: {
-            employeeId: provisionalEmployee.id
-          },
-          update: {
-            bankName: normalizedBankName,
-            bankIfscCode: normalizedBankIfscCode,
-            bankAccountNumber: normalizedBankAccountNumber
-          },
-          create: {
-            tenantId: parsedInput.tenantId,
-            employeeId: provisionalEmployee.id,
-            bankName: normalizedBankName,
-            bankIfscCode: normalizedBankIfscCode,
-            bankAccountNumber: normalizedBankAccountNumber
-          }
-        })
-      : Promise.resolve(),
+    saveEmployeeBankDetails({
+      employeeId: provisionalEmployee.id,
+      tenantId: parsedInput.tenantId,
+      ctx,
+      values: {
+      bankName: normalizedBankName,
+      bankIfscCode: normalizedBankIfscCode,
+      bankAccountNumber: normalizedBankAccountNumber,
+      accountHolderName: normalizedAccountHolderName,
+      bankBranch: normalizedBankBranch,
+        cancelledChequeFileName: null,
+        cancelledChequeFileUrl: null,
+        cancelledChequeStoragePath: null,
+        cancelledChequeMimeType: null,
+        cancelledChequeFileSizeBytes: null
+      }
+    }),
     parsedInput.resignationDate ||
     parsedInput.lastWorkingDay ||
     parsedInput.fullAndFinalSettlementDate ||
@@ -1743,6 +2078,8 @@ export const updateEmployee = async (
     parsedInput.employeeId,
     parsedInput.tenantId
   );
+  const employeeWithPersonal = existingEmployee as typeof existingEmployee &
+    EmployeePersonalFields;
 
   const nextFirstName =
     parsedInput.firstName === undefined
@@ -1823,6 +2160,34 @@ export const updateEmployee = async (
     parsedInput.address === undefined
       ? existingEmployee.address
       : normalizeValue(parsedInput.address);
+  const nextParentGuardianName =
+    parsedInput.parentGuardianName === undefined
+      ? employeeWithPersonal.parentGuardianName ?? null
+      : normalizeValue(parsedInput.parentGuardianName);
+  const nextParentGuardianPhone =
+    parsedInput.parentGuardianPhone === undefined
+      ? employeeWithPersonal.parentGuardianPhone ?? null
+      : normalizeValue(parsedInput.parentGuardianPhone);
+  const nextBloodGroup =
+    parsedInput.bloodGroup === undefined
+      ? employeeWithPersonal.bloodGroup ?? null
+      : normalizeValue(parsedInput.bloodGroup);
+  const nextEmergencyMedicalContactNumber =
+    parsedInput.emergencyMedicalContactNumber === undefined
+      ? employeeWithPersonal.emergencyMedicalContactNumber ?? null
+      : normalizeValue(parsedInput.emergencyMedicalContactNumber);
+  const nextMedicalConditions =
+    parsedInput.medicalConditions === undefined
+      ? employeeWithPersonal.medicalConditions ?? null
+      : normalizeValue(parsedInput.medicalConditions);
+  const nextAllergies =
+    parsedInput.allergies === undefined
+      ? employeeWithPersonal.allergies ?? null
+      : normalizeValue(parsedInput.allergies);
+  const nextMedicalNotes =
+    parsedInput.medicalNotes === undefined
+      ? employeeWithPersonal.medicalNotes ?? null
+      : normalizeValue(parsedInput.medicalNotes);
   const nextJoinDate =
     parsedInput.joinDate === undefined
       ? existingEmployee.joinDate
@@ -1830,11 +2195,11 @@ export const updateEmployee = async (
   const nextPanNumber =
     parsedInput.panNumber === undefined
       ? existingEmployee.statutoryDetails?.panNumber ?? null
-      : normalizeValue(parsedInput.panNumber);
+      : normalizePanNumber(parsedInput.panNumber);
   const nextAadhaarNumber =
     parsedInput.aadhaarNumber === undefined
       ? existingEmployee.statutoryDetails?.aadhaarNumber ?? null
-      : normalizeValue(parsedInput.aadhaarNumber);
+      : normalizeAadhaarNumber(parsedInput.aadhaarNumber);
   const nextUanNumber =
     parsedInput.uanNumber === undefined
       ? existingEmployee.statutoryDetails?.uanNumber ?? null
@@ -1855,6 +2220,15 @@ export const updateEmployee = async (
     parsedInput.bankAccountNumber === undefined
       ? existingEmployee.bankDetails?.bankAccountNumber ?? null
       : normalizeValue(parsedInput.bankAccountNumber);
+  const nextAccountHolderName =
+    parsedInput.accountHolderName === undefined
+      ? (existingEmployee.bankDetails as { accountHolderName?: string | null } | null)
+          ?.accountHolderName ?? null
+      : normalizeValue(parsedInput.accountHolderName);
+  const nextBankBranch =
+    parsedInput.bankBranch === undefined
+      ? existingEmployee.bankDetails?.bankBranch ?? null
+      : normalizeValue(parsedInput.bankBranch);
   const nextResignationDate =
     parsedInput.resignationDate === undefined
       ? existingEmployee.exitDetails?.resignationDate ?? null
@@ -1875,6 +2249,10 @@ export const updateEmployee = async (
     parsedInput.relievingLetterSerialNumber === undefined
       ? existingEmployee.exitDetails?.relievingLetterSerialNumber ?? null
       : normalizeValue(parsedInput.relievingLetterSerialNumber);
+
+  validatePanNumber(nextPanNumber);
+  validateAadhaarNumber(nextAadhaarNumber);
+
   const loginAccessEnabled =
     parsedInput.loginAccessEnabled ?? hasAnyAllowedLoginMethod(existingEmployee);
   const allowedLoginMethods = resolveAllowedLoginMethods({
@@ -1979,12 +2357,19 @@ export const updateEmployee = async (
       phone: nextPhone,
       timezone: nextTimezone,
       address: nextAddress,
+      parentGuardianName: nextParentGuardianName,
+      parentGuardianPhone: nextParentGuardianPhone,
+      bloodGroup: nextBloodGroup,
+      emergencyMedicalContactNumber: nextEmergencyMedicalContactNumber,
+      medicalConditions: nextMedicalConditions,
+      allergies: nextAllergies,
+      medicalNotes: nextMedicalNotes,
       joinDate: nextJoinDate,
       employeeStatus:
         parsedInput.employeeStatus ?? existingEmployee.employeeStatus,
       employmentStatus:
         parsedInput.employmentStatus ?? existingEmployee.employmentStatus
-    },
+    } as unknown as Prisma.EmployeeUncheckedUpdateInput,
     include: employeeInclude
   });
 
@@ -2016,31 +2401,25 @@ export const updateEmployee = async (
             }
           })
         : Promise.resolve(),
-    nextBankName || nextBankIfscCode || nextBankAccountNumber
-      ? prisma.employeeBankDetails.upsert({
-          where: {
-            employeeId: existingEmployee.id
-          },
-          update: {
-            bankName: nextBankName,
-            bankIfscCode: nextBankIfscCode,
-            bankAccountNumber: nextBankAccountNumber
-          },
-          create: {
-            tenantId: parsedInput.tenantId,
-            employeeId: existingEmployee.id,
-            bankName: nextBankName,
-            bankIfscCode: nextBankIfscCode,
-            bankAccountNumber: nextBankAccountNumber
-          }
-        })
-      : existingEmployee.bankDetails
-        ? prisma.employeeBankDetails.delete({
-            where: {
-              employeeId: existingEmployee.id
-            }
-          })
-        : Promise.resolve(),
+    saveEmployeeBankDetails({
+      employeeId: existingEmployee.id,
+      tenantId: parsedInput.tenantId,
+      ctx,
+      values: {
+        bankName: nextBankName,
+        bankIfscCode: nextBankIfscCode,
+        bankAccountNumber: nextBankAccountNumber,
+        accountHolderName: nextAccountHolderName,
+        bankBranch: nextBankBranch,
+        cancelledChequeFileName: existingEmployee.bankDetails?.cancelledChequeFileName ?? null,
+        cancelledChequeFileUrl: existingEmployee.bankDetails?.cancelledChequeFileUrl ?? null,
+        cancelledChequeStoragePath:
+          existingEmployee.bankDetails?.cancelledChequeStoragePath ?? null,
+        cancelledChequeMimeType: existingEmployee.bankDetails?.cancelledChequeMimeType ?? null,
+        cancelledChequeFileSizeBytes:
+          existingEmployee.bankDetails?.cancelledChequeFileSizeBytes ?? null
+      }
+    }),
     nextResignationDate ||
     nextLastWorkingDay ||
     nextFullAndFinalSettlementDate ||

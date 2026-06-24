@@ -53,7 +53,7 @@
 | ORM | Prisma | current stable | Migrations, schema clarity, TypeScript support |
 | Migrations | Prisma Migrate | current stable | Standard migration workflow |
 | Cache and idempotency store | Redis | 7.x | Tenant settings cache, rate limits, idempotency, future jobs |
-| File storage | Vercel Blob or S3-compatible storage | v1 decision at bootstrap | HR documents and attachments use object storage, metadata in Postgres |
+| File storage | Vercel Blob or S3-compatible storage | v1 decision at bootstrap | HR Policies and attachments use object storage, metadata in Postgres |
 | Local infra | Docker Compose | current stable | Postgres and Redis locally |
 
 ### Authentication and Authorization

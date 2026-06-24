@@ -3,6 +3,7 @@ export {
   createHrDocument,
   getHrDocumentById,
   hrDocumentUtils,
+  listHrDocumentVersions,
   listEssHrDocuments,
   listHrDocuments,
   updateHrDocument
