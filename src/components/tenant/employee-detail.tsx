@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { EmployeeAssetsTab } from '@/components/tenant/employee-assets-tab';
+import { InternationalPhoneInput } from '@/components/shared/international-phone-input';
 import { LeaveImportPanel } from '@/components/tenant/leave-import-panel';
 import { PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import {
@@ -12,6 +13,12 @@ import {
   normalizeTimezone
 } from '@/shared/config/timezones';
 import { formatDisplayDate } from '@/shared/config/date-display';
+import {
+  createEmptyPhoneInputValue,
+  normalizeInternationalPhoneInput,
+  parseStoredPhoneNumber,
+  type InternationalPhoneInputValue
+} from '@/shared/phone-number';
 
 type DepartmentOption = {
   id: string;
@@ -132,7 +139,14 @@ type GeneratedPayrollPayslip = {
 };
 
 type EmploymentStatus = 'active' | 'inactive' | 'resigned' | 'terminated' | 'absconding';
-type EmployeeStatus = 'active' | 'onboarding' | 'probation' | 'on_leave';
+type EmployeeStatus =
+  | 'active'
+  | 'onboarding'
+  | 'probation'
+  | 'inactive'
+  | 'resigned'
+  | 'terminated'
+  | 'absconding';
 type EmployeeGender = 'male' | 'female' | 'other' | 'prefer_not_to_say' | null;
 
 type GeneralTabData = {
@@ -144,7 +158,9 @@ type GeneralTabData = {
   dateOfBirth: string | null;
   gender: EmployeeGender;
   timezone: string | null;
-  address: string | null;
+  currentAddress: AddressSectionData;
+  commuteAddress: AddressSectionData;
+  commuteSameAsCurrent: boolean;
 };
 
 type PersonalTabData = {
@@ -176,7 +192,6 @@ type EmploymentTabData = {
     name: string;
   } | null;
   employeeStatus: EmployeeStatus;
-  employmentStatus: EmploymentStatus;
 };
 
 type LeaveBalanceSummary = {
@@ -234,7 +249,6 @@ type EmployeeLeaveTabData = {
     plannedConfirmationDate: string | null;
     actualConfirmationDate: string | null;
     employeeStatus: EmployeeStatus;
-    employmentStatus: EmploymentStatus;
   };
   balance: LeaveBalanceSummary;
   ledgerEntries: LeaveLedgerEntry[];
@@ -418,14 +432,53 @@ const formatFileSize = (size: number) => {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 };
 
+type StructuredAddressParts = {
+  streetName: string;
+  landmark: string;
+  city: string;
+  state: string;
+  postalCode: string;
+  country: string;
+};
+
+type AddressSectionData = {
+  streetName: string | null;
+  landmark: string | null;
+  city: string | null;
+  state: string | null;
+  postalCode: string | null;
+  country: string | null;
+};
+
+const normalizeStructuredAddress = (
+  value: AddressSectionData | null | undefined
+): StructuredAddressParts => ({
+  streetName: value?.streetName ?? '',
+  landmark: value?.landmark ?? '',
+  city: value?.city ?? '',
+  state: value?.state ?? '',
+  postalCode: value?.postalCode ?? '',
+  country: value?.country ?? ''
+});
+
+const createEmptyPhoneField = (): InternationalPhoneInputValue =>
+  createEmptyPhoneInputValue();
+
+const normalizePhoneField = (value: string | null | undefined): InternationalPhoneInputValue =>
+  parseStoredPhoneNumber(value);
+
+type AddressSectionForm = StructuredAddressParts;
+
 type GeneralForm = {
   firstName: string;
   lastName: string;
   email: string;
-  phone: string;
+  phone: InternationalPhoneInputValue;
   dateOfBirth: string;
   gender: '' | Exclude<EmployeeGender, null>;
-  address: string;
+  currentAddress: AddressSectionForm;
+  commuteAddress: AddressSectionForm;
+  commuteSameAsCurrent: boolean;
 };
 
 type EmploymentForm = {
@@ -448,9 +501,9 @@ type EmploymentForm = {
 
 type PersonalForm = {
   parentGuardianName: string;
-  parentGuardianPhone: string;
+  parentGuardianPhone: InternationalPhoneInputValue;
   bloodGroup: string;
-  emergencyMedicalContactNumber: string;
+  emergencyMedicalContactNumber: InternationalPhoneInputValue;
   medicalConditions: string;
   allergies: string;
   medicalNotes: string;
@@ -723,16 +776,18 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     firstName: initialGeneral?.firstName ?? '',
     lastName: initialGeneral?.lastName ?? '',
     email: initialGeneral?.workEmail ?? '',
-    phone: initialGeneral?.phone ?? '',
+    phone: normalizePhoneField(initialGeneral?.phone),
     dateOfBirth: initialGeneral?.dateOfBirth?.slice(0, 10) ?? '',
     gender: (initialGeneral?.gender ?? ''),
-    address: initialGeneral?.address ?? ''
+    currentAddress: normalizeStructuredAddress(initialGeneral?.currentAddress),
+    commuteAddress: normalizeStructuredAddress(initialGeneral?.commuteAddress),
+    commuteSameAsCurrent: initialGeneral?.commuteSameAsCurrent ?? true
   });
   const [personalForm, setPersonalForm] = useState<PersonalForm>({
     parentGuardianName: '',
-    parentGuardianPhone: '',
+    parentGuardianPhone: createEmptyPhoneField(),
     bloodGroup: '',
-    emergencyMedicalContactNumber: '',
+    emergencyMedicalContactNumber: createEmptyPhoneField(),
     medicalConditions: '',
     allergies: '',
     medicalNotes: ''
@@ -935,20 +990,22 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
               firstName: response.general.firstName ?? '',
               lastName: response.general.lastName ?? '',
               email: response.general.workEmail,
-              phone: response.general.phone ?? '',
+              phone: normalizePhoneField(response.general.phone),
               dateOfBirth: response.general.dateOfBirth?.slice(0, 10) ?? '',
               gender: (response.general.gender ?? ''),
-              address: response.general.address ?? ''
+              currentAddress: normalizeStructuredAddress(response.general.currentAddress),
+              commuteAddress: normalizeStructuredAddress(response.general.commuteAddress),
+              commuteSameAsCurrent: response.general.commuteSameAsCurrent
             });
           }
 
           if (tab === 'personal' && response.personal) {
             setPersonalForm({
               parentGuardianName: response.personal.parentGuardianName ?? '',
-              parentGuardianPhone: response.personal.parentGuardianPhone ?? '',
+              parentGuardianPhone: normalizePhoneField(response.personal.parentGuardianPhone),
               bloodGroup: response.personal.bloodGroup ?? '',
               emergencyMedicalContactNumber:
-                response.personal.emergencyMedicalContactNumber ?? '',
+                normalizePhoneField(response.personal.emergencyMedicalContactNumber),
               medicalConditions: response.personal.medicalConditions ?? '',
               allergies: response.personal.allergies ?? '',
               medicalNotes: response.personal.medicalNotes ?? ''
@@ -1543,21 +1600,53 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           form={generalForm}
           saving={savingSection === 'general'}
           onChange={(patch) => { setGeneralForm((current) => ({ ...current, ...patch })); }}
-          onSave={() =>
-            { saveSection(
-              'general',
-              {
-                firstName: generalForm.firstName,
-                lastName: generalForm.lastName,
-                email: generalForm.email,
-                phone: generalForm.phone || null,
-                dateOfBirth: generalForm.dateOfBirth || null,
-                gender: generalForm.gender || null,
-                address: generalForm.address || null
-              },
-              'General details updated.'
-            ); }
-          }
+          onSave={() => {
+            try {
+              const normalizedPhone = normalizeInternationalPhoneInput(generalForm.phone);
+
+              saveSection(
+                'general',
+                {
+                  firstName: generalForm.firstName,
+                  lastName: generalForm.lastName,
+                  email: generalForm.email,
+                  phone: normalizedPhone,
+                  dateOfBirth: generalForm.dateOfBirth || null,
+                  gender: generalForm.gender || null,
+                  currentAddressStreetName: generalForm.currentAddress.streetName || null,
+                  currentAddressLandmark: generalForm.currentAddress.landmark || null,
+                  currentAddressCity: generalForm.currentAddress.city || null,
+                  currentAddressState: generalForm.currentAddress.state || null,
+                  currentAddressPostalCode: generalForm.currentAddress.postalCode || null,
+                  currentAddressCountry: generalForm.currentAddress.country || null,
+                  commuteAddressStreetName: generalForm.commuteSameAsCurrent
+                    ? generalForm.currentAddress.streetName || null
+                    : generalForm.commuteAddress.streetName || null,
+                  commuteAddressLandmark: generalForm.commuteSameAsCurrent
+                    ? generalForm.currentAddress.landmark || null
+                    : generalForm.commuteAddress.landmark || null,
+                  commuteAddressCity: generalForm.commuteSameAsCurrent
+                    ? generalForm.currentAddress.city || null
+                    : generalForm.commuteAddress.city || null,
+                  commuteAddressState: generalForm.commuteSameAsCurrent
+                    ? generalForm.currentAddress.state || null
+                    : generalForm.commuteAddress.state || null,
+                  commuteAddressPostalCode: generalForm.commuteSameAsCurrent
+                    ? generalForm.currentAddress.postalCode || null
+                    : generalForm.commuteAddress.postalCode || null,
+                  commuteAddressCountry: generalForm.commuteSameAsCurrent
+                    ? generalForm.currentAddress.country || null
+                    : generalForm.commuteAddress.country || null,
+                  commuteAddressSameAsCurrent: generalForm.commuteSameAsCurrent
+                },
+                'General details updated.'
+              );
+            } catch (error) {
+              updateTabState('general', {
+                error: error instanceof Error ? error.message : 'Unable to save general details'
+              });
+            }
+          }}
         />
       ) : null}
 
@@ -1567,22 +1656,34 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           form={personalForm}
           saving={savingSection === 'personal'}
           onChange={(patch) => { setPersonalForm((current) => ({ ...current, ...patch })); }}
-          onSave={() =>
-            { saveSection(
-              'personal',
-              {
-                parentGuardianName: personalForm.parentGuardianName || null,
-                parentGuardianPhone: personalForm.parentGuardianPhone || null,
-                bloodGroup: personalForm.bloodGroup || null,
-                emergencyMedicalContactNumber:
-                  personalForm.emergencyMedicalContactNumber || null,
-                medicalConditions: personalForm.medicalConditions || null,
-                allergies: personalForm.allergies || null,
-                medicalNotes: personalForm.medicalNotes || null
-              },
-              'Personal information updated.'
-            ); }
-          }
+          onSave={() => {
+            try {
+              const parentGuardianPhone = normalizeInternationalPhoneInput(
+                personalForm.parentGuardianPhone
+              );
+              const emergencyMedicalContactNumber = normalizeInternationalPhoneInput(
+                personalForm.emergencyMedicalContactNumber
+              );
+
+              saveSection(
+                'personal',
+                {
+                  parentGuardianName: personalForm.parentGuardianName || null,
+                  parentGuardianPhone,
+                  bloodGroup: personalForm.bloodGroup || null,
+                  emergencyMedicalContactNumber,
+                  medicalConditions: personalForm.medicalConditions || null,
+                  allergies: personalForm.allergies || null,
+                  medicalNotes: personalForm.medicalNotes || null
+                },
+                'Personal information updated.'
+              );
+            } catch (error) {
+              updateTabState('personal', {
+                error: error instanceof Error ? error.message : 'Unable to save personal info'
+              });
+            }
+          }}
         />
       ) : null}
 
@@ -1849,6 +1950,24 @@ type GeneralTabProps = {
 };
 
 function GeneralTab({ error, form, saving, onChange, onSave }: GeneralTabProps) {
+  const updateCurrentAddress = (patch: Partial<AddressSectionForm>) => {
+    const nextCurrentAddress = { ...form.currentAddress, ...patch };
+    onChange({
+      currentAddress: nextCurrentAddress,
+      ...(form.commuteSameAsCurrent
+        ? {
+            commuteAddress: nextCurrentAddress
+          }
+        : {})
+    });
+  };
+
+  const updateCommuteAddress = (patch: Partial<AddressSectionForm>) => {
+    onChange({
+      commuteAddress: { ...form.commuteAddress, ...patch }
+    });
+  };
+
   return (
     <SectionCard
       title="Personal and contact info"
@@ -1865,6 +1984,7 @@ function GeneralTab({ error, form, saving, onChange, onSave }: GeneralTabProps) 
                 value={form.firstName}
                 onChange={(event) => { onChange({ firstName: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. Rajesh"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -1873,6 +1993,7 @@ function GeneralTab({ error, form, saving, onChange, onSave }: GeneralTabProps) 
                 value={form.lastName}
                 onChange={(event) => { onChange({ lastName: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. Kumar"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -1881,16 +2002,16 @@ function GeneralTab({ error, form, saving, onChange, onSave }: GeneralTabProps) 
                 value={form.email}
                 onChange={(event) => { onChange({ email: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. rajesh.kumar@company.com"
               />
             </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Phone
-              <input
-                value={form.phone}
-                onChange={(event) => { onChange({ phone: event.target.value }); }}
-                className="control-input"
-              />
-            </label>
+            <InternationalPhoneInput
+              label="Phone"
+              value={form.phone}
+              onChange={(nextValue) => { onChange({ phone: nextValue }); }}
+              placeholder="Enter national number"
+              hint="Select the country code first. The number is validated against that country before saving."
+            />
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Birth date
               <input
@@ -1918,14 +2039,164 @@ function GeneralTab({ error, form, saving, onChange, onSave }: GeneralTabProps) 
             </label>
           </div>
 
-          <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
-            Address
-            <textarea
-              value={form.address}
-              onChange={(event) => { onChange({ address: event.target.value }); }}
-              className="control-textarea"
-            />
-          </label>
+          <div className="mt-4 space-y-6">
+            <div>
+              <p className="section-label">Current address</p>
+              <div className="mt-3 grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                  Street / house / apartment
+                  <input
+                    value={form.currentAddress.streetName}
+                    onChange={(event) =>
+                      { updateCurrentAddress({ streetName: event.target.value }); }
+                    }
+                    className="control-input"
+                    placeholder="e.g. Flat No. 302, Block B"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Landmark
+                  <input
+                    value={form.currentAddress.landmark}
+                    onChange={(event) => {
+                      updateCurrentAddress({ landmark: event.target.value });
+                    }}
+                    className="control-input"
+                    placeholder="e.g. Near City Mall"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  City
+                  <input
+                    value={form.currentAddress.city}
+                    onChange={(event) => { updateCurrentAddress({ city: event.target.value }); }}
+                    className="control-input"
+                    placeholder="e.g. Bengaluru"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  State / province / region
+                  <input
+                    value={form.currentAddress.state}
+                    onChange={(event) => { updateCurrentAddress({ state: event.target.value }); }}
+                    className="control-input"
+                    placeholder="e.g. Karnataka"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Postal code
+                  <input
+                    value={form.currentAddress.postalCode}
+                    onChange={(event) =>
+                      { updateCurrentAddress({ postalCode: event.target.value }); }
+                    }
+                    className="control-input"
+                    placeholder="e.g. 560103"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Country
+                  <input
+                    value={form.currentAddress.country}
+                    onChange={(event) => { updateCurrentAddress({ country: event.target.value }); }}
+                    className="control-input"
+                    placeholder="e.g. India"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="section-label">Commute address</p>
+                <label className="flex items-center gap-2 text-sm text-[color:var(--text-muted)]">
+                  <input
+                    type="checkbox"
+                    checked={form.commuteSameAsCurrent}
+                    onChange={(event) => {
+                      const checked = event.target.checked;
+                      onChange({
+                        commuteSameAsCurrent: checked,
+                        commuteAddress: checked
+                          ? form.currentAddress
+                          : form.commuteAddress
+                      });
+                    }}
+                    className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                  />
+                  Same as current address
+                </label>
+              </div>
+              <div className="mt-3 grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                  Street / house / apartment
+                  <input
+                    value={form.commuteAddress.streetName}
+                    onChange={(event) =>
+                      { updateCommuteAddress({ streetName: event.target.value }); }
+                    }
+                    disabled={form.commuteSameAsCurrent}
+                    className="control-input"
+                    placeholder="e.g. 10 Downing Street"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Landmark
+                  <input
+                    value={form.commuteAddress.landmark}
+                    onChange={(event) => {
+                      updateCommuteAddress({ landmark: event.target.value });
+                    }}
+                    disabled={form.commuteSameAsCurrent}
+                    className="control-input"
+                    placeholder="e.g. Opposite Central Park"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  City
+                  <input
+                    value={form.commuteAddress.city}
+                    onChange={(event) => { updateCommuteAddress({ city: event.target.value }); }}
+                    disabled={form.commuteSameAsCurrent}
+                    className="control-input"
+                    placeholder="e.g. London"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  State / province / region
+                  <input
+                    value={form.commuteAddress.state}
+                    onChange={(event) => { updateCommuteAddress({ state: event.target.value }); }}
+                    disabled={form.commuteSameAsCurrent}
+                    className="control-input"
+                    placeholder="e.g. Greater London"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Postal code
+                  <input
+                    value={form.commuteAddress.postalCode}
+                    onChange={(event) =>
+                      { updateCommuteAddress({ postalCode: event.target.value }); }
+                    }
+                    disabled={form.commuteSameAsCurrent}
+                    className="control-input"
+                    placeholder="e.g. SW1A 2AA"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Country
+                  <input
+                    value={form.commuteAddress.country}
+                    onChange={(event) => { updateCommuteAddress({ country: event.target.value }); }}
+                    disabled={form.commuteSameAsCurrent}
+                    className="control-input"
+                    placeholder="e.g. United Kingdom"
+                  />
+                </label>
+              </div>
+            </div>
+          </div>
 
           <div className="mt-4">
             <button
@@ -1980,16 +2251,16 @@ function PersonalTab({ error, form, saving, onChange, onSave }: PersonalTabProps
                   value={form.parentGuardianName}
                   onChange={(event) => { onChange({ parentGuardianName: event.target.value }); }}
                   className="control-input"
+                  placeholder="e.g. Ramesh Kumar"
                 />
               </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Parent / guardian phone number
-                <input
-                  value={form.parentGuardianPhone}
-                  onChange={(event) => { onChange({ parentGuardianPhone: event.target.value }); }}
-                  className="control-input"
-                />
-              </label>
+              <InternationalPhoneInput
+                label="Parent / guardian phone number"
+                value={form.parentGuardianPhone}
+                onChange={(nextValue) => { onChange({ parentGuardianPhone: nextValue }); }}
+                placeholder="Enter national number"
+                hint="Use the guardian's own country code if it differs from the employee."
+              />
             </div>
           </div>
         </div>
@@ -2009,24 +2280,25 @@ function PersonalTab({ error, form, saving, onChange, onSave }: PersonalTabProps
                   value={form.bloodGroup}
                   onChange={(event) => { onChange({ bloodGroup: event.target.value }); }}
                   className="control-input"
+                  placeholder="e.g. O+"
                 />
               </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Emergency medical contact number
-                <input
-                  value={form.emergencyMedicalContactNumber}
-                  onChange={(event) => {
-                    onChange({ emergencyMedicalContactNumber: event.target.value });
-                  }}
-                  className="control-input"
-                />
-              </label>
+              <InternationalPhoneInput
+                label="Emergency medical contact number"
+                value={form.emergencyMedicalContactNumber}
+                onChange={(nextValue) =>
+                  { onChange({ emergencyMedicalContactNumber: nextValue }); }
+                }
+                placeholder="Enter national number"
+                hint="This number is also stored in international format."
+              />
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 Allergies
                 <input
                   value={form.allergies}
                   onChange={(event) => { onChange({ allergies: event.target.value }); }}
                   className="control-input"
+                  placeholder="e.g. Peanuts, Penicillin"
                 />
               </label>
             </div>
@@ -2037,6 +2309,7 @@ function PersonalTab({ error, form, saving, onChange, onSave }: PersonalTabProps
                 value={form.medicalConditions}
                 onChange={(event) => { onChange({ medicalConditions: event.target.value }); }}
                 className="control-textarea"
+                placeholder="e.g. Asthma, Hypertension (Optional)"
               />
             </label>
 
@@ -2046,6 +2319,7 @@ function PersonalTab({ error, form, saving, onChange, onSave }: PersonalTabProps
                 value={form.medicalNotes}
                 onChange={(event) => { onChange({ medicalNotes: event.target.value }); }}
                 className="control-textarea"
+                placeholder="e.g. Takes daily prescription for blood pressure (Optional)"
               />
             </label>
           </div>
@@ -2088,6 +2362,7 @@ function EmploymentTab({
                 value={form.employeeCode}
                 onChange={(event) => { onChange({ employeeCode: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. EMP001"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -2096,6 +2371,7 @@ function EmploymentTab({
                 value={form.joiningCompanyName}
                 onChange={(event) => { onChange({ joiningCompanyName: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. Acme India Pvt Ltd"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -2198,6 +2474,7 @@ function EmploymentTab({
                 value={form.standardWorkingDays}
                 onChange={(event) => { onChange({ standardWorkingDays: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. 26"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -2212,7 +2489,10 @@ function EmploymentTab({
                 <option value="active">Active</option>
                 <option value="onboarding">Onboarding</option>
                 <option value="probation">Probation</option>
-                <option value="on_leave">On Leave</option>
+                <option value="inactive">Inactive</option>
+                <option value="resigned">Resigned</option>
+                <option value="terminated">Terminated</option>
+                <option value="absconding">Absconding</option>
               </select>
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -2314,6 +2594,7 @@ function ComplianceTab({ error, form, saving, onChange, onSave }: ComplianceTabP
                 value={form.uanNumber}
                 onChange={(event) => { onChange({ uanNumber: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. 100912345678"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -2322,6 +2603,7 @@ function ComplianceTab({ error, form, saving, onChange, onSave }: ComplianceTabP
                 value={form.epsAccountNumber}
                 onChange={(event) => { onChange({ epsAccountNumber: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. MH/BAN/1234567/123/1234567"
               />
             </label>
           </div>
@@ -2379,6 +2661,7 @@ function BankingTab({
                 value={form.bankName}
                 onChange={(event) => { onChange({ bankName: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. HDFC Bank"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -2387,6 +2670,7 @@ function BankingTab({
                 value={form.bankIfscCode}
                 onChange={(event) => { onChange({ bankIfscCode: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. HDFC0000001"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
@@ -2395,6 +2679,7 @@ function BankingTab({
                 value={form.bankAccountNumber}
                 onChange={(event) => { onChange({ bankAccountNumber: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. 50100123456789"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -2403,6 +2688,7 @@ function BankingTab({
                 value={form.accountHolderName}
                 onChange={(event) => { onChange({ accountHolderName: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. Rajesh Kumar"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -2411,6 +2697,7 @@ function BankingTab({
                 value={form.bankBranch}
                 onChange={(event) => { onChange({ bankBranch: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. Bandra East, Mumbai"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
@@ -2694,6 +2981,7 @@ function LeaveTab({
                     });
                   }}
                   className="control-input"
+                  placeholder="e.g. 15.5"
                 />
               </label>
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -2706,7 +2994,7 @@ function LeaveTab({
                     });
                   }}
                   className="control-input"
-                  placeholder="Legacy carry forward / migration note"
+                  placeholder="e.g. Legacy carry forward / migration note"
                 />
               </label>
             </div>
@@ -2744,10 +3032,7 @@ function LeaveTab({
               <div>
                 <p className="section-label">Employee state</p>
                 <p className="mt-2 text-sm text-[color:var(--text-muted)]">
-                  Profile status: {data.employee.employeeStatus}
-                </p>
-                <p className="text-sm text-[color:var(--text-muted)]">
-                  Employment status: {data.employee.employmentStatus}
+                  Current status: {data.employee.employeeStatus}
                 </p>
                 <p className="text-sm text-[color:var(--text-muted)]">
                   Calculated at: {formatDisplayDate(data.balance.calculatedAt)}
@@ -3116,6 +3401,7 @@ function DocumentsTab({
                     value={form.title}
                     onChange={(event) => { onChange({ title: event.target.value }); }}
                     className="control-input"
+                    placeholder="e.g. Passport Copy"
                   />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -3150,6 +3436,7 @@ function DocumentsTab({
                   value={form.notes}
                   onChange={(event) => { onChange({ notes: event.target.value }); }}
                   className="control-textarea"
+                  placeholder="e.g. Handover copy verified against original"
                 />
               </label>
 
@@ -3412,6 +3699,7 @@ function PayrollTab({
                   value={form.monthlyGross}
                   onChange={(event) => { onChange({ monthlyGross: event.target.value }); }}
                   className="control-input"
+                  placeholder="e.g. 50000"
                 />
               </label>
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -3423,6 +3711,7 @@ function PayrollTab({
                   value={form.monthlyCtc}
                   onChange={(event) => { onChange({ monthlyCtc: event.target.value }); }}
                   className="control-input"
+                  placeholder="e.g. 55000"
                 />
               </label>
             </div>
@@ -3759,6 +4048,7 @@ function ExitTab({ error, form, saving, onChange, onSave }: ExitTabProps) {
                   { onChange({ experienceLetterSerialNumber: event.target.value }); }
                 }
                 className="control-input"
+                placeholder="e.g. EXP-2026-001"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -3769,6 +4059,7 @@ function ExitTab({ error, form, saving, onChange, onSave }: ExitTabProps) {
                   { onChange({ relievingLetterSerialNumber: event.target.value }); }
                 }
                 className="control-input"
+                placeholder="e.g. REL-2026-001"
               />
             </label>
           </div>
@@ -3859,6 +4150,7 @@ function SettingsTab({
                   value={form.loginEmail}
                   onChange={(event) => { onChange({ loginEmail: event.target.value }); }}
                   className="control-input"
+                  placeholder="e.g. rajesh.kumar@company.com"
                 />
               </label>
 

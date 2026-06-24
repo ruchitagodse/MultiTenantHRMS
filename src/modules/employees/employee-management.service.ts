@@ -1,10 +1,10 @@
 import {
-  EmployeeProfileStatus,
   MembershipRole,
   MembershipStatus,
   Prisma
 } from '@prisma/client';
 import { z } from 'zod';
+import { parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js';
 import type {
   PlatformAdminSession,
   TenantScopedSession
@@ -42,7 +42,10 @@ const employeeStatusSchema = z.enum([
   'active',
   'onboarding',
   'probation',
-  'on_leave'
+  'inactive',
+  'resigned',
+  'terminated',
+  'absconding'
 ]);
 const employeeGenderSchema = z.enum([
   'male',
@@ -59,6 +62,12 @@ const employmentStatusSchema = z.enum([
   'absconding'
 ]);
 const membershipRoleSchema = z.enum(['tenant_admin', 'employee']);
+const exitEmployeeStatusValues = new Set<z.infer<typeof employmentStatusSchema>>([
+  'inactive',
+  'resigned',
+  'terminated',
+  'absconding'
+]);
 
 const createEmployeeSchema = z.object({
   tenantId: z.string().min(1),
@@ -125,7 +134,19 @@ const createEmployeeSchema = z.object({
     .optional()
     .nullable(),
   timezone: z.string().trim().min(2).max(64).optional().nullable(),
-  address: z.string().trim().max(240).optional().nullable(),
+  currentAddressStreetName: z.string().trim().max(120).optional().nullable(),
+  currentAddressLandmark: z.string().trim().max(120).optional().nullable(),
+  currentAddressCity: z.string().trim().max(120).optional().nullable(),
+  currentAddressState: z.string().trim().max(120).optional().nullable(),
+  currentAddressPostalCode: z.string().trim().max(32).optional().nullable(),
+  currentAddressCountry: z.string().trim().max(120).optional().nullable(),
+  commuteAddressStreetName: z.string().trim().max(120).optional().nullable(),
+  commuteAddressLandmark: z.string().trim().max(120).optional().nullable(),
+  commuteAddressCity: z.string().trim().max(120).optional().nullable(),
+  commuteAddressState: z.string().trim().max(120).optional().nullable(),
+  commuteAddressPostalCode: z.string().trim().max(32).optional().nullable(),
+  commuteAddressCountry: z.string().trim().max(120).optional().nullable(),
+  commuteAddressSameAsCurrent: z.boolean().default(true),
   parentGuardianName: z.string().trim().max(120).optional().nullable(),
   parentGuardianPhone: z.string().trim().max(32).optional().nullable(),
   bloodGroup: z.string().trim().max(12).optional().nullable(),
@@ -234,7 +255,19 @@ const updateEmployeeSchema = z.object({
     .optional()
     .nullable(),
   timezone: z.string().trim().min(2).max(64).optional().nullable(),
-  address: z.string().trim().max(240).optional().nullable(),
+  currentAddressStreetName: z.string().trim().max(120).optional().nullable(),
+  currentAddressLandmark: z.string().trim().max(120).optional().nullable(),
+  currentAddressCity: z.string().trim().max(120).optional().nullable(),
+  currentAddressState: z.string().trim().max(120).optional().nullable(),
+  currentAddressPostalCode: z.string().trim().max(32).optional().nullable(),
+  currentAddressCountry: z.string().trim().max(120).optional().nullable(),
+  commuteAddressStreetName: z.string().trim().max(120).optional().nullable(),
+  commuteAddressLandmark: z.string().trim().max(120).optional().nullable(),
+  commuteAddressCity: z.string().trim().max(120).optional().nullable(),
+  commuteAddressState: z.string().trim().max(120).optional().nullable(),
+  commuteAddressPostalCode: z.string().trim().max(32).optional().nullable(),
+  commuteAddressCountry: z.string().trim().max(120).optional().nullable(),
+  commuteAddressSameAsCurrent: z.boolean().optional(),
   parentGuardianName: z.string().trim().max(120).optional().nullable(),
   parentGuardianPhone: z.string().trim().max(32).optional().nullable(),
   bloodGroup: z.string().trim().max(12).optional().nullable(),
@@ -308,6 +341,25 @@ const normalizeEmail = (value: string) => value.trim().toLowerCase();
 const normalizeValue = (value: string | null | undefined) => {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;
+};
+
+const DEFAULT_PHONE_COUNTRY: CountryCode = 'IN';
+
+const normalizePhoneValue = (value: string | null | undefined) => {
+  const trimmed = value?.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const parsedPhoneNumber = trimmed.startsWith('+')
+    ? parsePhoneNumberFromString(trimmed)
+    : parsePhoneNumberFromString(trimmed, DEFAULT_PHONE_COUNTRY);
+
+  if (!parsedPhoneNumber || !parsedPhoneNumber.isValid()) {
+    throw new ValidationError('Phone number must include a valid country code and number');
+  }
+
+  return parsedPhoneNumber.number;
 };
 
 const normalizeEmployeeCode = (value: string | null | undefined) => {
@@ -482,9 +534,28 @@ const formatAccountStateLabel = (value: AccountState) =>
       ? 'Access Granted'
       : 'Access Disabled';
 
-const formatEmployeeStatusLabel = (
-  value: z.infer<typeof employeeStatusSchema> | EmployeeProfileStatus
-) => toSentenceCase(value);
+const formatEmployeeStatusLabel = (value: z.infer<typeof employeeStatusSchema>) =>
+  toSentenceCase(value);
+
+const resolveEmployeeStatusForDisplay = (
+  employeeStatus: string | null | undefined,
+  employmentStatus: string | null | undefined
+): z.infer<typeof employeeStatusSchema> => {
+  if (employmentStatus && employmentStatus !== 'active') {
+    return employmentStatus as z.infer<typeof employeeStatusSchema>;
+  }
+
+  if (employeeStatus === 'active' || employeeStatus === 'probation') {
+    return employeeStatus;
+  }
+
+  return 'active';
+};
+
+const isExitEmployeeStatus = (
+  value: string | null | undefined
+): value is z.infer<typeof employmentStatusSchema> =>
+  value ? exitEmployeeStatusValues.has(value as z.infer<typeof employmentStatusSchema>) : false;
 
 const formatMembershipRoleLabel = (role: MembershipRole | null) => {
   if (!role) {
@@ -516,6 +587,24 @@ const calculateTenure = (joinDate: Date | null) => {
     months ? ` ${String(months)} month${months === 1 ? '' : 's'}` : ''
   }`;
 };
+
+const formatAddressSection = (
+  fields: {
+    streetName: string | null;
+    landmark: string | null;
+    city: string | null;
+    state: string | null;
+    postalCode: string | null;
+    country: string | null;
+  }
+) => ({
+  streetName: fields.streetName,
+  landmark: fields.landmark,
+  city: fields.city,
+  state: fields.state,
+  postalCode: fields.postalCode,
+  country: fields.country
+});
 
 const employeeInclude = {
   membership: {
@@ -550,7 +639,6 @@ const employeeSummarySelect = {
   office: true,
   lineManagerName: true,
   employeeStatus: true,
-  employmentStatus: true,
   accessRole: true,
   allowPasswordLogin: true,
   allowGoogleLogin: true,
@@ -608,7 +696,19 @@ const employeeGeneralSelect = {
   dateOfBirth: true,
   gender: true,
   timezone: true,
-  address: true,
+  currentAddressStreetName: true,
+  currentAddressLandmark: true,
+  currentAddressCity: true,
+  currentAddressState: true,
+  currentAddressPostalCode: true,
+  currentAddressCountry: true,
+  commuteAddressStreetName: true,
+  commuteAddressLandmark: true,
+  commuteAddressCity: true,
+  commuteAddressState: true,
+  commuteAddressPostalCode: true,
+  commuteAddressCountry: true,
+  commuteAddressSameAsCurrent: true,
   firstName: true,
   lastName: true
 } as const;
@@ -787,6 +887,8 @@ export type EmployeeDetailTab =
 const formatEmployeeSummary = (
   employee: NonNullable<EmployeeRecord | EmployeeSummaryRecord>
 ) => {
+  const resolvedEmployeeStatus = employee.employeeStatus;
+
   const accountState = resolveAccountState({
     membership: employee.membership,
     allowPasswordLogin: employee.allowPasswordLogin,
@@ -812,12 +914,10 @@ const formatEmployeeSummary = (
           id: employee.manager.id,
           displayName: employee.manager.displayName,
           email: employee.manager.email
-        }
+    }
       : null,
-    employeeStatus: employee.employeeStatus,
-    employeeStatusLabel: formatEmployeeStatusLabel(employee.employeeStatus),
-    employmentStatus: employee.employmentStatus,
-    employmentStatusLabel: toSentenceCase(employee.employmentStatus),
+    employeeStatus: resolvedEmployeeStatus,
+    employeeStatusLabel: formatEmployeeStatusLabel(resolvedEmployeeStatus),
     accountState,
     accountStateLabel: formatAccountStateLabel(accountState),
     accessRole: employee.accessRole ?? 'employee',
@@ -863,7 +963,23 @@ const formatEmployeeGeneral = (employee: EmployeeGeneralRecord) => ({
   dateOfBirth: formatDate(employee.dateOfBirth),
   gender: employee.gender,
   timezone: employee.timezone,
-  address: employee.address
+  currentAddress: formatAddressSection({
+    streetName: employee.currentAddressStreetName,
+    landmark: employee.currentAddressLandmark,
+    city: employee.currentAddressCity,
+    state: employee.currentAddressState,
+    postalCode: employee.currentAddressPostalCode,
+    country: employee.currentAddressCountry
+  }),
+  commuteAddress: formatAddressSection({
+    streetName: employee.commuteAddressStreetName,
+    landmark: employee.commuteAddressLandmark,
+    city: employee.commuteAddressCity,
+    state: employee.commuteAddressState,
+    postalCode: employee.commuteAddressPostalCode,
+    country: employee.commuteAddressCountry
+  }),
+  commuteSameAsCurrent: employee.commuteAddressSameAsCurrent
 });
 
 const formatEmployeePersonal = (employee: EmployeePersonalRecord) => ({
@@ -896,8 +1012,10 @@ const formatEmployeeEmployment = (employee: EmployeeEmploymentRecord) => ({
         name: employee.department.name
       }
     : null,
-  employeeStatus: employee.employeeStatus,
-  employmentStatus: employee.employmentStatus
+  employeeStatus: resolveEmployeeStatusForDisplay(
+    employee.employeeStatus,
+    employee.employmentStatus
+  )
 });
 
 const formatEmployeeLeave = (
@@ -910,8 +1028,10 @@ const formatEmployeeLeave = (
     joinDate: formatDate(employee.joinDate),
     plannedConfirmationDate: formatDate(employee.plannedConfirmationDate),
     actualConfirmationDate: formatDate(employee.actualConfirmationDate),
-    employeeStatus: employee.employeeStatus,
-    employmentStatus: employee.employmentStatus
+    employeeStatus: resolveEmployeeStatusForDisplay(
+      employee.employeeStatus,
+      employee.employmentStatus
+    )
   },
   balance: ledgerView.snapshot,
   ledgerEntries: ledgerView.ledgerEntries,
@@ -1181,23 +1301,12 @@ const formatEmployeeDetail = async (
     ...summary,
     phone: employee.phone,
     timezone: employee.timezone,
-    address: employee.address,
     dateOfBirth: formatDate(employee.dateOfBirth),
     gender: employee.gender,
     employmentStatus: employee.employmentStatus,
     employmentStatusLabel: toSentenceCase(employee.employmentStatus),
     tenureLabel: calculateTenure(employee.joinDate),
-    general: {
-      firstName: employee.firstName,
-      lastName: employee.lastName,
-      displayName: employee.displayName,
-      workEmail: employee.email,
-      phone: employee.phone,
-      dateOfBirth: formatDate(employee.dateOfBirth),
-      gender: employee.gender,
-      timezone: employee.timezone,
-      address: employee.address
-    },
+    general: formatEmployeeGeneral(employee),
     employment: {
       employeeCode: employee.employeeCode,
       joinDate: formatDate(employee.joinDate),
@@ -1652,7 +1761,7 @@ export const listEmployees = async (
         : {}),
       ...(parsedInput.employeeStatus
         ? {
-            employeeStatus: parsedInput.employeeStatus
+            employeeStatus: parsedInput.employeeStatus as never
           }
         : {})
     },
@@ -1837,13 +1946,33 @@ export const createEmployee = async (
   const normalizedEmail = normalizeEmail(parsedInput.email);
   const normalizedEmployeeCode = normalizeEmployeeCode(parsedInput.employeeCode);
   const normalizedLineManagerName = normalizePersonName(parsedInput.lineManagerName);
-  const normalizedPhone = normalizeValue(parsedInput.phone);
+  const normalizedPhone = normalizePhoneValue(parsedInput.phone);
   const normalizedTimezone = normalizeValue(parsedInput.timezone);
-  const normalizedAddress = normalizeValue(parsedInput.address);
+  const normalizedCurrentAddressStreetName = normalizeValue(
+    parsedInput.currentAddressStreetName
+  );
+  const normalizedCurrentAddressLandmark = normalizeValue(parsedInput.currentAddressLandmark);
+  const normalizedCurrentAddressCity = normalizeValue(parsedInput.currentAddressCity);
+  const normalizedCurrentAddressState = normalizeValue(parsedInput.currentAddressState);
+  const normalizedCurrentAddressPostalCode = normalizeValue(
+    parsedInput.currentAddressPostalCode
+  );
+  const normalizedCurrentAddressCountry = normalizeValue(parsedInput.currentAddressCountry);
+  const normalizedCommuteAddressStreetName = normalizeValue(
+    parsedInput.commuteAddressStreetName
+  );
+  const normalizedCommuteAddressLandmark = normalizeValue(parsedInput.commuteAddressLandmark);
+  const normalizedCommuteAddressCity = normalizeValue(parsedInput.commuteAddressCity);
+  const normalizedCommuteAddressState = normalizeValue(parsedInput.commuteAddressState);
+  const normalizedCommuteAddressPostalCode = normalizeValue(
+    parsedInput.commuteAddressPostalCode
+  );
+  const normalizedCommuteAddressCountry = normalizeValue(parsedInput.commuteAddressCountry);
+  const commuteAddressSameAsCurrent = parsedInput.commuteAddressSameAsCurrent;
   const normalizedParentGuardianName = normalizeValue(parsedInput.parentGuardianName);
-  const normalizedParentGuardianPhone = normalizeValue(parsedInput.parentGuardianPhone);
+  const normalizedParentGuardianPhone = normalizePhoneValue(parsedInput.parentGuardianPhone);
   const normalizedBloodGroup = normalizeValue(parsedInput.bloodGroup);
-  const normalizedEmergencyMedicalContactNumber = normalizeValue(
+  const normalizedEmergencyMedicalContactNumber = normalizePhoneValue(
     parsedInput.emergencyMedicalContactNumber
   );
   const normalizedMedicalConditions = normalizeValue(parsedInput.medicalConditions);
@@ -1932,7 +2061,27 @@ export const createEmployee = async (
       managerEmployeeId: manager?.id ?? null,
       phone: normalizedPhone,
       timezone: normalizedTimezone,
-      address: normalizedAddress,
+      currentAddressStreetName: normalizedCurrentAddressStreetName,
+      currentAddressLandmark: normalizedCurrentAddressLandmark,
+      currentAddressCity: normalizedCurrentAddressCity,
+      currentAddressState: normalizedCurrentAddressState,
+      currentAddressPostalCode: normalizedCurrentAddressPostalCode,
+      currentAddressCountry: normalizedCurrentAddressCountry,
+      commuteAddressStreetName:
+        commuteAddressSameAsCurrent ? normalizedCurrentAddressStreetName : normalizedCommuteAddressStreetName,
+      commuteAddressLandmark:
+        commuteAddressSameAsCurrent ? normalizedCurrentAddressLandmark : normalizedCommuteAddressLandmark,
+      commuteAddressCity:
+        commuteAddressSameAsCurrent ? normalizedCurrentAddressCity : normalizedCommuteAddressCity,
+      commuteAddressState:
+        commuteAddressSameAsCurrent ? normalizedCurrentAddressState : normalizedCommuteAddressState,
+      commuteAddressPostalCode:
+        commuteAddressSameAsCurrent
+          ? normalizedCurrentAddressPostalCode
+          : normalizedCommuteAddressPostalCode,
+      commuteAddressCountry:
+        commuteAddressSameAsCurrent ? normalizedCurrentAddressCountry : normalizedCommuteAddressCountry,
+      commuteAddressSameAsCurrent,
       parentGuardianName: normalizedParentGuardianName,
       parentGuardianPhone: normalizedParentGuardianPhone,
       bloodGroup: normalizedBloodGroup,
@@ -1942,7 +2091,9 @@ export const createEmployee = async (
       medicalNotes: normalizedMedicalNotes,
       joinDate: toNullableDate(parsedInput.joinDate),
       employeeStatus: parsedInput.employeeStatus,
-      employmentStatus: parsedInput.employmentStatus
+      employmentStatus: isExitEmployeeStatus(parsedInput.employeeStatus)
+        ? parsedInput.employeeStatus
+        : parsedInput.employmentStatus
     } as unknown as Prisma.EmployeeUncheckedCreateInput,
     include: employeeInclude
   });
@@ -2129,7 +2280,7 @@ export const updateEmployee = async (
   const nextPhone =
     parsedInput.phone === undefined
       ? existingEmployee.phone
-      : normalizeValue(parsedInput.phone);
+      : normalizePhoneValue(parsedInput.phone);
   const nextWorkMode =
     parsedInput.workMode === undefined ? existingEmployee.workMode : parsedInput.workMode;
   const nextStandardWorkingDays =
@@ -2156,10 +2307,58 @@ export const updateEmployee = async (
     parsedInput.timezone === undefined
       ? existingEmployee.timezone
       : normalizeValue(parsedInput.timezone);
-  const nextAddress =
-    parsedInput.address === undefined
-      ? existingEmployee.address
-      : normalizeValue(parsedInput.address);
+  const nextCurrentAddressStreetName =
+    parsedInput.currentAddressStreetName === undefined
+      ? existingEmployee.currentAddressStreetName
+      : normalizeValue(parsedInput.currentAddressStreetName);
+  const nextCurrentAddressLandmark =
+    parsedInput.currentAddressLandmark === undefined
+      ? existingEmployee.currentAddressLandmark
+      : normalizeValue(parsedInput.currentAddressLandmark);
+  const nextCurrentAddressCity =
+    parsedInput.currentAddressCity === undefined
+      ? existingEmployee.currentAddressCity
+      : normalizeValue(parsedInput.currentAddressCity);
+  const nextCurrentAddressState =
+    parsedInput.currentAddressState === undefined
+      ? existingEmployee.currentAddressState
+      : normalizeValue(parsedInput.currentAddressState);
+  const nextCurrentAddressPostalCode =
+    parsedInput.currentAddressPostalCode === undefined
+      ? existingEmployee.currentAddressPostalCode
+      : normalizeValue(parsedInput.currentAddressPostalCode);
+  const nextCurrentAddressCountry =
+    parsedInput.currentAddressCountry === undefined
+      ? existingEmployee.currentAddressCountry
+      : normalizeValue(parsedInput.currentAddressCountry);
+  const nextCommuteAddressSameAsCurrent =
+    parsedInput.commuteAddressSameAsCurrent === undefined
+      ? existingEmployee.commuteAddressSameAsCurrent
+      : parsedInput.commuteAddressSameAsCurrent;
+  const nextCommuteAddressStreetName =
+    parsedInput.commuteAddressStreetName === undefined
+      ? existingEmployee.commuteAddressStreetName
+      : normalizeValue(parsedInput.commuteAddressStreetName);
+  const nextCommuteAddressLandmark =
+    parsedInput.commuteAddressLandmark === undefined
+      ? existingEmployee.commuteAddressLandmark
+      : normalizeValue(parsedInput.commuteAddressLandmark);
+  const nextCommuteAddressCity =
+    parsedInput.commuteAddressCity === undefined
+      ? existingEmployee.commuteAddressCity
+      : normalizeValue(parsedInput.commuteAddressCity);
+  const nextCommuteAddressState =
+    parsedInput.commuteAddressState === undefined
+      ? existingEmployee.commuteAddressState
+      : normalizeValue(parsedInput.commuteAddressState);
+  const nextCommuteAddressPostalCode =
+    parsedInput.commuteAddressPostalCode === undefined
+      ? existingEmployee.commuteAddressPostalCode
+      : normalizeValue(parsedInput.commuteAddressPostalCode);
+  const nextCommuteAddressCountry =
+    parsedInput.commuteAddressCountry === undefined
+      ? existingEmployee.commuteAddressCountry
+      : normalizeValue(parsedInput.commuteAddressCountry);
   const nextParentGuardianName =
     parsedInput.parentGuardianName === undefined
       ? employeeWithPersonal.parentGuardianName ?? null
@@ -2167,7 +2366,7 @@ export const updateEmployee = async (
   const nextParentGuardianPhone =
     parsedInput.parentGuardianPhone === undefined
       ? employeeWithPersonal.parentGuardianPhone ?? null
-      : normalizeValue(parsedInput.parentGuardianPhone);
+      : normalizePhoneValue(parsedInput.parentGuardianPhone);
   const nextBloodGroup =
     parsedInput.bloodGroup === undefined
       ? employeeWithPersonal.bloodGroup ?? null
@@ -2175,7 +2374,7 @@ export const updateEmployee = async (
   const nextEmergencyMedicalContactNumber =
     parsedInput.emergencyMedicalContactNumber === undefined
       ? employeeWithPersonal.emergencyMedicalContactNumber ?? null
-      : normalizeValue(parsedInput.emergencyMedicalContactNumber);
+      : normalizePhoneValue(parsedInput.emergencyMedicalContactNumber);
   const nextMedicalConditions =
     parsedInput.medicalConditions === undefined
       ? employeeWithPersonal.medicalConditions ?? null
@@ -2356,7 +2555,31 @@ export const updateEmployee = async (
       managerEmployeeId: manager?.id ?? null,
       phone: nextPhone,
       timezone: nextTimezone,
-      address: nextAddress,
+      currentAddressStreetName: nextCurrentAddressStreetName,
+      currentAddressLandmark: nextCurrentAddressLandmark,
+      currentAddressCity: nextCurrentAddressCity,
+      currentAddressState: nextCurrentAddressState,
+      currentAddressPostalCode: nextCurrentAddressPostalCode,
+      currentAddressCountry: nextCurrentAddressCountry,
+      commuteAddressStreetName: nextCommuteAddressSameAsCurrent
+        ? nextCurrentAddressStreetName
+        : nextCommuteAddressStreetName,
+      commuteAddressLandmark: nextCommuteAddressSameAsCurrent
+        ? nextCurrentAddressLandmark
+        : nextCommuteAddressLandmark,
+      commuteAddressCity: nextCommuteAddressSameAsCurrent
+        ? nextCurrentAddressCity
+        : nextCommuteAddressCity,
+      commuteAddressState: nextCommuteAddressSameAsCurrent
+        ? nextCurrentAddressState
+        : nextCommuteAddressState,
+      commuteAddressPostalCode: nextCommuteAddressSameAsCurrent
+        ? nextCurrentAddressPostalCode
+        : nextCommuteAddressPostalCode,
+      commuteAddressCountry: nextCommuteAddressSameAsCurrent
+        ? nextCurrentAddressCountry
+        : nextCommuteAddressCountry,
+      commuteAddressSameAsCurrent: nextCommuteAddressSameAsCurrent,
       parentGuardianName: nextParentGuardianName,
       parentGuardianPhone: nextParentGuardianPhone,
       bloodGroup: nextBloodGroup,
@@ -2367,8 +2590,9 @@ export const updateEmployee = async (
       joinDate: nextJoinDate,
       employeeStatus:
         parsedInput.employeeStatus ?? existingEmployee.employeeStatus,
-      employmentStatus:
-        parsedInput.employmentStatus ?? existingEmployee.employmentStatus
+      employmentStatus: isExitEmployeeStatus(parsedInput.employeeStatus)
+        ? parsedInput.employeeStatus
+        : parsedInput.employmentStatus ?? existingEmployee.employmentStatus
     } as unknown as Prisma.EmployeeUncheckedUpdateInput,
     include: employeeInclude
   });

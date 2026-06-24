@@ -25,8 +25,27 @@ type CreateEmployeeBody = {
   lineManagerName?: string | null;
   phone?: string | null;
   timezone?: string | null;
-  address?: string | null;
-  employeeStatus?: 'active' | 'onboarding' | 'probation' | 'on_leave';
+  currentAddressStreetName?: string | null;
+  currentAddressLandmark?: string | null;
+  currentAddressCity?: string | null;
+  currentAddressState?: string | null;
+  currentAddressPostalCode?: string | null;
+  currentAddressCountry?: string | null;
+  commuteAddressStreetName?: string | null;
+  commuteAddressLandmark?: string | null;
+  commuteAddressCity?: string | null;
+  commuteAddressState?: string | null;
+  commuteAddressPostalCode?: string | null;
+  commuteAddressCountry?: string | null;
+  commuteAddressSameAsCurrent?: boolean;
+  employeeStatus?:
+    | 'active'
+    | 'onboarding'
+    | 'probation'
+    | 'inactive'
+    | 'resigned'
+    | 'terminated'
+    | 'absconding';
   employmentStatus?: 'active' | 'inactive' | 'resigned' | 'terminated' | 'absconding';
   loginAccessEnabled?: boolean;
   loginEmail?: string | null;
@@ -60,7 +79,10 @@ export async function GET(request: NextRequest) {
             | 'active'
             | 'onboarding'
             | 'probation'
-            | 'on_leave'
+            | 'inactive'
+            | 'resigned'
+            | 'terminated'
+            | 'absconding'
             | null) ?? undefined
       },
       session
@@ -103,7 +125,19 @@ export async function POST(request: NextRequest) {
         lineManagerName: body.lineManagerName ?? null,
         phone: body.phone ?? null,
         timezone: body.timezone ?? null,
-        address: body.address ?? null,
+        currentAddressStreetName: body.currentAddressStreetName ?? null,
+        currentAddressLandmark: body.currentAddressLandmark ?? null,
+        currentAddressCity: body.currentAddressCity ?? null,
+        currentAddressState: body.currentAddressState ?? null,
+        currentAddressPostalCode: body.currentAddressPostalCode ?? null,
+        currentAddressCountry: body.currentAddressCountry ?? null,
+        commuteAddressStreetName: body.commuteAddressStreetName ?? null,
+        commuteAddressLandmark: body.commuteAddressLandmark ?? null,
+        commuteAddressCity: body.commuteAddressCity ?? null,
+        commuteAddressState: body.commuteAddressState ?? null,
+        commuteAddressPostalCode: body.commuteAddressPostalCode ?? null,
+        commuteAddressCountry: body.commuteAddressCountry ?? null,
+        commuteAddressSameAsCurrent: body.commuteAddressSameAsCurrent ?? true,
         employeeStatus: body.employeeStatus ?? 'active',
         employmentStatus: body.employmentStatus ?? 'active',
         loginAccessEnabled: body.loginAccessEnabled ?? false,

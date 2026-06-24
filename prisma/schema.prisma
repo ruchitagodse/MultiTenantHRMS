@@ -95,7 +95,10 @@ enum EmployeeProfileStatus {
   active
   onboarding
   probation
-  on_leave
+  inactive
+  resigned
+  terminated
+  absconding
 }
 
 enum EmployeeGender {
@@ -1011,7 +1014,19 @@ model Employee {
   managerEmployeeId         String?               @map("manager_employee_id")
   phone                     String?               @map("phone")
   timezone                  String?               @map("timezone")
-  address                   String?               @map("address")
+  currentAddressStreetName  String?               @map("current_address_street_name")
+  currentAddressLandmark    String?               @map("current_address_landmark")
+  currentAddressCity        String?               @map("current_address_city")
+  currentAddressState       String?               @map("current_address_state")
+  currentAddressPostalCode  String?               @map("current_address_postal_code")
+  currentAddressCountry     String?               @map("current_address_country")
+  commuteAddressStreetName  String?               @map("commute_address_street_name")
+  commuteAddressLandmark    String?               @map("commute_address_landmark")
+  commuteAddressCity        String?               @map("commute_address_city")
+  commuteAddressState       String?               @map("commute_address_state")
+  commuteAddressPostalCode  String?               @map("commute_address_postal_code")
+  commuteAddressCountry     String?               @map("commute_address_country")
+  commuteAddressSameAsCurrent Boolean             @default(true) @map("commute_address_same_as_current")
   parentGuardianName        String?               @map("parent_guardian_name")
   parentGuardianPhone       String?               @map("parent_guardian_phone")
   bloodGroup                String?               @map("blood_group")

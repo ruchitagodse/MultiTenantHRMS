@@ -5,7 +5,7 @@ import type {
   getEssAttendanceCalendarMonthData,
   getEssAttendancePageShellData
 } from '@/modules/attendance';
-import { formatDisplayDateTimeInTimeZone } from '@/shared/config/date-display';
+import { formatDisplayDate, formatDisplayDateTimeInTimeZone } from '@/shared/config/date-display';
 
 type AttendanceMonthSectionProps = {
   data: Awaited<ReturnType<typeof getEssAttendancePageShellData>>;
@@ -69,14 +69,7 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 const parseBusinessDate = (value: string) => new Date(`${value}T12:00:00.000Z`);
 
 const formatBusinessDate = (value: string | null) =>
-  value
-    ? new Intl.DateTimeFormat('en-GB', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-        timeZone: 'UTC'
-      }).format(parseBusinessDate(value))
-    : '--';
+  value ? formatDisplayDate(parseBusinessDate(value)) : '--';
 
 const formatMonthLabel = (date: Date) =>
   new Intl.DateTimeFormat('en-US', {

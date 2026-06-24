@@ -9,6 +9,8 @@ import {
 } from '@/components/ui/workspace-primitives';
 import type { EssProfileData } from '@/modules/ess-portal';
 import { formatDisplayDate } from '@/shared/config/date-display';
+import { InternationalPhoneInput } from '@/components/shared/international-phone-input';
+import type { InternationalPhoneInputValue } from '@/shared/phone-number';
 
 export type EssAssetAllocation = {
   id: string;
@@ -383,10 +385,10 @@ export function ProfileOverviewTab({
   onSave
 }: {
   profile: EssProfileData['profile'];
-  phone: string;
+  phone: InternationalPhoneInputValue;
   address: string;
   pending: boolean;
-  onPhoneChange: (value: string) => void;
+  onPhoneChange: (value: InternationalPhoneInputValue) => void;
   onAddressChange: (value: string) => void;
   onSave: () => void;
 }) {
@@ -420,17 +422,13 @@ export function ProfileOverviewTab({
                 {profile.email}
               </div>
             </div>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Phone
-              <input
-                value={phone}
-                onChange={(event) => {
-                  onPhoneChange(event.target.value);
-                }}
-                className="control-input"
-                placeholder="Phone number"
-              />
-            </label>
+            <InternationalPhoneInput
+              label="Phone"
+              value={phone}
+              onChange={onPhoneChange}
+              placeholder="Enter national number"
+              hint="This is saved in international format."
+            />
             <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               <span>Date of birth</span>
               <div className="surface-muted px-4 py-3 text-slate-800">

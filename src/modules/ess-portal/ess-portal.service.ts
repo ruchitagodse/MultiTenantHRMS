@@ -1,4 +1,5 @@
 import { prisma } from '@/shared/db/prisma';
+import { parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js';
 import { ForbiddenError, NotFoundError } from '@/shared/errors';
 import type { TenantScopedSession } from '@/modules/auth-session/types';
 import { listEssAnnouncements } from '@/modules/announcements';
@@ -126,10 +127,60 @@ const calculateTenure = (joinDate: Date | null) => {
   }`;
 };
 
-const normalizeValue = (value: string | null | undefined) => {
+const DEFAULT_PHONE_COUNTRY: CountryCode = 'IN';
+
+const normalizePhoneValue = (value: string | null | undefined) => {
   const trimmed = value?.trim();
-  return trimmed ? trimmed : null;
+  if (!trimmed) {
+    return null;
+  }
+
+  const parsedPhoneNumber = trimmed.startsWith('+')
+    ? parsePhoneNumberFromString(trimmed)
+    : parsePhoneNumberFromString(trimmed, DEFAULT_PHONE_COUNTRY);
+
+  if (!parsedPhoneNumber || !parsedPhoneNumber.isValid()) {
+    throw new ForbiddenError('Phone number must include a valid country code and number');
+  }
+
+  return parsedPhoneNumber.number;
 };
+
+const parseAddressText = (value: string | null | undefined) => {
+  const parts = (value ?? '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  return {
+    streetName: parts[0] ?? null,
+    landmark: parts[1] ?? null,
+    city: parts[2] ?? null,
+    state: parts[3] ?? null,
+    postalCode: parts[4] ?? null,
+    country: parts[5] ?? null
+  };
+};
+
+const formatAddressText = (fields: {
+  streetName: string | null;
+  landmark: string | null;
+  city: string | null;
+  state: string | null;
+  postalCode: string | null;
+  country: string | null;
+}) =>
+  [
+    fields.streetName,
+    fields.landmark,
+    fields.city,
+    fields.state,
+    fields.postalCode,
+    fields.country
+  ]
+    .map((part) => part?.trim())
+    .filter((part): part is string => Boolean(part))
+    .join(', ');
 
 const getEssEmployeeRecord = async (session: TenantScopedSession) => {
   const employee = await prisma.employee.findFirst({
@@ -256,7 +307,14 @@ export const getEssProfileData = async (
       lastName: employee.lastName,
       email: employee.email,
       phone: employee.phone,
-      address: employee.address,
+      address: formatAddressText({
+        streetName: employee.currentAddressStreetName,
+        landmark: employee.currentAddressLandmark,
+        city: employee.currentAddressCity,
+        state: employee.currentAddressState,
+        postalCode: employee.currentAddressPostalCode,
+        country: employee.currentAddressCountry
+      }),
       dateOfBirth: formatDate(employee.dateOfBirth),
       gender: employee.gender ? toSentenceCase(employee.gender) : null,
       timezone: employee.timezone,
@@ -311,8 +369,25 @@ export const updateEssProfile = async (
       id: employee.id
     },
     data: {
-      phone: normalizeValue(input.phone),
-      address: normalizeValue(input.address)
+      phone: normalizePhoneValue(input.phone),
+      ...(() => {
+        const parsedAddress = parseAddressText(input.address);
+        return {
+          currentAddressStreetName: parsedAddress.streetName,
+          currentAddressLandmark: parsedAddress.landmark,
+          currentAddressCity: parsedAddress.city,
+          currentAddressState: parsedAddress.state,
+          currentAddressPostalCode: parsedAddress.postalCode,
+          currentAddressCountry: parsedAddress.country,
+          commuteAddressStreetName: parsedAddress.streetName,
+          commuteAddressLandmark: parsedAddress.landmark,
+          commuteAddressCity: parsedAddress.city,
+          commuteAddressState: parsedAddress.state,
+          commuteAddressPostalCode: parsedAddress.postalCode,
+          commuteAddressCountry: parsedAddress.country,
+          commuteAddressSameAsCurrent: true
+        };
+      })()
     }
   });
 
