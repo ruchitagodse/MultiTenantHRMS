@@ -729,9 +729,11 @@ This story is about role-based editability and save behavior, not yet the final 
 5. Computed values are always read-only.
 6. Role-based editability must be enforced server-side, not only in the UI.
 7. Data validation must follow the column `dataType`.
-8. Save must preserve values already entered by other participants unless explicitly changed by the correct actor.
-9. Cross-tenant access returns `404`.
-10. Users must not be able to edit records they are not authorized to access.
+8. Computed values must be recalculated server-side on every successful save when one of their source values changes.
+9. The load/save response must return the latest computed values so the UI reflects the recalculated state.
+10. Save must preserve values already entered by other participants unless explicitly changed by the correct actor.
+11. Cross-tenant access returns `404`.
+12. Users must not be able to edit records they are not authorized to access.
 
 **Acceptance criteria**
 
@@ -751,9 +753,10 @@ This story is about role-based editability and save behavior, not yet the final 
 - `date` saves valid date values
 - `attachment` follows configured attachment input handling
 - `computed` rejects manual save
-11. Unauthorized edit attempts are rejected server-side.
-12. Cross-tenant form access returns `404`.
-13. Save actions are audited.
+11. After a successful save, any affected computed values are recalculated server-side and returned in the refreshed form payload.
+12. Unauthorized edit attempts are rejected server-side.
+13. Cross-tenant form access returns `404`.
+14. Save actions are audited.
 
 **Suggested tables**
 
@@ -803,5 +806,478 @@ Use the tables introduced in earlier stories:
 - number rejects non-numeric input
 - date rejects invalid value
 - computed cell manual post is rejected
+- computed value refreshes after a source value changes and save succeeds
 - unauthorized actor edit is rejected server-side
 - cross-tenant form read/update returns `404`
+
+## PERF-N7 · Cadence period settings, template series, and clone-forward engine
+
+**Screen:** `/app/settings/performance` for tenant-wide period settings; template list at `/app/work/performance` and `/ess/...` reflect series lineage. The clone-forward behavior is a backend engine, invoked manually in this story and scheduled to run automatically in a later story.
+
+**Goal:** Make a performance review template a recurring unit. Introduce tenant-wide cadence period settings, derive period boundaries from those settings, link successive periods into a series, and add a clone-forward engine that produces the next period's template from a finished one.
+
+**Description**
+
+Today a template is a single fixed period (`periodStart`/`periodEnd`). To support recurring reviews, this story adds:
+
+- tenant-wide settings for how period boundaries are calculated
+- a derivation helper that turns a cadence plus those settings into concrete period dates
+- a series link so successive periods of the same review are connected
+- a clone-forward service that creates the next period's template as a clone of the previous one
+
+The recurring unit is the template itself. When a template's period ends, the clone-forward engine creates a new template in the same series for the next period, copies the structure and prepared fixed values and the employee assignments, leaves the variable cells empty, and closes the previous round.
+
+Because each period is its own cloned template, data from past periods is naturally immutable — editing a future template never mutates a finished round.
+
+This story delivers the engine and settings only. The automatic trigger that runs it on schedule is a later story.
+
+For this backlog phase, the create flow from `PERF-N2` still stores explicit `periodStart` and `periodEnd`.
+This story adds the derivation helper and recurring-series behavior used for clone-forward.
+Whether the manual create flow later changes to an anchor-date-only flow is a separate future decision.
+
+**Business rules**
+
+1. Two tenant-wide performance period settings exist:
+- `weekStartsOn`, default `monday`
+- `fiscalYearStartMonth`, configurable `1..12`, default `4` (April)
+2. Period settings are tenant-scoped and editable only by tenant admin.
+3. Period boundaries are derived from cadence plus settings, never hardcoded:
+- `weekly`: from `weekStartsOn` for 7 days
+- `monthly`: first day to computed last day of the month
+- `quarterly`: 3-month block counted from `fiscalYearStartMonth`
+- `half_yearly`: 6-month block counted from `fiscalYearStartMonth`
+- `yearly`: `fiscalYearStartMonth` for 12 months, minus one day
+4. Month-end is always computed (handles 28, 29, 30, 31), never stored as a fixed day count.
+5. The first period of a new template snaps to the full calendar period that contains the chosen start date, so every round is a clean comparable unit.
+6. Every template belongs to a series. A newly created template starts a new series and is the series head, with no parent.
+7. Template lifecycle status is shared across recurring behavior:
+- `draft`: created but not yet ready for live use
+- `active`: ready for live use in the current period
+- `closed`: finished and immutable
+8. Clone-forward creates a new template in the same series for the next period and copies:
+- the linked performance review definition reference
+- the prepared fixed owner-filled template cells
+- the employee assignments
+9. Clone-forward does not copy employee, manager, or HR variable values; the new round starts empty for those.
+10. The next period's dates are derived from the previous `periodEnd` plus cadence using tenant settings.
+11. The cloned template inherits prepared state: if fixed values are complete it becomes `active`, otherwise it stays `draft`.
+12. Creating a successor closes the previous round (`closed`, read-only) once its successor exists.
+13. Clone-forward is idempotent: at most one successor per template per period. Enforced by a uniqueness rule on the series plus period start.
+14. Clone-forward respects ownership: an `hr`-owned series is rolled from the HR flow, a `manager`-owned series from the manager flow.
+15. Settings and clone actions are tenant-scoped; cross-tenant access returns `404`.
+16. Settings updates and clone-forward actions are audited.
+
+**Acceptance criteria**
+
+1. `/app/settings/performance` exposes tenant-wide period settings for `weekStartsOn` and `fiscalYearStartMonth`.
+2. Only tenant admin can read and update period settings.
+3. Period derivation returns correct boundaries for each cadence given the tenant settings.
+4. `monthly` derivation returns the real last day for 28-, 30-, and 31-day months and for a leap-year February.
+5. `quarterly`, `half_yearly`, and `yearly` boundaries shift correctly when `fiscalYearStartMonth` changes (for example April vs January).
+6. The story does not require changing the `PERF-N2` manual template-create UX yet; the derivation helper is introduced for recurring-series behavior and future reuse.
+7. A newly created template is assigned to a new series as the head with no parent.
+8. Clone-forward creates a successor template in the same series linked to its parent.
+9. The successor copies definition reference, prepared fixed cells, and employee assignments.
+10. The successor has empty employee, manager, and HR variable cells.
+11. The successor period dates equal the next cadence period derived from settings.
+12. The successor is `active` when fixed values are complete and `draft` otherwise.
+13. Creating a successor transitions the previous template to `closed`.
+14. Running clone-forward twice for the same period does not create a duplicate successor.
+15. An unauthorized owner path cannot trigger clone-forward.
+16. Cross-tenant settings or clone access returns `404`.
+17. Settings updates and clone-forward actions are audited.
+
+**Out of scope**
+
+- the scheduled trigger that runs clone-forward automatically (a later story)
+- scoring, final score, and bands (a later story)
+- dashboards (a later story)
+- carrying forward employee-entered values from the prior period
+
+**Suggested tables**
+
+- extend `tenant_settings` (or a dedicated `performance_period_settings`) with `performance_week_starts_on` and `performance_fiscal_year_start_month`
+- extend `performance_review_templates` with `series_id`, `parent_template_id` (nullable), and `auto_renew` (default true, exposed as `autoRenew` in service/API layers and consumed by the scheduler story)
+
+Add a uniqueness rule on `[tenant_id, series_id, period_start]` and an index on `[tenant_id, series_id, period_start]` for lineage queries.
+
+**Tasks**
+
+- **Design period settings and series contract — 3h**
+  Finalize setting names and defaults, derivation rules per cadence, first-period snapping, series and parent fields, shared status semantics, successor uniqueness, and audit expectations.
+
+- **Period settings model and service — 4h**
+  Add the tenant-wide settings with tenant scope and admin gating; list and update behavior with validation and audit hooks.
+
+- **Period derivation helper — 5h**
+  Implement a pure helper that derives period boundaries from cadence plus settings, including month-end computation, fiscal-year-anchored quarter/half/year math, and first-period snapping. Fully unit tested.
+
+- **Prisma schema for series and settings — 3h**
+  Add the settings fields, `series_id`, `parent_template_id`, `auto_renew`, the successor uniqueness rule, and the lineage index; reversible migration.
+
+- **Clone-forward engine — 6h**
+  Implement the service that creates the next-period successor, copies definition reference, prepared fixed cells, and assignments, leaves variable cells empty, derives the new dates, sets status from prepared completeness, closes the previous round, and enforces successor idempotency and owner-path authorization.
+
+- **Settings and clone API routes — 3h**
+  Add route handlers for period settings and for invoking clone-forward, with tenant and owner authorization and cross-tenant `404`.
+
+- **Settings UI — 3h**
+  Add the period settings controls to `/app/settings/performance`.
+
+- **Tests — 5h**
+  Cover derivation per cadence, month-end and leap year, fiscal-year shifts, series head assignment, successor copy behavior, empty variable cells, status from completeness, previous-round close, successor idempotency, owner-path authorization, tenant scope, and cross-tenant `404`.
+
+**Estimate:** about 32h
+
+**Test cases**
+
+- update period settings as tenant admin
+- reject period settings update from non-admin
+- weekly period derives from `weekStartsOn` for 7 days
+- monthly period returns last day for 30-, 31-, and 28-day months
+- monthly period returns 29 Feb in a leap year
+- quarterly period aligns to `fiscalYearStartMonth` April
+- quarterly period aligns to `fiscalYearStartMonth` January
+- half-yearly and yearly periods shift with fiscal start
+- first period snaps to the full calendar period containing the start date
+- new template is assigned a series head with no parent
+- clone-forward creates a successor in the same series linked to its parent
+- successor copies fixed prepared cells and assignments
+- successor has empty employee, manager, and HR cells
+- successor dates equal the next derived period
+- successor is active when fixed values are complete
+- successor is draft when fixed values are incomplete
+- creating a successor closes the previous round
+- running clone-forward twice does not duplicate the successor
+- unauthorized owner path cannot trigger clone-forward
+- cross-tenant settings or clone access returns `404`
+
+## PERF-N8 · Cadence cron scheduler for automatic period roll-forward
+
+**Screen:** none; this is a scheduled background job. Results are visible in the template list at `/app/work/performance` and `/ess/...` as new active rounds and closed previous rounds.
+
+**Goal:** Run the clone-forward engine from the previous story automatically. When a template's period ends, the scheduler creates the next period's round and closes the finished one, with auto-close for non-recurring templates.
+
+**Description**
+
+The previous story provides the clone-forward engine but only on manual invocation. This story wires it to the existing scheduling approach via a protected internal endpoint at `src/app/api/internal/performance/lifecycle` (the scaffold directory already exists), invoked by the external scheduler.
+
+On each run the job finds active templates whose `periodEnd` has passed and whose series has no successor for the next period yet, then:
+
+- if `autoRenew` is true, invokes clone-forward to create the next round and close the finished one
+- if `autoRenew` is false, closes the finished round without creating a successor
+
+The job is tenant-aware, idempotent, and resilient: a failure for one template or tenant does not block the others.
+
+This story does not introduce new period math or new clone behavior; it only schedules and triggers what the previous story already does.
+
+**Business rules**
+
+1. A protected internal endpoint under `src/app/api/internal/performance/lifecycle` triggers the lifecycle job; it is authorized by a shared scheduler secret, not a user session.
+2. The job processes each tenant independently and never crosses tenant boundaries.
+3. For each active template whose `periodEnd` has passed and whose series has no successor for the next period, the job runs the clone-forward engine.
+4. Templates with `autoRenew = false` are closed at period end without creating a successor.
+5. The job is idempotent: re-running it produces no duplicate successors, relying on the successor uniqueness rule from the previous story.
+6. A successor that cannot become `active` because fixed values are incomplete is created as `draft` and surfaced for owner attention rather than silently activated.
+7. A failure processing one template or tenant is logged and skipped; remaining work continues.
+8. Every automatic roll-forward and close is audited.
+9. The job respects series ownership; HR-owned and manager-owned series both roll forward under their own owner path.
+
+**Acceptance criteria**
+
+1. The internal lifecycle endpoint exists and rejects requests without the valid scheduler secret.
+2. The job rolls forward every eligible active template whose period has ended.
+3. A rolled-forward template gets a successor for the next derived period and the previous round is closed.
+4. A template with `autoRenew = false` is closed at period end with no successor.
+5. Re-running the job does not create duplicate successors.
+6. A successor with incomplete fixed values is created as `draft`, not `active`.
+7. A failure on one template or tenant does not stop processing of the rest.
+8. The job never processes data across tenants.
+9. Roll-forward and close actions are audited.
+
+**Out of scope**
+
+- the clone-forward and period-derivation logic itself (delivered in the previous story)
+- scoring and final score (a later story)
+- dashboards (a later story)
+- Scrum-driven evidence or auto-fill
+- reminder notifications (can be added in a later story once lifecycle scheduling is stable)
+
+**Suggested tables**
+
+- reuse `performance_review_templates`, including the `auto_renew` database field exposed as `autoRenew` in service/API layers
+- no new tables required; optionally record run outcomes through the existing audit log rather than a dedicated table
+
+**Tasks**
+
+- **Design lifecycle job and trigger contract — 3h**
+  Define the scheduler secret authorization, the eligibility query for due templates, the per-tenant processing loop, idempotency, and failure isolation.
+
+- **Internal lifecycle endpoint with secret auth — 4h**
+  Implement the protected endpoint under `src/app/api/internal/performance/lifecycle` with shared-secret validation and a small reusable cron-auth helper, since none exists yet.
+
+- **Roll-forward orchestration service — 5h**
+  Implement the service that finds due templates per tenant, invokes the clone-forward engine or close-only based on `autoRenew`, isolates failures, and audits outcomes.
+
+- **Scheduler registration — 2h**
+  Register the endpoint with the external scheduler and document the cadence and secret configuration.
+
+- **Tests — 5h**
+  Cover secret enforcement, due-template selection, roll-forward and close-only paths, idempotent re-runs, draft-on-incomplete successors, failure isolation, and tenant isolation.
+
+**Estimate:** about 23h
+
+**Test cases**
+
+- request without the scheduler secret is rejected
+- eligible active template past its period end is rolled forward
+- rolled-forward template gets a next-period successor and the previous round closes
+- template with `auto_renew` false closes with no successor
+- re-running the job creates no duplicate successor
+- successor with incomplete fixed values is created as draft
+- failure on one template does not stop the others
+- the job never crosses tenant boundaries
+- roll-forward and close actions are audited
+
+## PERF-N9 · Final score, down-rows aggregation, and score bands
+
+**Screen:** `/app/settings/performance` for the score-band legend and the per-performance-review final-score configuration. The final score and band are shown on the employee performance review form opened from `View` and in the `View Performance Review` list.
+
+**Goal:** Turn the per-row grid values into a single per-employee final score, map that score to a configurable score band (for example Poor to Excellent), and introduce the down-rows aggregation that the final score is built on.
+
+**Description**
+
+The settings stories established per-row computed columns but deferred any total that runs down the rows. This story introduces:
+
+- down-rows aggregation: a computed column that produces one aggregate value over a source column across the review's used rows
+- a per-performance-review final-score configuration that selects which scorable column carries the score and how it is aggregated into a single number per employee
+- a tenant-wide, editable score-band legend that maps score ranges to labels
+- final score and band shown on the employee performance review record and list
+
+The final score and band are always derived from saved values and recomputed on save. They are never entered by hand. A performance review with no final-score configuration (for example a comment-only review) simply has no final score and is excluded from banding.
+
+Because finished rounds are closed and immutable, each employee performance review keeps the final score and band that were current when it was last saved; later legend edits only affect rounds that are still active.
+
+**Business rules**
+
+1. Down-rows aggregation: a computed column may aggregate one source column over the review's used rows using a supported operation: `sum`, `average`, `min`, or `max`.
+2. A down-rows source column must be a numeric-compatible scorable column (`rating`, `number`, or a compatible computed column).
+3. Final-score configuration is per performance review definition and optional. When enabled it stores:
+- a final-score source column, which must be scorable (`rating`, `number`, or `computed`)
+- an aggregation method: `sum` or `average`
+4. The final score is computed across the review's used rows only.
+5. Only scored cells contribute. `average` divides by the count of scored cells, not by all rows. If no cells are scored, the final score is null, never zero.
+6. The score-band legend is tenant-wide and editable by tenant admin. Each band stores a label, a lower bound, an upper bound, a display order, and an optional color.
+7. The legend is expressed in absolute final-score units (the same scale the final score is computed in). A default 1 to 5 legend is seeded and can be edited.
+8. Bands must be contiguous, non-overlapping, and ascending; this is validated server-side.
+9. A computed final score maps to exactly one band.
+10. Final score and band are derived and recomputed on every save; they are never manually editable.
+11. A performance review definition without final-score configuration produces no final score and no band, and is excluded from score surfaces.
+12. Each employee performance review stores the last-computed final score and band so finished rounds remain stable; active rounds recompute against the current legend and configuration.
+13. Final-score configuration, legend edits, and band-affecting recomputation are tenant-scoped; cross-tenant access returns `404`.
+14. Final-score configuration and legend edits are audited.
+
+**Acceptance criteria**
+
+1. A computed column can be configured with down-rows scope, an operation, and a source column.
+2. Down-rows aggregation returns the correct `sum`, `average`, `min`, and `max` over the used rows.
+3. Down-rows rejects a non-numeric or non-scorable source column.
+4. `/app/settings/performance` lets tenant admin enable final-score configuration for a performance review and choose the source column and aggregation.
+5. The final-score source column must be scorable; a non-scorable selection is rejected.
+6. The final score is computed across used rows only and ignores unscored cells.
+7. `average` divides by the number of scored cells; a review with no scored cells has a null final score.
+8. `/app/settings/performance` lets tenant admin view and edit the score-band legend.
+9. A default 1 to 5 legend is seeded for a new tenant.
+10. The legend rejects overlapping, non-contiguous, or descending bands.
+11. A computed final score maps to exactly one band.
+12. A performance review with no final-score configuration shows no final score or band.
+13. Final score and band appear on the employee performance review form and in the `View Performance Review` list.
+14. Final score and band are recomputed on save and cannot be set manually.
+15. A finished (closed) round retains its stored final score and band after a later legend edit.
+16. An active round reflects the current legend and configuration on its next save.
+17. Cross-tenant configuration or legend access returns `404`.
+18. Final-score configuration and legend edits are audited.
+
+**Out of scope**
+
+- dashboards, trends, and cross-period comparison (a later story)
+- per-performance-review band legends overriding the tenant legend
+- across-sheets aggregation
+- weighting one performance review against another into an organization-wide score
+
+**Suggested tables**
+
+- `performance_review_score_bands` (tenant-scoped: label, lower bound, upper bound, sort order, optional color, timestamps)
+- extend `performance_review_definitions` with `final_score_enabled`, `final_score_column_id` (nullable foreign key to a definition column), and `final_score_aggregation`
+- extend `employee_performance_reviews` with `final_score` (nullable), `final_score_band_id` (nullable foreign key), and `final_score_computed_at`
+- add an enum for final-score aggregation (`sum`, `average`)
+- down-rows reuses the existing computed scope, operation, and column-source tables
+
+Add a uniqueness rule on the band sort order per tenant and an index for tenant-scoped legend lookup.
+
+**Tasks**
+
+- **Design scoring and band contract — 3h**
+  Finalize down-rows operations, final-score configuration fields, scoring scale and aggregation rules, legend shape and validation, stored-vs-derived behavior for closed rounds, and audit expectations.
+
+- **Down-rows aggregation runtime — 5h**
+  Extend the computed-value runtime to resolve down-rows columns over the review's used rows, with operation whitelist and source compatibility enforcement. Reuse the existing per-row resolution where possible.
+
+- **Final-score computation service — 5h**
+  Compute the final score from the configured source column and aggregation across used rows, ignoring unscored cells, returning null when nothing is scored, and mapping the result to a band.
+
+- **Score-band model and CRUD service — 4h**
+  Add the tenant-wide legend with admin gating, contiguity and overlap validation, default seed, and audit hooks.
+
+- **Prisma schema for scoring and bands — 3h**
+  Add the band table, the definition final-score fields, the employee-review score snapshot fields, and the aggregation enum; reversible migration.
+
+- **Settings UI for bands and final-score config — 5h**
+  Build the legend editor and the per-performance-review final-score configuration controls.
+
+- **Surface final score and band — 3h**
+  Show the stored final score and band on the employee performance review form and the `View Performance Review` list.
+
+- **Tests — 5h**
+  Cover down-rows operations and source validation, final-score aggregation and null handling, legend validation and seed, band mapping, exclusion of unconfigured reviews, closed-round stability, recompute-on-save, tenant scope, and cross-tenant `404`.
+
+**Estimate:** about 33h
+
+**Test cases**
+
+- down-rows `sum` aggregates the source column over used rows
+- down-rows `average`, `min`, and `max` return correct values
+- down-rows rejects a non-numeric or non-scorable source column
+- enable final-score configuration with a scorable source column
+- reject a non-scorable final-score source column
+- final score is computed over used rows only
+- `average` divides by scored cells and ignores empty cells
+- review with no scored cells has a null final score
+- default 1 to 5 legend is seeded for a new tenant
+- legend rejects overlapping bands
+- legend rejects non-contiguous bands
+- final score maps to exactly one band
+- review with no final-score configuration shows no final score or band
+- final score and band appear on the form and the list
+- final score and band cannot be set manually
+- closed round keeps its stored final score and band after a legend edit
+- active round reflects the current legend on next save
+- cross-tenant configuration or legend access returns `404`
+- final-score configuration and legend edits are audited
+
+## PERF-N10 · Progress, score, and trend dashboards
+
+**Screen:** an employee dashboard under `/ess/performance`, a manager dashboard, and an HR dashboard under the tenant workspace.
+
+**Goal:** Give each role a read-only dashboard that shows performance review progress (who has filled what), current scores and bands, and trends across successive periods.
+
+**Description**
+
+Earlier stories produce everything a dashboard needs: completion flags per role, a final score and band per employee performance review, and a series link that connects successive periods. This story assembles those into three role-scoped surfaces.
+
+- The employee dashboard shows the person's own assigned reviews, their progress, their current score and band, and their score trend across periods.
+- The manager dashboard shows the manager's direct reports, their progress and scores, a queue of reviews waiting for the manager's input, and a team trend.
+- The HR dashboard shows tenant-wide band distribution, round and series status with completion percentages and overdue rounds, and trends, filterable by department, office, and performance review.
+
+Every dashboard is read-only. It never recomputes scores on its own; it reads the stored final score and band so the numbers always match the rest of the system. All writes continue to flow through the existing review and save contracts.
+
+**Business rules**
+
+1. Each dashboard is read-only; no dashboard writes review data.
+2. Role scope is resolved server-side, never from the calling screen:
+- an employee sees only their own data
+- a manager sees self plus direct reports, resolved by manager relationship
+- HR and tenant admin see the whole tenant
+3. Progress is derived from saved values using the per-role completion flags; it is never manually toggled.
+4. Scores and bands are read from the stored final score and band; dashboards do not recompute them independently.
+5. Trends use the series link to order a review's periods chronologically and plot the final score per period.
+6. A trend point exists only for periods that have a computed final score; periods without a score are shown as gaps, not zero.
+7. Dashboards support filters: by performance review, by series, and by period or date range; the HR dashboard also filters by department and office.
+8. The manager review queue lists only reviews awaiting this manager's input.
+9. The HR status view flags rounds whose period has ended but whose required parts are incomplete as overdue.
+10. Displayed numbers are rounded for presentation.
+11. A manager requesting a non-report, or any cross-tenant request, returns `404`.
+12. Filters narrow results but never widen scope beyond the caller's role.
+
+**Acceptance criteria**
+
+1. The employee dashboard returns only the requesting employee's data.
+2. The employee dashboard shows assigned reviews with the employee's own progress.
+3. The employee dashboard shows the current score and band for completed reviews.
+4. The employee dashboard shows a score trend across periods of a series.
+5. The manager dashboard returns self plus direct reports only, with no cross-team leakage.
+6. The manager dashboard shows per-report progress and current scores.
+7. The manager review queue lists only reviews awaiting the manager's input.
+8. The manager dashboard shows a team trend across periods.
+9. The HR dashboard is tenant-scoped and shows tenant-wide band distribution.
+10. The HR dashboard shows round and series status with completion percentages.
+11. The HR dashboard flags overdue rounds where the period has ended and required parts are incomplete.
+12. The HR dashboard filters by department, office, and performance review without crossing the tenant boundary.
+13. Trend points appear only for periods with a computed final score; missing periods are gaps, not zero.
+14. Dashboard scores equal the stored final score and band (no independent recompute).
+15. A manager requesting a non-report returns `404`.
+16. Any cross-tenant dashboard request returns `404`.
+17. All dashboard surfaces are read-only.
+
+**Out of scope**
+
+- changing any review, score, or configuration from the dashboard
+- exporting dashboard data to a file
+- organization-wide scoring that weighs one performance review against another
+- Scrum-driven activity panels or evidence signals
+
+**Suggested tables**
+
+- no new tables are required; dashboards read from the existing employee performance review records, their stored final score and band, the per-role completion flags, the template series link, and assignments
+- if read performance requires it, add a denormalized progress-and-score read model updated on save rather than computing on every dashboard request
+
+**Tasks**
+
+- **Design dashboard contracts and scoping — 3h**
+  Define the data shape for each role surface, the role-scoping rules, the trend series query, the overdue rule, and the supported filters.
+
+- **Employee dashboard query — 4h**
+  Assemble own assigned reviews, progress, current score and band, and the per-series score trend.
+
+- **Manager dashboard query — 5h**
+  Assemble direct-report progress and scores, the review queue awaiting the manager, and the team trend, scoped by manager relationship.
+
+- **HR dashboard query — 5h**
+  Assemble tenant-wide band distribution, round and series status with completion percentages and overdue flags, and trends, with department, office, and performance review filters.
+
+- **Dashboard API routes — 4h**
+  Add read-only endpoints for the three surfaces with server-side role scoping and cross-tenant `404`.
+
+- **Employee dashboard UI — 5h**
+  Build the ESS dashboard with progress, score and band, and trend.
+
+- **Manager dashboard UI — 5h**
+  Build the manager dashboard with the report list, review queue, and team trend.
+
+- **HR dashboard UI — 5h**
+  Build the HR dashboard with band distribution, status board, trends, and filters.
+
+- **Tests — 5h**
+  Cover own-only employee scope, manager report-only scope, HR tenant scope, progress derivation, score and band read-through, trend gaps, overdue detection, filter scoping, non-report `404`, and cross-tenant `404`.
+
+**Estimate:** about 41h
+
+**Test cases**
+
+- employee dashboard returns own data only
+- employee dashboard shows progress for assigned reviews
+- employee dashboard shows current score and band
+- employee dashboard shows a score trend across periods
+- manager dashboard returns self plus reports only
+- manager dashboard shows per-report progress and scores
+- manager review queue shows only reviews awaiting the manager
+- manager dashboard shows a team trend
+- HR dashboard shows tenant-wide band distribution
+- HR dashboard shows round and series completion percentages
+- HR dashboard flags overdue rounds
+- HR dashboard filters by department and office within the tenant
+- trend shows a gap, not zero, for a period without a final score
+- dashboard scores equal the stored final score and band
+- manager requesting a non-report returns `404`
+- cross-tenant dashboard request returns `404`
+- all dashboard surfaces are read-only

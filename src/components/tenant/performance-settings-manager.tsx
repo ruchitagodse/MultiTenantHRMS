@@ -12,6 +12,12 @@ type PerformanceReviewDefinition = {
   updatedAt: string;
 };
 
+type PerformancePeriodSettings = {
+  tenantId: string;
+  weekStartsOn: 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday';
+  fiscalYearStartMonth: number;
+};
+
 type PerformanceReviewColumn = {
   id: string;
   tenantId: string;
@@ -58,6 +64,7 @@ type PerformanceReviewTemplate = {
 };
 
 type PerformanceSettingsManagerProps = {
+  initialPerformancePeriodSettings: PerformancePeriodSettings;
   initialPerformanceReviews: PerformanceReviewDefinition[];
   initialSelectedPerformanceReviewId: string | null;
   initialReviewColumns: PerformanceReviewColumn[];
@@ -102,6 +109,31 @@ const COMPUTED_OPERATION_OPTIONS = [
   { value: 'multiply', label: 'Multiply' }
 ] as const;
 
+const WEEK_START_OPTIONS = [
+  { value: 'monday', label: 'Monday' },
+  { value: 'tuesday', label: 'Tuesday' },
+  { value: 'wednesday', label: 'Wednesday' },
+  { value: 'thursday', label: 'Thursday' },
+  { value: 'friday', label: 'Friday' },
+  { value: 'saturday', label: 'Saturday' },
+  { value: 'sunday', label: 'Sunday' }
+] as const;
+
+const FISCAL_YEAR_MONTH_OPTIONS = [
+  { value: 1, label: 'January' },
+  { value: 2, label: 'February' },
+  { value: 3, label: 'March' },
+  { value: 4, label: 'April' },
+  { value: 5, label: 'May' },
+  { value: 6, label: 'June' },
+  { value: 7, label: 'July' },
+  { value: 8, label: 'August' },
+  { value: 9, label: 'September' },
+  { value: 10, label: 'October' },
+  { value: 11, label: 'November' },
+  { value: 12, label: 'December' }
+] as const;
+
 const EMPTY_REVIEW_COLUMN_FORM = {
   columnName: '',
   dataType: 'text' as PerformanceReviewColumn['dataType'],
@@ -142,6 +174,7 @@ const EMPTY_TEMPLATE_FILTERS = {
 };
 
 export function PerformanceSettingsManager({
+  initialPerformancePeriodSettings,
   initialPerformanceReviews,
   initialSelectedPerformanceReviewId,
   initialReviewColumns,
@@ -156,6 +189,9 @@ export function PerformanceSettingsManager({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [periodSettings, setPeriodSettings] = useState(initialPerformancePeriodSettings);
+  const [periodSettingsStatusMessage, setPeriodSettingsStatusMessage] = useState<string | null>(null);
+  const [periodSettingsError, setPeriodSettingsError] = useState<string | null>(null);
 
   const [performanceReviewDrawerOpen, setPerformanceReviewDrawerOpen] = useState(false);
   const [editingPerformanceReviewId, setEditingPerformanceReviewId] = useState<string | null>(null);
@@ -260,6 +296,32 @@ export function PerformanceSettingsManager({
           loadError instanceof Error
             ? loadError.message
             : 'Unable to load HR-owned performance reviews'
+        );
+      }
+    });
+  };
+
+  const savePerformancePeriodSettings = () => {
+    startTransition(async () => {
+      try {
+        setPeriodSettingsError(null);
+        setPeriodSettingsStatusMessage(null);
+        const response = await requestJson<{
+          settings: PerformancePeriodSettings;
+        }>('/api/tenant/performance/period-settings', {
+          method: 'PATCH',
+          body: JSON.stringify({
+            weekStartsOn: periodSettings.weekStartsOn,
+            fiscalYearStartMonth: periodSettings.fiscalYearStartMonth
+          })
+        });
+        setPeriodSettings(response.settings);
+        setPeriodSettingsStatusMessage('Performance Review period settings updated.');
+      } catch (saveError) {
+        setPeriodSettingsError(
+          saveError instanceof Error
+            ? saveError.message
+            : 'Unable to update Performance Review period settings'
         );
       }
     });
@@ -774,6 +836,65 @@ export function PerformanceSettingsManager({
           tone="success"
         />
       </section>
+
+      <SectionCard
+        title="Performance Review period settings"
+        description="These tenant-wide settings control how weekly and fiscal cadence boundaries are derived for recurring Performance Review series."
+        actions={
+          <button
+            type="button"
+            onClick={savePerformancePeriodSettings}
+            className="btn-primary"
+          >
+            Save settings
+          </button>
+        }
+      >
+        <div className="grid gap-4 md:grid-cols-2">
+          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+            Week starts on
+            <select
+              value={periodSettings.weekStartsOn}
+              onChange={(event) => {
+                setPeriodSettings((current) => ({
+                  ...current,
+                  weekStartsOn: event.target.value as PerformancePeriodSettings['weekStartsOn']
+                }));
+              }}
+              className="control-input"
+            >
+              {WEEK_START_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+            Fiscal year start month
+            <select
+              value={String(periodSettings.fiscalYearStartMonth)}
+              onChange={(event) => {
+                setPeriodSettings((current) => ({
+                  ...current,
+                  fiscalYearStartMonth: Number(event.target.value)
+                }));
+              }}
+              className="control-input"
+            >
+              {FISCAL_YEAR_MONTH_OPTIONS.map((option) => (
+                <option key={option.value} value={String(option.value)}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {periodSettingsStatusMessage ? (
+          <p className="feedback-success mt-4">{periodSettingsStatusMessage}</p>
+        ) : null}
+        {periodSettingsError ? <p className="feedback-error mt-4">{periodSettingsError}</p> : null}
+      </SectionCard>
 
       <SectionCard
         title="Performance review definitions"

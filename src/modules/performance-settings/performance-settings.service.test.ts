@@ -6,7 +6,8 @@ import {
   PerformanceReviewComputedScope,
   PerformanceReviewOwner,
   PerformanceReviewTemplateCadence,
-  PerformanceReviewTemplateStatus
+  PerformanceReviewTemplateStatus,
+  Weekday
 } from '@prisma/client';
 import { describe, expect, it } from 'vitest';
 import { performanceSettingsUtils } from '@/modules/performance-settings';
@@ -248,6 +249,148 @@ describe('performanceSettingsUtils', () => {
         periodEnd: '2026-01-01'
       })
     ).toThrow();
+  });
+
+  it('accepts valid performance review period settings', () => {
+    expect(
+      performanceSettingsUtils.performanceReviewPeriodSettingsSchema.parse({
+        tenantId: 'tenant_1',
+        weekStartsOn: Weekday.monday,
+        fiscalYearStartMonth: 4
+      })
+    ).toEqual({
+      tenantId: 'tenant_1',
+      weekStartsOn: Weekday.monday,
+      fiscalYearStartMonth: 4
+    });
+  });
+
+  it('derives weekly periods from tenant week-start settings', () => {
+    expect(
+      performanceSettingsUtils.derivePeriodBounds({
+        anchorDate: new Date('2026-06-24T00:00:00.000Z'),
+        cadence: PerformanceReviewTemplateCadence.weekly,
+        settings: {
+          tenantId: 'tenant_1',
+          weekStartsOn: Weekday.monday,
+          fiscalYearStartMonth: 4
+        }
+      })
+    ).toEqual({
+      periodStart: new Date('2026-06-22T00:00:00.000Z'),
+      periodEnd: new Date('2026-06-28T00:00:00.000Z')
+    });
+
+    expect(
+      performanceSettingsUtils.derivePeriodBounds({
+        anchorDate: new Date('2026-06-24T00:00:00.000Z'),
+        cadence: PerformanceReviewTemplateCadence.weekly,
+        settings: {
+          tenantId: 'tenant_1',
+          weekStartsOn: Weekday.sunday,
+          fiscalYearStartMonth: 4
+        }
+      })
+    ).toEqual({
+      periodStart: new Date('2026-06-21T00:00:00.000Z'),
+      periodEnd: new Date('2026-06-27T00:00:00.000Z')
+    });
+  });
+
+  it('derives monthly periods with correct month-end and leap-year handling', () => {
+    expect(
+      performanceSettingsUtils.derivePeriodBounds({
+        anchorDate: new Date('2026-04-10T00:00:00.000Z'),
+        cadence: PerformanceReviewTemplateCadence.monthly,
+        settings: {
+          tenantId: 'tenant_1',
+          weekStartsOn: Weekday.monday,
+          fiscalYearStartMonth: 4
+        }
+      })
+    ).toEqual({
+      periodStart: new Date('2026-04-01T00:00:00.000Z'),
+      periodEnd: new Date('2026-04-30T00:00:00.000Z')
+    });
+
+    expect(
+      performanceSettingsUtils.derivePeriodBounds({
+        anchorDate: new Date('2028-02-12T00:00:00.000Z'),
+        cadence: PerformanceReviewTemplateCadence.monthly,
+        settings: {
+          tenantId: 'tenant_1',
+          weekStartsOn: Weekday.monday,
+          fiscalYearStartMonth: 4
+        }
+      })
+    ).toEqual({
+      periodStart: new Date('2028-02-01T00:00:00.000Z'),
+      periodEnd: new Date('2028-02-29T00:00:00.000Z')
+    });
+  });
+
+  it('derives fiscal quarter, half-year, and yearly periods from the configured fiscal start month', () => {
+    expect(
+      performanceSettingsUtils.derivePeriodBounds({
+        anchorDate: new Date('2026-06-24T00:00:00.000Z'),
+        cadence: PerformanceReviewTemplateCadence.quarterly,
+        settings: {
+          tenantId: 'tenant_1',
+          weekStartsOn: Weekday.monday,
+          fiscalYearStartMonth: 4
+        }
+      })
+    ).toEqual({
+      periodStart: new Date('2026-04-01T00:00:00.000Z'),
+      periodEnd: new Date('2026-06-30T00:00:00.000Z')
+    });
+
+    expect(
+      performanceSettingsUtils.derivePeriodBounds({
+        anchorDate: new Date('2026-06-24T00:00:00.000Z'),
+        cadence: PerformanceReviewTemplateCadence.half_yearly,
+        settings: {
+          tenantId: 'tenant_1',
+          weekStartsOn: Weekday.monday,
+          fiscalYearStartMonth: 4
+        }
+      })
+    ).toEqual({
+      periodStart: new Date('2026-04-01T00:00:00.000Z'),
+      periodEnd: new Date('2026-09-30T00:00:00.000Z')
+    });
+
+    expect(
+      performanceSettingsUtils.derivePeriodBounds({
+        anchorDate: new Date('2026-06-24T00:00:00.000Z'),
+        cadence: PerformanceReviewTemplateCadence.yearly,
+        settings: {
+          tenantId: 'tenant_1',
+          weekStartsOn: Weekday.monday,
+          fiscalYearStartMonth: 4
+        }
+      })
+    ).toEqual({
+      periodStart: new Date('2026-04-01T00:00:00.000Z'),
+      periodEnd: new Date('2027-03-31T00:00:00.000Z')
+    });
+  });
+
+  it('shifts fiscal-quarter boundaries when the fiscal start month changes', () => {
+    expect(
+      performanceSettingsUtils.derivePeriodBounds({
+        anchorDate: new Date('2026-06-24T00:00:00.000Z'),
+        cadence: PerformanceReviewTemplateCadence.quarterly,
+        settings: {
+          tenantId: 'tenant_1',
+          weekStartsOn: Weekday.monday,
+          fiscalYearStartMonth: 1
+        }
+      })
+    ).toEqual({
+      periodStart: new Date('2026-04-01T00:00:00.000Z'),
+      periodEnd: new Date('2026-06-30T00:00:00.000Z')
+    });
   });
 
   it('allows HR path only for HR-owned performance reviews in this phase', () => {

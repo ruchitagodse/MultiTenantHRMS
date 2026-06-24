@@ -6,8 +6,10 @@ import {
   PerformanceReviewComputedScope,
   PerformanceReviewOwner,
   PerformanceReviewTemplateCadence,
-  PerformanceReviewTemplateStatus
+  PerformanceReviewTemplateStatus,
+  Weekday
 } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type {
   PlatformAdminSession,
@@ -21,6 +23,7 @@ import {
   type EmployeeSelfPerformanceReviewRecord,
   type PerformanceReviewColumnRecord,
   type PerformanceReviewDefinitionRecord,
+  type PerformancePeriodSettingsRecord,
   type PerformanceReviewTemplateAssignmentRecord,
   type PerformanceReviewTemplatePreparationRecord,
   type PerformanceReviewTemplateRecord
@@ -45,8 +48,18 @@ const PERFORMANCE_REVIEW_TEMPLATE_CADENCE_VALUES = [
 ] as const;
 const PERFORMANCE_REVIEW_TEMPLATE_OWNER_PATH_VALUES = ['hr', 'manager'] as const;
 const PERFORMANCE_REVIEW_TEMPLATE_TRANSITION_VALUES = ['closed'] as const;
+const PERFORMANCE_REVIEW_WEEKDAY_VALUES = [
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+  'sunday'
+] as const;
 const PERFORMANCE_REVIEW_PREPARE_DEFAULT_ROW_COUNT = 10 as const;
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const UTC_DAY_IN_MS = 24 * 60 * 60 * 1000;
 
 const performanceReviewDefinitionSchema = z.object({
   tenantId: z.string().min(1),
@@ -77,6 +90,17 @@ const performanceReviewTemplateDateSchema = z
 const performanceReviewTemplateTransitionSchema = z.enum(
   PERFORMANCE_REVIEW_TEMPLATE_TRANSITION_VALUES
 );
+const performanceReviewWeekdaySchema = z.enum(PERFORMANCE_REVIEW_WEEKDAY_VALUES);
+const performanceReviewPeriodSettingsSchema = z.object({
+  tenantId: z.string().min(1),
+  weekStartsOn: performanceReviewWeekdaySchema.default(Weekday.monday),
+  fiscalYearStartMonth: z.number().int().min(1).max(12).default(4)
+});
+const performanceReviewCloneForwardSchema = z.object({
+  tenantId: z.string().min(1),
+  ownerPath: performanceReviewTemplateOwnerPathSchema,
+  performanceReviewTemplateId: z.string().min(1)
+});
 
 const performanceReviewTemplateFields = {
   tenantId: z.string().min(1),
@@ -402,6 +426,10 @@ const formatPerformanceReviewTemplate = (template: PerformanceReviewTemplateReco
   id: template.id,
   tenantId: template.tenantId,
   performanceReviewDefinitionId: template.performanceReviewDefinitionId,
+  seriesId: template.seriesId ?? template.id,
+  parentTemplateId: template.parentTemplateId ?? null,
+  autoRenew: template.autoRenew ?? true,
+  isSeriesHead: (template.parentTemplateId ?? null) === null,
   performanceReviewName: template.performanceReviewDefinition.name,
   performanceReviewOwnedBy: template.performanceReviewDefinition.ownedBy,
   templateName: template.templateName,
@@ -419,6 +447,178 @@ const formatPerformanceReviewTemplate = (template: PerformanceReviewTemplateReco
   createdAt: template.createdAt.toISOString(),
   updatedAt: template.updatedAt.toISOString()
 });
+
+const formatPerformancePeriodSettings = (
+  settings: PerformancePeriodSettingsRecord
+) => ({
+  tenantId: settings.tenantId,
+  weekStartsOn: settings.weekStartsOn,
+  fiscalYearStartMonth: settings.fiscalYearStartMonth
+});
+
+const startOfUtcDay = (value: Date) =>
+  new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()));
+
+const addUtcDays = (value: Date, days: number) =>
+  new Date(startOfUtcDay(value).getTime() + days * UTC_DAY_IN_MS);
+
+const addUtcMonths = (value: Date, months: number) =>
+  new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth() + months, value.getUTCDate()));
+
+const getUtcMonthEnd = (year: number, monthIndex: number) =>
+  new Date(Date.UTC(year, monthIndex + 1, 0));
+
+const getWeekdayOffsetFromMonday = (weekday: Weekday) => {
+  const index = PERFORMANCE_REVIEW_WEEKDAY_VALUES.indexOf(weekday);
+
+  return index === -1 ? 0 : index;
+};
+
+const getWeekStartDate = (anchorDate: Date, weekStartsOn: Weekday) => {
+  const normalizedAnchor = startOfUtcDay(anchorDate);
+  const currentWeekdayIndex = (normalizedAnchor.getUTCDay() + 6) % 7;
+  const targetWeekdayIndex = getWeekdayOffsetFromMonday(weekStartsOn);
+  const diff = (currentWeekdayIndex - targetWeekdayIndex + 7) % 7;
+
+  return addUtcDays(normalizedAnchor, -diff);
+};
+
+const getFiscalYearStart = (anchorDate: Date, fiscalYearStartMonth: number) => {
+  const normalizedAnchor = startOfUtcDay(anchorDate);
+  const month = normalizedAnchor.getUTCMonth() + 1;
+  const year =
+    month >= fiscalYearStartMonth
+      ? normalizedAnchor.getUTCFullYear()
+      : normalizedAnchor.getUTCFullYear() - 1;
+
+  return new Date(Date.UTC(year, fiscalYearStartMonth - 1, 1));
+};
+
+const derivePeriodBounds = (input: {
+  anchorDate: Date;
+  cadence: PerformanceReviewTemplateCadence;
+  settings: PerformancePeriodSettingsRecord;
+}) => {
+  const anchorDate = startOfUtcDay(input.anchorDate);
+
+  switch (input.cadence) {
+    case PerformanceReviewTemplateCadence.weekly: {
+      const periodStart = getWeekStartDate(anchorDate, input.settings.weekStartsOn);
+      return {
+        periodStart,
+        periodEnd: addUtcDays(periodStart, 6)
+      };
+    }
+    case PerformanceReviewTemplateCadence.monthly: {
+      const periodStart = new Date(Date.UTC(anchorDate.getUTCFullYear(), anchorDate.getUTCMonth(), 1));
+
+      return {
+        periodStart,
+        periodEnd: getUtcMonthEnd(anchorDate.getUTCFullYear(), anchorDate.getUTCMonth())
+      };
+    }
+    case PerformanceReviewTemplateCadence.quarterly:
+    case PerformanceReviewTemplateCadence.half_yearly:
+    case PerformanceReviewTemplateCadence.yearly: {
+      const fiscalYearStart = getFiscalYearStart(
+        anchorDate,
+        input.settings.fiscalYearStartMonth
+      );
+      const blockSizeMonths =
+        input.cadence === PerformanceReviewTemplateCadence.quarterly
+          ? 3
+          : input.cadence === PerformanceReviewTemplateCadence.half_yearly
+            ? 6
+            : 12;
+      const monthsFromFiscalStart =
+        (anchorDate.getUTCFullYear() - fiscalYearStart.getUTCFullYear()) * 12 +
+        (anchorDate.getUTCMonth() - fiscalYearStart.getUTCMonth());
+      const blockIndex = Math.floor(monthsFromFiscalStart / blockSizeMonths);
+      const periodStart = new Date(
+        Date.UTC(
+          fiscalYearStart.getUTCFullYear(),
+          fiscalYearStart.getUTCMonth() + blockIndex * blockSizeMonths,
+          1
+        )
+      );
+      const nextPeriodStart = new Date(
+        Date.UTC(
+          periodStart.getUTCFullYear(),
+          periodStart.getUTCMonth() + blockSizeMonths,
+          1
+        )
+      );
+
+      return {
+        periodStart,
+        periodEnd: addUtcDays(nextPeriodStart, -1)
+      };
+    }
+    default:
+      return {
+        periodStart: anchorDate,
+        periodEnd: anchorDate
+      };
+  }
+};
+
+const formatFiscalYearLabel = (periodStart: Date, fiscalYearStartMonth: number) => {
+  const startMonth = periodStart.getUTCMonth() + 1;
+  const endYear =
+    fiscalYearStartMonth === 1
+      ? periodStart.getUTCFullYear()
+      : startMonth >= fiscalYearStartMonth
+        ? periodStart.getUTCFullYear() + 1
+        : periodStart.getUTCFullYear();
+
+  return `FY${String(endYear)}`;
+};
+
+const deriveCycleNameForPeriod = (input: {
+  cadence: PerformanceReviewTemplateCadence;
+  periodStart: Date;
+  periodEnd: Date;
+  settings: PerformancePeriodSettingsRecord;
+}) => {
+  switch (input.cadence) {
+    case PerformanceReviewTemplateCadence.weekly:
+      return `Week of ${input.periodStart.toISOString().slice(0, 10)}`;
+    case PerformanceReviewTemplateCadence.monthly:
+      return input.periodStart.toLocaleString('en-US', {
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC'
+      });
+    case PerformanceReviewTemplateCadence.quarterly: {
+      const fiscalYearStart = getFiscalYearStart(
+        input.periodStart,
+        input.settings.fiscalYearStartMonth
+      );
+      const monthsFromFiscalStart =
+        (input.periodStart.getUTCFullYear() - fiscalYearStart.getUTCFullYear()) * 12 +
+        (input.periodStart.getUTCMonth() - fiscalYearStart.getUTCMonth());
+      const quarterNumber = Math.floor(monthsFromFiscalStart / 3) + 1;
+
+      return `Q${String(quarterNumber)} ${formatFiscalYearLabel(input.periodStart, input.settings.fiscalYearStartMonth)}`;
+    }
+    case PerformanceReviewTemplateCadence.half_yearly: {
+      const fiscalYearStart = getFiscalYearStart(
+        input.periodStart,
+        input.settings.fiscalYearStartMonth
+      );
+      const monthsFromFiscalStart =
+        (input.periodStart.getUTCFullYear() - fiscalYearStart.getUTCFullYear()) * 12 +
+        (input.periodStart.getUTCMonth() - fiscalYearStart.getUTCMonth());
+      const halfNumber = Math.floor(monthsFromFiscalStart / 6) + 1;
+
+      return `H${String(halfNumber)} ${formatFiscalYearLabel(input.periodStart, input.settings.fiscalYearStartMonth)}`;
+    }
+    case PerformanceReviewTemplateCadence.yearly:
+      return formatFiscalYearLabel(input.periodStart, input.settings.fiscalYearStartMonth);
+    default:
+      return `${input.periodStart.toISOString().slice(0, 10)} to ${input.periodEnd.toISOString().slice(0, 10)}`;
+  }
+};
 
 const formatAssignableEmployee = (employee: AssignableEmployeeRecord) => ({
   id: employee.id,
@@ -1942,6 +2142,42 @@ export const listManagerVisiblePerformanceReviewDefinitions = async (
   return definitions.map(formatPerformanceReviewDefinition);
 };
 
+export const getPerformancePeriodSettings = async (
+  tenantId: string,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(tenantId, ctx);
+  ensureTenantAdmin(ctx);
+
+  const settings = await performanceSettingsRepository.getPerformancePeriodSettings(tenantId);
+
+  return formatPerformancePeriodSettings(settings);
+};
+
+export const updatePerformancePeriodSettings = async (
+  input: z.input<typeof performanceReviewPeriodSettingsSchema>,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  ensureTenantAdmin(ctx);
+  const parsedInput = performanceReviewPeriodSettingsSchema.parse(input);
+
+  const settings = await performanceSettingsRepository.upsertPerformancePeriodSettings({
+    tenantId: parsedInput.tenantId,
+    weekStartsOn: parsedInput.weekStartsOn,
+    fiscalYearStartMonth: parsedInput.fiscalYearStartMonth
+  });
+
+  logAuditEvent('Performance period settings updated', {
+    actorUserId: ctx.userId,
+    tenantId: parsedInput.tenantId,
+    weekStartsOn: parsedInput.weekStartsOn,
+    fiscalYearStartMonth: parsedInput.fiscalYearStartMonth
+  });
+
+  return formatPerformancePeriodSettings(settings);
+};
+
 export const listPerformanceReviewTemplates = async (
   input: z.input<typeof performanceReviewTemplateFiltersSchema>,
   ctx: PerformanceSettingsContext
@@ -2012,6 +2248,7 @@ export const createPerformanceReviewTemplate = async (
     tenantId: parsedInput.tenantId,
     performanceReviewDefinitionId: parsedInput.performanceReviewDefinitionId,
     createdByMembershipId: ctx.scope === 'tenant' ? ctx.membershipId : '',
+    seriesId: `performance_review_series_${randomUUID()}`,
     templateName: parsedInput.templateName,
     description: parsedInput.description?.trim() || null,
     cycleName: parsedInput.cycleName,
@@ -2114,6 +2351,86 @@ export const updatePerformanceReviewTemplateStatus = async (
   });
 
   return formatPerformanceReviewTemplate(updatedTemplate);
+};
+
+export const clonePerformanceReviewTemplateForward = async (
+  input: z.input<typeof performanceReviewCloneForwardSchema>,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = performanceReviewCloneForwardSchema.parse(input);
+  const existingTemplate = await resolvePerformanceReviewTemplate(
+    parsedInput.performanceReviewTemplateId,
+    parsedInput.tenantId
+  );
+
+  assertTemplateOwnerAccess({
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewOwnedBy: existingTemplate.performanceReviewDefinition.ownedBy,
+    ctx
+  });
+
+  if (existingTemplate.status === PerformanceReviewTemplateStatus.draft) {
+    throw new ValidationError(
+      'Draft Performance Review templates cannot be cloned forward yet'
+    );
+  }
+
+  const [periodSettings, preparedTemplate] = await Promise.all([
+    performanceSettingsRepository.getPerformancePeriodSettings(parsedInput.tenantId),
+    resolvePerformanceReviewTemplatePreparation(parsedInput.performanceReviewTemplateId, parsedInput.tenantId)
+  ]);
+  const nextPeriod = derivePeriodBounds({
+    anchorDate: addUtcDays(existingTemplate.periodEnd, 1),
+    cadence: existingTemplate.cadence,
+    settings: periodSettings
+  });
+  const successorCycleName = deriveCycleNameForPeriod({
+    cadence: existingTemplate.cadence,
+    periodStart: nextPeriod.periodStart,
+    periodEnd: nextPeriod.periodEnd,
+    settings: periodSettings
+  });
+  const nextStatus = formatPerformanceReviewTemplatePreparation(preparedTemplate).completion.isComplete
+    ? PerformanceReviewTemplateStatus.active
+    : PerformanceReviewTemplateStatus.draft;
+
+  const successorTemplate = await performanceSettingsRepository.clonePerformanceReviewTemplateForward({
+    tenantId: parsedInput.tenantId,
+    sourceTemplateId: existingTemplate.id,
+    createdByMembershipId: ctx.scope === 'tenant' ? ctx.membershipId : '',
+    performanceReviewDefinitionId: existingTemplate.performanceReviewDefinitionId,
+    seriesId: existingTemplate.seriesId ?? existingTemplate.id,
+    parentTemplateId: existingTemplate.id,
+    templateName: existingTemplate.templateName,
+    description: existingTemplate.description,
+    cycleName: successorCycleName,
+    cadence: existingTemplate.cadence,
+    periodStart: nextPeriod.periodStart,
+    periodEnd: nextPeriod.periodEnd,
+    status: nextStatus,
+    autoRenew: existingTemplate.autoRenew ?? true
+  });
+
+  if (!successorTemplate) {
+    throw new NotFoundError('Performance review template', existingTemplate.id);
+  }
+
+  logAuditEvent('Performance review template cloned forward', {
+    actorUserId: ctx.userId,
+    tenantId: parsedInput.tenantId,
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewDefinitionId: existingTemplate.performanceReviewDefinitionId,
+    performanceReviewTemplateId: existingTemplate.id,
+    successorPerformanceReviewTemplateId: successorTemplate.id,
+    nextPeriodStart: nextPeriod.periodStart.toISOString(),
+    nextPeriodEnd: nextPeriod.periodEnd.toISOString()
+  });
+
+  return {
+    template: formatPerformanceReviewTemplate(successorTemplate),
+    periodSettings: formatPerformancePeriodSettings(periodSettings)
+  };
 };
 
 export const getPerformanceReviewTemplatePreparation = async (
@@ -2863,6 +3180,8 @@ export const performanceSettingsUtils = {
   assertTemplateCanDelete,
   assertTemplateStatusTransition,
   assertColumnCombination,
+  deriveCycleNameForPeriod,
+  derivePeriodBounds,
   derivePerformanceReviewCompletionFlags,
   isScorableDataType,
   isNumericComputedSourceDataType,
@@ -2871,7 +3190,9 @@ export const performanceSettingsUtils = {
   normalizePrepareCellValue,
   performanceReviewColumnSchema,
   performanceReviewDefinitionSchema,
+  performanceReviewPeriodSettingsSchema,
   performanceReviewRecordFiltersSchema,
+  performanceReviewCloneForwardSchema,
   performanceReviewTemplatePrepareSaveSchema,
   performanceReviewTemplateFiltersSchema,
   performanceReviewTemplateSchema,

@@ -17,6 +17,10 @@ type PerformanceReviewTemplate = {
   id: string;
   tenantId: string;
   performanceReviewDefinitionId: string;
+  seriesId: string;
+  parentTemplateId: string | null;
+  autoRenew: boolean;
+  isSeriesHead: boolean;
   performanceReviewName: string;
   performanceReviewOwnedBy: 'hr' | 'manager';
   templateName: string;
@@ -448,6 +452,41 @@ export function PerformanceTemplatesWorkspace({
     });
   };
 
+  const cloneTemplateForward = (template: PerformanceReviewTemplate) => {
+    const actionKey = `${template.id}:clone-forward`;
+
+    startTransition(async () => {
+      try {
+        setActiveTemplateAction(actionKey);
+        setTemplateListError(null);
+        setTemplateActionMessage(null);
+
+        const response = await requestJson<{ template: PerformanceReviewTemplate }>(
+          `/api/tenant/performance/templates/${template.id}/clone-forward`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              ownerPath
+            })
+          }
+        );
+
+        setTemplateActionMessage(
+          `${template.templateName} rolled forward to ${response.template.cycleName}.`
+        );
+        loadTemplates();
+      } catch (cloneError) {
+        setTemplateListError(
+          cloneError instanceof Error
+            ? cloneError.message
+            : 'Unable to create the next Performance Review period'
+        );
+      } finally {
+        setActiveTemplateAction(null);
+      }
+    });
+  };
+
   const deleteTemplate = (template: PerformanceReviewTemplate) => {
     const actionKey = `${template.id}:delete`;
 
@@ -699,6 +738,9 @@ export function PerformanceTemplatesWorkspace({
                           <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
                             {template.performanceReviewName}
                           </p>
+                          <span className="status-pill-neutral">
+                            {template.isSeriesHead ? 'Series head' : 'Series continuation'}
+                          </span>
                           {ownerPath === 'hr' || ownerPath === 'manager' ? (
                             <span
                               className={
@@ -786,6 +828,20 @@ export function PerformanceTemplatesWorkspace({
                             disabled={activeTemplateAction !== null}
                           >
                               Assign
+                            </button>
+                          ) : null}
+                          {isOwnerTemplate && template.status !== 'draft' ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                cloneTemplateForward(template);
+                              }}
+                              className="btn-secondary !px-3 !py-2"
+                              disabled={activeTemplateAction !== null}
+                            >
+                              {activeTemplateAction === `${template.id}:clone-forward`
+                                ? 'Cloning...'
+                                : 'Clone next period'}
                             </button>
                           ) : null}
                           {template.hasAssignedEmployees ? (

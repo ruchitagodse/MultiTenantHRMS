@@ -635,6 +635,8 @@ model TenantSettings {
   panNumber           String?  @map("pan_number")
   gstNumber           String?  @map("gst_number")
   defaultTimezone     String   @default("Asia/Calcutta") @map("default_timezone")
+  performanceWeekStartsOn Weekday @default(monday) @map("performance_week_starts_on")
+  performanceFiscalYearStartMonth Int @default(4) @map("performance_fiscal_year_start_month")
   onboardingCompleted Boolean  @default(false) @map("onboarding_completed")
   createdAt           DateTime @default(now()) @map("created_at")
   updatedAt           DateTime @updatedAt @map("updated_at")
@@ -668,6 +670,9 @@ model PerformanceReviewTemplate {
   tenantId                      String                           @map("tenant_id")
   performanceReviewDefinitionId String                           @map("performance_review_definition_id")
   createdByMembershipId         String?                          @map("created_by_membership_id")
+  seriesId                      String?                          @map("series_id")
+  parentTemplateId              String?                          @map("parent_template_id")
+  autoRenew                     Boolean                          @default(true) @map("auto_renew")
   templateName                  String                           @map("template_name")
   description                   String?
   cycleName                     String                           @map("cycle_name")
@@ -680,6 +685,8 @@ model PerformanceReviewTemplate {
 
   tenant                      Tenant                                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   performanceReviewDefinition PerformanceReviewDefinition           @relation(fields: [performanceReviewDefinitionId], references: [id], onDelete: Cascade)
+  parentTemplate              PerformanceReviewTemplate?          @relation("PerformanceReviewTemplateSeriesLineage", fields: [parentTemplateId], references: [id], onDelete: SetNull)
+  successorTemplates          PerformanceReviewTemplate[]         @relation("PerformanceReviewTemplateSeriesLineage")
   rows                        PerformanceReviewTemplateRow[]
   cells                       PerformanceReviewTemplateCell[]       @relation("PerformanceReviewTemplatePreparedCells")
   assignments                 PerformanceReviewTemplateAssignment[]
@@ -688,8 +695,10 @@ model PerformanceReviewTemplate {
   @@index([tenantId, performanceReviewDefinitionId, status])
   @@index([tenantId, createdByMembershipId, createdAt])
   @@index([tenantId, cadence, periodStart, periodEnd])
+  @@index([tenantId, seriesId, periodStart], map: "performance_review_templates_series_period_idx")
   @@index([tenantId, templateName])
   @@index([tenantId, cycleName])
+  @@unique([tenantId, seriesId, periodStart], map: "performance_review_templates_series_period_key")
   @@map("performance_review_templates")
 }
 
