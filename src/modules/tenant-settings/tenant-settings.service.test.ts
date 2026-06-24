@@ -24,7 +24,14 @@ describe('tenant-settings utilities', () => {
         legalCompanyName: 'UJustBe Private Limited',
         industryType: 'IT Services',
         companySize: '1-50',
-        registeredAddress: 'Kolkata, India',
+        officeAddress: {
+          streetName: '12 Park Street',
+          landmark: '',
+          city: 'Kolkata',
+          state: '',
+          postalCode: '',
+          country: 'India'
+        },
         adminMobileNumber: '9999999999',
         defaultTimezone: 'Asia/Calcutta'
       })
@@ -35,7 +42,14 @@ describe('tenant-settings utilities', () => {
         legalCompanyName: 'UJustBe Private Limited',
         industryType: null,
         companySize: '1-50',
-        registeredAddress: 'Kolkata, India',
+        officeAddress: {
+          streetName: '12 Park Street',
+          landmark: '',
+          city: 'Kolkata',
+          state: '',
+          postalCode: '',
+          country: 'India'
+        },
         adminMobileNumber: '9999999999',
         defaultTimezone: 'Asia/Calcutta'
       })

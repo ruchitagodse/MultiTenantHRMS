@@ -3408,11 +3408,13 @@ function DocumentsTab({
                   File
                   <input
                     type="file"
+                    accept="image/*,application/pdf"
                     onChange={(event) => { onFileChange(event.target.files?.[0] ?? null); }}
                     className="control-input"
                   />
                   <span className="text-xs text-[color:var(--text-soft)]">
                     Leave empty to update metadata only. Select a new file to archive the current version.
+                    Allowed: JPG, PNG, WEBP, and PDF. Max file size: 25 MB.
                   </span>
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">

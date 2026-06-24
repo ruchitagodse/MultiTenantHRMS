@@ -16,6 +16,19 @@ type UpsertTenantSettingsBody = {
   industryType?: string;
   companySize?: string;
   registeredAddress?: string;
+  officeAddressStreetName?: string | null;
+  officeAddressLandmark?: string | null;
+  officeAddressCity?: string | null;
+  officeAddressState?: string | null;
+  officeAddressPostalCode?: string | null;
+  officeAddressCountry?: string | null;
+  commuteAddressStreetName?: string | null;
+  commuteAddressLandmark?: string | null;
+  commuteAddressCity?: string | null;
+  commuteAddressState?: string | null;
+  commuteAddressPostalCode?: string | null;
+  commuteAddressCountry?: string | null;
+  commuteAddressSameAsOffice?: boolean;
   adminMobileNumber?: string;
   brandingName?: string;
   logoUrl?: string | null;
@@ -82,6 +95,19 @@ export async function PUT(request: NextRequest) {
         industryType: toOptionalString(body.industryType),
         companySize: toOptionalString(body.companySize),
         registeredAddress: toOptionalString(body.registeredAddress),
+        officeAddressStreetName: toOptionalNullableString(body.officeAddressStreetName),
+        officeAddressLandmark: toOptionalNullableString(body.officeAddressLandmark),
+        officeAddressCity: toOptionalNullableString(body.officeAddressCity),
+        officeAddressState: toOptionalNullableString(body.officeAddressState),
+        officeAddressPostalCode: toOptionalNullableString(body.officeAddressPostalCode),
+        officeAddressCountry: toOptionalNullableString(body.officeAddressCountry),
+        commuteAddressStreetName: toOptionalNullableString(body.commuteAddressStreetName),
+        commuteAddressLandmark: toOptionalNullableString(body.commuteAddressLandmark),
+        commuteAddressCity: toOptionalNullableString(body.commuteAddressCity),
+        commuteAddressState: toOptionalNullableString(body.commuteAddressState),
+        commuteAddressPostalCode: toOptionalNullableString(body.commuteAddressPostalCode),
+        commuteAddressCountry: toOptionalNullableString(body.commuteAddressCountry),
+        commuteAddressSameAsOffice: body.commuteAddressSameAsOffice ?? true,
         adminMobileNumber: toOptionalString(body.adminMobileNumber),
         brandingName: toOptionalString(body.brandingName),
         logoUrl: toOptionalNullableString(body.logoUrl),
