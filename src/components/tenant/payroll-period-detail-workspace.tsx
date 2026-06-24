@@ -279,17 +279,14 @@ export function PayrollPeriodDetailWorkspace({
           <div className="space-y-4">
             <div className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3">
               <p className="text-sm font-semibold text-sky-900">Employees in scope: {count}</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {highlightedNames.map((name) => (
-                  <span key={name} className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-sky-800">
-                    {name}
-                  </span>
-                ))}
-              </div>
+              <p className="mt-1 text-sm text-sky-800">
+                This will freeze the attendance snapshot for the selected payroll month so payroll can use the locked
+                attendance data.
+              </p>
             </div>
             <p>
-              This will freeze the attendance snapshot for the current payroll month and store it for payroll
-              processing.
+              No employee preview is shown here because this step freezes the full monthly attendance set, not a
+              partial exception list.
             </p>
           </div>
         )
@@ -305,15 +302,17 @@ export function PayrollPeriodDetailWorkspace({
           <div className="space-y-4">
             <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
               <p className="text-sm font-semibold text-amber-900">Frozen employee records: {count}</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {highlightedNames.map((name) => (
-                  <span key={name} className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-amber-800">
-                    {name}
-                  </span>
-                ))}
-              </div>
+              <p className="mt-1 text-sm text-amber-800">
+                This locks the captured payroll inputs for the selected month so payroll can be calculated safely.
+              </p>
+              <p className="mt-2 text-sm font-medium text-amber-900">
+                Employees with LOP warning: {lopWarningInputs.length}
+              </p>
             </div>
-            <p>Payroll inputs will be locked after this step so the monthly preview can be generated safely.</p>
+            <p>
+              The employee list is replaced with summary counts here because this step is about locking the month,
+              not reviewing individual employee names.
+            </p>
           </div>
         )
       };
@@ -328,15 +327,12 @@ export function PayrollPeriodDetailWorkspace({
           <div className="space-y-4">
             <div className="rounded-2xl border border-violet-200 bg-violet-50 px-4 py-3">
               <p className="text-sm font-semibold text-violet-900">Employees covered: {count}</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {highlightedNames.map((name) => (
-                  <span key={name} className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-violet-800">
-                    {name}
-                  </span>
-                ))}
-              </div>
+              <p className="mt-1 text-sm text-violet-800">
+                This step recalculates payroll from the frozen attendance snapshot and locked adjustments for the selected
+                month.
+              </p>
             </div>
-            <p>This will calculate the payroll preview for the frozen attendance and locked inputs.</p>
+            <p>No employee names are shown here because this step generates the full monthly payroll preview.</p>
           </div>
         )
       };
@@ -351,6 +347,9 @@ export function PayrollPeriodDetailWorkspace({
           <div className="space-y-4">
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
               <p className="text-sm font-semibold text-emerald-900">Preview employee count: {count}</p>
+              <p className="mt-1 text-sm text-emerald-800">
+                These names are shown because they are part of the payroll preview and need approval before closure.
+              </p>
               <div className="mt-2 flex flex-wrap gap-2">
                 {highlightedNames.map((name) => (
                   <span key={name} className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-emerald-800">
@@ -375,6 +374,9 @@ export function PayrollPeriodDetailWorkspace({
             <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
               <p className="text-sm font-semibold text-amber-900">
                 Payroll inputs: {data.inputs.length} | Runs: {data.runs.length} | Payslips: {data.payslipCount}
+              </p>
+              <p className="mt-1 text-sm text-amber-800">
+                These names are shown because the checkpoint restore will remove payroll calculations tied to these employees.
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
                 {highlightedNames.map((name) => (
@@ -401,6 +403,9 @@ export function PayrollPeriodDetailWorkspace({
           <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3">
             <p className="text-sm font-semibold text-rose-900">
               Payroll inputs: {data.inputs.length} | Runs: {data.runs.length} | Payslips: {data.payslipCount}
+            </p>
+            <p className="mt-1 text-sm text-rose-800">
+              These names are shown because deleting the month permanently removes payroll data linked to them.
             </p>
           </div>
           <p>
@@ -432,12 +437,28 @@ export function PayrollPeriodDetailWorkspace({
 
     if (pendingAction === 'run') {
       setPendingAction(null);
-      runAction(
-        `/api/tenant/payroll/periods/${periodId}/run`,
-        data.period.status === 'draft_calculated'
-          ? 'Payroll preview regenerated.'
-          : 'Payroll preview generated.'
-      );
+      setStatusMessage(null);
+      setError(null);
+
+      startTransition(async () => {
+        try {
+          const response = await requestJson<{ run: { id: string } }>(
+            `/api/tenant/payroll/periods/${periodId}/run`,
+            {
+              method: 'POST'
+            }
+          );
+          setStatusMessage(
+            data.period.status === 'draft_calculated'
+              ? 'Payroll preview regenerated.'
+              : 'Payroll preview generated.'
+          );
+          router.push(`/app/payroll/runs/${response.run.id}`);
+          router.refresh();
+        } catch (actionError) {
+          setError(actionError instanceof Error ? actionError.message : 'Unable to complete payroll action');
+        }
+      });
       return;
     }
 

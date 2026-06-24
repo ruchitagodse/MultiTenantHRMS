@@ -10,7 +10,7 @@ Settings is a tenant-admin workspace surface, not a standalone domain module. Th
 
 Document ownership split for v1:
 - employee-specific documents are owned by `employees` with categories configured in Settings
-- tenant-wide shared documents in work navigation are owned by `hr-documents` and labeled `HR Documents`
+- tenant-wide shared documents in work navigation are owned by `hr-documents` and labeled `HR Policies`
 - `document-management` remains a shared metadata/storage backbone, not a standalone nav-owned business domain
 
 ### Stakeholder Capability Layer
@@ -126,7 +126,7 @@ Document ownership split for v1:
 | announcements | tenant-scoped announcement authoring, audience targeting, scheduling/publishing, ESS visibility, and read tracking with notification side effects | shared-platform, auth-session, tenant-resolution, memberships-users, employees, departments, job-titles, offices, notifications, notification-preferences |
 | notification-preferences | tenant and user-facing notification preference controls exposed from settings | shared-platform, tenant-resolution, notifications |
 | subscription-billing | tenant-visible plan, billing history, and upgrade/checkout surfaces | shared-platform, tenant-resolution |
-| hr-documents | tenant-wide HR Documents management and ESS-facing shared HR document access | shared-platform, tenant-resolution, document-management |
+| hr-documents | tenant-wide HR Policies management and ESS-facing shared HR Policies access | shared-platform, tenant-resolution, document-management |
 | asset-category-master | tenant-scoped asset category governance and generated asset-tag rules for asset master | shared-platform, tenant-resolution, tenant-settings |
 | inventory-management | tenant-scoped quantity-based stock management and movement history for inventory items | shared-platform, tenant-resolution, tenant-settings, vendor-master |
 | asset-management | tenant asset master, employee asset allocation lifecycle, and ESS asset visibility | shared-platform, tenant-resolution, tenant-settings, asset-category-master, employees, ess-portal |
@@ -142,7 +142,7 @@ Document ownership split for v1:
 | Admin/employee shells | Adapt | Roles and navigation remain useful references |
 | Attendance UX | Adapt | Data model must be rewritten for Postgres |
 | Leave request UX | Adapt | Approval flow survives, storage and permissions do not |
-| Notifications/HR documents/reports concepts | Adapt | Must become tenant-scoped and server-owned |
+| Notifications/HR Policies/reports concepts | Adapt | Must become tenant-scoped and server-owned |
 | Firebase client-side business writes | Reject | Conflicts with SaaS trust model |
 
 ## 5. Build vs Buy Decisions

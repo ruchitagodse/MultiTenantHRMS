@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { InfoCard, PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
+import Link from 'next/link';
+import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
 
 type EmployeePayslip = {
@@ -12,6 +13,10 @@ type EmployeePayslip = {
   fileName: string | null;
   fileUrl: string;
   createdAt: string;
+};
+
+type EssPayslipsManagerProps = {
+  initialPayslips?: EmployeePayslip[];
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -35,11 +40,15 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
-export function EssPayslipsManager() {
-  const [payslips, setPayslips] = useState<EmployeePayslip[]>([]);
+export function EssPayslipsManager({ initialPayslips = [] }: EssPayslipsManagerProps) {
+  const [payslips, setPayslips] = useState<EmployeePayslip[]>(initialPayslips);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (initialPayslips.length > 0) {
+      return;
+    }
+
     requestJson<{ payslips: EmployeePayslip[] }>('/api/ess/payslips')
       .then((response) => {
         setPayslips(response.payslips);
@@ -47,7 +56,7 @@ export function EssPayslipsManager() {
       .catch((loadError: unknown) => {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load payslips');
       });
-  }, []);
+  }, [initialPayslips.length]);
 
   return (
     <div className="space-y-6">
@@ -55,44 +64,68 @@ export function EssPayslipsManager() {
         label="ESS payslips"
         title="My payslips"
         subtitle="Download published payslips by payroll period."
+        actions={
+          <>
+            <Link href="/ess/profile?tab=payslips" className="btn-secondary no-underline">
+              Open in profile
+            </Link>
+            <Link href="/ess/attendance" className="btn-secondary no-underline">
+              Attendance
+            </Link>
+          </>
+        }
       />
 
       {error ? <p className="feedback-error">{error}</p> : null}
 
       {payslips.length ? (
         <SectionCard title="Available payslips" description="Published by HR">
-          <div className="table-shell divide-y divide-[color:var(--border)]">
+          <div className="table-shell">
+            <div className="table-grid-header lg:grid-cols-[1.2fr_0.8fr_0.9fr_0.7fr]">
+              <span>Payslip</span>
+              <span>Period</span>
+              <span>Added</span>
+              <span>Action</span>
+            </div>
             {payslips.map((payslip) => (
               <div
                 key={payslip.id}
-                className="flex flex-col gap-3 px-5 py-4 md:flex-row md:items-start md:justify-between"
+                className="table-grid-row lg:grid-cols-[1.2fr_0.8fr_0.9fr_0.7fr]"
               >
-                <div>
+                <div className="min-w-0">
                   <p className="text-sm font-semibold text-slate-900">{payslip.title}</p>
-                  <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                    Period: {String(payslip.payMonth).padStart(2, '0')}/{String(payslip.payYear)} | Added{' '}
-                    {formatDisplayDate(payslip.createdAt)}
-                  </p>
-                  <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                    {payslip.fileName ?? 'Payslip file'}
-                  </p>
-                </div>
-                <a
-                  href={payslip.fileUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="btn-secondary no-underline"
-                >
-                  Download
-                </a>
+                <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                  {payslip.fileName ?? 'Payslip file'}
+                </p>
+              </div>
+              <p className="text-sm text-slate-700">
+                {String(payslip.payMonth).padStart(2, '0')}/{payslip.payYear}
+              </p>
+              <p className="text-sm text-slate-700">{formatDisplayDate(payslip.createdAt)}</p>
+                <Link href={`/ess/profile/payslips/${payslip.id}`} className="btn-secondary no-underline">
+                  View details
+                </Link>
               </div>
             ))}
           </div>
         </SectionCard>
       ) : (
-        <InfoCard label="No payslips">
-          No payslips are published for your account yet.
-        </InfoCard>
+        <SectionCard
+          title="No payslips yet"
+          description="Your payroll team has not published any payslips for this account."
+        >
+          <div className="flex flex-wrap gap-3">
+            <Link href="/ess/profile?tab=payslips" className="btn-primary no-underline">
+              Check payslips in profile
+            </Link>
+            <Link href="/ess/attendance" className="btn-secondary no-underline">
+              Review attendance
+            </Link>
+          </div>
+          <p className="mt-4 text-sm text-[color:var(--text-muted)]">
+            When HR publishes a payroll period, the payslip will appear here automatically.
+          </p>
+        </SectionCard>
       )}
     </div>
   );

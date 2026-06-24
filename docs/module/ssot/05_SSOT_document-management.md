@@ -17,7 +17,7 @@ It owns:
 It does not own:
 - object storage infrastructure client itself beyond integration usage
 - employee document category ownership or employee-profile document business rules
-- HR document publishing lifecycle and policy business rules
+- HR Policies publishing lifecycle and policy business rules
 - leave review workflow
 
 ## 2. Stakeholder Alignment
@@ -28,8 +28,8 @@ This module is a shared backbone, not a standalone user-facing workspace domain.
 
 v1 scope includes:
 - shared metadata for employee-linked documents consumed by employee profile flows
-- shared metadata for tenant-wide HR documents uploaded from work navigation (`HR Documents`, currently routed through `/app/documents`)
-- employee access to tenant-visible HR documents from `/ess/documents`
+- shared metadata for tenant-wide HR Policies uploaded from work navigation (`HR Policies`, currently routed through `/app/documents`)
+- employee access to tenant-visible HR Policies from `/ess/documents`
 - future-ready attachment support for leave and related workflows
 - additive document lifecycle extensions must remain backward-compatible with existing tenant data and must not require a legacy migration or backfill
 
@@ -94,4 +94,4 @@ Audit events required for:
 - storage metadata validation rejects unsupported inputs
 
 ## 9. SSOT Rule
-All reusable document metadata and access primitives must flow through this module contract. Business ownership of employee documents and HR documents must remain in their owning modules.
+All reusable document metadata and access primitives must flow through this module contract. Business ownership of employee documents and HR Policies must remain in their owning modules.

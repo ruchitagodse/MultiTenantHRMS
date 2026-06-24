@@ -69,6 +69,194 @@ const formatTenantDocument = (document: {
   archivedAt: document.archivedAt?.toISOString() ?? null
 });
 
+type TenantDocumentVersionInput = {
+  id: string;
+  tenantId: string;
+  title: string;
+  description: string | null;
+  fileName: string;
+  fileUrl: string;
+  storagePath: string;
+  mimeType: string | null;
+  fileSizeBytes: number;
+  visibleToEmployee: boolean;
+  createdByMembershipId: string;
+};
+
+const formatTenantDocumentVersion = (version: {
+  id: string;
+  versionNumber: number;
+  title: string;
+  description: string | null;
+  fileName: string;
+  fileUrl: string;
+  storagePath: string;
+  mimeType: string | null;
+  fileSizeBytes: number;
+  visibleToEmployee: boolean;
+  createdAt: Date;
+  createdByMembership: {
+    id: string;
+    user: {
+      email: string;
+      displayName: string | null;
+    };
+  };
+}) => ({
+  id: version.id,
+  versionNumber: version.versionNumber,
+  title: version.title,
+  description: version.description,
+  fileName: version.fileName,
+  fileUrl: version.fileUrl,
+  storagePath: version.storagePath,
+  mimeType: version.mimeType,
+  fileSizeBytes: version.fileSizeBytes,
+  visibleToEmployee: version.visibleToEmployee,
+  createdAt: version.createdAt.toISOString(),
+  createdByMembership: {
+    id: version.createdByMembership.id,
+    user: {
+      email: version.createdByMembership.user.email,
+      displayName: version.createdByMembership.user.displayName
+    }
+  }
+});
+
+const seedTenantDocumentVersion = async (
+  document: TenantDocumentVersionInput
+) => {
+  const existingVersion = await prisma.tenantDocumentVersion.findFirst({
+    where: {
+      tenantDocumentId: document.id
+    },
+    orderBy: {
+      versionNumber: 'desc'
+    },
+    select: {
+      versionNumber: true
+    }
+  });
+
+  if (existingVersion) {
+    return;
+  }
+
+  await prisma.tenantDocumentVersion.create({
+    data: {
+      tenantId: document.tenantId,
+      tenantDocumentId: document.id,
+      versionNumber: 1,
+      title: document.title,
+      description: normalizeValue(document.description),
+      fileName: document.fileName,
+      fileUrl: document.fileUrl,
+      storagePath: document.storagePath,
+      mimeType: normalizeValue(document.mimeType),
+      fileSizeBytes: document.fileSizeBytes,
+      visibleToEmployee: document.visibleToEmployee,
+      createdByMembershipId: document.createdByMembershipId
+    }
+  });
+};
+
+const createTenantDocumentVersion = async (
+  document: TenantDocumentVersionInput
+) => {
+  const existingVersion = await prisma.tenantDocumentVersion.findFirst({
+    where: {
+      tenantDocumentId: document.id
+    },
+    orderBy: {
+      versionNumber: 'desc'
+    },
+    select: {
+      versionNumber: true
+    }
+  });
+
+  const version = await prisma.tenantDocumentVersion.create({
+    data: {
+      tenantId: document.tenantId,
+      tenantDocumentId: document.id,
+      versionNumber: (existingVersion?.versionNumber ?? 0) + 1,
+      title: document.title,
+      description: normalizeValue(document.description),
+      fileName: document.fileName,
+      fileUrl: document.fileUrl,
+      storagePath: document.storagePath,
+      mimeType: normalizeValue(document.mimeType),
+      fileSizeBytes: document.fileSizeBytes,
+      visibleToEmployee: document.visibleToEmployee,
+      createdByMembershipId: document.createdByMembershipId
+    },
+    include: {
+      createdByMembership: {
+        include: {
+          user: true
+        }
+      }
+    }
+  });
+
+  return formatTenantDocumentVersion(version);
+};
+
+export const listTenantDocumentVersions = async (
+  documentId: string,
+  tenantId: string,
+  session: TenantScopedSession
+) => {
+  assertTenantScope(tenantId, session);
+  assertTenantAdmin(session);
+
+  const document = await prisma.tenantDocument.findFirst({
+    where: {
+      id: documentId,
+      tenantId
+    }
+  });
+
+  if (!document) {
+    throw new NotFoundError('Tenant document', documentId);
+  }
+
+  await seedTenantDocumentVersion(
+    {
+      id: document.id,
+      tenantId: document.tenantId,
+      title: document.title,
+      description: document.description,
+      fileName: document.fileName,
+      fileUrl: document.fileUrl,
+      storagePath: document.storagePath,
+      mimeType: document.mimeType,
+      fileSizeBytes: document.fileSizeBytes,
+      visibleToEmployee: document.visibleToEmployee,
+      createdByMembershipId: document.createdByMembershipId
+    }
+  );
+
+  const versions = await prisma.tenantDocumentVersion.findMany({
+    where: {
+      tenantDocumentId: document.id
+    },
+    orderBy: [{ versionNumber: 'desc' }],
+    include: {
+      createdByMembership: {
+        include: {
+          user: true
+        }
+      }
+    }
+  });
+
+  return {
+    document: formatTenantDocument(document),
+    versions: versions.map(formatTenantDocumentVersion)
+  };
+};
+
 export const listTenantDocuments = async (
   tenantId: string,
   session: TenantScopedSession
@@ -83,6 +271,26 @@ export const listTenantDocuments = async (
     },
     orderBy: [{ createdAt: 'desc' }]
   });
+
+  await Promise.all(
+    documents.map((document) =>
+      seedTenantDocumentVersion(
+        {
+          id: document.id,
+          tenantId: document.tenantId,
+          title: document.title,
+          description: document.description,
+          fileName: document.fileName,
+          fileUrl: document.fileUrl,
+          storagePath: document.storagePath,
+          mimeType: document.mimeType,
+          fileSizeBytes: document.fileSizeBytes,
+          visibleToEmployee: document.visibleToEmployee,
+          createdByMembershipId: document.createdByMembershipId
+        }
+      )
+    )
+  );
 
   return documents.map(formatTenantDocument);
 };
@@ -108,6 +316,20 @@ export const createTenantDocumentRecord = async (
       visibleToEmployee: parsed.visibleToEmployee,
       createdByMembershipId: session.membershipId
     }
+  });
+
+  await createTenantDocumentVersion({
+    id: document.id,
+    tenantId: document.tenantId,
+    title: document.title,
+    description: document.description,
+    fileName: document.fileName,
+    fileUrl: document.fileUrl,
+    storagePath: document.storagePath,
+    mimeType: document.mimeType,
+    fileSizeBytes: document.fileSizeBytes,
+    visibleToEmployee: document.visibleToEmployee,
+    createdByMembershipId: document.createdByMembershipId
   });
 
   logger.info({
@@ -142,6 +364,22 @@ export const getTenantDocumentById = async (
     throw new NotFoundError('Tenant document', documentId);
   }
 
+  await seedTenantDocumentVersion(
+    {
+      id: document.id,
+      tenantId: document.tenantId,
+      title: document.title,
+      description: document.description,
+      fileName: document.fileName,
+      fileUrl: document.fileUrl,
+      storagePath: document.storagePath,
+      mimeType: document.mimeType,
+      fileSizeBytes: document.fileSizeBytes,
+      visibleToEmployee: document.visibleToEmployee,
+      createdByMembershipId: document.createdByMembershipId
+    }
+  );
+
   return formatTenantDocument(document);
 };
 
@@ -165,6 +403,22 @@ export const updateTenantDocumentRecord = async (
     throw new NotFoundError('Tenant document', parsed.documentId);
   }
 
+  await seedTenantDocumentVersion(
+    {
+      id: existing.id,
+      tenantId: existing.tenantId,
+      title: existing.title,
+      description: existing.description,
+      fileName: existing.fileName,
+      fileUrl: existing.fileUrl,
+      storagePath: existing.storagePath,
+      mimeType: existing.mimeType,
+      fileSizeBytes: existing.fileSizeBytes,
+      visibleToEmployee: existing.visibleToEmployee,
+      createdByMembershipId: existing.createdByMembershipId
+    }
+  );
+
   const nextTitle = parsed.title?.trim() ?? existing.title;
   const nextDescription =
     parsed.description === undefined
@@ -180,6 +434,20 @@ export const updateTenantDocumentRecord = async (
       description: nextDescription,
       visibleToEmployee: parsed.visibleToEmployee ?? existing.visibleToEmployee
     }
+  });
+
+  await createTenantDocumentVersion({
+    id: document.id,
+    tenantId: document.tenantId,
+    title: document.title,
+    description: document.description,
+    fileName: document.fileName,
+    fileUrl: document.fileUrl,
+    storagePath: document.storagePath,
+    mimeType: document.mimeType,
+    fileSizeBytes: document.fileSizeBytes,
+    visibleToEmployee: document.visibleToEmployee,
+    createdByMembershipId: session.membershipId
   });
 
   logger.info({
@@ -248,6 +516,26 @@ export const listEssTenantDocuments = async (session: TenantScopedSession) => {
     },
     orderBy: [{ createdAt: 'desc' }]
   });
+
+  await Promise.all(
+    documents.map((document) =>
+      seedTenantDocumentVersion(
+        {
+          id: document.id,
+          tenantId: document.tenantId,
+          title: document.title,
+          description: document.description,
+          fileName: document.fileName,
+          fileUrl: document.fileUrl,
+          storagePath: document.storagePath,
+          mimeType: document.mimeType,
+          fileSizeBytes: document.fileSizeBytes,
+          visibleToEmployee: document.visibleToEmployee,
+          createdByMembershipId: document.createdByMembershipId
+        }
+      )
+    )
+  );
 
   return documents.map(formatTenantDocument);
 };
