@@ -290,6 +290,7 @@ export function ScrumProjectsWorkspaceView({
     setTaskDrawerActivityTab,
     setTaskEditForm,
     setTaskForm,
+    setTimeLogInlineError,
     setTimeLogForm,
     settingsDescriptionCount,
     settingsForm,
@@ -337,6 +338,7 @@ export function ScrumProjectsWorkspaceView({
     taskEditForm,
     taskForm,
     timeLogForm,
+    timeLogInlineError,
     unblockTask,
     updateStoryBoardStatus,
     updateTaskPriority,
@@ -3088,18 +3090,29 @@ export function ScrumProjectsWorkspaceView({
                             </div>
                             <div className="grid gap-3 md:grid-cols-[9rem_9rem_minmax(0,1fr)_auto]">
                               <input className="input-field" value={taskDetail.task.taskKey} readOnly />
-                              <input
-                                className="input-field"
-                                value={timeLogForm.hours}
-                                onChange={(event) =>
-                                  { setTimeLogForm((current) => ({
-                                    ...current,
-                                    taskId: taskDetail.task.id,
-                                    hours: event.target.value
-                                  })); }
-                                }
-                                placeholder="Hours"
-                              />
+                              <div>
+                                <input
+                                  className={`input-field ${timeLogInlineError ? '!border-red-500 !ring-1 !ring-red-200' : ''}`}
+                                  value={timeLogForm.hours}
+                                  onChange={(event) =>
+                                    { setTimeLogInlineError(null);
+                                      setTimeLogForm((current) => ({
+                                      ...current,
+                                      taskId: taskDetail.task.id,
+                                      hours: event.target.value
+                                    })); }
+                                  }
+                                  placeholder="Hours"
+                                  inputMode="decimal"
+                                  aria-invalid={Boolean(timeLogInlineError)}
+                                  aria-describedby={timeLogInlineError ? 'task-time-log-hours-error' : undefined}
+                                />
+                                {timeLogInlineError ? (
+                                  <p id="task-time-log-hours-error" className="mt-2 text-xs text-red-600">
+                                    {timeLogInlineError}
+                                  </p>
+                                ) : null}
+                              </div>
                               <input
                                 className="input-field"
                                 value={timeLogForm.description}

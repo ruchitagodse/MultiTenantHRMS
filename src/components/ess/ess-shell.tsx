@@ -242,6 +242,7 @@ export function EssShell({ user, initialAttendance, children }: EssShellProps) {
                   { label: 'Leave', href: '/ess/leave', icon: 'calendar' as const },
                   { label: 'Attendance', href: '/ess/attendance', icon: 'clock' as const },
                   { label: 'Announcements', href: '/ess/announcements', icon: 'layers' as const },
+                  { label: 'Performance Review', href: '/ess/performance', icon: 'folder' as const },
                   ...(user.canAccessProjects
                     ? [{ label: 'Projects', href: '/ess/projects', icon: 'layers' as const }]
                     : []),
@@ -264,6 +265,7 @@ export function EssShell({ user, initialAttendance, children }: EssShellProps) {
                 children: [
                   { label: 'Team Attendance', href: '/ess/team-attendance', icon: 'clock' as const },
                   { label: 'Approvals', href: '/ess/approvals', icon: 'layers' as const },
+                  { label: 'Performance Review', href: '/ess/performance/manage', icon: 'folder' as const },
                   { label: 'Team Helpdesk', href: '/ess/helpdesk/team', icon: 'bell' as const }
                 ]
               }

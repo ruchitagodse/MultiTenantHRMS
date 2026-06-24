@@ -469,6 +469,55 @@ enum ScrumTaskLinkType {
   related_to
 }
 
+enum PerformanceReviewOwner {
+  hr
+  manager
+}
+
+enum PerformanceReviewColumnDataType {
+  text
+  rating
+  number
+  date
+  attachment
+  computed
+}
+
+enum PerformanceReviewColumnFilledBy {
+  owner
+  employee
+  manager
+  hr
+  system
+}
+
+enum PerformanceReviewColumnType {
+  fixed
+  variable
+  computed
+}
+
+enum PerformanceReviewComputedScope {
+  per_row
+  down_rows
+  across_sheets
+}
+
+enum PerformanceReviewTemplateCadence {
+  weekly
+  monthly
+  quarterly
+  half_yearly
+  yearly
+}
+
+enum PerformanceReviewTemplateStatus {
+  draft
+  ready
+  active
+  closed
+}
+
 model Tenant {
   id        String       @id @default(cuid())
   name      String
@@ -545,6 +594,16 @@ model Tenant {
   helpdeskTicketReplies       HelpdeskTicketReply[]
   helpdeskTicketAttachments   HelpdeskTicketAttachment[]
   helpdeskTicketActivities    HelpdeskTicketActivity[]
+  performanceReviewDefinitions         PerformanceReviewDefinition[]
+  performanceReviewDefinitionColumns   PerformanceReviewDefinitionColumn[]
+  performanceReviewColumnSources       PerformanceReviewColumnSource[]
+  performanceReviewTemplates           PerformanceReviewTemplate[]
+  performanceReviewTemplateRows        PerformanceReviewTemplateRow[]
+  performanceReviewTemplateCells       PerformanceReviewTemplateCell[]
+  performanceReviewTemplateAssignments  PerformanceReviewTemplateAssignment[]
+  employeePerformanceReviews           EmployeePerformanceReview[]
+  employeePerformanceReviewRows        EmployeePerformanceReviewRow[]
+  employeePerformanceReviewCells       EmployeePerformanceReviewCell[]
   scrumSettings               ScrumSettings?
   scrumProjects               ScrumProject[]
   scrumProjectMembers         ScrumProjectMember[]
@@ -585,6 +644,230 @@ model TenantSettings {
 
   @@index([tenantId])
   @@map("tenant_settings")
+}
+
+model PerformanceReviewDefinition {
+  id        String                 @id @default(cuid())
+  tenantId  String                 @map("tenant_id")
+  name      String
+  ownedBy   PerformanceReviewOwner @map("owned_by")
+  createdAt DateTime               @default(now()) @map("created_at")
+  updatedAt DateTime               @updatedAt @map("updated_at")
+
+  tenant    Tenant                              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  columns   PerformanceReviewDefinitionColumn[]
+  templates PerformanceReviewTemplate[]
+  employeePerformanceReviews EmployeePerformanceReview[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId, ownedBy, name])
+  @@map("performance_review_definitions")
+}
+
+model PerformanceReviewTemplate {
+  id                            String                           @id @default(cuid())
+  tenantId                      String                           @map("tenant_id")
+  performanceReviewDefinitionId String                           @map("performance_review_definition_id")
+  createdByMembershipId         String?                          @map("created_by_membership_id")
+  templateName                  String                           @map("template_name")
+  description                   String?
+  cycleName                     String                           @map("cycle_name")
+  cadence                       PerformanceReviewTemplateCadence
+  periodStart                   DateTime                         @map("period_start")
+  periodEnd                     DateTime                         @map("period_end")
+  status                        PerformanceReviewTemplateStatus  @default(draft)
+  createdAt                     DateTime                         @default(now()) @map("created_at")
+  updatedAt                     DateTime                         @updatedAt @map("updated_at")
+
+  tenant                      Tenant                                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  performanceReviewDefinition PerformanceReviewDefinition           @relation(fields: [performanceReviewDefinitionId], references: [id], onDelete: Cascade)
+  rows                        PerformanceReviewTemplateRow[]
+  cells                       PerformanceReviewTemplateCell[]       @relation("PerformanceReviewTemplatePreparedCells")
+  assignments                 PerformanceReviewTemplateAssignment[]
+  employeePerformanceReviews  EmployeePerformanceReview[]
+
+  @@index([tenantId, performanceReviewDefinitionId, status])
+  @@index([tenantId, createdByMembershipId, createdAt])
+  @@index([tenantId, cadence, periodStart, periodEnd])
+  @@index([tenantId, templateName])
+  @@index([tenantId, cycleName])
+  @@map("performance_review_templates")
+}
+
+model PerformanceReviewTemplateRow {
+  id                          String   @id @default(cuid())
+  tenantId                    String   @map("tenant_id")
+  performanceReviewTemplateId String   @map("performance_review_template_id")
+  rowOrder                    Int      @map("row_order")
+  createdAt                   DateTime @default(now()) @map("created_at")
+  updatedAt                   DateTime @updatedAt @map("updated_at")
+
+  tenant                    Tenant                          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  performanceReviewTemplate PerformanceReviewTemplate       @relation(fields: [performanceReviewTemplateId], references: [id], onDelete: Cascade)
+  cells                     PerformanceReviewTemplateCell[]
+  employeePerformanceReviewRows EmployeePerformanceReviewRow[]
+
+  @@unique([tenantId, performanceReviewTemplateId, rowOrder], map: "performance_review_template_rows_order_key")
+  @@index([tenantId, performanceReviewTemplateId, rowOrder])
+  @@map("performance_review_template_rows")
+}
+
+model PerformanceReviewTemplateAssignment {
+  id                          String   @id @default(cuid())
+  tenantId                    String   @map("tenant_id")
+  performanceReviewTemplateId String   @map("performance_review_template_id")
+  employeeId                  String   @map("employee_id")
+  createdAt                   DateTime @default(now()) @map("created_at")
+  updatedAt                   DateTime @updatedAt @map("updated_at")
+
+  tenant                    Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  performanceReviewTemplate PerformanceReviewTemplate @relation(fields: [performanceReviewTemplateId], references: [id], onDelete: Cascade)
+  employee                  Employee                  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employeePerformanceReview EmployeePerformanceReview?
+
+  @@unique([tenantId, performanceReviewTemplateId, employeeId], map: "performance_review_template_assignments_unique_key")
+  @@index([tenantId, performanceReviewTemplateId], map: "performance_review_template_assignments_template_idx")
+  @@index([tenantId, employeeId], map: "performance_review_template_assignments_employee_idx")
+  @@map("performance_review_template_assignments")
+}
+
+model PerformanceReviewTemplateCell {
+  id                                  String    @id @default(cuid())
+  tenantId                            String    @map("tenant_id")
+  performanceReviewTemplateRowId      String    @map("performance_review_template_row_id")
+  performanceReviewTemplateId         String    @map("performance_review_template_id")
+  performanceReviewDefinitionColumnId String    @map("performance_review_definition_column_id")
+  valueText                           String?   @map("value_text")
+  valueNumber                         Decimal?  @map("value_number") @db.Decimal(12, 2)
+  valueDate                           DateTime? @map("value_date")
+  createdAt                           DateTime  @default(now()) @map("created_at")
+  updatedAt                           DateTime  @updatedAt @map("updated_at")
+
+  tenant                            Tenant                            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  performanceReviewTemplateRow      PerformanceReviewTemplateRow      @relation(fields: [performanceReviewTemplateRowId], references: [id], onDelete: Cascade, map: "performance_review_template_cells_row_fkey")
+  performanceReviewTemplate         PerformanceReviewTemplate         @relation("PerformanceReviewTemplatePreparedCells", fields: [performanceReviewTemplateId], references: [id], onDelete: Cascade, map: "performance_review_template_cells_template_fkey")
+  performanceReviewDefinitionColumn PerformanceReviewDefinitionColumn @relation(fields: [performanceReviewDefinitionColumnId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, performanceReviewTemplateRowId, performanceReviewDefinitionColumnId], map: "performance_review_template_cells_row_column_key")
+  @@index([tenantId, performanceReviewTemplateId], map: "performance_review_template_cells_template_idx")
+  @@index([tenantId, performanceReviewDefinitionColumnId], map: "performance_review_template_cells_column_idx")
+  @@map("performance_review_template_cells")
+}
+
+model PerformanceReviewDefinitionColumn {
+  id                            String                          @id @default(cuid())
+  tenantId                      String                          @map("tenant_id")
+  performanceReviewDefinitionId String                          @map("performance_review_definition_id")
+  columnName                    String                          @map("column_name")
+  dataType                      PerformanceReviewColumnDataType @map("data_type")
+  filledBy                      PerformanceReviewColumnFilledBy @map("filled_by")
+  columnType                    PerformanceReviewColumnType     @map("column_type")
+  displayOrder                  Int                             @map("display_order")
+  ratingMin                     Int?                            @map("rating_min")
+  ratingMax                     Int?                            @map("rating_max")
+  computedOperation             String?                         @map("computed_operation")
+  computedScope                 PerformanceReviewComputedScope? @map("computed_scope")
+  createdAt                     DateTime                        @default(now()) @map("created_at")
+  updatedAt                     DateTime                        @updatedAt @map("updated_at")
+
+  tenant                      Tenant                          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  performanceReviewDefinition PerformanceReviewDefinition     @relation(fields: [performanceReviewDefinitionId], references: [id], onDelete: Cascade)
+  computedSources             PerformanceReviewColumnSource[] @relation("PerformanceReviewComputedColumnSources")
+  sourceForComputedColumns    PerformanceReviewColumnSource[] @relation("PerformanceReviewSourceColumnReferences")
+  templateCells               PerformanceReviewTemplateCell[]
+  employeeReviewCells         EmployeePerformanceReviewCell[]
+
+  @@unique([tenantId, performanceReviewDefinitionId, columnName], map: "performance_review_definition_columns_name_key")
+  @@unique([tenantId, performanceReviewDefinitionId, displayOrder], map: "performance_review_definition_columns_order_key")
+  @@index([tenantId, performanceReviewDefinitionId, displayOrder])
+  @@map("performance_review_definition_columns")
+}
+
+model EmployeePerformanceReview {
+  id                                    String    @id @default(cuid())
+  tenantId                              String    @map("tenant_id")
+  performanceReviewTemplateId           String    @map("performance_review_template_id")
+  performanceReviewDefinitionId         String    @map("performance_review_definition_id")
+  performanceReviewTemplateAssignmentId String    @unique @map("performance_review_template_assignment_id")
+  employeeId                            String    @map("employee_id")
+  createdAt                             DateTime  @default(now()) @map("created_at")
+  updatedAt                             DateTime  @updatedAt @map("updated_at")
+
+  tenant                            Tenant                            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  performanceReviewTemplate         PerformanceReviewTemplate         @relation(fields: [performanceReviewTemplateId], references: [id], onDelete: Cascade)
+  performanceReviewDefinition       PerformanceReviewDefinition       @relation(fields: [performanceReviewDefinitionId], references: [id], onDelete: Cascade)
+  performanceReviewTemplateAssignment PerformanceReviewTemplateAssignment @relation(fields: [performanceReviewTemplateAssignmentId], references: [id], onDelete: Cascade)
+  employee                          Employee                          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  rows                              EmployeePerformanceReviewRow[]
+  cells                             EmployeePerformanceReviewCell[]   @relation("EmployeePerformanceReviewCells")
+
+  @@unique([tenantId, performanceReviewTemplateId, employeeId], map: "employee_performance_reviews_template_employee_key")
+  @@index([tenantId, performanceReviewTemplateId], map: "employee_performance_reviews_template_idx")
+  @@index([tenantId, employeeId], map: "employee_performance_reviews_employee_idx")
+  @@map("employee_performance_reviews")
+}
+
+model EmployeePerformanceReviewRow {
+  id                            String   @id @default(cuid())
+  tenantId                      String   @map("tenant_id")
+  employeePerformanceReviewId   String   @map("employee_performance_review_id")
+  performanceReviewTemplateRowId String  @map("performance_review_template_row_id")
+  rowOrder                      Int      @map("row_order")
+  createdAt                     DateTime @default(now()) @map("created_at")
+  updatedAt                     DateTime @updatedAt @map("updated_at")
+
+  tenant                    Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employeePerformanceReview EmployeePerformanceReview  @relation(fields: [employeePerformanceReviewId], references: [id], onDelete: Cascade)
+  performanceReviewTemplateRow PerformanceReviewTemplateRow @relation(fields: [performanceReviewTemplateRowId], references: [id], onDelete: Cascade)
+  cells                     EmployeePerformanceReviewCell[]
+
+  @@unique([tenantId, employeePerformanceReviewId, rowOrder], map: "employee_performance_review_rows_order_key")
+  @@unique([tenantId, employeePerformanceReviewId, performanceReviewTemplateRowId], map: "employee_performance_review_rows_template_row_key")
+  @@index([tenantId, employeePerformanceReviewId], map: "employee_performance_review_rows_review_idx")
+  @@index([tenantId, performanceReviewTemplateRowId], map: "employee_performance_review_rows_template_row_idx")
+  @@map("employee_performance_review_rows")
+}
+
+model EmployeePerformanceReviewCell {
+  id                                  String    @id @default(cuid())
+  tenantId                            String    @map("tenant_id")
+  employeePerformanceReviewRowId      String    @map("employee_performance_review_row_id")
+  employeePerformanceReviewId         String    @map("employee_performance_review_id")
+  performanceReviewDefinitionColumnId String    @map("performance_review_definition_column_id")
+  valueText                           String?   @map("value_text")
+  valueNumber                         Decimal?  @map("value_number") @db.Decimal(12, 2)
+  valueDate                           DateTime? @map("value_date")
+  createdAt                           DateTime  @default(now()) @map("created_at")
+  updatedAt                           DateTime  @updatedAt @map("updated_at")
+
+  tenant                            Tenant                            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employeePerformanceReviewRow     EmployeePerformanceReviewRow       @relation(fields: [employeePerformanceReviewRowId], references: [id], onDelete: Cascade, map: "employee_performance_review_cells_row_fkey")
+  employeePerformanceReview        EmployeePerformanceReview          @relation("EmployeePerformanceReviewCells", fields: [employeePerformanceReviewId], references: [id], onDelete: Cascade, map: "employee_performance_review_cells_review_fkey")
+  performanceReviewDefinitionColumn PerformanceReviewDefinitionColumn @relation(fields: [performanceReviewDefinitionColumnId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, employeePerformanceReviewRowId, performanceReviewDefinitionColumnId], map: "employee_performance_review_cells_row_column_key")
+  @@index([tenantId, employeePerformanceReviewId], map: "employee_performance_review_cells_review_idx")
+  @@index([tenantId, performanceReviewDefinitionColumnId], map: "employee_performance_review_cells_column_idx")
+  @@map("employee_performance_review_cells")
+}
+
+model PerformanceReviewColumnSource {
+  id               String   @id @default(cuid())
+  tenantId         String   @map("tenant_id")
+  computedColumnId String   @map("computed_column_id")
+  sourceColumnId   String   @map("source_column_id")
+  sortOrder        Int      @default(0) @map("sort_order")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  tenant         Tenant                            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  computedColumn PerformanceReviewDefinitionColumn @relation("PerformanceReviewComputedColumnSources", fields: [computedColumnId], references: [id], onDelete: Cascade)
+  sourceColumn   PerformanceReviewDefinitionColumn @relation("PerformanceReviewSourceColumnReferences", fields: [sourceColumnId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, computedColumnId, sourceColumnId])
+  @@index([tenantId, computedColumnId, sortOrder])
+  @@index([tenantId, sourceColumnId])
+  @@map("performance_review_column_sources")
 }
 
 model User {
@@ -739,39 +1022,41 @@ model Employee {
   createdAt                 DateTime              @default(now()) @map("created_at")
   updatedAt                 DateTime              @updatedAt @map("updated_at")
 
-  tenant                        Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  membership                    Membership?                @relation(fields: [membershipId], references: [id], onDelete: SetNull)
-  department                    Department?                @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  manager                       Employee?                  @relation("EmployeeManager", fields: [managerEmployeeId], references: [id], onDelete: SetNull)
-  directReports                 Employee[]                 @relation("EmployeeManager")
-  attendanceDays                AttendanceDay[]
-  leaveRequests                 LeaveRequest[]
-  leaveBalanceSnapshots         LeaveBalanceSnapshot[]
-  leaveBalanceLedger            LeaveBalanceLedger[]
-  leaveRequestAllocations       LeaveRequestAllocation[]
-  leaveAccrualRuns              LeaveAccrualRun[]
-  statutoryDetails              EmployeeStatutoryDetails?
-  bankDetails                   EmployeeBankDetails?
-  exitDetails                   EmployeeExitDetails?
-  documents                     EmployeeDocument[]
-  payslips                      EmployeePayslip[]
-  salaryAssignments             EmployeeSalaryAssignment[]
-  payrollRunEmployees           PayrollRunEmployee[]
-  payrollInputs                 PayrollInput[]
-  payrollPayslips               Payslip[]
-  assetAllocations              EmployeeAssetAllocation[]
-  assetEvents                   EmployeeAssetEvent[]
-  employeeDocumentEvents        EmployeeDocumentEvent[]
-  notificationRecipients        NotificationRecipient[]
-  announcementAudienceEmployees AnnouncementAudience[]     @relation("AnnouncementAudienceEmployee")
-  announcementAudienceManagers  AnnouncementAudience[]     @relation("AnnouncementAudienceManager")
-  announcementReadStatuses      AnnouncementReadStatus[]
-  announcementActivities        AnnouncementActivity[]     @relation("AnnouncementActivityActorEmployee")
-  createdHelpdeskTickets        HelpdeskTicket[]           @relation("HelpdeskTicketCreatedByEmployee")
-  helpdeskTicketReplies         HelpdeskTicketReply[]      @relation("HelpdeskTicketReplyAuthorEmployee")
-  helpdeskTicketActivities      HelpdeskTicketActivity[]   @relation("HelpdeskTicketActivityActorEmployee")
-  scrumProjectMembers           ScrumProjectMember[]
-  scrumTimeLogs                 ScrumTimeLog[]
+  tenant                               Tenant                                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  membership                           Membership?                           @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+  department                           Department?                           @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  manager                              Employee?                             @relation("EmployeeManager", fields: [managerEmployeeId], references: [id], onDelete: SetNull)
+  directReports                        Employee[]                            @relation("EmployeeManager")
+  attendanceDays                       AttendanceDay[]
+  leaveRequests                        LeaveRequest[]
+  leaveBalanceSnapshots                LeaveBalanceSnapshot[]
+  leaveBalanceLedger                   LeaveBalanceLedger[]
+  leaveRequestAllocations              LeaveRequestAllocation[]
+  leaveAccrualRuns                     LeaveAccrualRun[]
+  statutoryDetails                     EmployeeStatutoryDetails?
+  bankDetails                          EmployeeBankDetails?
+  exitDetails                          EmployeeExitDetails?
+  documents                            EmployeeDocument[]
+  payslips                             EmployeePayslip[]
+  salaryAssignments                    EmployeeSalaryAssignment[]
+  payrollRunEmployees                  PayrollRunEmployee[]
+  payrollInputs                        PayrollInput[]
+  payrollPayslips                      Payslip[]
+  performanceReviewTemplateAssignments PerformanceReviewTemplateAssignment[]
+  employeePerformanceReviews           EmployeePerformanceReview[]
+  assetAllocations                     EmployeeAssetAllocation[]
+  assetEvents                          EmployeeAssetEvent[]
+  employeeDocumentEvents               EmployeeDocumentEvent[]
+  notificationRecipients               NotificationRecipient[]
+  announcementAudienceEmployees        AnnouncementAudience[]                @relation("AnnouncementAudienceEmployee")
+  announcementAudienceManagers         AnnouncementAudience[]                @relation("AnnouncementAudienceManager")
+  announcementReadStatuses             AnnouncementReadStatus[]
+  announcementActivities               AnnouncementActivity[]                @relation("AnnouncementActivityActorEmployee")
+  createdHelpdeskTickets               HelpdeskTicket[]                      @relation("HelpdeskTicketCreatedByEmployee")
+  helpdeskTicketReplies                HelpdeskTicketReply[]                 @relation("HelpdeskTicketReplyAuthorEmployee")
+  helpdeskTicketActivities             HelpdeskTicketActivity[]              @relation("HelpdeskTicketActivityActorEmployee")
+  scrumProjectMembers                  ScrumProjectMember[]
+  scrumTimeLogs                        ScrumTimeLog[]
 
   @@unique([tenantId, email])
   @@unique([tenantId, employeeCode])

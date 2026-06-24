@@ -44,6 +44,28 @@ import type {
   WorkspaceMode
 } from './scrum-workspace.types';
 
+const validateTimeLogHours = (rawHours: string) => {
+  const trimmedHours = rawHours.trim();
+  if (!trimmedHours) {
+    return 'Enter the time worked in hours.';
+  }
+
+  const hours = Number(trimmedHours);
+  if (!Number.isFinite(hours)) {
+    return 'Enter time as decimal hours. Example: 30 minutes = 0.5.';
+  }
+
+  if (hours <= 0) {
+    return 'Enter a time value greater than 0.';
+  }
+
+  if (hours > 24) {
+    return 'Enter time in hours, not minutes. Example: 30 minutes = 0.5, 45 minutes = 0.75.';
+  }
+
+  return null;
+};
+
 // All state, derived selectors, data loaders, and mutation handlers for the ESS Scrum project
 // workspace. Extracted verbatim from ScrumProjectsWorkspaceView so the container only composes
 // presentation. The returned object exposes every binding the view consumes.
@@ -181,6 +203,7 @@ export function useScrumWorkspace({
     hours: '1',
     description: ''
   });
+  const [timeLogInlineError, setTimeLogInlineError] = useState<string | null>(null);
   const [isTaskDetailDrawerOpen, setIsTaskDetailDrawerOpen] = useState(false);
   const [isStoryComposerTaskQuickAddOpen, setIsStoryComposerTaskQuickAddOpen] = useState(false);
   const [storyComposerActivityTab, setStoryComposerActivityTab] = useState<'all' | 'comments' | 'history' | 'work_log'>('all');
@@ -1903,8 +1926,15 @@ export function useScrumWorkspace({
       return;
     }
 
+    const hoursError = validateTimeLogHours(timeLogForm.hours);
+    if (hoursError) {
+      setTimeLogInlineError(hoursError);
+      return;
+    }
+
     runAsync(async () => {
       setError(null);
+      setTimeLogInlineError(null);
       setStatusMessage(null);
       try {
         await requestJson(`/api/v1/scrum/tasks/${taskId}/time-logs`, {
@@ -1925,7 +1955,9 @@ export function useScrumWorkspace({
           loadStoryDetail(activeStoryInteractionId);
         }
       } catch (submitError) {
-        setError(submitError instanceof Error ? submitError.message : 'Unable to log time');
+        const message = submitError instanceof Error ? submitError.message : 'Unable to log time';
+        setTimeLogInlineError(message);
+        setError(message);
       }
     });
   };
@@ -2352,6 +2384,7 @@ export function useScrumWorkspace({
     setTaskDrawerActivityTab,
     setTaskEditForm,
     setTaskForm,
+    setTimeLogInlineError,
     setTimeLogForm,
     setVelocityReport,
     setWorkspace,
@@ -2404,6 +2437,7 @@ export function useScrumWorkspace({
     taskEditForm,
     taskForm,
     timeLogForm,
+    timeLogInlineError,
     unblockTask,
     updateStoryBoardStatus,
     updateTaskPriority,
