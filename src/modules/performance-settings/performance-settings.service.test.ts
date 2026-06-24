@@ -1,0 +1,966 @@
+import {
+  Prisma,
+  PerformanceReviewColumnDataType,
+  PerformanceReviewColumnFilledBy,
+  PerformanceReviewColumnType,
+  PerformanceReviewComputedScope,
+  PerformanceReviewOwner,
+  PerformanceReviewTemplateCadence,
+  PerformanceReviewTemplateStatus
+} from '@prisma/client';
+import { describe, expect, it } from 'vitest';
+import { performanceSettingsUtils } from '@/modules/performance-settings';
+
+describe('performanceSettingsUtils', () => {
+  const tenantAdminContext = {
+    scope: 'tenant' as const,
+    userId: 'user_1',
+    tenantId: 'tenant_1',
+    membershipId: 'membership_1',
+    role: 'tenant_admin' as const,
+    email: 'hr@example.com',
+    displayName: 'HR Admin',
+    tenantStatus: 'active' as const,
+    onboardingCompleted: true,
+    onboardingState: 'active',
+    onboardingAccessAllowed: true
+  } as const;
+
+  const managerEssContext = {
+    scope: 'tenant' as const,
+    userId: 'user_2',
+    tenantId: 'tenant_1',
+    membershipId: 'membership_2',
+    role: 'employee' as const,
+    email: 'manager@example.com',
+    displayName: 'Reporting Manager',
+    tenantStatus: 'active' as const,
+    onboardingCompleted: true,
+    onboardingState: 'active',
+    onboardingAccessAllowed: true
+  } as const;
+
+  it('accepts valid performance review ownership values', () => {
+    expect(() =>
+      performanceSettingsUtils.performanceReviewDefinitionSchema.parse({
+        tenantId: 'tenant_1',
+        name: 'Contribution',
+        ownedBy: 'manager'
+      })
+    ).not.toThrow();
+
+    expect(() =>
+      performanceSettingsUtils.performanceReviewDefinitionSchema.parse({
+        tenantId: 'tenant_1',
+        name: 'Enhancement',
+        ownedBy: 'hr'
+      })
+    ).not.toThrow();
+  });
+
+  it('rejects invalid performance review ownership values', () => {
+    expect(() =>
+      performanceSettingsUtils.performanceReviewDefinitionSchema.parse({
+        tenantId: 'tenant_1',
+        name: 'Alignment',
+        ownedBy: 'employee'
+      })
+    ).toThrow();
+  });
+
+  it('marks only rating, number, and computed columns as scorable', () => {
+    expect(
+      performanceSettingsUtils.isScorableDataType(
+        PerformanceReviewColumnDataType.rating
+      )
+    ).toBe(true);
+    expect(
+      performanceSettingsUtils.isScorableDataType(
+        PerformanceReviewColumnDataType.number
+      )
+    ).toBe(true);
+    expect(
+      performanceSettingsUtils.isScorableDataType(
+        PerformanceReviewColumnDataType.computed
+      )
+    ).toBe(true);
+    expect(
+      performanceSettingsUtils.isScorableDataType(
+        PerformanceReviewColumnDataType.text
+      )
+    ).toBe(false);
+  });
+
+  it('accepts owner fixed, actor variable, and system computed combinations', () => {
+    expect(() =>
+      performanceSettingsUtils.assertColumnCombination({
+        dataType: PerformanceReviewColumnDataType.text,
+        filledBy: PerformanceReviewColumnFilledBy.owner,
+        type: PerformanceReviewColumnType.fixed
+      })
+    ).not.toThrow();
+
+    expect(() =>
+      performanceSettingsUtils.assertColumnCombination({
+        dataType: PerformanceReviewColumnDataType.number,
+        filledBy: PerformanceReviewColumnFilledBy.employee,
+        type: PerformanceReviewColumnType.variable
+      })
+    ).not.toThrow();
+
+    expect(() =>
+      performanceSettingsUtils.assertColumnCombination({
+        dataType: PerformanceReviewColumnDataType.computed,
+        filledBy: PerformanceReviewColumnFilledBy.system,
+        type: PerformanceReviewColumnType.computed,
+        computedOperation: 'sum',
+        computedSourceColumnIds: ['col_1']
+      })
+    ).not.toThrow();
+  });
+
+  it('rejects invalid filledBy and type combinations', () => {
+    expect(() =>
+      performanceSettingsUtils.assertColumnCombination({
+        dataType: PerformanceReviewColumnDataType.text,
+        filledBy: PerformanceReviewColumnFilledBy.owner,
+        type: PerformanceReviewColumnType.variable
+      })
+    ).toThrow();
+
+    expect(() =>
+      performanceSettingsUtils.assertColumnCombination({
+        dataType: PerformanceReviewColumnDataType.number,
+        filledBy: PerformanceReviewColumnFilledBy.system,
+        type: PerformanceReviewColumnType.fixed
+      })
+    ).toThrow();
+  });
+
+  it('locks rating columns to the 1..5 contract', () => {
+    expect(() =>
+      performanceSettingsUtils.assertColumnCombination({
+        dataType: PerformanceReviewColumnDataType.rating,
+        filledBy: PerformanceReviewColumnFilledBy.manager,
+        type: PerformanceReviewColumnType.variable,
+        ratingMin: 1,
+        ratingMax: 5
+      })
+    ).not.toThrow();
+
+    expect(() =>
+      performanceSettingsUtils.assertColumnCombination({
+        dataType: PerformanceReviewColumnDataType.rating,
+        filledBy: PerformanceReviewColumnFilledBy.manager,
+        type: PerformanceReviewColumnType.variable,
+        ratingMin: 0,
+        ratingMax: 10
+      })
+    ).toThrow();
+  });
+
+  it('requires computed operation and source columns', () => {
+    expect(() =>
+      performanceSettingsUtils.assertColumnCombination({
+        dataType: PerformanceReviewColumnDataType.computed,
+        filledBy: PerformanceReviewColumnFilledBy.system,
+        type: PerformanceReviewColumnType.computed,
+        computedOperation: '',
+        computedSourceColumnIds: [],
+        computedScope: null
+      })
+    ).toThrow();
+  });
+
+  it('accepts only supported computed operations and defaults scope to per_row', () => {
+    expect(
+      performanceSettingsUtils.assertColumnCombination({
+        dataType: PerformanceReviewColumnDataType.computed,
+        filledBy: PerformanceReviewColumnFilledBy.system,
+        type: PerformanceReviewColumnType.computed,
+        computedOperation: 'average',
+        computedSourceColumnIds: ['col_1'],
+        computedScope: null
+      }).computedScope
+    ).toBe(PerformanceReviewComputedScope.per_row);
+
+    expect(() =>
+      performanceSettingsUtils.assertColumnCombination({
+        dataType: PerformanceReviewColumnDataType.computed,
+        filledBy: PerformanceReviewColumnFilledBy.system,
+        type: PerformanceReviewColumnType.computed,
+        computedOperation: 'multiply',
+        computedSourceColumnIds: ['col_1', 'col_2'],
+        computedScope: null
+      })
+    ).not.toThrow();
+
+    expect(() =>
+      performanceSettingsUtils.assertColumnCombination({
+        dataType: PerformanceReviewColumnDataType.computed,
+        filledBy: PerformanceReviewColumnFilledBy.system,
+        type: PerformanceReviewColumnType.computed,
+        computedOperation: 'median',
+        computedSourceColumnIds: ['col_1'],
+        computedScope: PerformanceReviewComputedScope.per_row
+      })
+    ).toThrow();
+
+    expect(() =>
+      performanceSettingsUtils.assertColumnCombination({
+        dataType: PerformanceReviewColumnDataType.computed,
+        filledBy: PerformanceReviewColumnFilledBy.system,
+        type: PerformanceReviewColumnType.computed,
+        computedOperation: 'sum',
+        computedSourceColumnIds: ['col_1'],
+        computedScope: PerformanceReviewComputedScope.down_rows
+      })
+    ).toThrow();
+  });
+
+  it('accepts a valid HR-owned performance review template payload', () => {
+    expect(() =>
+      performanceSettingsUtils.performanceReviewTemplateSchema.parse({
+        tenantId: 'tenant_1',
+        ownerPath: 'hr',
+        performanceReviewDefinitionId: 'review_1',
+        templateName: 'FY26 H1 leadership review',
+        description: 'Reusable template for the first half review cycle.',
+        cycleName: 'H1 2026',
+        cadence: PerformanceReviewTemplateCadence.quarterly,
+        periodStart: '2026-01-01',
+        periodEnd: '2026-06-30'
+      })
+    ).not.toThrow();
+  });
+
+  it('rejects a performance review template period when end comes before start', () => {
+    expect(() =>
+      performanceSettingsUtils.performanceReviewTemplateSchema.parse({
+        tenantId: 'tenant_1',
+        ownerPath: 'hr',
+        performanceReviewDefinitionId: 'review_1',
+        templateName: 'FY26 H1 leadership review',
+        description: null,
+        cycleName: 'H1 2026',
+        cadence: PerformanceReviewTemplateCadence.quarterly,
+        periodStart: '2026-06-30',
+        periodEnd: '2026-01-01'
+      })
+    ).toThrow();
+  });
+
+  it('allows HR path only for HR-owned performance reviews in this phase', () => {
+    expect(() =>
+      performanceSettingsUtils.assertTemplateOwnerAccess({
+        ownerPath: 'hr',
+        performanceReviewOwnedBy: PerformanceReviewOwner.hr,
+        ctx: tenantAdminContext
+      })
+    ).not.toThrow();
+
+    expect(() =>
+      performanceSettingsUtils.assertTemplateOwnerAccess({
+        ownerPath: 'hr',
+        performanceReviewOwnedBy: PerformanceReviewOwner.manager,
+        ctx: tenantAdminContext
+      })
+    ).toThrow();
+
+    expect(() =>
+      performanceSettingsUtils.assertTemplateOwnerAccess({
+        ownerPath: 'manager',
+        performanceReviewOwnedBy: PerformanceReviewOwner.manager,
+        ctx: managerEssContext
+      })
+    ).not.toThrow();
+
+    expect(() =>
+      performanceSettingsUtils.assertTemplateOwnerAccess({
+        ownerPath: 'manager',
+        performanceReviewOwnedBy: PerformanceReviewOwner.hr,
+        ctx: managerEssContext
+      })
+    ).toThrow();
+  });
+
+  it('validates template list filter date ranges', () => {
+    expect(() =>
+      performanceSettingsUtils.performanceReviewTemplateFiltersSchema.parse({
+        tenantId: 'tenant_1',
+        ownerPath: 'hr',
+        templateName: 'FY26',
+        cycleName: 'H1',
+        cadence: PerformanceReviewTemplateCadence.yearly,
+        periodStartFrom: '2026-01-01',
+        periodEndTo: '2026-12-31'
+      })
+    ).not.toThrow();
+
+    expect(() =>
+      performanceSettingsUtils.performanceReviewTemplateFiltersSchema.parse({
+        tenantId: 'tenant_1',
+        ownerPath: 'hr',
+        periodStartFrom: '2026-12-31',
+        periodEndTo: '2026-01-01'
+      })
+    ).toThrow();
+  });
+
+  it('allows only active to closed through the public status transition helper', () => {
+    expect(() =>
+      performanceSettingsUtils.assertTemplateStatusTransition({
+        currentStatus: PerformanceReviewTemplateStatus.active,
+        nextStatus: 'closed'
+      })
+    ).not.toThrow();
+
+    expect(() =>
+      performanceSettingsUtils.assertTemplateStatusTransition({
+        currentStatus: PerformanceReviewTemplateStatus.draft,
+        nextStatus: 'closed'
+      })
+    ).toThrow();
+
+    expect(() =>
+      performanceSettingsUtils.assertTemplateStatusTransition({
+        currentStatus: PerformanceReviewTemplateStatus.closed,
+        nextStatus: 'closed'
+      })
+    ).toThrow();
+  });
+
+  it('treats only owner fixed columns as editable in prepare', () => {
+    expect(
+      performanceSettingsUtils.isEditablePrepareColumn({
+        id: 'col_1',
+        tenantId: 'tenant_1',
+        performanceReviewDefinitionId: 'review_1',
+        columnName: 'Contribution area',
+        dataType: PerformanceReviewColumnDataType.text,
+        filledBy: PerformanceReviewColumnFilledBy.owner,
+        columnType: PerformanceReviewColumnType.fixed,
+        displayOrder: 1,
+        ratingMin: null,
+        ratingMax: null,
+        computedOperation: null,
+        computedScope: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        computedSources: []
+      })
+    ).toBe(true);
+
+    expect(
+      performanceSettingsUtils.isEditablePrepareColumn({
+        id: 'col_2',
+        tenantId: 'tenant_1',
+        performanceReviewDefinitionId: 'review_1',
+        columnName: 'Manager rating',
+        dataType: PerformanceReviewColumnDataType.rating,
+        filledBy: PerformanceReviewColumnFilledBy.manager,
+        columnType: PerformanceReviewColumnType.variable,
+        displayOrder: 2,
+        ratingMin: 1,
+        ratingMax: 5,
+        computedOperation: null,
+        computedScope: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        computedSources: []
+      })
+    ).toBe(false);
+  });
+
+  it('normalizes prepare values by data type and blocks non-editable cells', () => {
+    const numberColumn = {
+      id: 'col_1',
+      tenantId: 'tenant_1',
+      performanceReviewDefinitionId: 'review_1',
+      columnName: 'Weightage',
+      dataType: PerformanceReviewColumnDataType.number,
+      filledBy: PerformanceReviewColumnFilledBy.owner,
+      columnType: PerformanceReviewColumnType.fixed,
+      displayOrder: 1,
+      ratingMin: null,
+      ratingMax: null,
+      computedOperation: null,
+      computedScope: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      computedSources: []
+    };
+
+    const normalized = performanceSettingsUtils.normalizePrepareCellValue({
+      column: numberColumn,
+      rawValue: '12.5'
+    });
+
+    expect(normalized.hasValue).toBe(true);
+    expect(normalized.persistedValue?.valueNumber?.equals(new Prisma.Decimal('12.5'))).toBe(
+      true
+    );
+
+    expect(() =>
+      performanceSettingsUtils.normalizePrepareCellValue({
+        column: {
+          ...numberColumn,
+          id: 'col_2',
+          columnName: 'Score',
+          dataType: PerformanceReviewColumnDataType.computed,
+          filledBy: PerformanceReviewColumnFilledBy.system,
+          columnType: PerformanceReviewColumnType.computed
+        },
+        rawValue: '20'
+      })
+    ).toThrow();
+
+    expect(() =>
+      performanceSettingsUtils.normalizePrepareCellValue({
+        column: {
+          ...numberColumn,
+          id: 'col_3',
+          columnName: 'Review date',
+          dataType: PerformanceReviewColumnDataType.date
+        },
+        rawValue: '2026-02-31'
+      })
+    ).toThrow();
+  });
+
+  it('keeps partial used rows in draft and marks fully completed used rows active-ready', () => {
+    const columns = [
+      {
+        id: 'col_1',
+        tenantId: 'tenant_1',
+        performanceReviewDefinitionId: 'review_1',
+        columnName: 'Contribution area',
+        dataType: PerformanceReviewColumnDataType.text,
+        filledBy: PerformanceReviewColumnFilledBy.owner,
+        columnType: PerformanceReviewColumnType.fixed,
+        displayOrder: 1,
+        ratingMin: null,
+        ratingMax: null,
+        computedOperation: null,
+        computedScope: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        computedSources: []
+      },
+      {
+        id: 'col_2',
+        tenantId: 'tenant_1',
+        performanceReviewDefinitionId: 'review_1',
+        columnName: 'Weightage',
+        dataType: PerformanceReviewColumnDataType.number,
+        filledBy: PerformanceReviewColumnFilledBy.owner,
+        columnType: PerformanceReviewColumnType.fixed,
+        displayOrder: 2,
+        ratingMin: null,
+        ratingMax: null,
+        computedOperation: null,
+        computedScope: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        computedSources: []
+      }
+    ];
+
+    const incompleteRows = Array.from({ length: 10 }, (_, index) => ({
+      rowOrder: index + 1,
+      cells:
+        index === 0
+          ? [
+              { performanceReviewColumnId: 'col_1', value: 'Delivery Commitment' },
+              { performanceReviewColumnId: 'col_2', value: '' }
+            ]
+          : [
+              { performanceReviewColumnId: 'col_1', value: '' },
+              { performanceReviewColumnId: 'col_2', value: '' }
+            ]
+    }));
+
+    expect(
+      performanceSettingsUtils.buildPreparedTemplateRows({
+        columns,
+        rows: incompleteRows
+      }).isComplete
+    ).toBe(false);
+
+    const completeRows = Array.from({ length: 10 }, (_, index) => ({
+      rowOrder: index + 1,
+      cells:
+        index === 0
+          ? [
+              { performanceReviewColumnId: 'col_1', value: 'Delivery Commitment' },
+              { performanceReviewColumnId: 'col_2', value: '5' }
+            ]
+          : [
+              { performanceReviewColumnId: 'col_1', value: '' },
+              { performanceReviewColumnId: 'col_2', value: '' }
+            ]
+    }));
+
+    expect(
+      performanceSettingsUtils.buildPreparedTemplateRows({
+        columns,
+        rows: completeRows
+      }).isComplete
+    ).toBe(true);
+  });
+
+  it('blocks assignment until the Performance Review template is active', () => {
+    expect(() =>
+      performanceSettingsUtils.assertTemplateReadyForAssignment({
+        id: 'template_1',
+        tenantId: 'tenant_1',
+        performanceReviewDefinitionId: 'review_1',
+        templateName: 'FY26 Alignment',
+        description: null,
+        cycleName: 'FY26',
+        cadence: PerformanceReviewTemplateCadence.yearly,
+        periodStart: new Date('2026-01-01T00:00:00.000Z'),
+        periodEnd: new Date('2026-12-31T00:00:00.000Z'),
+        status: PerformanceReviewTemplateStatus.draft,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        performanceReviewDefinition: {
+          id: 'review_1',
+          name: 'Alignment',
+          ownedBy: PerformanceReviewOwner.hr
+        },
+        assignments: []
+      })
+    ).toThrow();
+
+    expect(() =>
+      performanceSettingsUtils.assertTemplateReadyForAssignment({
+        id: 'template_1',
+        tenantId: 'tenant_1',
+        performanceReviewDefinitionId: 'review_1',
+        templateName: 'FY26 Alignment',
+        description: null,
+        cycleName: 'FY26',
+        cadence: PerformanceReviewTemplateCadence.yearly,
+        periodStart: new Date('2026-01-01T00:00:00.000Z'),
+        periodEnd: new Date('2026-12-31T00:00:00.000Z'),
+        status: PerformanceReviewTemplateStatus.active,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        performanceReviewDefinition: {
+          id: 'review_1',
+          name: 'Alignment',
+          ownedBy: PerformanceReviewOwner.hr
+        },
+        assignments: []
+      })
+    ).not.toThrow();
+  });
+
+  it('derives employee, manager, and HR completion flags from saved variable values', () => {
+    expect(
+      performanceSettingsUtils.derivePerformanceReviewCompletionFlags({
+        performanceReviewDefinition: {
+          id: 'review_1',
+          columns: [
+            {
+              id: 'col_employee',
+              filledBy: PerformanceReviewColumnFilledBy.employee,
+              columnType: PerformanceReviewColumnType.variable
+            },
+            {
+              id: 'col_manager',
+              filledBy: PerformanceReviewColumnFilledBy.manager,
+              columnType: PerformanceReviewColumnType.variable
+            },
+            {
+              id: 'col_hr',
+              filledBy: PerformanceReviewColumnFilledBy.hr,
+              columnType: PerformanceReviewColumnType.variable
+            }
+          ]
+        },
+        cells: [
+          {
+            id: 'cell_employee',
+            valueText: 'Self reflection',
+            valueNumber: null,
+            valueDate: null,
+            performanceReviewDefinitionColumn: {
+              id: 'col_employee',
+              filledBy: PerformanceReviewColumnFilledBy.employee,
+              columnType: PerformanceReviewColumnType.variable
+            }
+          },
+          {
+            id: 'cell_manager',
+            valueText: null,
+            valueNumber: new Prisma.Decimal('4'),
+            valueDate: null,
+            performanceReviewDefinitionColumn: {
+              id: 'col_manager',
+              filledBy: PerformanceReviewColumnFilledBy.manager,
+              columnType: PerformanceReviewColumnType.variable
+            }
+          },
+          {
+            id: 'cell_hr',
+            valueText: '',
+            valueNumber: null,
+            valueDate: null,
+            performanceReviewDefinitionColumn: {
+              id: 'col_hr',
+              filledBy: PerformanceReviewColumnFilledBy.hr,
+              columnType: PerformanceReviewColumnType.variable
+            }
+          }
+        ]
+      })
+    ).toEqual({
+      filledByEmployee: true,
+      filledByManager: true,
+      filledByHr: false
+    });
+
+    expect(
+      performanceSettingsUtils.derivePerformanceReviewCompletionFlags({
+        performanceReviewDefinition: {
+          id: 'review_2',
+          columns: [
+            {
+              id: 'col_employee_only',
+              filledBy: PerformanceReviewColumnFilledBy.employee,
+              columnType: PerformanceReviewColumnType.variable
+            }
+          ]
+        },
+        cells: [
+          {
+            id: 'cell_employee_only',
+            valueText: 'Self reflection',
+            valueNumber: null,
+            valueDate: null,
+            performanceReviewDefinitionColumn: {
+              id: 'col_employee_only',
+              filledBy: PerformanceReviewColumnFilledBy.employee,
+              columnType: PerformanceReviewColumnType.variable
+            }
+          }
+        ]
+      })
+    ).toEqual({
+      filledByEmployee: true,
+      filledByManager: 'na',
+      filledByHr: 'na'
+    });
+  });
+
+  it('hides unused template rows from employee, manager, and HR filling views', () => {
+    const detail = performanceSettingsUtils.formatEmployeePerformanceReviewDetail({
+      currentActor: 'employee',
+      review: {
+        id: 'review_record_1',
+        tenantId: 'tenant_1',
+        performanceReviewTemplateId: 'template_1',
+        performanceReviewDefinitionId: 'definition_1',
+        employeeId: 'employee_1',
+        createdAt: new Date('2026-06-01T00:00:00.000Z'),
+        updatedAt: new Date('2026-06-01T00:00:00.000Z'),
+        employee: {
+          id: 'employee_1',
+          displayName: 'Faisal',
+          employeeCode: 'EMP001',
+          email: 'faisal@example.com',
+          designation: 'Engineer'
+        },
+        performanceReviewDefinition: {
+          id: 'definition_1',
+          columns: [
+            {
+              id: 'col_owner',
+              filledBy: PerformanceReviewColumnFilledBy.owner,
+              columnType: PerformanceReviewColumnType.fixed
+            },
+            {
+              id: 'col_employee',
+              filledBy: PerformanceReviewColumnFilledBy.employee,
+              columnType: PerformanceReviewColumnType.variable
+            }
+          ]
+        },
+        performanceReviewTemplate: {
+          id: 'template_1',
+          tenantId: 'tenant_1',
+          performanceReviewDefinitionId: 'definition_1',
+          templateName: 'FY-26 Alignment',
+          cycleName: 'FY-26',
+          periodStart: new Date('2026-01-01T00:00:00.000Z'),
+          periodEnd: new Date('2026-06-30T00:00:00.000Z'),
+          status: PerformanceReviewTemplateStatus.active,
+          performanceReviewDefinition: {
+            id: 'definition_1',
+            name: 'Contribution',
+            ownedBy: PerformanceReviewOwner.hr,
+            columns: [
+              {
+                id: 'col_owner',
+                tenantId: 'tenant_1',
+                performanceReviewDefinitionId: 'definition_1',
+                columnName: 'Contribution Area',
+                dataType: PerformanceReviewColumnDataType.text,
+                filledBy: PerformanceReviewColumnFilledBy.owner,
+                columnType: PerformanceReviewColumnType.fixed,
+                computedOperation: null,
+                computedScope: null,
+                displayOrder: 1,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+                computedSourceColumns: [],
+                computedTargetColumns: []
+              },
+              {
+                id: 'col_employee',
+                tenantId: 'tenant_1',
+                performanceReviewDefinitionId: 'definition_1',
+                columnName: 'Self Assessment',
+                dataType: PerformanceReviewColumnDataType.text,
+                filledBy: PerformanceReviewColumnFilledBy.employee,
+                columnType: PerformanceReviewColumnType.variable,
+                computedOperation: null,
+                computedScope: null,
+                displayOrder: 2,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+                computedSourceColumns: [],
+                computedTargetColumns: []
+              }
+            ]
+          },
+          rows: [
+            {
+              id: 'template_row_1',
+              rowOrder: 1,
+              cells: [
+                {
+                  performanceReviewDefinitionColumnId: 'col_owner',
+                  valueText: 'Delivery Commitment',
+                  valueNumber: null,
+                  valueDate: null
+                }
+              ]
+            },
+            {
+              id: 'template_row_2',
+              rowOrder: 2,
+              cells: []
+            }
+          ]
+        },
+        rows: [],
+        cells: []
+      } as any
+    });
+
+    expect(detail.rows).toHaveLength(1);
+    expect(detail.rows[0]?.rowOrder).toBe(1);
+  });
+
+  it('derives per-row computed values from prepared and saved source cells', () => {
+    const detail = performanceSettingsUtils.formatEmployeePerformanceReviewDetail({
+      currentActor: 'manager',
+      review: {
+        id: 'review_record_2',
+        tenantId: 'tenant_1',
+        performanceReviewTemplateId: 'template_1',
+        performanceReviewDefinitionId: 'definition_1',
+        employeeId: 'employee_1',
+        createdAt: new Date('2026-06-01T00:00:00.000Z'),
+        updatedAt: new Date('2026-06-01T00:00:00.000Z'),
+        employee: {
+          id: 'employee_1',
+          displayName: 'Faisal',
+          employeeCode: 'EMP001',
+          email: 'faisal@example.com',
+          designation: 'Engineer'
+        },
+        performanceReviewDefinition: {
+          id: 'definition_1',
+          columns: [
+            {
+              id: 'col_weightage',
+              filledBy: PerformanceReviewColumnFilledBy.owner,
+              columnType: PerformanceReviewColumnType.fixed
+            },
+            {
+              id: 'col_rating',
+              filledBy: PerformanceReviewColumnFilledBy.manager,
+              columnType: PerformanceReviewColumnType.variable
+            },
+            {
+              id: 'col_score',
+              filledBy: PerformanceReviewColumnFilledBy.system,
+              columnType: PerformanceReviewColumnType.computed
+            }
+          ]
+        },
+        performanceReviewTemplate: {
+          id: 'template_1',
+          tenantId: 'tenant_1',
+          performanceReviewDefinitionId: 'definition_1',
+          templateName: 'FY-26 Alignment',
+          cycleName: 'FY-26',
+          periodStart: new Date('2026-01-01T00:00:00.000Z'),
+          periodEnd: new Date('2026-06-30T00:00:00.000Z'),
+          status: PerformanceReviewTemplateStatus.active,
+          performanceReviewDefinition: {
+            id: 'definition_1',
+            name: 'Contribution',
+            ownedBy: PerformanceReviewOwner.manager,
+            columns: [
+              {
+                id: 'col_weightage',
+                tenantId: 'tenant_1',
+                performanceReviewDefinitionId: 'definition_1',
+                columnName: 'Weightage',
+                dataType: PerformanceReviewColumnDataType.number,
+                filledBy: PerformanceReviewColumnFilledBy.owner,
+                columnType: PerformanceReviewColumnType.fixed,
+                computedOperation: null,
+                computedScope: null,
+                displayOrder: 1,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+                computedSources: []
+              },
+              {
+                id: 'col_rating',
+                tenantId: 'tenant_1',
+                performanceReviewDefinitionId: 'definition_1',
+                columnName: 'Rating',
+                dataType: PerformanceReviewColumnDataType.rating,
+                filledBy: PerformanceReviewColumnFilledBy.manager,
+                columnType: PerformanceReviewColumnType.variable,
+                ratingMin: 1,
+                ratingMax: 5,
+                computedOperation: null,
+                computedScope: null,
+                displayOrder: 2,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+                computedSources: []
+              },
+              {
+                id: 'col_score',
+                tenantId: 'tenant_1',
+                performanceReviewDefinitionId: 'definition_1',
+                columnName: 'Score',
+                dataType: PerformanceReviewColumnDataType.computed,
+                filledBy: PerformanceReviewColumnFilledBy.system,
+                columnType: PerformanceReviewColumnType.computed,
+                ratingMin: null,
+                ratingMax: null,
+                computedOperation: 'multiply',
+                computedScope: PerformanceReviewComputedScope.per_row,
+                displayOrder: 3,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+                computedSources: [
+                  {
+                    id: 'source_1',
+                    sourceColumnId: 'col_weightage',
+                    sortOrder: 1,
+                    sourceColumn: {
+                      id: 'col_weightage',
+                      columnName: 'Weightage'
+                    }
+                  },
+                  {
+                    id: 'source_2',
+                    sourceColumnId: 'col_rating',
+                    sortOrder: 2,
+                    sourceColumn: {
+                      id: 'col_rating',
+                      columnName: 'Rating'
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          rows: [
+            {
+              id: 'template_row_1',
+              rowOrder: 1,
+              cells: [
+                {
+                  performanceReviewDefinitionColumnId: 'col_weightage',
+                  valueText: null,
+                  valueNumber: new Prisma.Decimal('5'),
+                  valueDate: null
+                }
+              ]
+            }
+          ]
+        },
+        rows: [
+          {
+            id: 'employee_row_1',
+            rowOrder: 1,
+            performanceReviewTemplateRowId: 'template_row_1',
+            cells: [
+              {
+                id: 'cell_rating_1',
+                performanceReviewDefinitionColumnId: 'col_rating',
+                valueText: null,
+                valueNumber: new Prisma.Decimal('4'),
+                valueDate: null
+              }
+            ]
+          }
+        ],
+        cells: [
+          {
+            id: 'review_cell_rating_1',
+            valueText: null,
+            valueNumber: new Prisma.Decimal('4'),
+            valueDate: null,
+            performanceReviewDefinitionColumn: {
+              id: 'col_rating',
+              filledBy: PerformanceReviewColumnFilledBy.manager,
+              columnType: PerformanceReviewColumnType.variable
+            }
+          }
+        ]
+      } as any
+    });
+
+    const scoreCell = detail.rows[0]?.cells.find(
+      (cell) => cell.performanceReviewColumnId === 'col_score'
+    );
+
+    expect(scoreCell?.value).toBe('20');
+  });
+
+  it('validates employee Performance Review list date filters', () => {
+    expect(() =>
+      performanceSettingsUtils.performanceReviewRecordFiltersSchema.parse({
+        tenantId: 'tenant_1',
+        ownerPath: 'hr',
+        performanceReviewTemplateId: 'template_1',
+        employeeName: 'Faisal',
+        createdFrom: '2026-01-01',
+        createdTo: '2026-12-31'
+      })
+    ).not.toThrow();
+
+    expect(() =>
+      performanceSettingsUtils.performanceReviewRecordFiltersSchema.parse({
+        tenantId: 'tenant_1',
+        ownerPath: 'manager',
+        performanceReviewTemplateId: 'template_1',
+        createdFrom: '2026-12-31',
+        createdTo: '2026-01-01'
+      })
+    ).toThrow();
+  });
+});

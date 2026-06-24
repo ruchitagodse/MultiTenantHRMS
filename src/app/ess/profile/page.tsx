@@ -14,5 +14,22 @@ export default async function EssProfilePage({ searchParams }: EssProfilePagePro
   const params = (await searchParams) ?? {};
   const data = await getEssProfileData(session);
 
-  return <EssProfileManager initialData={data} initialTab={params.tab === 'assets' ? 'assets' : 'profile'} />;
+  return (
+    <EssProfileManager
+      initialData={data}
+      initialTab={
+        params.tab === 'assets'
+          ? 'assets'
+          : params.tab === 'employment'
+            ? 'employment'
+            : params.tab === 'work-schedule'
+              ? 'work-schedule'
+              : params.tab === 'documents'
+                ? 'documents'
+                : params.tab === 'payslips'
+                  ? 'payslips'
+                  : 'profile'
+      }
+    />
+  );
 }

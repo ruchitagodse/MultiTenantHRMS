@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import Image from 'next/image';
 import {
   InfoCard,
@@ -1176,7 +1177,7 @@ export function AssetsTab({
 
 export function PayslipsTab({ payslips }: { payslips: EssProfileData['payslips'] }) {
   return (
-    <SectionCard title="Payslips" description="Published payslips available for download.">
+    <SectionCard title="Payslips" description="Published payslips available for review.">
       {payslips.length ? (
         <div className="table-shell">
           <div className="table-grid-header lg:grid-cols-[1.2fr_0.8fr_0.8fr_0.65fr]">
@@ -1200,14 +1201,12 @@ export function PayslipsTab({ payslips }: { payslips: EssProfileData['payslips']
                 {String(payslip.payMonth).padStart(2, '0')}/{payslip.payYear}
               </p>
               <p className="text-sm text-slate-700">{formatDisplayDate(payslip.createdAt)}</p>
-              <a
-                href={payslip.fileUrl}
-                target="_blank"
-                rel="noreferrer"
+              <Link
+                href={`/ess/profile/payslips/${payslip.id}`}
                 className="btn-secondary no-underline"
               >
-                View
-              </a>
+                View details
+              </Link>
             </div>
           ))}
         </div>

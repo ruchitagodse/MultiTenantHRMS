@@ -49,7 +49,7 @@ function OrganizationDocumentsSection({
           <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
             <tr>
               <th className="px-4 py-3 font-semibold">Sr No</th>
-              <th className="px-4 py-3 font-semibold">HR Document</th>
+              <th className="px-4 py-3 font-semibold">HR Policies</th>
               <th className="px-4 py-3 font-semibold">View</th>
             </tr>
           </thead>
@@ -57,7 +57,7 @@ function OrganizationDocumentsSection({
             {organizationDocuments.length === 0 ? (
               <tr>
                 <td colSpan={3} className="px-4 py-6 text-[color:var(--text-muted)]">
-                  No HR documents have been shared yet.
+                  No HR Policies have been shared yet.
                 </td>
               </tr>
             ) : (

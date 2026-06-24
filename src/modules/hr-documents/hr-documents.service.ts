@@ -5,6 +5,7 @@ import {
   createTenantDocumentRecord,
   getTenantDocumentById,
   listEssTenantDocuments,
+  listTenantDocumentVersions,
   listTenantDocuments,
   updateTenantDocumentRecord
 } from '@/modules/document-management';
@@ -91,6 +92,22 @@ export const listHrDocuments = async (
   ensureTenantAdmin(tenantId, session);
   const documents = await listTenantDocuments(tenantId, session);
   return documents.map((document) => decorateWithKind(document));
+};
+
+export const listHrDocumentVersions = async (
+  documentId: string,
+  tenantId: string,
+  session: TenantScopedSession
+) => {
+  ensureTenantAdmin(tenantId, session);
+  const result = await listTenantDocumentVersions(documentId, tenantId, session);
+
+  return {
+    document: decorateWithKind(result.document),
+    versions: result.versions.map((version: { description: string | null }) =>
+      decorateWithKind(version)
+    )
+  };
 };
 
 export const createHrDocument = async (

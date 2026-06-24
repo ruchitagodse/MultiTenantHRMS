@@ -42,6 +42,13 @@ type UpdateEmployeeBody = {
   oneYearSalaryRevisionDate?: string | null;
   timezone?: string | null;
   address?: string | null;
+  parentGuardianName?: string | null;
+  parentGuardianPhone?: string | null;
+  bloodGroup?: string | null;
+  emergencyMedicalContactNumber?: string | null;
+  medicalConditions?: string | null;
+  allergies?: string | null;
+  medicalNotes?: string | null;
   panNumber?: string | null;
   aadhaarNumber?: string | null;
   uanNumber?: string | null;
@@ -49,6 +56,8 @@ type UpdateEmployeeBody = {
   bankName?: string | null;
   bankIfscCode?: string | null;
   bankAccountNumber?: string | null;
+  accountHolderName?: string | null;
+  bankBranch?: string | null;
   resignationDate?: string | null;
   lastWorkingDay?: string | null;
   fullAndFinalSettlementDate?: string | null;
@@ -83,6 +92,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     if (
       tabParam === 'general' ||
+      tabParam === 'personal' ||
       tabParam === 'employment' ||
       tabParam === 'compliance' ||
       tabParam === 'banking' ||
@@ -161,6 +171,13 @@ export async function PATCH(
         oneYearSalaryRevisionDate: body.oneYearSalaryRevisionDate,
         timezone: body.timezone,
         address: body.address,
+        parentGuardianName: body.parentGuardianName,
+        parentGuardianPhone: body.parentGuardianPhone,
+        bloodGroup: body.bloodGroup,
+        emergencyMedicalContactNumber: body.emergencyMedicalContactNumber,
+        medicalConditions: body.medicalConditions,
+        allergies: body.allergies,
+        medicalNotes: body.medicalNotes,
         panNumber: body.panNumber,
         aadhaarNumber: body.aadhaarNumber,
         uanNumber: body.uanNumber,
@@ -168,6 +185,8 @@ export async function PATCH(
         bankName: body.bankName,
         bankIfscCode: body.bankIfscCode,
         bankAccountNumber: body.bankAccountNumber,
+        accountHolderName: body.accountHolderName,
+        bankBranch: body.bankBranch,
         resignationDate: body.resignationDate,
         lastWorkingDay: body.lastWorkingDay,
         fullAndFinalSettlementDate: body.fullAndFinalSettlementDate,

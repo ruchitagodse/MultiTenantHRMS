@@ -1393,7 +1393,7 @@ export const listEmployeeSalaryAssignments = async (
     throw new NotFoundError('Employee', employeeId);
   }
 
-  const [assignments, structures, legacyPayslips] = await Promise.all([
+  const [assignments, structures, legacyPayslips, generatedPayslips] = await Promise.all([
     prisma.employeeSalaryAssignment.findMany({
       where: {
         tenantId,
@@ -1430,6 +1430,57 @@ export const listEmployeeSalaryAssignments = async (
         employeeId
       },
       orderBy: [{ payYear: 'desc' }, { payMonth: 'desc' }]
+    }),
+    prisma.payslip.findMany({
+      where: {
+        tenantId,
+        employeeId,
+        publishedAt: {
+          not: null
+        }
+      },
+      include: {
+        payrollPeriod: {
+          select: {
+            id: true,
+            periodLabel: true,
+            periodMonth: true,
+            periodYear: true,
+            startDate: true,
+            endDate: true
+          }
+        },
+        payrollRunEmployee: {
+          select: {
+            id: true,
+            attendanceSummaryJson: true,
+            calculationSummaryJson: true,
+            earningsTotal: true,
+            deductionsTotal: true,
+            netPay: true,
+            payrollRun: {
+              select: {
+                id: true,
+                status: true,
+                runType: true,
+                createdAt: true
+              }
+            }
+          }
+        }
+      },
+      orderBy: [
+        {
+          payrollPeriod: {
+            periodYear: 'desc'
+          }
+        },
+        {
+          payrollPeriod: {
+            periodMonth: 'desc'
+          }
+        }
+      ]
     })
   ]);
 
@@ -1446,6 +1497,31 @@ export const listEmployeeSalaryAssignments = async (
       fileUrl: payslip.fileUrl,
       visibleToEmployee: payslip.visibleToEmployee,
       createdAt: payslip.createdAt.toISOString()
+    })),
+    generatedPayslips: generatedPayslips.map((payslip) => ({
+      id: payslip.id,
+      title: payslip.title,
+      fileName: payslip.fileName,
+      fileUrl: payslip.fileUrl,
+      payMonth: payslip.payrollPeriod.periodMonth,
+      payYear: payslip.payrollPeriod.periodYear,
+      periodLabel: payslip.payrollPeriod.periodLabel,
+      startDate: payslip.payrollPeriod.startDate.toISOString(),
+      endDate: payslip.payrollPeriod.endDate.toISOString(),
+      publishedAt: payslip.publishedAt?.toISOString() ?? null,
+      createdAt: payslip.createdAt.toISOString(),
+      updatedAt: payslip.updatedAt.toISOString(),
+      grossEarnings: toNumber(payslip.grossEarnings),
+      totalDeductions: toNumber(payslip.totalDeductions),
+      netPay: toNumber(payslip.netPay),
+      payrollRun: {
+        id: payslip.payrollRunEmployee.payrollRun.id,
+        status: payslip.payrollRunEmployee.payrollRun.status,
+        runType: payslip.payrollRunEmployee.payrollRun.runType,
+        createdAt: payslip.payrollRunEmployee.payrollRun.createdAt.toISOString()
+      },
+      attendanceSummaryJson: payslip.payrollRunEmployee.attendanceSummaryJson,
+      calculationSummaryJson: payslip.payrollRunEmployee.calculationSummaryJson
     }))
   };
 };
@@ -2418,78 +2494,95 @@ export const finalizePayrollRun = async (runId: string, session: TenantScopedSes
   const bucket = getFirebaseAdminStorage().bucket();
   const companyName = tenantSettings?.brandingName || tenantSettings?.legalCompanyName || 'Tenant payroll';
 
-  await prisma.$transaction(async (tx) => {
-    for (const runEmployee of runEmployees) {
-      if (runEmployee.status === 'missing_assignment') {
-        continue;
-      }
+  const finalizedPayslipArtifacts = await Promise.all(
+    runEmployees
+      .filter((runEmployee) => runEmployee.status !== 'missing_assignment')
+      .map(async (runEmployee) => {
+        const calculationSummary = (runEmployee.calculationSummaryJson ?? {}) as {
+          lines?: Array<Record<string, unknown>>;
+        };
+        const fileName = `payslip-${String(period.periodYear)}-${String(period.periodMonth).padStart(2, '0')}-${runEmployee.employee.employeeCode ?? runEmployee.employeeId}.json`;
+        const storagePath = `tenants/${session.tenantId}/payroll/${String(period.periodYear)}-${String(period.periodMonth).padStart(2, '0')}/${runEmployee.employeeId}/${fileName}`;
+        const buffer = buildPayslipFileBuffer({
+          companyName,
+          employeeName: runEmployee.employee.displayName,
+          employeeCode: runEmployee.employee.employeeCode ?? null,
+          periodLabel: period.periodLabel,
+          grossEarnings: toNumber(runEmployee.earningsTotal),
+          totalDeductions: toNumber(runEmployee.deductionsTotal),
+          netPay: toNumber(runEmployee.netPay),
+          lines: calculationSummary.lines ?? []
+        });
+        const storageFile = bucket.file(storagePath);
 
-      const calculationSummary = (runEmployee.calculationSummaryJson ?? {}) as {
-        lines?: Array<Record<string, unknown>>;
-      };
-      const fileName = `payslip-${String(period.periodYear)}-${String(period.periodMonth).padStart(2, '0')}-${runEmployee.employee.employeeCode ?? runEmployee.employeeId}.json`;
-      const storagePath = `tenants/${session.tenantId}/payroll/${String(period.periodYear)}-${String(period.periodMonth).padStart(2, '0')}/${runEmployee.employeeId}/${fileName}`;
-      const buffer = buildPayslipFileBuffer({
-        companyName,
-        employeeName: runEmployee.employee.displayName,
-        employeeCode: runEmployee.employee.employeeCode ?? null,
-        periodLabel: period.periodLabel,
-        grossEarnings: toNumber(runEmployee.earningsTotal),
-        totalDeductions: toNumber(runEmployee.deductionsTotal),
-        netPay: toNumber(runEmployee.netPay),
-        lines: calculationSummary.lines ?? []
-      });
-      const storageFile = bucket.file(storagePath);
+        await storageFile.save(buffer, {
+          resumable: false,
+          metadata: {
+            contentType: 'application/json'
+          }
+        });
 
-      await storageFile.save(buffer, {
-        resumable: false,
-        metadata: {
-          contentType: 'application/json'
-        }
-      });
+        const [fileUrl] = await storageFile.getSignedUrl({
+          action: 'read',
+          expires: '03-01-2500'
+        });
 
-      const [fileUrl] = await storageFile.getSignedUrl({
-        action: 'read',
-        expires: '03-01-2500'
-      });
-
-      await tx.payslip.upsert({
-        where: {
-          payrollRunEmployeeId: runEmployee.id
-        },
-        update: {
-          title: `${period.periodLabel} payslip`,
-          fileName,
-          fileUrl,
-          grossEarnings: runEmployee.earningsTotal,
-          totalDeductions: runEmployee.deductionsTotal,
-          netPay: runEmployee.netPay,
-          publishedAt: new Date()
-        },
-        create: {
-          tenantId: session.tenantId,
-          payrollPeriodId: period.id,
+        return {
+          runEmployeeId: runEmployee.id,
           employeeId: runEmployee.employeeId,
-          payrollRunEmployeeId: runEmployee.id,
-          title: `${period.periodLabel} payslip`,
           fileName,
           fileUrl,
           grossEarnings: runEmployee.earningsTotal,
           totalDeductions: runEmployee.deductionsTotal,
-          netPay: runEmployee.netPay,
-          publishedAt: new Date()
-        }
-      });
+          netPay: runEmployee.netPay
+        };
+      })
+  );
 
-      await tx.payrollRunEmployee.update({
-        where: {
-          id: runEmployee.id
-        },
-        data: {
-          status: 'finalized'
-        }
-      });
-    }
+  await prisma.$transaction(
+    async (tx) => {
+      for (const artifact of finalizedPayslipArtifacts) {
+        await tx.payslip.upsert({
+          where: {
+            employeeId_payrollPeriodId: {
+              employeeId: artifact.employeeId,
+              payrollPeriodId: period.id
+            }
+          },
+          update: {
+            title: `${period.periodLabel} payslip`,
+            fileName: artifact.fileName,
+            fileUrl: artifact.fileUrl,
+            grossEarnings: artifact.grossEarnings,
+            totalDeductions: artifact.totalDeductions,
+            netPay: artifact.netPay,
+            payrollRunEmployeeId: artifact.runEmployeeId,
+            publishedAt: new Date()
+          },
+          create: {
+            tenantId: session.tenantId,
+            payrollPeriodId: period.id,
+            employeeId: artifact.employeeId,
+            payrollRunEmployeeId: artifact.runEmployeeId,
+            title: `${period.periodLabel} payslip`,
+            fileName: artifact.fileName,
+            fileUrl: artifact.fileUrl,
+            grossEarnings: artifact.grossEarnings,
+            totalDeductions: artifact.totalDeductions,
+            netPay: artifact.netPay,
+            publishedAt: new Date()
+          }
+        });
+
+        await tx.payrollRunEmployee.update({
+          where: {
+            id: artifact.runEmployeeId
+          },
+          data: {
+            status: 'finalized'
+          }
+        });
+      }
 
     await tx.payrollRun.update({
       where: {
@@ -2510,7 +2603,11 @@ export const finalizePayrollRun = async (runId: string, session: TenantScopedSes
         finalizedAt: new Date()
       }
     });
-  });
+    },
+    {
+      timeout: 20000
+    }
+  );
 
   logAuditEvent('payroll run finalized', {
     tenantId: session.tenantId,
