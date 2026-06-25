@@ -873,7 +873,7 @@ const listDuePerformanceReviewTemplatesForTenant = async (input: {
 const getPerformancePeriodSettings = async (
   tenantId: string
 ): Promise<PerformancePeriodSettingsRecord> => {
-  const settings = await (prisma.tenantSettings as any).findUnique({
+  const settings = await prisma.tenantSettings.findUnique({
     where: {
       tenantId
     },
@@ -896,7 +896,7 @@ const upsertPerformancePeriodSettings = async (input: {
   weekStartsOn: Weekday;
   fiscalYearStartMonth: number;
 }): Promise<PerformancePeriodSettingsRecord> => {
-  const settings = await (prisma.tenantSettings as any).upsert({
+  const settings = await prisma.tenantSettings.upsert({
     where: {
       tenantId: input.tenantId
     },
@@ -923,7 +923,7 @@ const upsertPerformancePeriodSettings = async (input: {
   };
 };
 
-const createPerformanceReviewTemplate = async (input: {
+const createPerformanceReviewTemplate = (input: {
   tenantId: string;
   performanceReviewDefinitionId: string;
   createdByMembershipId: string;
@@ -937,7 +937,7 @@ const createPerformanceReviewTemplate = async (input: {
   status: PerformanceReviewTemplateStatus;
   autoRenew?: boolean;
 }) =>
-  (prisma.performanceReviewTemplate as any).create({
+  prisma.performanceReviewTemplate.create({
     data: {
       tenantId: input.tenantId,
       performanceReviewDefinitionId: input.performanceReviewDefinitionId,
@@ -1515,7 +1515,7 @@ const clonePerformanceReviewTemplateForward = async (input: {
   autoRenew: boolean;
 }) =>
   prisma.$transaction(async (transaction) => {
-    const existingSuccessor = await (transaction.performanceReviewTemplate as any).findFirst({
+    const existingSuccessor = await transaction.performanceReviewTemplate.findFirst({
       where: {
         tenantId: input.tenantId,
         id: {
@@ -1578,7 +1578,7 @@ const clonePerformanceReviewTemplateForward = async (input: {
       return null;
     }
 
-    const successor = await (transaction.performanceReviewTemplate as any).create({
+    const successor = await transaction.performanceReviewTemplate.create({
       data: {
         tenantId: input.tenantId,
         performanceReviewDefinitionId: input.performanceReviewDefinitionId,
@@ -1656,7 +1656,7 @@ const clonePerformanceReviewTemplateForward = async (input: {
       });
     }
 
-    await (transaction.performanceReviewTemplate as any).update({
+    await transaction.performanceReviewTemplate.update({
       where: {
         id: input.sourceTemplateId
       },
@@ -1665,7 +1665,7 @@ const clonePerformanceReviewTemplateForward = async (input: {
       }
     });
 
-    return (transaction.performanceReviewTemplate as any).findUniqueOrThrow({
+    return transaction.performanceReviewTemplate.findUniqueOrThrow({
       where: {
         id: successor.id
       },

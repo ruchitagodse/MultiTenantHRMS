@@ -1,7 +1,8 @@
 'use client';
 
+import Link from 'next/link';
 import { useState, useTransition } from 'react';
-import { PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 
 type ReviewColumn = {
   id: string;
@@ -245,9 +246,9 @@ export function EssPerformanceReviewEditor({
   return (
     <div className="space-y-6">
       <div>
-        <a href="/ess/performance" className="btn-secondary">
+        <Link href="/ess/performance" className="btn-secondary">
           Back to my list
-        </a>
+        </Link>
       </div>
 
       <section className="grid gap-4 md:grid-cols-3">
@@ -316,7 +317,7 @@ export function EssPerformanceReviewEditor({
 
                     return (
                       <td
-                        key={`${row.rowOrder}-${cell.performanceReviewColumnId}`}
+                        key={`${String(row.rowOrder)}-${cell.performanceReviewColumnId}`}
                         className="px-4 py-4 align-top"
                       >
                         {cell.isEditableForCurrentActor ? (

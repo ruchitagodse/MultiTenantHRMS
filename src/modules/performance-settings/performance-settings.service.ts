@@ -464,9 +464,6 @@ const startOfUtcDay = (value: Date) =>
 const addUtcDays = (value: Date, days: number) =>
   new Date(startOfUtcDay(value).getTime() + days * UTC_DAY_IN_MS);
 
-const addUtcMonths = (value: Date, months: number) =>
-  new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth() + months, value.getUTCDate()));
-
 const getUtcMonthEnd = (year: number, monthIndex: number) =>
   new Date(Date.UTC(year, monthIndex + 1, 0));
 
@@ -764,11 +761,9 @@ const hasPersistedEmployeePerformanceReviewValue = (cell: {
   valueNumber: Prisma.Decimal | null;
   valueDate: Date | null;
 }) =>
-  Boolean(
-    (cell.valueText && cell.valueText.trim().length > 0) ||
-      cell.valueNumber !== null ||
-      cell.valueDate !== null
-  );
+  (cell.valueText !== null && cell.valueText.trim().length > 0) ||
+  cell.valueNumber !== null ||
+  cell.valueDate !== null;
 
 const derivePerformanceReviewCompletionFlags = (
   review: Pick<EmployeePerformanceReviewRecord, 'cells' | 'performanceReviewDefinition'>
@@ -1512,7 +1507,7 @@ const assertManagerCanViewTemplate = async (input: {
   }
 };
 
-const assertManagerCanManageTemplate = async (input: {
+const assertManagerCanManageTemplate = (input: {
   tenantId: string;
   template: Pick<
     PerformanceReviewTemplateRecord,
@@ -1546,10 +1541,7 @@ const assertTemplateStatusTransition = (input: {
   currentStatus: PerformanceReviewTemplateStatus;
   nextStatus: z.infer<typeof performanceReviewTemplateTransitionSchema>;
 }) => {
-  if (
-    input.currentStatus === PerformanceReviewTemplateStatus.active &&
-    input.nextStatus === PerformanceReviewTemplateStatus.closed
-  ) {
+  if (input.currentStatus === PerformanceReviewTemplateStatus.active) {
     return;
   }
 
@@ -1711,7 +1703,7 @@ const normalizePrepareCellValue = (input: {
 
       if (!Number.isInteger(parsedValue) || parsedValue < ratingMin || parsedValue > ratingMax) {
         throw new ValidationError(
-          `${input.column.columnName} must be a whole number between ${ratingMin} and ${ratingMax}`
+          `${input.column.columnName} must be a whole number between ${String(ratingMin)} and ${String(ratingMax)}`
         );
       }
 
@@ -2469,7 +2461,7 @@ export const updatePerformanceReviewTemplateStatus = async (
     ctx
   });
   if (parsedInput.ownerPath === 'manager') {
-    await assertManagerCanManageTemplate({
+    assertManagerCanManageTemplate({
       tenantId: parsedInput.tenantId,
       template: existingTemplate,
       ctx
@@ -2515,7 +2507,7 @@ export const clonePerformanceReviewTemplateForward = async (
     ctx
   });
   if (parsedInput.ownerPath === 'manager') {
-    await assertManagerCanManageTemplate({
+    assertManagerCanManageTemplate({
       tenantId: parsedInput.tenantId,
       template: existingTemplate,
       ctx
@@ -2726,7 +2718,7 @@ export const getPerformanceReviewTemplatePreparation = async (
     ctx
   });
   if (input.ownerPath === 'manager') {
-    await assertManagerCanManageTemplate({
+    assertManagerCanManageTemplate({
       tenantId: input.tenantId,
       template,
       ctx
@@ -2806,7 +2798,7 @@ export const listPerformanceReviewTemplateAssignments = async (
     ctx
   });
   if (parsedInput.ownerPath === 'manager') {
-    await assertManagerCanManageTemplate({
+    assertManagerCanManageTemplate({
       tenantId: parsedInput.tenantId,
       template,
       ctx
@@ -2859,7 +2851,7 @@ export const createPerformanceReviewTemplateAssignments = async (
     ctx
   });
   if (parsedInput.ownerPath === 'manager') {
-    await assertManagerCanManageTemplate({
+    assertManagerCanManageTemplate({
       tenantId: parsedInput.tenantId,
       template,
       ctx
@@ -2987,7 +2979,7 @@ export const deletePerformanceReviewTemplateAssignment = async (
     ctx
   });
   if (parsedInput.ownerPath === 'manager') {
-    await assertManagerCanManageTemplate({
+    assertManagerCanManageTemplate({
       tenantId: parsedInput.tenantId,
       template,
       ctx
@@ -3461,7 +3453,7 @@ export const deletePerformanceReviewTemplate = async (
     ctx
   });
   if (input.ownerPath === 'manager') {
-    await assertManagerCanManageTemplate({
+    assertManagerCanManageTemplate({
       tenantId: input.tenantId,
       template: existingTemplate,
       ctx

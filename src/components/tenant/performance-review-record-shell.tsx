@@ -221,7 +221,7 @@ export function PerformanceReviewRecordShell({
                   </td>
                   {row.cells.map((cell) => (
                     <td
-                      key={`${row.rowOrder}-${cell.performanceReviewColumnId}`}
+                      key={`${String(row.rowOrder)}-${cell.performanceReviewColumnId}`}
                       className="px-4 py-4 align-top"
                     >
                       <div

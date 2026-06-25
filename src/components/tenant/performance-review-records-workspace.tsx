@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 
 type PerformanceReviewRecordSummary = {
   id: string;
@@ -102,7 +102,6 @@ export function PerformanceReviewRecordsWorkspace({
   const router = useRouter();
 
   const backHref = ownerPath === 'hr' ? '/app/work/performance' : '/ess/performance/manage';
-  const ownerLabel = ownerPath === 'hr' ? 'Work' : 'Reporting Manager';
   const baseDetailHref =
     ownerPath === 'hr'
       ? `/app/work/performance/${payload.template.id}/reviews`

@@ -412,7 +412,6 @@ export function PerformanceSettingsManager({
   useEffect(() => {
     if (!selectedPerformanceReviewId) {
       reviewColumnsRequestSequenceRef.current += 1;
-      setReviewColumns([]);
       return;
     }
 
@@ -425,32 +424,20 @@ export function PerformanceSettingsManager({
     }
 
     const timeoutId = window.setTimeout(() => {
-      closeReviewColumnDrawer();
+      setReviewColumnDrawerOpen(false);
+      setEditingReviewColumnId(null);
+      setReviewColumnPerformanceReviewId(null);
+      setReviewColumnForm(EMPTY_REVIEW_COLUMN_FORM);
+      setReviewColumnFormError(null);
+      setReviewColumnStatusMessage(null);
+      setReviewColumnRequestError(null);
+      setReviewColumnAvailableColumns([]);
     }, REVIEW_COLUMN_SUCCESS_CLOSE_DELAY_MS);
 
     return () => {
       window.clearTimeout(timeoutId);
     };
   }, [reviewColumnDrawerOpen, reviewColumnStatusMessage]);
-
-  useEffect(() => {
-    if (!showTemplateSection) {
-      return;
-    }
-
-    if (!hrPerformanceReviews.length) {
-      return;
-    }
-
-    setTemplateForm((current) =>
-      current.performanceReviewDefinitionId
-        ? current
-        : {
-            ...current,
-            performanceReviewDefinitionId: hrPerformanceReviews[0]?.id ?? ''
-          }
-    );
-  }, [hrPerformanceReviews, showTemplateSection]);
 
   const openCreatePerformanceReviewDrawer = () => {
     setPerformanceReviewDrawerOpen(true);

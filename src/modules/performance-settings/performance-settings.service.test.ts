@@ -13,6 +13,10 @@ import { describe, expect, it } from 'vitest';
 import { performanceSettingsUtils } from '@/modules/performance-settings';
 
 describe('performanceSettingsUtils', () => {
+  type FormatEmployeePerformanceReviewDetailInput = Parameters<
+    typeof performanceSettingsUtils.formatEmployeePerformanceReviewDetail
+  >[0];
+
   const tenantAdminContext = {
     scope: 'tenant' as const,
     userId: 'user_1',
@@ -42,31 +46,31 @@ describe('performanceSettingsUtils', () => {
   } as const;
 
   it('accepts valid performance review ownership values', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.performanceReviewDefinitionSchema.parse({
         tenantId: 'tenant_1',
         name: 'Contribution',
         ownedBy: 'manager'
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.performanceReviewDefinitionSchema.parse({
         tenantId: 'tenant_1',
         name: 'Enhancement',
         ownedBy: 'hr'
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
   });
 
   it('rejects invalid performance review ownership values', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.performanceReviewDefinitionSchema.parse({
         tenantId: 'tenant_1',
         name: 'Alignment',
         ownedBy: 'employee'
-      })
-    ).toThrow();
+      });
+    }).toThrow();
   });
 
   it('marks only rating, number, and computed columns as scorable', () => {
@@ -93,75 +97,75 @@ describe('performanceSettingsUtils', () => {
   });
 
   it('accepts owner fixed, actor variable, and system computed combinations', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.text,
         filledBy: PerformanceReviewColumnFilledBy.owner,
         type: PerformanceReviewColumnType.fixed
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.number,
         filledBy: PerformanceReviewColumnFilledBy.employee,
         type: PerformanceReviewColumnType.variable
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.computed,
         filledBy: PerformanceReviewColumnFilledBy.system,
         type: PerformanceReviewColumnType.computed,
         computedOperation: 'sum',
         computedSourceColumnIds: ['col_1']
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
   });
 
   it('rejects invalid filledBy and type combinations', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.text,
         filledBy: PerformanceReviewColumnFilledBy.owner,
         type: PerformanceReviewColumnType.variable
-      })
-    ).toThrow();
+      });
+    }).toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.number,
         filledBy: PerformanceReviewColumnFilledBy.system,
         type: PerformanceReviewColumnType.fixed
-      })
-    ).toThrow();
+      });
+    }).toThrow();
   });
 
   it('locks rating columns to the 1..5 contract', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.rating,
         filledBy: PerformanceReviewColumnFilledBy.manager,
         type: PerformanceReviewColumnType.variable,
         ratingMin: 1,
         ratingMax: 5
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.rating,
         filledBy: PerformanceReviewColumnFilledBy.manager,
         type: PerformanceReviewColumnType.variable,
         ratingMin: 0,
         ratingMax: 10
-      })
-    ).toThrow();
+      });
+    }).toThrow();
   });
 
   it('requires computed operation and source columns', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.computed,
         filledBy: PerformanceReviewColumnFilledBy.system,
@@ -169,8 +173,8 @@ describe('performanceSettingsUtils', () => {
         computedOperation: '',
         computedSourceColumnIds: [],
         computedScope: null
-      })
-    ).toThrow();
+      });
+    }).toThrow();
   });
 
   it('accepts only supported computed operations and defaults scope to per_row', () => {
@@ -185,7 +189,7 @@ describe('performanceSettingsUtils', () => {
       }).computedScope
     ).toBe(PerformanceReviewComputedScope.per_row);
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.computed,
         filledBy: PerformanceReviewColumnFilledBy.system,
@@ -193,10 +197,10 @@ describe('performanceSettingsUtils', () => {
         computedOperation: 'multiply',
         computedSourceColumnIds: ['col_1', 'col_2'],
         computedScope: null
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.computed,
         filledBy: PerformanceReviewColumnFilledBy.system,
@@ -204,10 +208,10 @@ describe('performanceSettingsUtils', () => {
         computedOperation: 'median',
         computedSourceColumnIds: ['col_1'],
         computedScope: PerformanceReviewComputedScope.per_row
-      })
-    ).toThrow();
+      });
+    }).toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.computed,
         filledBy: PerformanceReviewColumnFilledBy.system,
@@ -215,12 +219,12 @@ describe('performanceSettingsUtils', () => {
         computedOperation: 'sum',
         computedSourceColumnIds: ['col_1'],
         computedScope: PerformanceReviewComputedScope.down_rows
-      })
-    ).toThrow();
+      });
+    }).toThrow();
   });
 
   it('accepts a valid HR-owned performance review template payload', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.performanceReviewTemplateSchema.parse({
         tenantId: 'tenant_1',
         ownerPath: 'hr',
@@ -231,12 +235,12 @@ describe('performanceSettingsUtils', () => {
         cadence: PerformanceReviewTemplateCadence.quarterly,
         periodStart: '2026-01-01',
         periodEnd: '2026-06-30'
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
   });
 
   it('rejects a performance review template period when end comes before start', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.performanceReviewTemplateSchema.parse({
         tenantId: 'tenant_1',
         ownerPath: 'hr',
@@ -247,8 +251,8 @@ describe('performanceSettingsUtils', () => {
         cadence: PerformanceReviewTemplateCadence.quarterly,
         periodStart: '2026-06-30',
         periodEnd: '2026-01-01'
-      })
-    ).toThrow();
+      });
+    }).toThrow();
   });
 
   it('accepts valid performance review period settings', () => {
@@ -450,41 +454,41 @@ describe('performanceSettingsUtils', () => {
   });
 
   it('allows HR path only for HR-owned performance reviews in this phase', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertTemplateOwnerAccess({
         ownerPath: 'hr',
         performanceReviewOwnedBy: PerformanceReviewOwner.hr,
         ctx: tenantAdminContext
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertTemplateOwnerAccess({
         ownerPath: 'hr',
         performanceReviewOwnedBy: PerformanceReviewOwner.manager,
         ctx: tenantAdminContext
-      })
-    ).toThrow();
+      });
+    }).toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertTemplateOwnerAccess({
         ownerPath: 'manager',
         performanceReviewOwnedBy: PerformanceReviewOwner.manager,
         ctx: managerEssContext
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertTemplateOwnerAccess({
         ownerPath: 'manager',
         performanceReviewOwnedBy: PerformanceReviewOwner.hr,
         ctx: managerEssContext
-      })
-    ).toThrow();
+      });
+    }).toThrow();
   });
 
   it('validates template list filter date ranges', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.performanceReviewTemplateFiltersSchema.parse({
         tenantId: 'tenant_1',
         ownerPath: 'hr',
@@ -493,40 +497,40 @@ describe('performanceSettingsUtils', () => {
         cadence: PerformanceReviewTemplateCadence.yearly,
         periodStartFrom: '2026-01-01',
         periodEndTo: '2026-12-31'
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.performanceReviewTemplateFiltersSchema.parse({
         tenantId: 'tenant_1',
         ownerPath: 'hr',
         periodStartFrom: '2026-12-31',
         periodEndTo: '2026-01-01'
-      })
-    ).toThrow();
+      });
+    }).toThrow();
   });
 
   it('allows only active to closed through the public status transition helper', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertTemplateStatusTransition({
         currentStatus: PerformanceReviewTemplateStatus.active,
         nextStatus: 'closed'
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertTemplateStatusTransition({
         currentStatus: PerformanceReviewTemplateStatus.draft,
         nextStatus: 'closed'
-      })
-    ).toThrow();
+      });
+    }).toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertTemplateStatusTransition({
         currentStatus: PerformanceReviewTemplateStatus.closed,
         nextStatus: 'closed'
-      })
-    ).toThrow();
+      });
+    }).toThrow();
   });
 
   it('treats only owner fixed columns as editable in prepare', () => {
@@ -600,7 +604,7 @@ describe('performanceSettingsUtils', () => {
       true
     );
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.normalizePrepareCellValue({
         column: {
           ...numberColumn,
@@ -611,10 +615,10 @@ describe('performanceSettingsUtils', () => {
           columnType: PerformanceReviewColumnType.computed
         },
         rawValue: '20'
-      })
-    ).toThrow();
+      });
+    }).toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.normalizePrepareCellValue({
         column: {
           ...numberColumn,
@@ -623,8 +627,8 @@ describe('performanceSettingsUtils', () => {
           dataType: PerformanceReviewColumnDataType.date
         },
         rawValue: '2026-02-31'
-      })
-    ).toThrow();
+      });
+    }).toThrow();
   });
 
   it('keeps partial used rows in draft and marks fully completed used rows active-ready', () => {
@@ -709,7 +713,7 @@ describe('performanceSettingsUtils', () => {
   });
 
   it('blocks assignment until the Performance Review template is active', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertTemplateReadyForAssignment({
         id: 'template_1',
         tenantId: 'tenant_1',
@@ -729,10 +733,10 @@ describe('performanceSettingsUtils', () => {
           ownedBy: PerformanceReviewOwner.hr
         },
         assignments: []
-      })
-    ).toThrow();
+      });
+    }).toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertTemplateReadyForAssignment({
         id: 'template_1',
         tenantId: 'tenant_1',
@@ -752,8 +756,8 @@ describe('performanceSettingsUtils', () => {
           ownedBy: PerformanceReviewOwner.hr
         },
         assignments: []
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
   });
 
   it('derives employee, manager, and HR completion flags from saved variable values', () => {
@@ -957,8 +961,8 @@ describe('performanceSettingsUtils', () => {
         },
         rows: [],
         cells: []
-      } as any
-    });
+      } as FormatEmployeePerformanceReviewDetailInput['review']
+    } satisfies FormatEmployeePerformanceReviewDetailInput);
 
     expect(detail.rows).toHaveLength(1);
     expect(detail.rows[0]?.rowOrder).toBe(1);
@@ -1130,8 +1134,8 @@ describe('performanceSettingsUtils', () => {
             }
           }
         ]
-      } as any
-    });
+      } as FormatEmployeePerformanceReviewDetailInput['review']
+    } satisfies FormatEmployeePerformanceReviewDetailInput);
 
     const scoreCell = detail.rows[0]?.cells.find(
       (cell) => cell.performanceReviewColumnId === 'col_score'
@@ -1141,7 +1145,7 @@ describe('performanceSettingsUtils', () => {
   });
 
   it('validates employee Performance Review list date filters', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.performanceReviewRecordFiltersSchema.parse({
         tenantId: 'tenant_1',
         ownerPath: 'hr',
@@ -1149,17 +1153,17 @@ describe('performanceSettingsUtils', () => {
         employeeName: 'Faisal',
         createdFrom: '2026-01-01',
         createdTo: '2026-12-31'
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.performanceReviewRecordFiltersSchema.parse({
         tenantId: 'tenant_1',
         ownerPath: 'manager',
         performanceReviewTemplateId: 'template_1',
         createdFrom: '2026-12-31',
         createdTo: '2026-01-01'
-      })
-    ).toThrow();
+      });
+    }).toThrow();
   });
 });

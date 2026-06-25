@@ -6,7 +6,7 @@ describe('assertInternalSchedulerRequest', () => {
   it('accepts a matching bearer scheduler secret', () => {
     vi.stubEnv('PERFORMANCE_LIFECYCLE_SECRET', 'test-secret');
 
-    expect(() =>
+    expect(() => {
       assertInternalSchedulerRequest(
         new NextRequest('http://localhost:3000/api/internal/performance/lifecycle', {
           method: 'POST',
@@ -14,8 +14,8 @@ describe('assertInternalSchedulerRequest', () => {
             authorization: 'Bearer test-secret'
           }
         })
-      )
-    ).not.toThrow();
+      );
+    }).not.toThrow();
 
     vi.unstubAllEnvs();
   });
@@ -23,13 +23,13 @@ describe('assertInternalSchedulerRequest', () => {
   it('rejects a missing scheduler secret', () => {
     vi.stubEnv('PERFORMANCE_LIFECYCLE_SECRET', 'test-secret');
 
-    expect(() =>
+    expect(() => {
       assertInternalSchedulerRequest(
         new NextRequest('http://localhost:3000/api/internal/performance/lifecycle', {
           method: 'POST'
         })
-      )
-    ).toThrow();
+      );
+    }).toThrow();
 
     vi.unstubAllEnvs();
   });

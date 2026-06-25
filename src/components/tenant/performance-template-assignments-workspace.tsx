@@ -251,7 +251,7 @@ export function PerformanceTemplateAssignmentsWorkspace({
               ? 'Saving...'
               : assignMode === 'all'
                 ? 'Assign all employees'
-                : `Assign selected${selectedCount ? ` (${selectedCount})` : ''}`}
+                : `Assign selected${selectedCount ? ` (${String(selectedCount)})` : ''}`}
           </button>
         }
       >

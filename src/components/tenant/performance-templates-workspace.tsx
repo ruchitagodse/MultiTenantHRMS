@@ -106,7 +106,7 @@ export function PerformanceTemplatesWorkspace({
   const ownerRouteLabel =
     ownerPath === 'hr' ? 'Work' : 'Reporting Manager';
   const router = useRouter();
-  const [performanceReviews, setPerformanceReviews] = useState(initialPerformanceReviews);
+  const [performanceReviews] = useState(initialPerformanceReviews);
   const [templates, setTemplates] = useState(initialTemplates);
   const [templateFilters, setTemplateFilters] = useState(EMPTY_TEMPLATE_FILTERS);
   const [templateDrawerOpen, setTemplateDrawerOpen] = useState(false);
@@ -159,28 +159,6 @@ export function PerformanceTemplatesWorkspace({
 
   const isTemplateOwnerForCurrentView = (template: PerformanceReviewTemplate) =>
     template.performanceReviewOwnedBy === ownerPath;
-
-  const loadHrPerformanceReviews = () => {
-    startTransition(async () => {
-      try {
-        setTemplateListError(null);
-        const response = await requestJson<{
-          performanceReviews: PerformanceReviewDefinition[];
-        }>(
-          ownerPath === 'hr'
-            ? '/api/tenant/performance/reviews'
-            : `/api/tenant/performance/reviews?ownedBy=${ownerPath}`
-        );
-        setPerformanceReviews(response.performanceReviews);
-      } catch (loadError) {
-        setTemplateListError(
-          loadError instanceof Error
-            ? loadError.message
-            : `Unable to load ${ownerLabel.toLowerCase()}-owned performance reviews`
-        );
-      }
-    });
-  };
 
   const loadTemplates = (filters?: typeof templateFilters) => {
     startTransition(async () => {
@@ -264,13 +242,20 @@ export function PerformanceTemplatesWorkspace({
     }
 
     const timeoutId = window.setTimeout(() => {
-      closeTemplateDrawer();
+      setTemplateDrawerOpen(false);
+      setEditingTemplateId(null);
+      setTemplateForm({
+        ...EMPTY_TEMPLATE_FORM,
+        performanceReviewDefinitionId: creatablePerformanceReviews[0]?.id ?? ''
+      });
+      setTemplateFormError(null);
+      setTemplateRequestError(null);
     }, TEMPLATE_SUCCESS_CLOSE_DELAY_MS);
 
     return () => {
       window.clearTimeout(timeoutId);
     };
-  }, [templateDrawerOpen, templateStatusMessage]);
+  }, [creatablePerformanceReviews, templateDrawerOpen, templateStatusMessage]);
 
   const openCreateTemplateDrawer = () => {
     setTemplateDrawerOpen(true);
@@ -741,19 +726,17 @@ export function PerformanceTemplatesWorkspace({
                           <span className="status-pill-neutral">
                             {template.isSeriesHead ? 'Series head' : 'Series continuation'}
                           </span>
-                          {ownerPath === 'hr' || ownerPath === 'manager' ? (
-                            <span
-                              className={
-                                template.performanceReviewOwnedBy === 'hr'
-                                  ? 'status-pill-success'
-                                  : 'status-pill-warning'
-                              }
-                            >
-                              {template.performanceReviewOwnedBy === 'hr'
-                                ? 'HR owned'
-                                : 'Manager owned'}
-                            </span>
-                          ) : null}
+                          <span
+                            className={
+                              template.performanceReviewOwnedBy === 'hr'
+                                ? 'status-pill-success'
+                                : 'status-pill-warning'
+                            }
+                          >
+                            {template.performanceReviewOwnedBy === 'hr'
+                              ? 'HR owned'
+                              : 'Manager owned'}
+                          </span>
                         </div>
                       </td>
                       <td className="px-4 py-4 align-top text-[color:var(--text-muted)]">
