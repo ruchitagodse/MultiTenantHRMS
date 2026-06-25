@@ -42,6 +42,7 @@ const employeeStatusSchema = z.enum([
   'active',
   'onboarding',
   'probation',
+  'on_leave',
   'inactive',
   'resigned',
   'terminated',
@@ -549,6 +550,10 @@ const resolveEmployeeStatusForDisplay = (
     return employeeStatus;
   }
 
+  if (employeeStatus === 'on_leave') {
+    return employeeStatus;
+  }
+
   return 'active';
 };
 
@@ -606,10 +611,62 @@ const formatAddressSection = (
   country: fields.country
 });
 
-const employeeInclude = {
+const employeeDetailSelect = {
+  id: true,
+  tenantId: true,
+  membershipId: true,
+  departmentId: true,
+  employeeCode: true,
+  firstName: true,
+  lastName: true,
+  displayName: true,
+  email: true,
+  designation: true,
+  office: true,
+  lineManagerName: true,
+  employeeStatus: true,
+  employmentStatus: true,
+  accessRole: true,
+  allowPasswordLogin: true,
+  allowGoogleLogin: true,
+  allowMicrosoftLogin: true,
+  joinDate: true,
+  joiningCompanyName: true,
+  workMode: true,
+  standardWorkingDays: true,
+  plannedConfirmationDate: true,
+  actualConfirmationDate: true,
+  oneYearCompletionDate: true,
+  oneYearSalaryRevisionDate: true,
+  phone: true,
+  dateOfBirth: true,
+  gender: true,
+  timezone: true,
+  currentAddressStreetName: true,
+  currentAddressLandmark: true,
+  currentAddressCity: true,
+  currentAddressState: true,
+  currentAddressPostalCode: true,
+  currentAddressCountry: true,
+  commuteAddressStreetName: true,
+  commuteAddressLandmark: true,
+  commuteAddressCity: true,
+  commuteAddressState: true,
+  commuteAddressPostalCode: true,
+  commuteAddressCountry: true,
+  commuteAddressSameAsCurrent: true,
   membership: {
-    include: {
-      user: true
+    select: {
+      id: true,
+      role: true,
+      status: true,
+      user: {
+        select: {
+          id: true,
+          email: true,
+          displayName: true
+        }
+      }
     }
   },
   department: true,
@@ -676,7 +733,7 @@ const employeeSummarySelect = {
 } as const;
 
 type EmployeeRecord = Prisma.EmployeeGetPayload<{
-  include: typeof employeeInclude;
+  select: typeof employeeDetailSelect;
 }>;
 
 type EmployeeSummaryRecord = Prisma.EmployeeGetPayload<{
@@ -1552,7 +1609,7 @@ const getEmployeeRecord = async (employeeId: string, tenantId: string) => {
       id: employeeId,
       tenantId
     },
-    include: employeeInclude
+    select: employeeDetailSelect
   });
 
   if (!employee) {
@@ -2095,7 +2152,7 @@ export const createEmployee = async (
         ? parsedInput.employeeStatus
         : parsedInput.employmentStatus
     } as unknown as Prisma.EmployeeUncheckedCreateInput,
-    include: employeeInclude
+    select: employeeDetailSelect
   });
 
   await Promise.all([
@@ -2203,7 +2260,7 @@ export const createEmployee = async (
           data: {
             membershipId: membership.id
           },
-          include: employeeInclude
+          select: employeeDetailSelect
         });
       })()
     : provisionalEmployee;
@@ -2594,7 +2651,7 @@ export const updateEmployee = async (
         ? parsedInput.employeeStatus
         : parsedInput.employmentStatus ?? existingEmployee.employmentStatus
     } as unknown as Prisma.EmployeeUncheckedUpdateInput,
-    include: employeeInclude
+    select: employeeDetailSelect
   });
 
   await Promise.all([

@@ -61,6 +61,11 @@ enum HolidayScope {
   department
 }
 
+enum HolidayType {
+  compulsory
+  optional
+}
+
 enum WorkScheduleType {
   duration_based
   clock_based
@@ -218,6 +223,8 @@ enum EmployeeDocumentEventType {
   updated
   archived
   replaced
+  attachment_added
+  attachment_removed
 }
 
 enum PayrollPeriodStatus {
@@ -649,6 +656,19 @@ model TenantSettings {
   industryType        String?  @map("industry_type")
   companySize         String?  @map("company_size")
   registeredAddress   String?  @map("registered_address")
+  officeAddressStreetName String? @map("office_address_street_name")
+  officeAddressLandmark String? @map("office_address_landmark")
+  officeAddressCity   String?  @map("office_address_city")
+  officeAddressState  String?  @map("office_address_state")
+  officeAddressPostalCode String? @map("office_address_postal_code")
+  officeAddressCountry String?  @map("office_address_country")
+  commuteAddressStreetName String? @map("commute_address_street_name")
+  commuteAddressLandmark String? @map("commute_address_landmark")
+  commuteAddressCity  String?  @map("commute_address_city")
+  commuteAddressState String?  @map("commute_address_state")
+  commuteAddressPostalCode String? @map("commute_address_postal_code")
+  commuteAddressCountry String? @map("commute_address_country")
+  commuteAddressSameAsOffice Boolean @default(true) @map("commute_address_same_as_office")
   adminMobileNumber   String?  @map("admin_mobile_number")
   brandingName        String?  @map("branding_name")
   logoUrl             String?  @map("logo_url")
@@ -1826,6 +1846,12 @@ model EmployeeBankDetails {
   bankName          String?  @map("bank_name")
   bankIfscCode      String?  @map("bank_ifsc_code")
   bankAccountNumber String?  @map("bank_account_number")
+  bankBranch        String?  @map("bank_branch")
+  cancelledChequeFileName String? @map("cancelled_cheque_file_name")
+  cancelledChequeFileUrl String? @map("cancelled_cheque_file_url")
+  cancelledChequeStoragePath String? @map("cancelled_cheque_storage_path")
+  cancelledChequeMimeType String? @map("cancelled_cheque_mime_type")
+  cancelledChequeFileSizeBytes Int? @map("cancelled_cheque_file_size_bytes")
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
@@ -3075,6 +3101,7 @@ model Holiday {
   name         String
   holidayDate  DateTime     @map("holiday_date")
   scope        HolidayScope
+  holidayType  HolidayType  @default(compulsory) @map("holiday_type")
   departmentId String?      @map("department_id")
   createdAt    DateTime     @default(now()) @map("created_at")
   updatedAt    DateTime     @updatedAt @map("updated_at")
