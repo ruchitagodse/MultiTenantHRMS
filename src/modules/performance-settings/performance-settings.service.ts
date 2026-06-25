@@ -1424,10 +1424,12 @@ const deriveComputedPerformanceReviewValues = (
   );
 };
 
-const formatEmployeePerformanceReviewDetail = (input: {
+export type FormatEmployeePerformanceReviewDetailInput = {
   review: EmployeePerformanceReviewDetailRecord;
   currentActor: 'employee' | 'manager' | 'hr';
-}) => {
+};
+
+const formatEmployeePerformanceReviewDetail = (input: FormatEmployeePerformanceReviewDetailInput) => {
   const templatePreparation = formatPerformanceReviewTemplatePreparation(
     input.review.performanceReviewTemplate
   );

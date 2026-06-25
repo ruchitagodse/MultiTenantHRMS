@@ -11,6 +11,7 @@ import {
 } from '@prisma/client';
 import { describe, expect, it } from 'vitest';
 import { performanceSettingsUtils } from '@/modules/performance-settings';
+import type { FormatEmployeePerformanceReviewDetailInput } from '@/modules/performance-settings/performance-settings.service';
 
 describe('performanceSettingsUtils', () => {
   const tenantAdminContext = {
