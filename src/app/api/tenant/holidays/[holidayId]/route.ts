@@ -12,6 +12,7 @@ type UpdateHolidayBody = {
   name?: string;
   holidayDate?: string;
   scope?: 'tenant' | 'department';
+  holidayType?: 'compulsory' | 'optional';
   departmentId?: string | null;
 };
 
@@ -63,6 +64,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         name: body.name,
         holidayDate: body.holidayDate,
         scope: body.scope,
+        holidayType: body.holidayType,
         departmentId: body.departmentId
       },
       session

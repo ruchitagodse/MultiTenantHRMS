@@ -3,7 +3,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['playwright.config.ts', 'tests/e2e/**/*.ts']
+    ignores: ['playwright.config.ts', 'tests/e2e/**/*.ts', 'public/**', 'public/workbox-*.js']
   },
   ...nextCoreWebVitals,
   {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { HolidayType } from '@prisma/client';
 import { attendanceUtils } from './attendance.service';
 
 const referenceNow = new Date('2026-04-20T12:00:00.000Z');
@@ -591,6 +592,7 @@ describe('attendanceUtils', () => {
           holidayDate: new Date('2026-04-14T00:00:00.000Z'),
           holidayDateKey: '2026-04-14',
           scope: 'tenant',
+          holidayType: HolidayType.compulsory,
           departmentId: null,
           departmentName: null,
           createdAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -603,6 +605,7 @@ describe('attendanceUtils', () => {
           holidayDate: new Date('2026-04-14T00:00:00.000Z'),
           holidayDateKey: '2026-04-14',
           scope: 'department',
+          holidayType: HolidayType.compulsory,
           departmentId: 'department-1',
           departmentName: 'Engineering',
           createdAt: new Date('2026-01-01T00:00:00.000Z'),

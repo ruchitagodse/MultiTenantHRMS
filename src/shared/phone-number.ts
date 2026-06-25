@@ -18,22 +18,40 @@ export type PhoneCountryOption = {
 
 export const DEFAULT_PHONE_COUNTRY: CountryCode = 'IN';
 
-const countryNameFormatter = new Intl.DisplayNames(['en'], {
-  type: 'region'
-});
+const COUNTRY_LABELS: Partial<Record<CountryCode, string>> = {
+  IN: 'India'
+};
+
+const getCountryLabel = (countryCode: CountryCode) =>
+  COUNTRY_LABELS[countryCode] ?? countryCode;
+
+const compareLabels = (left: string, right: string) => {
+  const normalizedLeft = left.toLowerCase();
+  const normalizedRight = right.toLowerCase();
+
+  if (normalizedLeft < normalizedRight) {
+    return -1;
+  }
+
+  if (normalizedLeft > normalizedRight) {
+    return 1;
+  }
+
+  return 0;
+};
 
 const buildPhoneCountryOptions = (): PhoneCountryOption[] =>
   getCountries()
     .map((countryCode) => {
-      const countryLabel = countryNameFormatter.of(countryCode) ?? countryCode;
+      const callingCode = getCountryCallingCode(countryCode);
 
       return {
         countryCode,
-        callingCode: getCountryCallingCode(countryCode),
-        label: `${countryLabel} (+${getCountryCallingCode(countryCode)})`
+        callingCode,
+        label: `${countryCode} (+${callingCode})`
       };
     })
-    .sort((left, right) => left.label.localeCompare(right.label));
+    .sort((left, right) => compareLabels(left.label, right.label));
 
 export const PHONE_COUNTRY_OPTIONS = buildPhoneCountryOptions();
 
@@ -82,7 +100,7 @@ export const validateInternationalPhoneInput = (
   );
 
   if (!parsedPhoneNumber || !parsedPhoneNumber.isValid()) {
-    const countryLabel = countryNameFormatter.of(value.countryCode) ?? value.countryCode;
+    const countryLabel = getCountryLabel(value.countryCode);
     return `Enter a valid phone number for ${countryLabel}.`;
   }
 
@@ -102,7 +120,7 @@ export const normalizeInternationalPhoneInput = (
   );
 
   if (!parsedPhoneNumber || !parsedPhoneNumber.isValid()) {
-    const countryLabel = countryNameFormatter.of(value.countryCode) ?? value.countryCode;
+    const countryLabel = getCountryLabel(value.countryCode);
     throw new Error(`Enter a valid phone number for ${countryLabel}.`);
   }
 

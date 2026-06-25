@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 import {
   clearSessionCookie,
   getCurrentSession,
+  validateSession,
   verifySessionCookie
 } from '@/modules/auth-session/auth-session.service';
 import { getSessionCookieName } from '@/modules/auth-session/session-cookie';
@@ -17,7 +18,8 @@ export const getCurrentSessionFromRequest = async (
   }
 
   try {
-    return await verifySessionCookie(rawCookie);
+    const session = await verifySessionCookie(rawCookie);
+    return validateSession(session);
   } catch {
     return null;
   }

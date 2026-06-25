@@ -5,6 +5,7 @@ import {
   type Prisma
 } from '@prisma/client';
 import { cache } from 'react';
+import { HolidayType } from '@prisma/client';
 import { resolveHolidayForDepartment } from '@/modules/holidays';
 import type { TenantScopedSession } from '@/modules/auth-session/types';
 import { prisma } from '@/shared/db/prisma';
@@ -185,6 +186,7 @@ type AttendanceHolidaySnapshot = {
   holidayDate: Date;
   holidayDateKey: string;
   scope: HolidayScope;
+  holidayType: HolidayType;
   departmentId: string | null;
   departmentName: string | null;
   createdAt: Date;
@@ -951,6 +953,7 @@ const buildHolidaySnapshot = (
   name: string;
   holidayDate: Date;
   scope: HolidayScope;
+  holidayType: HolidayType;
   departmentId: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -967,6 +970,7 @@ const buildHolidaySnapshot = (
   holidayDate: holiday.holidayDate,
   holidayDateKey: getBusinessDateKey(holiday.holidayDate, timeZone),
   scope: holiday.scope,
+  holidayType: holiday.holidayType,
   departmentId: holiday.departmentId,
   departmentName: holiday.department?.name ?? null,
   createdAt: holiday.createdAt,
@@ -1369,6 +1373,7 @@ const buildAttendanceHolidaySnapshotFromDay = (
         holidayDate: day.businessDate,
         holidayDateKey: day.businessDateKey,
         scope: 'tenant' as const,
+        holidayType: HolidayType.compulsory,
         departmentId: null,
         departmentName: null,
         createdAt: day.createdAt,

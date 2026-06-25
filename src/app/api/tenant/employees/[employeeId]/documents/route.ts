@@ -50,6 +50,57 @@ const readBoolean = (value: FormDataEntryValue | null, fallback: boolean) => {
   return fallback;
 };
 
+const collectFiles = (formData: FormData) => {
+  const files = [
+    ...formData.getAll('files'),
+    ...formData.getAll('file')
+  ].filter((value): value is File => value instanceof File && value.size > 0);
+
+  return files;
+};
+
+const uploadFiles = async (tenantId: string, employeeId: string, files: File[]) => {
+  const bucket = getFirebaseAdminStorage().bucket();
+
+  return Promise.all(
+    files.map(async (fileEntry) => {
+      if (fileEntry.size > MAX_UPLOAD_SIZE_BYTES) {
+        throw new ValidationError('File size exceeds 25 MB limit');
+      }
+
+      if (!ALLOWED_UPLOAD_MIME_TYPES.has(fileEntry.type)) {
+        throw new ValidationError('Only JPG, PNG, WEBP, and PDF documents are allowed');
+      }
+
+      const originalName = fileEntry.name || 'employee-document';
+      const safeName = sanitizeFileName(originalName) || 'employee-document';
+      const storagePath = `tenants/${tenantId}/employees/${employeeId}/documents/${String(Date.now())}-${safeName}`;
+      const buffer = Buffer.from(await fileEntry.arrayBuffer());
+      const storageFile = bucket.file(storagePath);
+
+      await storageFile.save(buffer, {
+        resumable: false,
+        metadata: {
+          contentType: fileEntry.type || 'application/octet-stream'
+        }
+      });
+
+      const [fileUrl] = await storageFile.getSignedUrl({
+        action: 'read',
+        expires: '03-01-2500'
+      });
+
+      return {
+        fileName: originalName,
+        fileUrl,
+        storagePath,
+        mimeType: fileEntry.type || null,
+        fileSizeBytes: fileEntry.size
+      };
+    })
+  );
+};
+
 export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
     const session = assertTenantSession(await getCurrentSessionFromRequest(request));
@@ -85,22 +136,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     const { employeeId } = await params;
     const formData = await request.formData();
-    const fileEntry = formData.get('file');
+    const files = collectFiles(formData);
 
-    if (!(fileEntry instanceof File)) {
-      throw new ValidationError('Upload file is required');
-    }
-
-    if (fileEntry.size <= 0) {
-      throw new ValidationError('Uploaded file is empty');
-    }
-
-    if (fileEntry.size > MAX_UPLOAD_SIZE_BYTES) {
-      throw new ValidationError('File size exceeds 25 MB limit');
-    }
-
-    if (!ALLOWED_UPLOAD_MIME_TYPES.has(fileEntry.type)) {
-      throw new ValidationError('Only JPG, PNG, WEBP, and PDF documents are allowed');
+    if (files.length === 0) {
+      throw new ValidationError('At least one upload file is required');
     }
 
     const categoryIdValue = formData.get('categoryId');
@@ -111,28 +150,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const title =
       typeof titleValue === 'string' && titleValue.trim().length > 0
         ? titleValue
-        : fileEntry.name || 'employee-document';
+        : files[0]?.name || 'employee-document';
 
     await resolveEmployeeDocumentCategory(tenant.tenantId, categoryId, session);
-
-    const originalName = fileEntry.name || 'employee-document';
-    const safeName = sanitizeFileName(originalName) || 'employee-document';
-    const storagePath = `tenants/${tenant.tenantId}/employees/${employeeId}/documents/${String(Date.now())}-${safeName}`;
-    const buffer = Buffer.from(await fileEntry.arrayBuffer());
-    const bucket = getFirebaseAdminStorage().bucket();
-    const storageFile = bucket.file(storagePath);
-
-    await storageFile.save(buffer, {
-      resumable: false,
-      metadata: {
-        contentType: fileEntry.type || 'application/octet-stream'
-      }
-    });
-
-    const [fileUrl] = await storageFile.getSignedUrl({
-      action: 'read',
-      expires: '03-01-2500'
-    });
+    const attachments = await uploadFiles(tenant.tenantId, employeeId, files);
 
     const document = await createEmployeeDocument(
       {
@@ -140,11 +161,12 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         employeeId,
         categoryId,
         title,
-        fileName: originalName,
-        fileUrl,
-        mimeType: fileEntry.type || null,
+        fileName: attachments[0]?.fileName ?? null,
+        fileUrl: attachments[0]?.fileUrl ?? '',
+        mimeType: attachments[0]?.mimeType ?? null,
         notes: typeof notesValue === 'string' ? notesValue : null,
-        visibleToEmployee
+        visibleToEmployee,
+        attachments
       },
       session
     );

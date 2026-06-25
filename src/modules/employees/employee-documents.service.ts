@@ -101,7 +101,18 @@ const createDocumentSchema = z.object({
   fileUrl: z.string().url(),
   mimeType: z.string().trim().max(120).optional().nullable(),
   notes: z.string().trim().max(400).optional().nullable(),
-  visibleToEmployee: z.boolean().optional()
+  visibleToEmployee: z.boolean().optional(),
+  attachments: z
+    .array(
+      z.object({
+        fileName: z.string().trim().max(160).optional().nullable(),
+        fileUrl: z.string().url(),
+        storagePath: z.string().trim().max(500).optional().nullable(),
+        mimeType: z.string().trim().max(120).optional().nullable(),
+        fileSizeBytes: z.coerce.number().int().min(0).optional().nullable()
+      })
+    )
+    .optional()
 });
 
 const updateDocumentSchema = z.object({
@@ -114,7 +125,19 @@ const updateDocumentSchema = z.object({
   fileUrl: z.string().url().optional(),
   mimeType: z.string().trim().max(120).optional().nullable(),
   notes: z.string().trim().max(400).optional().nullable(),
-  visibleToEmployee: z.boolean().optional()
+  visibleToEmployee: z.boolean().optional(),
+  attachmentsToAdd: z
+    .array(
+      z.object({
+        fileName: z.string().trim().max(160).optional().nullable(),
+        fileUrl: z.string().url(),
+        storagePath: z.string().trim().max(500).optional().nullable(),
+        mimeType: z.string().trim().max(120).optional().nullable(),
+        fileSizeBytes: z.coerce.number().int().min(0).optional().nullable()
+      })
+    )
+    .optional(),
+  attachmentIdsToRemove: z.array(z.string().min(1)).optional()
 });
 
 const createPayslipSchema = z.object({
@@ -168,6 +191,28 @@ const normalizeValue = (value: string | null | undefined) => {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;
 };
+
+const formatAttachmentValue = (value: {
+  id: string;
+  fileName: string | null;
+  fileUrl: string;
+  storagePath: string | null;
+  mimeType: string | null;
+  fileSizeBytes: number | null;
+  sortOrder: number;
+  createdAt: Date;
+  updatedAt: Date;
+}) => ({
+  id: value.id,
+  fileName: value.fileName,
+  fileUrl: value.fileUrl,
+  storagePath: value.storagePath,
+  mimeType: value.mimeType,
+  fileSizeBytes: value.fileSizeBytes,
+  sortOrder: value.sortOrder,
+  createdAt: value.createdAt.toISOString(),
+  updatedAt: value.updatedAt.toISOString()
+});
 
 const ensureEmployeeInTenant = async (employeeId: string, tenantId: string) => {
   const employee = await prisma.employee.findFirst({
@@ -268,6 +313,17 @@ const formatEmployeeDocument = (document: {
     visibleToEmployeeByDefault: boolean;
     sortOrder: number;
   };
+  attachments?: Array<{
+    id: string;
+    fileName: string | null;
+    fileUrl: string;
+    storagePath: string | null;
+    mimeType: string | null;
+    fileSizeBytes: number | null;
+    sortOrder: number;
+    createdAt: Date;
+    updatedAt: Date;
+  }>;
   events?: Array<{
     id: string;
     eventType: string;
@@ -287,6 +343,23 @@ const formatEmployeeDocument = (document: {
   }>;
 }) => {
   const events = document.events ?? [];
+  const attachments = document.attachments?.length
+    ? [...document.attachments]
+        .sort((left, right) => left.sortOrder - right.sortOrder || left.createdAt.getTime() - right.createdAt.getTime())
+        .map(formatAttachmentValue)
+    : [
+        {
+          id: `${document.id}:legacy`,
+          fileName: document.fileName,
+          fileUrl: document.fileUrl,
+          storagePath: null,
+          mimeType: document.mimeType,
+          fileSizeBytes: null,
+          sortOrder: 0,
+          createdAt: document.createdAt.toISOString(),
+          updatedAt: document.updatedAt.toISOString()
+        }
+      ];
   const archivedEvent = [...events]
     .reverse()
     .find((event) => event.eventType === 'archived');
@@ -315,6 +388,7 @@ const formatEmployeeDocument = (document: {
       visibleToEmployeeByDefault: document.category.visibleToEmployeeByDefault,
       sortOrder: document.category.sortOrder
     },
+    attachments,
     events: resolveEmployeeDocumentEvents(events)
   };
 };
@@ -336,6 +410,9 @@ const loadEmployeeDocumentRows = async (employeeId: string, tenantId: string) =>
     },
     include: {
       category: true,
+      attachments: {
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+      },
       events: {
         orderBy: [{ eventAt: 'asc' }, { createdAt: 'asc' }],
         include: {
@@ -362,6 +439,55 @@ const splitEmployeeDocumentRows = (
   };
 };
 
+const normalizeAttachmentInput = (attachment: {
+  fileName?: string | null;
+  fileUrl: string;
+  storagePath?: string | null;
+  mimeType?: string | null;
+  fileSizeBytes?: number | null;
+}) => ({
+  fileName: normalizeValue(attachment.fileName),
+  fileUrl: attachment.fileUrl,
+  storagePath: normalizeValue(attachment.storagePath),
+  mimeType: normalizeValue(attachment.mimeType),
+  fileSizeBytes:
+    attachment.fileSizeBytes === undefined || attachment.fileSizeBytes === null
+      ? null
+      : attachment.fileSizeBytes
+});
+
+const syncDocumentPrimaryAttachment = async (
+  tx: Prisma.TransactionClient,
+  documentId: string,
+  tenantId: string
+) => {
+  const attachments = await tx.employeeDocumentAttachment.findMany({
+    where: {
+      tenantId,
+      documentId
+    },
+    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+  });
+
+  if (attachments.length === 0) {
+    throw new ConflictError('Employee documents must keep at least one uploaded file');
+  }
+
+  const primaryAttachment = attachments[0];
+  await tx.employeeDocument.update({
+    where: {
+      id: documentId
+    },
+    data: {
+      fileName: primaryAttachment.fileName,
+      fileUrl: primaryAttachment.fileUrl,
+      mimeType: primaryAttachment.mimeType
+    }
+  });
+
+  return attachments;
+};
+
 export const getEmployeeDocumentById = async (
   documentId: string,
   tenantId: string,
@@ -375,6 +501,9 @@ export const getEmployeeDocumentById = async (
     },
     include: {
       category: true,
+      attachments: {
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+      },
       events: {
         orderBy: [{ eventAt: 'asc' }, { createdAt: 'asc' }],
         include: {
@@ -581,6 +710,24 @@ export const createEmployeeDocument = async (
     parsed.categoryId,
     session
   );
+  const attachmentInputs = (parsed.attachments?.length
+    ? parsed.attachments
+    : parsed.fileUrl
+      ? [
+          {
+            fileName: parsed.fileName,
+            fileUrl: parsed.fileUrl,
+            mimeType: parsed.mimeType,
+            storagePath: null,
+            fileSizeBytes: null
+          }
+        ]
+      : []
+  ).map(normalizeAttachmentInput);
+
+  if (attachmentInputs.length === 0) {
+    throw new ValidationError('At least one uploaded file is required');
+  }
 
   const document = await prisma.$transaction(async (tx) => {
     const created = await tx.employeeDocument.create({
@@ -589,9 +736,9 @@ export const createEmployeeDocument = async (
         employeeId: parsed.employeeId,
         categoryId: parsed.categoryId,
         title: parsed.title.trim(),
-        fileName: normalizeValue(parsed.fileName),
-        fileUrl: parsed.fileUrl,
-        mimeType: normalizeValue(parsed.mimeType),
+        fileName: attachmentInputs[0].fileName,
+        fileUrl: attachmentInputs[0].fileUrl,
+        mimeType: attachmentInputs[0].mimeType,
         notes: normalizeValue(parsed.notes),
         visibleToEmployee:
           parsed.visibleToEmployee ?? category.visibleToEmployeeByDefault
@@ -599,6 +746,20 @@ export const createEmployeeDocument = async (
       include: {
         category: true
       }
+    });
+
+    await tx.employeeDocumentAttachment.createMany({
+      data: attachmentInputs.map((attachment, index) => ({
+        tenantId: parsed.tenantId,
+        employeeId: parsed.employeeId,
+        documentId: created.id,
+        fileName: attachment.fileName,
+        fileUrl: attachment.fileUrl,
+        storagePath: attachment.storagePath,
+        mimeType: attachment.mimeType,
+        fileSizeBytes: attachment.fileSizeBytes ?? null,
+        sortOrder: index
+      }))
     });
 
     await tx.employeeDocumentEvent.create({
@@ -610,7 +771,7 @@ export const createEmployeeDocument = async (
         actorMembershipId: session.membershipId,
         payloadJson: {
           categoryId: parsed.categoryId,
-          fileName: normalizeValue(parsed.fileName),
+          fileCount: attachmentInputs.length,
           visibleToEmployee:
             parsed.visibleToEmployee ?? category.visibleToEmployeeByDefault
         } as Prisma.InputJsonValue
@@ -651,6 +812,9 @@ export const updateEmployeeDocument = async (
     },
     include: {
       category: true,
+      attachments: {
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+      },
       events: {
         orderBy: [{ eventAt: 'asc' }, { createdAt: 'asc' }],
         include: {
@@ -692,6 +856,15 @@ export const updateEmployeeDocument = async (
     parsed.notes === undefined ? existingDocument.notes : normalizeValue(parsed.notes);
   const nextVisibleToEmployee =
     parsed.visibleToEmployee ?? existingDocument.visibleToEmployee;
+  const attachmentsToAdd = (parsed.attachmentsToAdd ?? []).map(normalizeAttachmentInput);
+  const attachmentIdsToRemove = new Set(parsed.attachmentIdsToRemove ?? []);
+  const remainingAttachmentRows = existingDocument.attachments.filter(
+    (attachment) => !attachmentIdsToRemove.has(attachment.id)
+  );
+
+  if (remainingAttachmentRows.length + attachmentsToAdd.length === 0) {
+    throw new ConflictError('Employee documents must keep at least one uploaded file');
+  }
 
   const changedFields: Record<string, unknown> = {};
 
@@ -744,9 +917,48 @@ export const updateEmployeeDocument = async (
         visibleToEmployee: nextVisibleToEmployee
       },
       include: {
-        category: true
+        category: true,
+        attachments: {
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+        }
       }
     });
+
+    if (attachmentIdsToRemove.size > 0) {
+      await tx.employeeDocumentAttachment.deleteMany({
+        where: {
+          tenantId: parsed.tenantId,
+          employeeId: parsed.employeeId,
+          documentId: existingDocument.id,
+          id: {
+            in: [...attachmentIdsToRemove]
+          }
+        }
+      });
+    }
+
+    if (attachmentsToAdd.length > 0) {
+      const nextSortOrderStart = remainingAttachmentRows.reduce(
+        (max, attachment) => Math.max(max, attachment.sortOrder),
+        -1
+      );
+
+      await tx.employeeDocumentAttachment.createMany({
+        data: attachmentsToAdd.map((attachment, index) => ({
+          tenantId: parsed.tenantId,
+          employeeId: parsed.employeeId,
+          documentId: existingDocument.id,
+          fileName: attachment.fileName,
+          fileUrl: attachment.fileUrl,
+          storagePath: attachment.storagePath,
+          mimeType: attachment.mimeType,
+          fileSizeBytes: attachment.fileSizeBytes ?? null,
+          sortOrder: nextSortOrderStart + index + 1
+        }))
+      });
+    }
+
+    await syncDocumentPrimaryAttachment(tx, existingDocument.id, parsed.tenantId);
 
     if (Object.keys(changedFields).length > 0) {
       await tx.employeeDocumentEvent.create({
@@ -758,6 +970,36 @@ export const updateEmployeeDocument = async (
           actorMembershipId: session.membershipId,
           payloadJson: {
             changedFields
+          } as Prisma.InputJsonValue
+        }
+      });
+    }
+
+    if (attachmentIdsToRemove.size > 0) {
+      await tx.employeeDocumentEvent.create({
+        data: {
+          tenantId: parsed.tenantId,
+          employeeId: parsed.employeeId,
+          documentId: updated.id,
+          eventType: 'attachment_removed',
+          actorMembershipId: session.membershipId,
+          payloadJson: {
+            attachmentIds: [...attachmentIdsToRemove]
+          } as Prisma.InputJsonValue
+        }
+      });
+    }
+
+    if (attachmentsToAdd.length > 0) {
+      await tx.employeeDocumentEvent.create({
+        data: {
+          tenantId: parsed.tenantId,
+          employeeId: parsed.employeeId,
+          documentId: updated.id,
+          eventType: 'attachment_added',
+          actorMembershipId: session.membershipId,
+          payloadJson: {
+            fileCount: attachmentsToAdd.length
           } as Prisma.InputJsonValue
         }
       });
@@ -804,6 +1046,9 @@ export const replaceEmployeeDocument = async (
     },
     include: {
       category: true,
+      attachments: {
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+      },
       events: {
         orderBy: [{ eventAt: 'asc' }, { createdAt: 'asc' }],
         include: {
