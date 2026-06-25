@@ -12,6 +12,7 @@
     "lint": "eslint .",
     "infra:up": "docker compose up -d",
     "infra:down": "docker compose down",
+    "db:sync": "docker compose up --force-recreate db-sync",
     "db:push": "prisma db push",
     "dev:bootstrap-user": "node --env-file=.env scripts/bootstrap-firebase-user.mjs",
     "assets:master:import": "node --env-file=.env scripts/import-assets-master.mjs",
