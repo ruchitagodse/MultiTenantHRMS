@@ -259,7 +259,7 @@ export function PerformanceTemplatesWorkspace({
     return () => {
       window.clearTimeout(timeoutId);
     };
-  }, [closeTemplateDrawer, templateDrawerOpen, templateStatusMessage]);
+  }, [creatablePerformanceReviews, templateDrawerOpen, templateStatusMessage]);
 
   const openCreateTemplateDrawer = () => {
     setTemplateDrawerOpen(true);

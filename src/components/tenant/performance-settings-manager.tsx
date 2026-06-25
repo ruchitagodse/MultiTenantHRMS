@@ -449,7 +449,7 @@ export function PerformanceSettingsManager({
     return () => {
       window.clearTimeout(timeoutId);
     };
-  }, [closeReviewColumnDrawer, reviewColumnDrawerOpen, reviewColumnStatusMessage]);
+  }, [reviewColumnDrawerOpen, reviewColumnStatusMessage]);
 
   const openCreatePerformanceReviewDrawer = () => {
     setPerformanceReviewDrawerOpen(true);
