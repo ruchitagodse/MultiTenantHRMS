@@ -95,7 +95,10 @@ enum EmployeeProfileStatus {
   active
   onboarding
   probation
-  on_leave
+  inactive
+  resigned
+  terminated
+  absconding
 }
 
 enum EmployeeGender {
@@ -527,95 +530,96 @@ model Tenant {
   createdAt DateTime     @default(now()) @map("created_at")
   updatedAt DateTime     @updatedAt @map("updated_at")
 
-  memberships                          Membership[]
-  employees                            Employee[]
-  settings                             TenantSettings?
-  onboardingInvite                     TenantOnboardingInvite?
-  departments                          Department[]
-  offices                              Office[]
-  jobTitles                            JobTitle[]
-  workSchedules                        WorkSchedule[]
-  workScheduleAssignments              WorkScheduleAssignment[]
-  holidays                             Holiday[]
-  attendanceDays                       AttendanceDay[]
-  leaveRequests                        LeaveRequest[]
-  leavePolicySettings                  LeavePolicySettings?
-  leaveTypes                           LeaveType[]
-  leaveBalanceSnapshots                LeaveBalanceSnapshot[]
-  leaveBalanceLedger                   LeaveBalanceLedger[]
-  leaveRequestAllocations              LeaveRequestAllocation[]
-  leaveAccrualRuns                     LeaveAccrualRun[]
-  emailTemplates                       EmailTemplate[]
-  employeeStatutoryDetails             EmployeeStatutoryDetails[]
-  employeeBankDetails                  EmployeeBankDetails[]
-  employeeExitDetails                  EmployeeExitDetails[]
-  employeeDocumentCategories           EmployeeDocumentCategory[]
-  employeeDocuments                    EmployeeDocument[]
-  employeeDocumentEvents               EmployeeDocumentEvent[]
-  employeePayslips                     EmployeePayslip[]
-  payrollPeriods                       PayrollPeriod[]
-  salaryComponents                     SalaryComponent[]
-  salaryStructures                     SalaryStructure[]
-  employeeSalaryAssignments            EmployeeSalaryAssignment[]
-  payrollRuns                          PayrollRun[]
-  payrollRunEmployees                  PayrollRunEmployee[]
-  payrollInputs                        PayrollInput[]
-  payslips                             Payslip[]
-  tenantDocuments                      TenantDocument[]
-  vendors                              Vendor[]
-  assets                               Asset[]
-  inventoryItems                       InventoryItem[]
-  inventoryTransactions                InventoryTransaction[]
-  assetCategories                      AssetCategory[]
-  assetImages                          AssetImage[]
-  employeeAssetAllocations             EmployeeAssetAllocation[]
-  employeeAssetEvents                  EmployeeAssetEvent[]
-  employeeAssetEventImages             EmployeeAssetEventImage[]
-  assetSpaces                          AssetSpace[]
-  assetSpaceAllocations                AssetSpaceAllocation[]
-  assetMaintenanceEvents               AssetMaintenanceEvent[]
-  assetMaintenanceEventImages          AssetMaintenanceEventImage[]
-  assetRentalContracts                 AssetRentalContract[]
-  assetAmcContracts                    AssetAmcContract[]
-  assetDisposals                       AssetDisposal[]
-  assetDisposalImages                  AssetDisposalImage[]
-  notifications                        Notification[]
-  notificationRecipients               NotificationRecipient[]
-  notificationPreferences              NotificationPreference[]
-  announcements                        Announcement[]
-  announcementAttachments              AnnouncementAttachment[]
-  announcementAudiences                AnnouncementAudience[]
-  announcementReadStatuses             AnnouncementReadStatus[]
-  announcementActivities               AnnouncementActivity[]
-  helpdeskSettings                     HelpdeskSettings?
-  helpdeskCategories                   HelpdeskCategory[]
-  helpdeskTickets                      HelpdeskTicket[]
-  helpdeskTicketReplies                HelpdeskTicketReply[]
-  helpdeskTicketAttachments            HelpdeskTicketAttachment[]
-  helpdeskTicketActivities             HelpdeskTicketActivity[]
+  memberships                 Membership[]
+  employees                   Employee[]
+  settings                    TenantSettings?
+  onboardingInvite            TenantOnboardingInvite?
+  departments                 Department[]
+  offices                     Office[]
+  jobTitles                   JobTitle[]
+  workSchedules               WorkSchedule[]
+  workScheduleAssignments     WorkScheduleAssignment[]
+  holidays                    Holiday[]
+  attendanceDays              AttendanceDay[]
+  leaveRequests               LeaveRequest[]
+  leavePolicySettings         LeavePolicySettings?
+  leaveTypes                  LeaveType[]
+  leaveBalanceSnapshots       LeaveBalanceSnapshot[]
+  leaveBalanceLedger          LeaveBalanceLedger[]
+  leaveRequestAllocations     LeaveRequestAllocation[]
+  leaveAccrualRuns            LeaveAccrualRun[]
+  emailTemplates              EmailTemplate[]
+  employeeStatutoryDetails    EmployeeStatutoryDetails[]
+  employeeBankDetails         EmployeeBankDetails[]
+  employeeExitDetails         EmployeeExitDetails[]
+  employeeDocumentCategories  EmployeeDocumentCategory[]
+  employeeDocuments           EmployeeDocument[]
+  employeeDocumentEvents      EmployeeDocumentEvent[]
+  employeePayslips            EmployeePayslip[]
+  payrollPeriods              PayrollPeriod[]
+  salaryComponents            SalaryComponent[]
+  salaryStructures            SalaryStructure[]
+  employeeSalaryAssignments   EmployeeSalaryAssignment[]
+  payrollRuns                 PayrollRun[]
+  payrollRunEmployees         PayrollRunEmployee[]
+  payrollInputs               PayrollInput[]
+  payslips                    Payslip[]
+  tenantDocuments             TenantDocument[]
+  tenantDocumentVersions      TenantDocumentVersion[]
+  vendors                     Vendor[]
+  assets                      Asset[]
+  inventoryItems              InventoryItem[]
+  inventoryTransactions       InventoryTransaction[]
+  assetCategories             AssetCategory[]
+  assetImages                 AssetImage[]
+  employeeAssetAllocations    EmployeeAssetAllocation[]
+  employeeAssetEvents         EmployeeAssetEvent[]
+  employeeAssetEventImages    EmployeeAssetEventImage[]
+  assetSpaces                 AssetSpace[]
+  assetSpaceAllocations       AssetSpaceAllocation[]
+  assetMaintenanceEvents      AssetMaintenanceEvent[]
+  assetMaintenanceEventImages AssetMaintenanceEventImage[]
+  assetRentalContracts        AssetRentalContract[]
+  assetAmcContracts           AssetAmcContract[]
+  assetDisposals              AssetDisposal[]
+  assetDisposalImages         AssetDisposalImage[]
+  notifications               Notification[]
+  notificationRecipients      NotificationRecipient[]
+  notificationPreferences     NotificationPreference[]
+  announcements               Announcement[]
+  announcementAttachments     AnnouncementAttachment[]
+  announcementAudiences       AnnouncementAudience[]
+  announcementReadStatuses    AnnouncementReadStatus[]
+  announcementActivities      AnnouncementActivity[]
+  helpdeskSettings            HelpdeskSettings?
+  helpdeskCategories          HelpdeskCategory[]
+  helpdeskTickets             HelpdeskTicket[]
+  helpdeskTicketReplies       HelpdeskTicketReply[]
+  helpdeskTicketAttachments   HelpdeskTicketAttachment[]
+  helpdeskTicketActivities    HelpdeskTicketActivity[]
   performanceReviewDefinitions         PerformanceReviewDefinition[]
   performanceReviewDefinitionColumns   PerformanceReviewDefinitionColumn[]
   performanceReviewColumnSources       PerformanceReviewColumnSource[]
   performanceReviewTemplates           PerformanceReviewTemplate[]
   performanceReviewTemplateRows        PerformanceReviewTemplateRow[]
   performanceReviewTemplateCells       PerformanceReviewTemplateCell[]
-  performanceReviewTemplateAssignments PerformanceReviewTemplateAssignment[]
+  performanceReviewTemplateAssignments  PerformanceReviewTemplateAssignment[]
   employeePerformanceReviews           EmployeePerformanceReview[]
   employeePerformanceReviewRows        EmployeePerformanceReviewRow[]
   employeePerformanceReviewCells       EmployeePerformanceReviewCell[]
-  scrumSettings                        ScrumSettings?
-  scrumProjects                        ScrumProject[]
-  scrumProjectMembers                  ScrumProjectMember[]
-  scrumEpics                           ScrumEpic[]
-  scrumSprints                         ScrumSprint[]
-  scrumStories                         ScrumStory[]
-  scrumStoryAttachments                ScrumStoryAttachment[]
-  scrumTasks                           ScrumTask[]
-  scrumStoryComments                   ScrumStoryComment[]
-  scrumTaskComments                    ScrumTaskComment[]
-  scrumTaskLinks                       ScrumTaskLink[]
-  scrumTimeLogs                        ScrumTimeLog[]
-  scrumActivityEvents                  ScrumActivityEvent[]
+  scrumSettings               ScrumSettings?
+  scrumProjects               ScrumProject[]
+  scrumProjectMembers         ScrumProjectMember[]
+  scrumEpics                  ScrumEpic[]
+  scrumSprints                ScrumSprint[]
+  scrumStories                ScrumStory[]
+  scrumStoryAttachments       ScrumStoryAttachment[]
+  scrumTasks                  ScrumTask[]
+  scrumStoryComments          ScrumStoryComment[]
+  scrumTaskComments           ScrumTaskComment[]
+  scrumTaskLinks              ScrumTaskLink[]
+  scrumTimeLogs               ScrumTimeLog[]
+  scrumActivityEvents         ScrumActivityEvent[]
 
   @@map("tenants")
 }
@@ -627,6 +631,19 @@ model TenantSettings {
   industryType        String?  @map("industry_type")
   companySize         String?  @map("company_size")
   registeredAddress   String?  @map("registered_address")
+  officeAddressStreetName     String?  @map("office_address_street_name")
+  officeAddressLandmark       String?  @map("office_address_landmark")
+  officeAddressCity           String?  @map("office_address_city")
+  officeAddressState          String?  @map("office_address_state")
+  officeAddressPostalCode     String?  @map("office_address_postal_code")
+  officeAddressCountry        String?  @map("office_address_country")
+  commuteAddressStreetName    String?  @map("commute_address_street_name")
+  commuteAddressLandmark      String?  @map("commute_address_landmark")
+  commuteAddressCity          String?  @map("commute_address_city")
+  commuteAddressState         String?  @map("commute_address_state")
+  commuteAddressPostalCode    String?  @map("commute_address_postal_code")
+  commuteAddressCountry       String?  @map("commute_address_country")
+  commuteAddressSameAsOffice  Boolean  @default(true) @map("commute_address_same_as_office")
   adminMobileNumber   String?  @map("admin_mobile_number")
   brandingName        String?  @map("branding_name")
   logoUrl             String?  @map("logo_url")
@@ -949,6 +966,7 @@ model Membership {
   helpdeskTicketAttachments    HelpdeskTicketAttachment[]   @relation("HelpdeskTicketAttachmentUploadedByMembership")
   helpdeskTicketActivities     HelpdeskTicketActivity[]     @relation("HelpdeskTicketActivityActorMembership")
   createdTenantDocuments       TenantDocument[]             @relation("TenantDocumentCreatedByMembership")
+  createdTenantDocumentVersions TenantDocumentVersion[]     @relation("TenantDocumentVersionCreatedByMembership")
   assetAllocations             EmployeeAssetAllocation[]    @relation("EmployeeAssetAllocationAllocatedByMembership")
   assetSpaceAllocations        AssetSpaceAllocation[]       @relation("AssetSpaceAllocationAllocatedByMembership")
   assetEvents                  EmployeeAssetEvent[]         @relation("EmployeeAssetEventActorMembership")
@@ -1018,7 +1036,26 @@ model Employee {
   managerEmployeeId         String?               @map("manager_employee_id")
   phone                     String?               @map("phone")
   timezone                  String?               @map("timezone")
-  address                   String?               @map("address")
+  currentAddressStreetName  String?               @map("current_address_street_name")
+  currentAddressLandmark    String?               @map("current_address_landmark")
+  currentAddressCity        String?               @map("current_address_city")
+  currentAddressState       String?               @map("current_address_state")
+  currentAddressPostalCode  String?               @map("current_address_postal_code")
+  currentAddressCountry     String?               @map("current_address_country")
+  commuteAddressStreetName  String?               @map("commute_address_street_name")
+  commuteAddressLandmark    String?               @map("commute_address_landmark")
+  commuteAddressCity        String?               @map("commute_address_city")
+  commuteAddressState       String?               @map("commute_address_state")
+  commuteAddressPostalCode  String?               @map("commute_address_postal_code")
+  commuteAddressCountry     String?               @map("commute_address_country")
+  commuteAddressSameAsCurrent Boolean             @default(true) @map("commute_address_same_as_current")
+  parentGuardianName        String?               @map("parent_guardian_name")
+  parentGuardianPhone       String?               @map("parent_guardian_phone")
+  bloodGroup                String?               @map("blood_group")
+  emergencyMedicalContactNumber String?           @map("emergency_medical_contact_number")
+  medicalConditions         String?               @map("medical_conditions")
+  allergies                 String?               @map("allergies")
+  medicalNotes              String?               @map("medical_notes")
   createdAt                 DateTime              @default(now()) @map("created_at")
   updatedAt                 DateTime              @updatedAt @map("updated_at")
 
@@ -1761,14 +1798,21 @@ model EmployeeStatutoryDetails {
 }
 
 model EmployeeBankDetails {
-  id                String   @id @default(cuid())
-  tenantId          String   @map("tenant_id")
-  employeeId        String   @unique @map("employee_id")
-  bankName          String?  @map("bank_name")
-  bankIfscCode      String?  @map("bank_ifsc_code")
-  bankAccountNumber String?  @map("bank_account_number")
-  createdAt         DateTime @default(now()) @map("created_at")
-  updatedAt         DateTime @updatedAt @map("updated_at")
+  id                          String   @id @default(cuid())
+  tenantId                    String   @map("tenant_id")
+  employeeId                  String   @unique @map("employee_id")
+  bankName                    String?  @map("bank_name")
+  bankIfscCode                String?  @map("bank_ifsc_code")
+  bankAccountNumber           String?  @map("bank_account_number")
+  accountHolderName           String?  @map("account_holder_name")
+  bankBranch                  String?  @map("bank_branch")
+  cancelledChequeFileName     String?  @map("cancelled_cheque_file_name")
+  cancelledChequeFileUrl      String?  @map("cancelled_cheque_file_url")
+  cancelledChequeStoragePath  String?  @map("cancelled_cheque_storage_path")
+  cancelledChequeMimeType     String?  @map("cancelled_cheque_mime_type")
+  cancelledChequeFileSizeBytes Int?    @map("cancelled_cheque_file_size_bytes")
+  createdAt                   DateTime @default(now()) @map("created_at")
+  updatedAt                   DateTime @updatedAt @map("updated_at")
 
   tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
@@ -2105,11 +2149,37 @@ model TenantDocument {
 
   tenant              Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   createdByMembership Membership @relation("TenantDocumentCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
+  versions            TenantDocumentVersion[]
 
   @@index([tenantId, createdAt])
   @@index([tenantId, visibleToEmployee, archivedAt])
   @@index([createdByMembershipId])
   @@map("tenant_documents")
+}
+
+model TenantDocumentVersion {
+  id                    String   @id @default(cuid())
+  tenantId              String   @map("tenant_id")
+  tenantDocumentId      String   @map("tenant_document_id")
+  versionNumber         Int      @map("version_number")
+  title                 String
+  description           String?  @map("description")
+  fileName              String   @map("file_name")
+  fileUrl               String   @map("file_url")
+  storagePath           String   @map("storage_path")
+  mimeType              String?  @map("mime_type")
+  fileSizeBytes         Int      @map("file_size_bytes")
+  visibleToEmployee     Boolean  @map("visible_to_employee")
+  createdByMembershipId String   @map("created_by_membership_id")
+  createdAt             DateTime @default(now()) @map("created_at")
+
+  tenant              Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  document            TenantDocument  @relation(fields: [tenantDocumentId], references: [id], onDelete: Cascade)
+  createdByMembership Membership      @relation("TenantDocumentVersionCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantDocumentId, versionNumber])
+  @@index([tenantId, tenantDocumentId, versionNumber])
+  @@map("tenant_document_versions")
 }
 
 model AssetCategory {

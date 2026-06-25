@@ -6,13 +6,13 @@
 **Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_document-management.md`, `module/ssot/05_SSOT_tenant-resolution.md`, `04_PRD.md`
 
 ## 1. Purpose
-This module manages one shared tenant-scoped document domain: **HR Documents**.
+This module manages one shared tenant-scoped document domain: **HR Policies**.
 
 It owns:
-- tenant-admin HR document lifecycle
-- tenant-scoped HR document listing and retrieval
-- employee-facing HR document visibility in ESS
-- policy files as a subtype of HR documents where needed
+- tenant-admin HR Policies lifecycle
+- tenant-scoped HR Policies listing and retrieval
+- employee-facing HR Policies visibility in ESS
+- policy files as a subtype of HR Policies where needed
 
 It does not own:
 - low-level object storage infrastructure
@@ -21,24 +21,24 @@ It does not own:
 
 ## 2. Locked v1 Scope
 There is only one shared-doc domain in v1:
-- `HR Documents`
+- `HR Policies`
 
 Tenant side behavior:
-- HR can upload HR documents
-- HR can list HR documents
-- HR can update HR document metadata
-- HR can remove/archive HR documents
+- HR can upload HR Policies
+- HR can list HR Policies
+- HR can update HR Policies metadata
+- HR can remove/archive HR Policies
 
 ESS side behavior:
-- employees can list HR documents visible to employees
-- employees can open/view HR documents visible to employees
+- employees can list HR Policies visible to employees
+- employees can open/view HR Policies visible to employees
 
 ## 3. Data Ownership
-Primary ownership is HR document business behavior.
+Primary ownership is HR Policies business behavior.
 
 Storage and metadata persistence may be implemented through shared document-management abstractions.
 
-Minimum HR document metadata fields:
+Minimum HR Policies metadata fields:
 - `id`
 - `tenant_id`
 - `title`
@@ -74,40 +74,40 @@ Required tenant API surfaces:
 - `DELETE /api/tenant/hr-documents/[documentId]`
 
 Required ESS API surface:
-- `GET /api/ess/documents` includes HR documents visible to the current employee
+- `GET /api/ess/documents` includes HR Policies visible to the current employee
 
 Required UI surfaces:
-- tenant work nav entry labeled `HR Documents` (current route can remain `/app/documents`)
-- ESS documents page lists shared HR documents
+- tenant work nav entry labeled `HR Policies` (current route can remain `/app/documents`)
+- ESS documents page lists shared HR Policies
 
 ## 5. Business Rules
-- HR documents are tenant-scoped
-- only tenant admins may create, update, or remove HR documents in v1
-- employees may only list/view HR documents for their own tenant
+- HR Policies are tenant-scoped
+- only tenant admins may create, update, or remove HR Policies in v1
+- employees may only list/view HR Policies for their own tenant
 - employee-specific documents remain separate and owned by employee-domain flows
-- archived HR documents are excluded from active tenant and ESS listings
-- cross-tenant HR document access must return not found
+- archived HR Policies are excluded from active tenant and ESS listings
+- cross-tenant HR Policies access must return not found
 
 ## 6. Failure Cases
-- cross-tenant HR document access -> not found
-- unauthorized HR document create/update/remove -> forbidden
+- cross-tenant HR Policies access -> not found
+- unauthorized HR Policies create/update/remove -> forbidden
 - invalid file metadata -> validation error
 - update/remove of missing or archived resource -> not found or conflict (explicit by implementation contract)
 
 ## 7. Audit Requirements
 Audit events required for:
-- HR document created
-- HR document updated
-- HR document archived/removed
+- HR Policies created
+- HR Policies updated
+- HR Policies archived/removed
 
 ## 8. Tests Required
-- tenant admin can upload HR document
-- tenant admin can list HR documents in tenant scope only
-- tenant admin can update HR document metadata
-- tenant admin can archive/remove HR document
-- employee can list only own-tenant HR documents marked visible
-- cross-tenant HR document access is rejected
-- archived HR documents are not returned in active listings
+- tenant admin can upload HR Policies
+- tenant admin can list HR Policies in tenant scope only
+- tenant admin can update HR Policies metadata
+- tenant admin can archive/remove HR Policies
+- employee can list only own-tenant HR Policies marked visible
+- cross-tenant HR Policies access is rejected
+- archived HR Policies are not returned in active listings
 
 ## 9. SSOT Rule
-Treat shared tenant-side files as one domain only: **HR Documents**. Do not split shared docs into separate user-facing domains for policies vs other HR-shared files in v1.
+Treat shared tenant-side files as one domain only: **HR Policies**. Do not split shared docs into separate user-facing domains for policies vs other HR-shared files in v1.

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { EmployeeAssetsTab } from '@/components/tenant/employee-assets-tab';
+import { InternationalPhoneInput } from '@/components/shared/international-phone-input';
 import { LeaveImportPanel } from '@/components/tenant/leave-import-panel';
 import { PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import {
@@ -12,6 +13,12 @@ import {
   normalizeTimezone
 } from '@/shared/config/timezones';
 import { formatDisplayDate } from '@/shared/config/date-display';
+import {
+  createEmptyPhoneInputValue,
+  normalizeInternationalPhoneInput,
+  parseStoredPhoneNumber,
+  type InternationalPhoneInputValue
+} from '@/shared/phone-number';
 
 type DepartmentOption = {
   id: string;
@@ -105,8 +112,41 @@ type EmployeePayslip = {
   createdAt: string | Date;
 };
 
+type GeneratedPayrollPayslip = {
+  id: string;
+  title: string;
+  fileName: string | null;
+  fileUrl: string | null;
+  payMonth: number;
+  payYear: number;
+  periodLabel: string;
+  startDate: string;
+  endDate: string;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  grossEarnings: number;
+  totalDeductions: number;
+  netPay: number;
+  payrollRun: {
+    id: string;
+    status: string;
+    runType: string;
+    createdAt: string;
+  };
+  attendanceSummaryJson: unknown;
+  calculationSummaryJson: unknown;
+};
+
 type EmploymentStatus = 'active' | 'inactive' | 'resigned' | 'terminated' | 'absconding';
-type EmployeeStatus = 'active' | 'onboarding' | 'probation' | 'on_leave';
+type EmployeeStatus =
+  | 'active'
+  | 'onboarding'
+  | 'probation'
+  | 'inactive'
+  | 'resigned'
+  | 'terminated'
+  | 'absconding';
 type EmployeeGender = 'male' | 'female' | 'other' | 'prefer_not_to_say' | null;
 
 type GeneralTabData = {
@@ -118,7 +158,19 @@ type GeneralTabData = {
   dateOfBirth: string | null;
   gender: EmployeeGender;
   timezone: string | null;
-  address: string | null;
+  currentAddress: AddressSectionData;
+  commuteAddress: AddressSectionData;
+  commuteSameAsCurrent: boolean;
+};
+
+type PersonalTabData = {
+  parentGuardianName: string | null;
+  parentGuardianPhone: string | null;
+  bloodGroup: string | null;
+  emergencyMedicalContactNumber: string | null;
+  medicalConditions: string | null;
+  allergies: string | null;
+  medicalNotes: string | null;
 };
 
 type EmploymentTabData = {
@@ -140,7 +192,6 @@ type EmploymentTabData = {
     name: string;
   } | null;
   employeeStatus: EmployeeStatus;
-  employmentStatus: EmploymentStatus;
 };
 
 type LeaveBalanceSummary = {
@@ -198,7 +249,6 @@ type EmployeeLeaveTabData = {
     plannedConfirmationDate: string | null;
     actualConfirmationDate: string | null;
     employeeStatus: EmployeeStatus;
-    employmentStatus: EmploymentStatus;
   };
   balance: LeaveBalanceSummary;
   ledgerEntries: LeaveLedgerEntry[];
@@ -221,6 +271,13 @@ type BankingTabData = {
   bankName: string | null;
   bankIfscCode: string | null;
   bankAccountNumber: string | null;
+  accountHolderName: string | null;
+  bankBranch: string | null;
+  cancelledChequeFileName: string | null;
+  cancelledChequeFileUrl: string | null;
+  cancelledChequeStoragePath: string | null;
+  cancelledChequeMimeType: string | null;
+  cancelledChequeFileSizeBytes: number | null;
 };
 
 type ExitTabData = {
@@ -280,6 +337,7 @@ type EmployeeShellResponse = EmployeeDetailInitialData['shell'];
 type EmployeeTabDataResponse = {
   shell: EmployeeShellResponse;
   general?: GeneralTabData;
+  personal?: PersonalTabData;
   employment?: EmploymentTabData;
   manager?: ManagerOption | null;
   compliance?: ComplianceTabData;
@@ -289,16 +347,138 @@ type EmployeeTabDataResponse = {
   settings?: SettingsTabData;
   resolvedWorkSchedule?: ResolvedWorkSchedule;
   options?: EmployeeEditorOptions;
+  generatedPayslips?: GeneratedPayrollPayslip[];
 };
+
+type PayrollSummaryLine = {
+  componentId: string | null;
+  componentName: string;
+  componentCode: string;
+  componentType: 'earning' | 'deduction';
+  calculationMode: 'fixed' | 'formula' | 'input_based';
+  amount: number;
+};
+
+type PayrollCalculationSummary = {
+  reason?: string;
+  assignment?: {
+    id: string;
+    salaryStructureId: string;
+    salaryStructureName: string;
+    monthlyGross: number;
+    monthlyCtc: number | null;
+  };
+  lines?: PayrollSummaryLine[];
+};
+
+type PayrollAttendanceSummary = {
+  employeeId?: string;
+  employeeName?: string;
+  employeeCode?: string | null;
+  monthDays?: number;
+  workingDays?: number;
+  offDays?: number;
+  payableDays?: number;
+  lopDays?: number;
+  paidLeaveDays?: number;
+  presentDays?: number;
+  absentDays?: number;
+  holidayDays?: number;
+  notes?: string;
+};
+
+const parsePayrollJson = (value: unknown): Record<string, unknown> | null => {
+  if (!value) {
+    return null;
+  }
+
+  if (typeof value === 'object') {
+    return value as Record<string, unknown>;
+  }
+
+  if (typeof value !== 'string') {
+    return null;
+  }
+
+  try {
+    return JSON.parse(value) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+};
+
+const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+const AADHAAR_REGEX = /^\d{4} \d{4} \d{4}$/;
+
+const normalizePanNumberInput = (value: string) =>
+  value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+
+const formatAadhaarNumberInput = (value: string) =>
+  value
+    .replace(/\D/g, '')
+    .slice(0, 12)
+    .match(/.{1,4}/g)
+    ?.join(' ') ?? '';
+
+const formatFileSize = (size: number) => {
+  if (size < 1024) {
+    return String(size) + ' B';
+  }
+
+  if (size < 1024 * 1024) {
+    return `${(size / 1024).toFixed(1)} KB`;
+  }
+
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+type StructuredAddressParts = {
+  streetName: string;
+  landmark: string;
+  city: string;
+  state: string;
+  postalCode: string;
+  country: string;
+};
+
+type AddressSectionData = {
+  streetName: string | null;
+  landmark: string | null;
+  city: string | null;
+  state: string | null;
+  postalCode: string | null;
+  country: string | null;
+};
+
+const normalizeStructuredAddress = (
+  value: AddressSectionData | null | undefined
+): StructuredAddressParts => ({
+  streetName: value?.streetName ?? '',
+  landmark: value?.landmark ?? '',
+  city: value?.city ?? '',
+  state: value?.state ?? '',
+  postalCode: value?.postalCode ?? '',
+  country: value?.country ?? ''
+});
+
+const createEmptyPhoneField = (): InternationalPhoneInputValue =>
+  createEmptyPhoneInputValue();
+
+const normalizePhoneField = (value: string | null | undefined): InternationalPhoneInputValue =>
+  parseStoredPhoneNumber(value);
+
+type AddressSectionForm = StructuredAddressParts;
 
 type GeneralForm = {
   firstName: string;
   lastName: string;
   email: string;
-  phone: string;
+  phone: InternationalPhoneInputValue;
   dateOfBirth: string;
   gender: '' | Exclude<EmployeeGender, null>;
-  address: string;
+  currentAddress: AddressSectionForm;
+  commuteAddress: AddressSectionForm;
+  commuteSameAsCurrent: boolean;
 };
 
 type EmploymentForm = {
@@ -319,6 +499,16 @@ type EmploymentForm = {
   employeeStatus: EmployeeStatus;
 };
 
+type PersonalForm = {
+  parentGuardianName: string;
+  parentGuardianPhone: InternationalPhoneInputValue;
+  bloodGroup: string;
+  emergencyMedicalContactNumber: InternationalPhoneInputValue;
+  medicalConditions: string;
+  allergies: string;
+  medicalNotes: string;
+};
+
 type ComplianceForm = {
   panNumber: string;
   aadhaarNumber: string;
@@ -330,6 +520,8 @@ type BankingForm = {
   bankName: string;
   bankIfscCode: string;
   bankAccountNumber: string;
+  accountHolderName: string;
+  bankBranch: string;
 };
 
 type ExitForm = {
@@ -417,6 +609,21 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
+const requestForm = async <T,>(input: RequestInfo, formData: FormData): Promise<T> => {
+  const response = await fetch(input, {
+    method: 'POST',
+    body: formData,
+    credentials: 'include'
+  });
+  const data = await parseApiErrorResponse(response);
+
+  if (!response.ok) {
+    throw new Error(data?.error?.message ?? 'Request failed');
+  }
+
+  return data as T;
+};
+
 const formatEmployeeAccessError = (message: string) => {
   if (message === 'Temporary password is required when password login is enabled') {
     return 'Enter a temporary password whenever Email and Password login is enabled.';
@@ -451,6 +658,7 @@ const parseApiErrorResponse = async (response: Response): Promise<ApiErrorRespon
 
 const tabs = [
   { value: 'general', label: 'General' },
+  { value: 'personal', label: 'Personal' },
   { value: 'employment', label: 'Employment' },
   { value: 'compliance', label: 'Compliance' },
   { value: 'banking', label: 'Banking' },
@@ -551,6 +759,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
       loading: false,
       error: null
     },
+    personal: { loaded: false, loading: false, error: null },
     employment: { loaded: false, loading: false, error: null },
     compliance: { loaded: false, loading: false, error: null },
     banking: { loaded: false, loading: false, error: null },
@@ -567,10 +776,21 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     firstName: initialGeneral?.firstName ?? '',
     lastName: initialGeneral?.lastName ?? '',
     email: initialGeneral?.workEmail ?? '',
-    phone: initialGeneral?.phone ?? '',
+    phone: normalizePhoneField(initialGeneral?.phone),
     dateOfBirth: initialGeneral?.dateOfBirth?.slice(0, 10) ?? '',
     gender: (initialGeneral?.gender ?? ''),
-    address: initialGeneral?.address ?? ''
+    currentAddress: normalizeStructuredAddress(initialGeneral?.currentAddress),
+    commuteAddress: normalizeStructuredAddress(initialGeneral?.commuteAddress),
+    commuteSameAsCurrent: initialGeneral?.commuteSameAsCurrent ?? true
+  });
+  const [personalForm, setPersonalForm] = useState<PersonalForm>({
+    parentGuardianName: '',
+    parentGuardianPhone: createEmptyPhoneField(),
+    bloodGroup: '',
+    emergencyMedicalContactNumber: createEmptyPhoneField(),
+    medicalConditions: '',
+    allergies: '',
+    medicalNotes: ''
   });
   const [employmentForm, setEmploymentForm] = useState<EmploymentForm>({
     employeeCode: '',
@@ -598,8 +818,12 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
   const [bankingForm, setBankingForm] = useState<BankingForm>({
     bankName: '',
     bankIfscCode: '',
-    bankAccountNumber: ''
+    bankAccountNumber: '',
+    accountHolderName: '',
+    bankBranch: ''
   });
+  const [bankingDetails, setBankingDetails] = useState<BankingTabData | null>(null);
+  const [cancelledChequeFile, setCancelledChequeFile] = useState<File | null>(null);
   const [leaveData, setLeaveData] = useState<EmployeeLeaveTabData | null>(null);
   const [leaveOpeningBalanceForm, setLeaveOpeningBalanceForm] = useState<LeaveOpeningBalanceForm>({
     openingBalance: '',
@@ -646,6 +870,8 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
   const [payrollAssignments, setPayrollAssignments] = useState<PayrollAssignment[]>([]);
   const [payrollStructures, setPayrollStructures] = useState<PayrollStructureOption[]>([]);
   const [legacyPayslips, setLegacyPayslips] = useState<EmployeePayslip[]>([]);
+  const [generatedPayslips, setGeneratedPayslips] = useState<GeneratedPayrollPayslip[]>([]);
+  const [expandedGeneratedPayslipId, setExpandedGeneratedPayslipId] = useState<string | null>(null);
   const [payrollForm, setPayrollForm] = useState<PayrollAssignmentForm>({
     salaryStructureId: '',
     effectiveFrom: new Date().toISOString().slice(0, 10),
@@ -711,12 +937,14 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
             assignments: PayrollAssignment[];
             salaryStructures: PayrollStructureOption[];
             legacyPayslips: EmployeePayslip[];
+            generatedPayslips: GeneratedPayrollPayslip[];
           }>(
             `/api/tenant/payroll/salary-assignments?employeeId=${employeeId}`
           );
           setPayrollAssignments(response.assignments);
           setPayrollStructures(response.salaryStructures);
           setLegacyPayslips(response.legacyPayslips);
+          setGeneratedPayslips(response.generatedPayslips);
           setPayrollForm((current) => ({
             ...current,
             salaryStructureId: current.salaryStructureId || response.salaryStructures[0]?.id || ''
@@ -762,10 +990,25 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
               firstName: response.general.firstName ?? '',
               lastName: response.general.lastName ?? '',
               email: response.general.workEmail,
-              phone: response.general.phone ?? '',
+              phone: normalizePhoneField(response.general.phone),
               dateOfBirth: response.general.dateOfBirth?.slice(0, 10) ?? '',
               gender: (response.general.gender ?? ''),
-              address: response.general.address ?? ''
+              currentAddress: normalizeStructuredAddress(response.general.currentAddress),
+              commuteAddress: normalizeStructuredAddress(response.general.commuteAddress),
+              commuteSameAsCurrent: response.general.commuteSameAsCurrent
+            });
+          }
+
+          if (tab === 'personal' && response.personal) {
+            setPersonalForm({
+              parentGuardianName: response.personal.parentGuardianName ?? '',
+              parentGuardianPhone: normalizePhoneField(response.personal.parentGuardianPhone),
+              bloodGroup: response.personal.bloodGroup ?? '',
+              emergencyMedicalContactNumber:
+                normalizePhoneField(response.personal.emergencyMedicalContactNumber),
+              medicalConditions: response.personal.medicalConditions ?? '',
+              allergies: response.personal.allergies ?? '',
+              medicalNotes: response.personal.medicalNotes ?? ''
             });
           }
 
@@ -807,19 +1050,33 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
 
           if (tab === 'compliance' && response.compliance) {
             setComplianceForm({
-              panNumber: response.compliance.panNumber ?? '',
-              aadhaarNumber: response.compliance.aadhaarNumber ?? '',
+              panNumber: normalizePanNumberInput(response.compliance.panNumber ?? ''),
+              aadhaarNumber: formatAadhaarNumberInput(response.compliance.aadhaarNumber ?? ''),
               uanNumber: response.compliance.uanNumber ?? '',
               epsAccountNumber: response.compliance.epsAccountNumber ?? ''
             });
           }
 
           if (tab === 'banking' && response.banking) {
+            setBankingDetails(response.banking);
             setBankingForm({
               bankName: response.banking.bankName ?? '',
               bankIfscCode: response.banking.bankIfscCode ?? '',
-              bankAccountNumber: response.banking.bankAccountNumber ?? ''
+              bankAccountNumber: response.banking.bankAccountNumber ?? '',
+              accountHolderName: response.banking.accountHolderName ?? '',
+              bankBranch: response.banking.bankBranch ?? ''
             });
+            setCancelledChequeFile(null);
+          } else if (tab === 'banking') {
+            setBankingDetails(null);
+            setBankingForm({
+              bankName: '',
+              bankIfscCode: '',
+              bankAccountNumber: '',
+              accountHolderName: '',
+              bankBranch: ''
+            });
+            setCancelledChequeFile(null);
           }
 
           if (tab === 'exit' && response.exit) {
@@ -930,6 +1187,54 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     },
     [employeeId, loadTab, updateTabState]
   );
+
+  const saveBankingSection = useCallback(() => {
+    updateTabState('banking', { error: null });
+    setStatusMessage(null);
+    setSavingSection('banking');
+
+    const payload = {
+      bankName: bankingForm.bankName || null,
+      bankIfscCode: bankingForm.bankIfscCode || null,
+      bankAccountNumber: bankingForm.bankAccountNumber || null,
+      accountHolderName: bankingForm.accountHolderName || null,
+      bankBranch: bankingForm.bankBranch || null
+    };
+
+    startTransition(async () => {
+      try {
+        await requestJson<{ employee?: { displayName?: string } }>(
+          `/api/tenant/employees/${employeeId}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify(payload)
+          }
+        );
+
+        if (cancelledChequeFile) {
+          const formData = new FormData();
+          formData.set('file', cancelledChequeFile);
+          await requestForm<{ banking?: BankingTabData }>(
+            `/api/tenant/employees/${employeeId}/banking/cancelled-cheque`,
+            formData
+          );
+          setCancelledChequeFile(null);
+        }
+
+        setStatusMessage('Banking details updated.');
+        await loadTab('banking', true);
+      } catch (error) {
+        updateTabState('banking', {
+          error:
+            error instanceof Error
+              ? error.message
+              : 'Unable to save banking details'
+        });
+      } finally {
+        setSavingSection(null);
+      }
+    });
+  }, [bankingForm, cancelledChequeFile, employeeId, loadTab, updateTabState]);
 
   const saveEmployeeScheduleOverride = useCallback(
     (endExisting = false) => {
@@ -1295,21 +1600,90 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           form={generalForm}
           saving={savingSection === 'general'}
           onChange={(patch) => { setGeneralForm((current) => ({ ...current, ...patch })); }}
-          onSave={() =>
-            { saveSection(
-              'general',
-              {
-                firstName: generalForm.firstName,
-                lastName: generalForm.lastName,
-                email: generalForm.email,
-                phone: generalForm.phone || null,
-                dateOfBirth: generalForm.dateOfBirth || null,
-                gender: generalForm.gender || null,
-                address: generalForm.address || null
-              },
-              'General details updated.'
-            ); }
-          }
+          onSave={() => {
+            try {
+              const normalizedPhone = normalizeInternationalPhoneInput(generalForm.phone);
+
+              saveSection(
+                'general',
+                {
+                  firstName: generalForm.firstName,
+                  lastName: generalForm.lastName,
+                  email: generalForm.email,
+                  phone: normalizedPhone,
+                  dateOfBirth: generalForm.dateOfBirth || null,
+                  gender: generalForm.gender || null,
+                  currentAddressStreetName: generalForm.currentAddress.streetName || null,
+                  currentAddressLandmark: generalForm.currentAddress.landmark || null,
+                  currentAddressCity: generalForm.currentAddress.city || null,
+                  currentAddressState: generalForm.currentAddress.state || null,
+                  currentAddressPostalCode: generalForm.currentAddress.postalCode || null,
+                  currentAddressCountry: generalForm.currentAddress.country || null,
+                  commuteAddressStreetName: generalForm.commuteSameAsCurrent
+                    ? generalForm.currentAddress.streetName || null
+                    : generalForm.commuteAddress.streetName || null,
+                  commuteAddressLandmark: generalForm.commuteSameAsCurrent
+                    ? generalForm.currentAddress.landmark || null
+                    : generalForm.commuteAddress.landmark || null,
+                  commuteAddressCity: generalForm.commuteSameAsCurrent
+                    ? generalForm.currentAddress.city || null
+                    : generalForm.commuteAddress.city || null,
+                  commuteAddressState: generalForm.commuteSameAsCurrent
+                    ? generalForm.currentAddress.state || null
+                    : generalForm.commuteAddress.state || null,
+                  commuteAddressPostalCode: generalForm.commuteSameAsCurrent
+                    ? generalForm.currentAddress.postalCode || null
+                    : generalForm.commuteAddress.postalCode || null,
+                  commuteAddressCountry: generalForm.commuteSameAsCurrent
+                    ? generalForm.currentAddress.country || null
+                    : generalForm.commuteAddress.country || null,
+                  commuteAddressSameAsCurrent: generalForm.commuteSameAsCurrent
+                },
+                'General details updated.'
+              );
+            } catch (error) {
+              updateTabState('general', {
+                error: error instanceof Error ? error.message : 'Unable to save general details'
+              });
+            }
+          }}
+        />
+      ) : null}
+
+      {!activeTabState.loading && activeTab === 'personal' ? (
+        <PersonalTab
+          error={tabState.personal.error}
+          form={personalForm}
+          saving={savingSection === 'personal'}
+          onChange={(patch) => { setPersonalForm((current) => ({ ...current, ...patch })); }}
+          onSave={() => {
+            try {
+              const parentGuardianPhone = normalizeInternationalPhoneInput(
+                personalForm.parentGuardianPhone
+              );
+              const emergencyMedicalContactNumber = normalizeInternationalPhoneInput(
+                personalForm.emergencyMedicalContactNumber
+              );
+
+              saveSection(
+                'personal',
+                {
+                  parentGuardianName: personalForm.parentGuardianName || null,
+                  parentGuardianPhone,
+                  bloodGroup: personalForm.bloodGroup || null,
+                  emergencyMedicalContactNumber,
+                  medicalConditions: personalForm.medicalConditions || null,
+                  allergies: personalForm.allergies || null,
+                  medicalNotes: personalForm.medicalNotes || null
+                },
+                'Personal information updated.'
+              );
+            } catch (error) {
+              updateTabState('personal', {
+                error: error instanceof Error ? error.message : 'Unable to save personal info'
+              });
+            }
+          }}
         />
       ) : null}
 
@@ -1354,18 +1728,53 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           error={tabState.compliance.error}
           form={complianceForm}
           saving={savingSection === 'compliance'}
-          onChange={(patch) => { setComplianceForm((current) => ({ ...current, ...patch })); }}
+          onChange={(patch) => {
+            setComplianceForm((current) => {
+              const nextForm = { ...current, ...patch };
+
+              if (patch.panNumber !== undefined) {
+                nextForm.panNumber = normalizePanNumberInput(patch.panNumber);
+              }
+
+              if (patch.aadhaarNumber !== undefined) {
+                nextForm.aadhaarNumber = formatAadhaarNumberInput(patch.aadhaarNumber);
+              }
+
+              return nextForm;
+            });
+          }}
           onSave={() =>
-            { saveSection(
-              'compliance',
-              {
-                panNumber: complianceForm.panNumber || null,
-                aadhaarNumber: complianceForm.aadhaarNumber || null,
-                uanNumber: complianceForm.uanNumber || null,
-                epsAccountNumber: complianceForm.epsAccountNumber || null
-              },
-              'Compliance details updated.'
-            ); }
+            {
+              const normalizedPanNumber = normalizePanNumberInput(complianceForm.panNumber);
+              const formattedAadhaarNumber = formatAadhaarNumberInput(
+                complianceForm.aadhaarNumber
+              );
+
+              if (normalizedPanNumber && !PAN_REGEX.test(normalizedPanNumber)) {
+                updateTabState('compliance', {
+                  error: 'PAN number must be in format AAAAA9999A.'
+                });
+                return;
+              }
+
+              if (formattedAadhaarNumber && !AADHAAR_REGEX.test(formattedAadhaarNumber)) {
+                updateTabState('compliance', {
+                  error: 'Aadhaar number must be 12 digits in the format 1234 5678 9012.'
+                });
+                return;
+              }
+
+              saveSection(
+                'compliance',
+                {
+                  panNumber: normalizedPanNumber || null,
+                  aadhaarNumber: formattedAadhaarNumber || null,
+                  uanNumber: complianceForm.uanNumber || null,
+                  epsAccountNumber: complianceForm.epsAccountNumber || null
+                },
+                'Compliance details updated.'
+              );
+            }
           }
         />
       ) : null}
@@ -1374,19 +1783,12 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         <BankingTab
           error={tabState.banking.error}
           form={bankingForm}
+          details={bankingDetails}
+          cancelledChequeFile={cancelledChequeFile}
           saving={savingSection === 'banking'}
           onChange={(patch) => { setBankingForm((current) => ({ ...current, ...patch })); }}
-          onSave={() =>
-            { saveSection(
-              'banking',
-              {
-                bankName: bankingForm.bankName || null,
-                bankIfscCode: bankingForm.bankIfscCode || null,
-                bankAccountNumber: bankingForm.bankAccountNumber || null
-              },
-              'Banking details updated.'
-            ); }
-          }
+          onCancelledChequeFileChange={setCancelledChequeFile}
+          onSave={saveBankingSection}
         />
       ) : null}
 
@@ -1441,6 +1843,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         <PayrollTab
           error={tabState.payroll.error}
           assignments={payrollAssignments}
+          generatedPayslips={generatedPayslips}
           salaryStructures={payrollStructures}
           legacyPayslips={legacyPayslips}
           form={payrollForm}
@@ -1448,6 +1851,10 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           onChange={(patch) => { setPayrollForm((current) => ({ ...current, ...patch })); }}
           onSave={savePayrollAssignment}
           onDeleteAssignment={deletePayrollAssignment}
+          expandedGeneratedPayslipId={expandedGeneratedPayslipId}
+          onToggleGeneratedPayslip={(payslipId) => {
+            setExpandedGeneratedPayslipId((current) => (current === payslipId ? null : payslipId));
+          }}
         />
       ) : null}
 
@@ -1543,6 +1950,24 @@ type GeneralTabProps = {
 };
 
 function GeneralTab({ error, form, saving, onChange, onSave }: GeneralTabProps) {
+  const updateCurrentAddress = (patch: Partial<AddressSectionForm>) => {
+    const nextCurrentAddress = { ...form.currentAddress, ...patch };
+    onChange({
+      currentAddress: nextCurrentAddress,
+      ...(form.commuteSameAsCurrent
+        ? {
+            commuteAddress: nextCurrentAddress
+          }
+        : {})
+    });
+  };
+
+  const updateCommuteAddress = (patch: Partial<AddressSectionForm>) => {
+    onChange({
+      commuteAddress: { ...form.commuteAddress, ...patch }
+    });
+  };
+
   return (
     <SectionCard
       title="Personal and contact info"
@@ -1559,6 +1984,7 @@ function GeneralTab({ error, form, saving, onChange, onSave }: GeneralTabProps) 
                 value={form.firstName}
                 onChange={(event) => { onChange({ firstName: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. Rajesh"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -1567,6 +1993,7 @@ function GeneralTab({ error, form, saving, onChange, onSave }: GeneralTabProps) 
                 value={form.lastName}
                 onChange={(event) => { onChange({ lastName: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. Kumar"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -1575,16 +2002,16 @@ function GeneralTab({ error, form, saving, onChange, onSave }: GeneralTabProps) 
                 value={form.email}
                 onChange={(event) => { onChange({ email: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. rajesh.kumar@company.com"
               />
             </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Phone
-              <input
-                value={form.phone}
-                onChange={(event) => { onChange({ phone: event.target.value }); }}
-                className="control-input"
-              />
-            </label>
+            <InternationalPhoneInput
+              label="Phone"
+              value={form.phone}
+              onChange={(nextValue) => { onChange({ phone: nextValue }); }}
+              placeholder="Enter national number"
+              hint="Select the country code first. The number is validated against that country before saving."
+            />
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Birth date
               <input
@@ -1612,14 +2039,164 @@ function GeneralTab({ error, form, saving, onChange, onSave }: GeneralTabProps) 
             </label>
           </div>
 
-          <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
-            Address
-            <textarea
-              value={form.address}
-              onChange={(event) => { onChange({ address: event.target.value }); }}
-              className="control-textarea"
-            />
-          </label>
+          <div className="mt-4 space-y-6">
+            <div>
+              <p className="section-label">Current address</p>
+              <div className="mt-3 grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                  Street / house / apartment
+                  <input
+                    value={form.currentAddress.streetName}
+                    onChange={(event) =>
+                      { updateCurrentAddress({ streetName: event.target.value }); }
+                    }
+                    className="control-input"
+                    placeholder="e.g. Flat No. 302, Block B"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Landmark
+                  <input
+                    value={form.currentAddress.landmark}
+                    onChange={(event) => {
+                      updateCurrentAddress({ landmark: event.target.value });
+                    }}
+                    className="control-input"
+                    placeholder="e.g. Near City Mall"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  City
+                  <input
+                    value={form.currentAddress.city}
+                    onChange={(event) => { updateCurrentAddress({ city: event.target.value }); }}
+                    className="control-input"
+                    placeholder="e.g. Bengaluru"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  State / province / region
+                  <input
+                    value={form.currentAddress.state}
+                    onChange={(event) => { updateCurrentAddress({ state: event.target.value }); }}
+                    className="control-input"
+                    placeholder="e.g. Karnataka"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Postal code
+                  <input
+                    value={form.currentAddress.postalCode}
+                    onChange={(event) =>
+                      { updateCurrentAddress({ postalCode: event.target.value }); }
+                    }
+                    className="control-input"
+                    placeholder="e.g. 560103"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Country
+                  <input
+                    value={form.currentAddress.country}
+                    onChange={(event) => { updateCurrentAddress({ country: event.target.value }); }}
+                    className="control-input"
+                    placeholder="e.g. India"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="section-label">Commute address</p>
+                <label className="flex items-center gap-2 text-sm text-[color:var(--text-muted)]">
+                  <input
+                    type="checkbox"
+                    checked={form.commuteSameAsCurrent}
+                    onChange={(event) => {
+                      const checked = event.target.checked;
+                      onChange({
+                        commuteSameAsCurrent: checked,
+                        commuteAddress: checked
+                          ? form.currentAddress
+                          : form.commuteAddress
+                      });
+                    }}
+                    className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                  />
+                  Same as current address
+                </label>
+              </div>
+              <div className="mt-3 grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                  Street / house / apartment
+                  <input
+                    value={form.commuteAddress.streetName}
+                    onChange={(event) =>
+                      { updateCommuteAddress({ streetName: event.target.value }); }
+                    }
+                    disabled={form.commuteSameAsCurrent}
+                    className="control-input"
+                    placeholder="e.g. 10 Downing Street"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Landmark
+                  <input
+                    value={form.commuteAddress.landmark}
+                    onChange={(event) => {
+                      updateCommuteAddress({ landmark: event.target.value });
+                    }}
+                    disabled={form.commuteSameAsCurrent}
+                    className="control-input"
+                    placeholder="e.g. Opposite Central Park"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  City
+                  <input
+                    value={form.commuteAddress.city}
+                    onChange={(event) => { updateCommuteAddress({ city: event.target.value }); }}
+                    disabled={form.commuteSameAsCurrent}
+                    className="control-input"
+                    placeholder="e.g. London"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  State / province / region
+                  <input
+                    value={form.commuteAddress.state}
+                    onChange={(event) => { updateCommuteAddress({ state: event.target.value }); }}
+                    disabled={form.commuteSameAsCurrent}
+                    className="control-input"
+                    placeholder="e.g. Greater London"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Postal code
+                  <input
+                    value={form.commuteAddress.postalCode}
+                    onChange={(event) =>
+                      { updateCommuteAddress({ postalCode: event.target.value }); }
+                    }
+                    disabled={form.commuteSameAsCurrent}
+                    className="control-input"
+                    placeholder="e.g. SW1A 2AA"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Country
+                  <input
+                    value={form.commuteAddress.country}
+                    onChange={(event) => { updateCommuteAddress({ country: event.target.value }); }}
+                    disabled={form.commuteSameAsCurrent}
+                    className="control-input"
+                    placeholder="e.g. United Kingdom"
+                  />
+                </label>
+              </div>
+            </div>
+          </div>
 
           <div className="mt-4">
             <button
@@ -1634,6 +2211,121 @@ function GeneralTab({ error, form, saving, onChange, onSave }: GeneralTabProps) 
         </div>
       </div>
     </SectionCard>
+  );
+}
+
+type PersonalTabProps = {
+  error: string | null;
+  form: PersonalForm;
+  saving: boolean;
+  onChange: (patch: Partial<PersonalForm>) => void;
+  onSave: () => void;
+};
+
+function PersonalTab({ error, form, saving, onChange, onSave }: PersonalTabProps) {
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        {renderTabFeedback(error)}
+        <button
+          type="button"
+          onClick={onSave}
+          disabled={saving}
+          className="btn-primary ml-auto disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {saving ? 'Saving...' : 'Save Personal Information'}
+        </button>
+      </div>
+
+      <SectionCard
+        title="Parent info"
+        description="Add the parent or guardian contact details."
+      >
+        <div className="relative">
+          {renderSavingOverlay(saving, 'Saving personal information...')}
+          <div className={getSavingClass(saving)}>
+            <div className="grid gap-4 md:grid-cols-2">
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Parent / guardian name
+                <input
+                  value={form.parentGuardianName}
+                  onChange={(event) => { onChange({ parentGuardianName: event.target.value }); }}
+                  className="control-input"
+                  placeholder="e.g. Ramesh Kumar"
+                />
+              </label>
+              <InternationalPhoneInput
+                label="Parent / guardian phone number"
+                value={form.parentGuardianPhone}
+                onChange={(nextValue) => { onChange({ parentGuardianPhone: nextValue }); }}
+                placeholder="Enter national number"
+                hint="Use the guardian's own country code if it differs from the employee."
+              />
+            </div>
+          </div>
+        </div>
+      </SectionCard>
+
+      <SectionCard
+        title="Medical conditions"
+        description="Keep basic medical details and emergency notes in one place."
+      >
+        <div className="relative">
+          {renderSavingOverlay(saving, 'Saving personal information...')}
+          <div className={getSavingClass(saving)}>
+            <div className="grid gap-4 md:grid-cols-2">
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Blood group
+                <input
+                  value={form.bloodGroup}
+                  onChange={(event) => { onChange({ bloodGroup: event.target.value }); }}
+                  className="control-input"
+                  placeholder="e.g. O+"
+                />
+              </label>
+              <InternationalPhoneInput
+                label="Emergency medical contact number"
+                value={form.emergencyMedicalContactNumber}
+                onChange={(nextValue) =>
+                  { onChange({ emergencyMedicalContactNumber: nextValue }); }
+                }
+                placeholder="Enter national number"
+                hint="This number is also stored in international format."
+              />
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Allergies
+                <input
+                  value={form.allergies}
+                  onChange={(event) => { onChange({ allergies: event.target.value }); }}
+                  className="control-input"
+                  placeholder="e.g. Peanuts, Penicillin"
+                />
+              </label>
+            </div>
+
+            <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Medical conditions
+              <textarea
+                value={form.medicalConditions}
+                onChange={(event) => { onChange({ medicalConditions: event.target.value }); }}
+                className="control-textarea"
+                placeholder="e.g. Asthma, Hypertension (Optional)"
+              />
+            </label>
+
+            <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Medical notes
+              <textarea
+                value={form.medicalNotes}
+                onChange={(event) => { onChange({ medicalNotes: event.target.value }); }}
+                className="control-textarea"
+                placeholder="e.g. Takes daily prescription for blood pressure (Optional)"
+              />
+            </label>
+          </div>
+        </div>
+      </SectionCard>
+    </div>
   );
 }
 
@@ -1670,6 +2362,7 @@ function EmploymentTab({
                 value={form.employeeCode}
                 onChange={(event) => { onChange({ employeeCode: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. EMP001"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -1678,6 +2371,7 @@ function EmploymentTab({
                 value={form.joiningCompanyName}
                 onChange={(event) => { onChange({ joiningCompanyName: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. Acme India Pvt Ltd"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -1735,7 +2429,7 @@ function EmploymentTab({
               </select>
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Office
+              Work Location
               <select
                 value={form.office}
                 onChange={(event) => { onChange({ office: event.target.value }); }}
@@ -1750,7 +2444,7 @@ function EmploymentTab({
               </select>
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Line manager
+              Reporting manager
               <select
                 value={form.managerEmployeeId}
                 onChange={(event) =>
@@ -1780,6 +2474,7 @@ function EmploymentTab({
                 value={form.standardWorkingDays}
                 onChange={(event) => { onChange({ standardWorkingDays: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. 26"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -1794,7 +2489,10 @@ function EmploymentTab({
                 <option value="active">Active</option>
                 <option value="onboarding">Onboarding</option>
                 <option value="probation">Probation</option>
-                <option value="on_leave">On Leave</option>
+                <option value="inactive">Inactive</option>
+                <option value="resigned">Resigned</option>
+                <option value="terminated">Terminated</option>
+                <option value="absconding">Absconding</option>
               </select>
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -1878,6 +2576,7 @@ function ComplianceTab({ error, form, saving, onChange, onSave }: ComplianceTabP
                 value={form.panNumber}
                 onChange={(event) => { onChange({ panNumber: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. ABCDE1234F"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -1886,6 +2585,7 @@ function ComplianceTab({ error, form, saving, onChange, onSave }: ComplianceTabP
                 value={form.aadhaarNumber}
                 onChange={(event) => { onChange({ aadhaarNumber: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. 1234 5678 9012"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -1894,6 +2594,7 @@ function ComplianceTab({ error, form, saving, onChange, onSave }: ComplianceTabP
                 value={form.uanNumber}
                 onChange={(event) => { onChange({ uanNumber: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. 100912345678"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -1902,6 +2603,7 @@ function ComplianceTab({ error, form, saving, onChange, onSave }: ComplianceTabP
                 value={form.epsAccountNumber}
                 onChange={(event) => { onChange({ epsAccountNumber: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. MH/BAN/1234567/123/1234567"
               />
             </label>
           </div>
@@ -1925,12 +2627,24 @@ function ComplianceTab({ error, form, saving, onChange, onSave }: ComplianceTabP
 type BankingTabProps = {
   error: string | null;
   form: BankingForm;
+  details: BankingTabData | null;
+  cancelledChequeFile: File | null;
   saving: boolean;
   onChange: (patch: Partial<BankingForm>) => void;
+  onCancelledChequeFileChange: (file: File | null) => void;
   onSave: () => void;
 };
 
-function BankingTab({ error, form, saving, onChange, onSave }: BankingTabProps) {
+function BankingTab({
+  error,
+  form,
+  details,
+  cancelledChequeFile,
+  saving,
+  onChange,
+  onCancelledChequeFileChange,
+  onSave
+}: BankingTabProps) {
   return (
     <SectionCard
       title="Banking details"
@@ -1947,6 +2661,7 @@ function BankingTab({ error, form, saving, onChange, onSave }: BankingTabProps) 
                 value={form.bankName}
                 onChange={(event) => { onChange({ bankName: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. HDFC Bank"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -1955,6 +2670,7 @@ function BankingTab({ error, form, saving, onChange, onSave }: BankingTabProps) 
                 value={form.bankIfscCode}
                 onChange={(event) => { onChange({ bankIfscCode: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. HDFC0000001"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
@@ -1963,8 +2679,74 @@ function BankingTab({ error, form, saving, onChange, onSave }: BankingTabProps) 
                 value={form.bankAccountNumber}
                 onChange={(event) => { onChange({ bankAccountNumber: event.target.value }); }}
                 className="control-input"
+                placeholder="e.g. 50100123456789"
               />
             </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Employee name on bank account
+              <input
+                value={form.accountHolderName}
+                onChange={(event) => { onChange({ accountHolderName: event.target.value }); }}
+                className="control-input"
+                placeholder="e.g. Rajesh Kumar"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Branch
+              <input
+                value={form.bankBranch}
+                onChange={(event) => { onChange({ bankBranch: event.target.value }); }}
+                className="control-input"
+                placeholder="e.g. Bandra East, Mumbai"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+              Cancelled cheque
+              <input
+                type="file"
+                accept="image/*,application/pdf"
+                onChange={(event) => {
+                  onCancelledChequeFileChange(event.target.files?.[0] ?? null);
+                }}
+                className="control-input"
+              />
+            </label>
+          </div>
+
+          <div className="mt-4 grid gap-3 text-sm text-[color:var(--text-muted)] md:grid-cols-2">
+            <div className="surface-muted rounded-2xl p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                Current cheque
+              </p>
+              {details?.cancelledChequeFileUrl ? (
+                <div className="mt-2 space-y-1">
+                  <p className="text-slate-900">{details.cancelledChequeFileName ?? 'Uploaded file'}</p>
+                  <a
+                    href={details.cancelledChequeFileUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[color:var(--brand)] underline"
+                  >
+                    Open current file
+                  </a>
+                  {details.cancelledChequeFileSizeBytes ? (
+                    <p>{formatFileSize(details.cancelledChequeFileSizeBytes)}</p>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="mt-2">No cancelled cheque uploaded yet.</p>
+              )}
+            </div>
+            <div className="surface-muted rounded-2xl p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                Selected file
+              </p>
+              {cancelledChequeFile ? (
+                <p className="mt-2 text-slate-900">{cancelledChequeFile.name}</p>
+              ) : (
+                <p className="mt-2">No file selected.</p>
+              )}
+            </div>
           </div>
 
           <div className="mt-4">
@@ -2199,6 +2981,7 @@ function LeaveTab({
                     });
                   }}
                   className="control-input"
+                  placeholder="e.g. 15.5"
                 />
               </label>
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -2211,7 +2994,7 @@ function LeaveTab({
                     });
                   }}
                   className="control-input"
-                  placeholder="Legacy carry forward / migration note"
+                  placeholder="e.g. Legacy carry forward / migration note"
                 />
               </label>
             </div>
@@ -2249,10 +3032,7 @@ function LeaveTab({
               <div>
                 <p className="section-label">Employee state</p>
                 <p className="mt-2 text-sm text-[color:var(--text-muted)]">
-                  Profile status: {data.employee.employeeStatus}
-                </p>
-                <p className="text-sm text-[color:var(--text-muted)]">
-                  Employment status: {data.employee.employmentStatus}
+                  Current status: {data.employee.employeeStatus}
                 </p>
                 <p className="text-sm text-[color:var(--text-muted)]">
                   Calculated at: {formatDisplayDate(data.balance.calculatedAt)}
@@ -2621,17 +3401,20 @@ function DocumentsTab({
                     value={form.title}
                     onChange={(event) => { onChange({ title: event.target.value }); }}
                     className="control-input"
+                    placeholder="e.g. Passport Copy"
                   />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   File
                   <input
                     type="file"
+                    accept="image/*,application/pdf"
                     onChange={(event) => { onFileChange(event.target.files?.[0] ?? null); }}
                     className="control-input"
                   />
                   <span className="text-xs text-[color:var(--text-soft)]">
                     Leave empty to update metadata only. Select a new file to archive the current version.
+                    Allowed: JPG, PNG, WEBP, and PDF. Max file size: 25 MB.
                   </span>
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -2655,6 +3438,7 @@ function DocumentsTab({
                   value={form.notes}
                   onChange={(event) => { onChange({ notes: event.target.value }); }}
                   className="control-textarea"
+                  placeholder="e.g. Handover copy verified against original"
                 />
               </label>
 
@@ -2839,24 +3623,30 @@ type PayrollTabProps = {
   error: string | null;
   form: PayrollAssignmentForm;
   assignments: PayrollAssignment[];
+  generatedPayslips: GeneratedPayrollPayslip[];
   salaryStructures: PayrollStructureOption[];
   legacyPayslips: EmployeePayslip[];
+  expandedGeneratedPayslipId: string | null;
   saving: boolean;
   onChange: (patch: Partial<PayrollAssignmentForm>) => void;
   onSave: () => void;
   onDeleteAssignment: (assignment: PayrollAssignment) => void;
+  onToggleGeneratedPayslip: (payslipId: string) => void;
 };
 
 function PayrollTab({
   error,
   form,
   assignments,
+  generatedPayslips,
   salaryStructures,
   legacyPayslips,
+  expandedGeneratedPayslipId,
   saving,
   onChange,
   onSave,
-  onDeleteAssignment
+  onDeleteAssignment,
+  onToggleGeneratedPayslip
 }: PayrollTabProps) {
   return (
     <SectionCard
@@ -2911,6 +3701,7 @@ function PayrollTab({
                   value={form.monthlyGross}
                   onChange={(event) => { onChange({ monthlyGross: event.target.value }); }}
                   className="control-input"
+                  placeholder="e.g. 50000"
                 />
               </label>
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -2922,6 +3713,7 @@ function PayrollTab({
                   value={form.monthlyCtc}
                   onChange={(event) => { onChange({ monthlyCtc: event.target.value }); }}
                   className="control-input"
+                  placeholder="e.g. 55000"
                 />
               </label>
             </div>
@@ -2994,45 +3786,190 @@ function PayrollTab({
 
             <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
               <div className="mb-4 flex items-center justify-between gap-3">
+                <h3 className="text-base font-semibold text-slate-900">Generated payslips</h3>
+                <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                  {generatedPayslips.length} published
+                </span>
+              </div>
+              {generatedPayslips.length === 0 ? (
+                <p className="text-sm text-[color:var(--text-muted)]">
+                  No generated payslips are published yet.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {generatedPayslips.map((payslip) => {
+                    const calculationSummary =
+                      parsePayrollJson(payslip.calculationSummaryJson) as PayrollCalculationSummary | null;
+                    const attendanceSummary =
+                      parsePayrollJson(payslip.attendanceSummaryJson) as PayrollAttendanceSummary | null;
+                    const expanded = expandedGeneratedPayslipId === payslip.id;
+
+                    return (
+                      <div
+                        key={payslip.id}
+                        className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <p className="font-semibold text-slate-900">{payslip.title}</p>
+                            <p className="text-sm text-[color:var(--text-muted)]">
+                              {payslip.periodLabel} | {payslip.payMonth}/{payslip.payYear}
+                            </p>
+                            <p className="text-xs text-[color:var(--text-soft)]">
+                              Published {formatDisplayDate(payslip.publishedAt ?? payslip.createdAt)}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="status-pill-brand">
+                              Net {payslip.netPay.toFixed(2)}
+                            </span>
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              onClick={() => {
+                                onToggleGeneratedPayslip(payslip.id);
+                              }}
+                            >
+                              {expanded ? 'Hide details' : 'View details'}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="mt-3 grid gap-3 text-sm text-[color:var(--text-muted)] md:grid-cols-3">
+                          <p>Gross earnings: {payslip.grossEarnings.toFixed(2)}</p>
+                          <p>Deductions: {payslip.totalDeductions.toFixed(2)}</p>
+                          <p>Run status: {payslip.payrollRun.status}</p>
+                        </div>
+
+                        {expanded ? (
+                          <div className="mt-4 space-y-4 border-t border-[color:var(--border)] pt-4">
+                            {calculationSummary?.assignment ? (
+                              <div className="grid gap-3 text-sm text-[color:var(--text-muted)] md:grid-cols-3">
+                                <p>
+                                  Structure: {calculationSummary.assignment.salaryStructureName}
+                                </p>
+                                <p>
+                                  Monthly gross: {calculationSummary.assignment.monthlyGross.toFixed(2)}
+                                </p>
+                                <p>
+                                  Monthly CTC:{' '}
+                                  {calculationSummary.assignment.monthlyCtc?.toFixed(2) ?? 'Not set'}
+                                </p>
+                              </div>
+                            ) : null}
+
+                            {attendanceSummary ? (
+                              <div className="grid gap-3 text-sm text-[color:var(--text-muted)] md:grid-cols-4">
+                                <p>Working days: {attendanceSummary.workingDays ?? '-'}</p>
+                                <p>Off days: {attendanceSummary.offDays ?? '-'}</p>
+                                <p>Present days: {attendanceSummary.presentDays ?? '-'}</p>
+                                <p>Paid leave: {attendanceSummary.paidLeaveDays ?? '-'}</p>
+                                <p className={(attendanceSummary.lopDays ?? 0) >= 0.5 ? 'font-semibold text-rose-700' : ''}>
+                                  LOP days: {attendanceSummary.lopDays ?? '-'}
+                                </p>
+                                <p>Absent days: {attendanceSummary.absentDays ?? '-'}</p>
+                                <p>Holiday days: {attendanceSummary.holidayDays ?? '-'}</p>
+                                <p>Payable days: {attendanceSummary.payableDays ?? '-'}</p>
+                              </div>
+                            ) : null}
+
+                            {calculationSummary?.lines?.length ? (
+                              <div className="table-shell overflow-x-auto">
+                                <table className="min-w-full text-sm">
+                                  <thead className="bg-slate-50 text-left text-slate-600">
+                                    <tr>
+                                      <th className="px-4 py-3 font-semibold">Component</th>
+                                      <th className="px-4 py-3 font-semibold">Code</th>
+                                      <th className="px-4 py-3 font-semibold">Type</th>
+                                      <th className="px-4 py-3 font-semibold">Mode</th>
+                                      <th className="px-4 py-3 font-semibold">Amount</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {calculationSummary.lines.map((line) => (
+                                      <tr
+                                        key={`${payslip.id}-${line.componentCode}-${line.componentId ?? 'custom'}`}
+                                        className="border-t border-[color:var(--border)]"
+                                      >
+                                        <td className="px-4 py-4 font-medium text-slate-900">
+                                          {line.componentName}
+                                        </td>
+                                        <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                                          {line.componentCode}
+                                        </td>
+                                        <td className="px-4 py-4">
+                                          <span
+                                            className={
+                                              line.componentType === 'earning'
+                                                ? 'status-pill-success'
+                                                : 'status-pill-neutral'
+                                            }
+                                          >
+                                            {line.componentType}
+                                          </span>
+                                        </td>
+                                        <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                                          {line.calculationMode}
+                                        </td>
+                                        <td className="px-4 py-4 font-semibold text-slate-900">
+                                          {line.amount.toFixed(2)}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+              <div className="mb-4 flex items-center justify-between gap-3">
                 <h3 className="text-base font-semibold text-slate-900">Legacy manual payslips</h3>
                 <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
                   Transition only
                 </span>
               </div>
               {legacyPayslips.length === 0 ? (
-              <p className="text-sm text-[color:var(--text-muted)]">
-                No legacy manual payslips are attached.
-              </p>
-            ) : (
-              legacyPayslips.map((payslip) => (
-                <div
-                  key={payslip.id}
-                  className="mb-3 rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <p className="font-semibold text-slate-900">{payslip.title}</p>
-                      <p className="text-sm text-[color:var(--text-muted)]">
-                        {payslip.payMonth}/{payslip.payYear}
-                      </p>
+                <p className="text-sm text-[color:var(--text-muted)]">
+                  No legacy manual payslips are attached.
+                </p>
+              ) : (
+                legacyPayslips.map((payslip) => (
+                  <div
+                    key={payslip.id}
+                    className="mb-3 rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="font-semibold text-slate-900">{payslip.title}</p>
+                        <p className="text-sm text-[color:var(--text-muted)]">
+                          {payslip.payMonth}/{payslip.payYear}
+                        </p>
+                      </div>
+                      <span className="status-pill-brand">
+                        {payslip.visibleToEmployee ? 'Visible in ESS' : 'Internal only'}
+                      </span>
                     </div>
-                    <span className="status-pill-brand">
-                      {payslip.visibleToEmployee ? 'Visible in ESS' : 'Internal only'}
-                    </span>
+                    <div className="mt-3 text-sm">
+                      <a
+                        href={payslip.fileUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[color:var(--brand)] underline"
+                      >
+                        Open payslip
+                      </a>
+                    </div>
                   </div>
-                  <div className="mt-3 text-sm">
-                    <a
-                      href={payslip.fileUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-[color:var(--brand)] underline"
-                    >
-                      Open payslip
-                    </a>
-                  </div>
-                </div>
-              ))
-            )}
+                ))
+              )}
             </div>
           </div>
         </div>
@@ -3113,6 +4050,7 @@ function ExitTab({ error, form, saving, onChange, onSave }: ExitTabProps) {
                   { onChange({ experienceLetterSerialNumber: event.target.value }); }
                 }
                 className="control-input"
+                placeholder="e.g. EXP-2026-001"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -3123,6 +4061,7 @@ function ExitTab({ error, form, saving, onChange, onSave }: ExitTabProps) {
                   { onChange({ relievingLetterSerialNumber: event.target.value }); }
                 }
                 className="control-input"
+                placeholder="e.g. REL-2026-001"
               />
             </label>
           </div>
@@ -3213,6 +4152,7 @@ function SettingsTab({
                   value={form.loginEmail}
                   onChange={(event) => { onChange({ loginEmail: event.target.value }); }}
                   className="control-input"
+                  placeholder="e.g. rajesh.kumar@company.com"
                 />
               </label>
 

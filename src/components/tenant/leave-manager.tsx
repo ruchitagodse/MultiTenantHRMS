@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { formatDisplayDate } from '@/shared/config/date-display';
 
 type LeaveRequest = {
   id: string;
@@ -327,8 +328,8 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
           toCsvValue(request.employee?.displayName),
           toCsvValue(request.employee?.email),
           toCsvValue(request.leaveType),
-          toCsvValue(request.startDateKey),
-          toCsvValue(request.endDateKey),
+          toCsvValue(formatDisplayDate(request.startDateKey)),
+          toCsvValue(formatDisplayDate(request.endDateKey)),
           toCsvValue(getHalfDayPlacementLabel(request.halfDayPlacement)),
           toCsvValue(request.status),
           toCsvValue(String(request.accounting.paidDays)),

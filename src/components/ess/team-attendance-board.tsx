@@ -11,6 +11,7 @@ import {
   parseTimeZoneDateTimeLocalValue,
   toTimeZoneDateTimeLocalValue
 } from '@/shared/config/timezone-date-time';
+import { formatDisplayDate } from '@/shared/config/date-display';
 
 type TeamAttendanceBoardProps = {
   data: NonNullable<Awaited<ReturnType<typeof getManagerTeamAttendanceSummary>>>;
@@ -467,7 +468,7 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
         report.displayName,
         report.designation,
         report.office,
-        report.businessDateKey,
+        formatDisplayDate(report.businessDateKey),
         report.scheduleName,
         report.timezone,
         report.totalWorkedLabel,

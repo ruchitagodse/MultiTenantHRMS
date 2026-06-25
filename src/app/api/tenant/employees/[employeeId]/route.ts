@@ -41,7 +41,13 @@ type UpdateEmployeeBody = {
   oneYearCompletionDate?: string | null;
   oneYearSalaryRevisionDate?: string | null;
   timezone?: string | null;
-  address?: string | null;
+  parentGuardianName?: string | null;
+  parentGuardianPhone?: string | null;
+  bloodGroup?: string | null;
+  emergencyMedicalContactNumber?: string | null;
+  medicalConditions?: string | null;
+  allergies?: string | null;
+  medicalNotes?: string | null;
   panNumber?: string | null;
   aadhaarNumber?: string | null;
   uanNumber?: string | null;
@@ -49,12 +55,34 @@ type UpdateEmployeeBody = {
   bankName?: string | null;
   bankIfscCode?: string | null;
   bankAccountNumber?: string | null;
+  accountHolderName?: string | null;
+  bankBranch?: string | null;
   resignationDate?: string | null;
   lastWorkingDay?: string | null;
   fullAndFinalSettlementDate?: string | null;
   experienceLetterSerialNumber?: string | null;
   relievingLetterSerialNumber?: string | null;
-  employeeStatus?: 'active' | 'onboarding' | 'probation' | 'on_leave';
+  currentAddressStreetName?: string | null;
+  currentAddressLandmark?: string | null;
+  currentAddressCity?: string | null;
+  currentAddressState?: string | null;
+  currentAddressPostalCode?: string | null;
+  currentAddressCountry?: string | null;
+  commuteAddressStreetName?: string | null;
+  commuteAddressLandmark?: string | null;
+  commuteAddressCity?: string | null;
+  commuteAddressState?: string | null;
+  commuteAddressPostalCode?: string | null;
+  commuteAddressCountry?: string | null;
+  commuteAddressSameAsCurrent?: boolean;
+  employeeStatus?:
+    | 'active'
+    | 'onboarding'
+    | 'probation'
+    | 'inactive'
+    | 'resigned'
+    | 'terminated'
+    | 'absconding';
   employmentStatus?: 'active' | 'inactive' | 'resigned' | 'terminated' | 'absconding';
   loginAccessEnabled?: boolean;
   loginEmail?: string | null;
@@ -83,6 +111,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     if (
       tabParam === 'general' ||
+      tabParam === 'personal' ||
       tabParam === 'employment' ||
       tabParam === 'compliance' ||
       tabParam === 'banking' ||
@@ -160,7 +189,13 @@ export async function PATCH(
         oneYearCompletionDate: body.oneYearCompletionDate,
         oneYearSalaryRevisionDate: body.oneYearSalaryRevisionDate,
         timezone: body.timezone,
-        address: body.address,
+        parentGuardianName: body.parentGuardianName,
+        parentGuardianPhone: body.parentGuardianPhone,
+        bloodGroup: body.bloodGroup,
+        emergencyMedicalContactNumber: body.emergencyMedicalContactNumber,
+        medicalConditions: body.medicalConditions,
+        allergies: body.allergies,
+        medicalNotes: body.medicalNotes,
         panNumber: body.panNumber,
         aadhaarNumber: body.aadhaarNumber,
         uanNumber: body.uanNumber,
@@ -168,11 +203,26 @@ export async function PATCH(
         bankName: body.bankName,
         bankIfscCode: body.bankIfscCode,
         bankAccountNumber: body.bankAccountNumber,
+        accountHolderName: body.accountHolderName,
+        bankBranch: body.bankBranch,
         resignationDate: body.resignationDate,
         lastWorkingDay: body.lastWorkingDay,
         fullAndFinalSettlementDate: body.fullAndFinalSettlementDate,
         experienceLetterSerialNumber: body.experienceLetterSerialNumber,
         relievingLetterSerialNumber: body.relievingLetterSerialNumber,
+        currentAddressStreetName: body.currentAddressStreetName,
+        currentAddressLandmark: body.currentAddressLandmark,
+        currentAddressCity: body.currentAddressCity,
+        currentAddressState: body.currentAddressState,
+        currentAddressPostalCode: body.currentAddressPostalCode,
+        currentAddressCountry: body.currentAddressCountry,
+        commuteAddressStreetName: body.commuteAddressStreetName,
+        commuteAddressLandmark: body.commuteAddressLandmark,
+        commuteAddressCity: body.commuteAddressCity,
+        commuteAddressState: body.commuteAddressState,
+        commuteAddressPostalCode: body.commuteAddressPostalCode,
+        commuteAddressCountry: body.commuteAddressCountry,
+        commuteAddressSameAsCurrent: body.commuteAddressSameAsCurrent,
         employeeStatus: body.employeeStatus,
         employmentStatus: body.employmentStatus,
         loginAccessEnabled: body.loginAccessEnabled,

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import {
   getPayrollPeriodNextAction,
@@ -58,6 +59,7 @@ export function PayrollWorkspace({ initialPeriods }: { initialPeriods?: PayrollP
   const [periodMonth, setPeriodMonth] = useState(new Date().getUTCMonth() + 1);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pendingDeletePeriod, setPendingDeletePeriod] = useState<PayrollPeriod | null>(null);
   const [pending, startTransition] = useTransition();
 
   const load = () => {
@@ -93,14 +95,6 @@ export function PayrollWorkspace({ initialPeriods }: { initialPeriods?: PayrollP
   };
 
   const deletePeriod = (period: PayrollPeriod) => {
-    const confirmed = window.confirm(
-      `Delete payroll period "${period.periodLabel}"? This will permanently remove its inputs, runs, and any related draft payroll data.`
-    );
-
-    if (!confirmed) {
-      return;
-    }
-
     setStatusMessage(null);
     setError(null);
 
@@ -180,7 +174,7 @@ export function PayrollWorkspace({ initialPeriods }: { initialPeriods?: PayrollP
                   <button
                     type="button"
                     onClick={() => {
-                      deletePeriod(period);
+                      setPendingDeletePeriod(period);
                     }}
                     disabled={pending || period.status === 'finalized'}
                     className="btn-secondary"
@@ -193,6 +187,36 @@ export function PayrollWorkspace({ initialPeriods }: { initialPeriods?: PayrollP
           ))}
         </div>
       </SectionCard>
+
+      {pendingDeletePeriod ? (
+        <ConfirmModal
+          open={Boolean(pendingDeletePeriod)}
+          title="Confirm payroll month deletion"
+          confirmLabel="Delete month"
+          confirmButtonClassName="btn-primary"
+          pending={pending}
+          message={
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3">
+                <p className="text-sm font-semibold text-rose-900">{pendingDeletePeriod.periodLabel}</p>
+                <p className="mt-1 text-sm text-rose-800">
+                  Inputs: {pendingDeletePeriod.counts.inputs} | Runs: {pendingDeletePeriod.counts.runs} | Payslips: {pendingDeletePeriod.counts.payslips}
+                </p>
+              </div>
+              <p>
+                This month is shown here because you selected it for permanent deletion. The action removes the payroll
+                period and its draft payroll data.
+              </p>
+            </div>
+          }
+          onConfirm={() => {
+            deletePeriod(pendingDeletePeriod);
+          }}
+          onCancel={() => {
+            setPendingDeletePeriod(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

@@ -20,6 +20,12 @@ type RouteParams = {
 };
 
 const MAX_UPLOAD_SIZE_BYTES = 25 * 1024 * 1024;
+const ALLOWED_UPLOAD_MIME_TYPES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp'
+]);
 
 const sanitizeFileName = (value: string) =>
   value
@@ -91,6 +97,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     if (fileEntry.size > MAX_UPLOAD_SIZE_BYTES) {
       throw new ValidationError('File size exceeds 25 MB limit');
+    }
+
+    if (!ALLOWED_UPLOAD_MIME_TYPES.has(fileEntry.type)) {
+      throw new ValidationError('Only JPG, PNG, WEBP, and PDF documents are allowed');
     }
 
     const categoryIdValue = formData.get('categoryId');

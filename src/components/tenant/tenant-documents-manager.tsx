@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { formatDisplayDateTime } from '@/shared/config/date-display';
 
 type TenantDocument = {
   id: string;
@@ -14,6 +15,33 @@ type TenantDocument = {
   visibleToEmployee: boolean;
   createdAt: string;
   documentKind?: 'policy' | 'handbook' | 'hr_notice';
+};
+
+type TenantDocumentVersion = {
+  id: string;
+  versionNumber: number;
+  title: string;
+  description: string | null;
+  fileName: string;
+  fileUrl: string;
+  storagePath: string;
+  mimeType: string | null;
+  fileSizeBytes: number;
+  visibleToEmployee: boolean;
+  createdAt: string;
+  createdByMembership: {
+    id: string;
+    user: {
+      email: string;
+      displayName: string | null;
+    };
+  };
+  documentKind?: 'policy' | 'handbook' | 'hr_notice';
+};
+
+type TenantDocumentHistoryResponse = {
+  document: TenantDocument;
+  versions: TenantDocumentVersion[];
 };
 
 type ErrorResponse = {
@@ -86,6 +114,11 @@ export function TenantDocumentsManager() {
   const [visibleToEmployee, setVisibleToEmployee] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingDocumentId, setEditingDocumentId] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyDocument, setHistoryDocument] = useState<TenantDocument | null>(null);
+  const [historyVersions, setHistoryVersions] = useState<TenantDocumentVersion[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -97,7 +130,7 @@ export function TenantDocumentsManager() {
         const response = await requestJson<{ documents: TenantDocument[] }>('/api/tenant/hr-documents');
         setDocuments(response.documents);
       } catch (loadError) {
-        setError(loadError instanceof Error ? loadError.message : 'Unable to load HR documents');
+        setError(loadError instanceof Error ? loadError.message : 'Unable to load HR Policies');
       }
     });
   };
@@ -113,6 +146,14 @@ export function TenantDocumentsManager() {
     setVisibleToEmployee(true);
     setEditingDocumentId(null);
     setDrawerOpen(false);
+  };
+
+  const resetHistoryDrawer = () => {
+    setHistoryOpen(false);
+    setHistoryDocument(null);
+    setHistoryVersions([]);
+    setHistoryError(null);
+    setHistoryLoading(false);
   };
 
   const openCreateDrawer = () => {
@@ -155,11 +196,11 @@ export function TenantDocumentsManager() {
         formData.set('file', file);
 
         await requestForm<{ document: TenantDocument }>('/api/tenant/hr-documents', formData);
-        setStatusMessage('HR document uploaded.');
+        setStatusMessage('HR Policies uploaded.');
         resetForm();
         loadDocuments();
       } catch (uploadError) {
-        setError(uploadError instanceof Error ? uploadError.message : 'Unable to upload HR document');
+        setError(uploadError instanceof Error ? uploadError.message : 'Unable to upload HR Policies');
       }
     });
   };
@@ -185,11 +226,11 @@ export function TenantDocumentsManager() {
             })
           }
         );
-        setStatusMessage('HR document updated.');
+        setStatusMessage('HR Policies updated.');
         resetForm();
         loadDocuments();
       } catch (updateError) {
-        setError(updateError instanceof Error ? updateError.message : 'Unable to update HR document');
+        setError(updateError instanceof Error ? updateError.message : 'Unable to update HR Policies');
       }
     });
   };
@@ -202,10 +243,35 @@ export function TenantDocumentsManager() {
         await requestJson(`/api/tenant/hr-documents/${documentId}`, {
           method: 'DELETE'
         });
-        setStatusMessage('HR document removed.');
+        setStatusMessage('HR Policies removed.');
         loadDocuments();
       } catch (deleteError) {
-        setError(deleteError instanceof Error ? deleteError.message : 'Unable to remove HR document');
+        setError(deleteError instanceof Error ? deleteError.message : 'Unable to remove HR Policies');
+      }
+    });
+  };
+
+  const loadDocumentHistory = (document: TenantDocument) => {
+    setHistoryDocument(document);
+    setHistoryOpen(true);
+    setHistoryLoading(true);
+    setHistoryError(null);
+    setHistoryVersions([]);
+
+    startTransition(async () => {
+      try {
+        const response = await requestJson<TenantDocumentHistoryResponse>(
+          `/api/tenant/hr-documents/${document.id}/versions`
+        );
+
+        setHistoryDocument(response.document);
+        setHistoryVersions(response.versions);
+      } catch (loadError) {
+        setHistoryError(
+          loadError instanceof Error ? loadError.message : 'Unable to load edit history'
+        );
+      } finally {
+        setHistoryLoading(false);
       }
     });
   };
@@ -221,19 +287,19 @@ export function TenantDocumentsManager() {
         <StatCard
           label="Total files"
           value={documents.length}
-          hint="All active HR documents in this tenant."
+          hint="All active HR Policies in this tenant."
           tone="brand"
         />
         <StatCard
           label="Visible on ESS"
           value={employeeVisibleCount}
-          hint="HR documents that employees can view from /ess/documents."
+          hint="HR Policies that employees can view from /ess/documents."
           tone="success"
         />
         <StatCard
           label="Hidden from ESS"
           value={documents.length - employeeVisibleCount}
-          hint="Admin-only HR documents not shown on employee portal."
+          hint="Admin-only HR Policies not shown on employee portal."
           tone="neutral"
         />
       </div>
@@ -242,7 +308,7 @@ export function TenantDocumentsManager() {
       {error ? <p className="feedback-error">{error}</p> : null}
 
       <SectionCard
-        title="HR document list"
+        title="HR Policies list"
         description="Tenant-wide documents that can be opened from admin and ESS workspaces."
         actions={
           <div className="flex flex-wrap items-center gap-3">
@@ -264,7 +330,7 @@ export function TenantDocumentsManager() {
             <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
               <tr>
                 <th className="px-4 py-3 font-semibold">Sr No</th>
-                <th className="px-4 py-3 font-semibold">HR Document</th>
+                <th className="px-4 py-3 font-semibold">HR Policies</th>
                 <th className="px-4 py-3 font-semibold">Visibility</th>
                 <th className="px-4 py-3 font-semibold">Size</th>
                 <th className="px-4 py-3 font-semibold">View</th>
@@ -274,7 +340,7 @@ export function TenantDocumentsManager() {
               {documents.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-4 py-6 text-[color:var(--text-muted)]">
-                    No HR documents uploaded yet.
+                    No HR Policies uploaded yet.
                   </td>
                 </tr>
               ) : (
@@ -302,18 +368,18 @@ export function TenantDocumentsManager() {
                           target="_blank"
                           rel="noreferrer"
                           className="btn-secondary !rounded-full !px-4 !py-2 no-underline"
-                        >
-                          View
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            openEditDrawer(document);
-                          }}
-                          className="btn-secondary !rounded-full !px-4 !py-2"
-                        >
-                          Edit
-                        </button>
+                          >
+                            View
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              loadDocumentHistory(document);
+                            }}
+                            className="btn-secondary !rounded-full !px-4 !py-2"
+                          >
+                          View edit history
+                          </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -346,11 +412,11 @@ export function TenantDocumentsManager() {
               <div>
                 <p className="section-label">Quick add</p>
                 <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  {editingDocumentId ? 'Edit HR document' : 'Add HR document'}
+                  {editingDocumentId ? 'Edit HR Policies' : 'Add HR Policies'}
                 </h2>
                 <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
                   {editingDocumentId
-                    ? 'Update HR document metadata and ESS visibility settings.'
+                    ? 'Update HR Policies metadata and ESS visibility settings.'
                     : 'Upload a policy, handbook, or HR notice for tenant and ESS visibility.'}
                 </p>
               </div>
@@ -426,8 +492,8 @@ export function TenantDocumentsManager() {
                       ? 'Updating...'
                       : 'Uploading...'
                     : editingDocumentId
-                      ? 'Update HR document'
-                      : 'Upload HR document'}
+                      ? 'Update HR Policies'
+                      : 'Upload HR Policies'}
                 </button>
                 <button type="button" onClick={resetForm} className="btn-secondary">
                   Cancel
@@ -436,6 +502,118 @@ export function TenantDocumentsManager() {
 
               {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
               {error ? <p className="feedback-error">{error}</p> : null}
+            </div>
+          </aside>
+        </>
+      ) : null}
+
+      {historyOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close edit history drawer"
+            className="app-drawer-backdrop"
+            onClick={resetHistoryDrawer}
+          />
+          <aside className="app-drawer-panel">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Policy history</p>
+                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                  {historyDocument?.title ?? 'Edit history'}
+                </h2>
+                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                  Latest version stays on the main policy row. Every update is captured here as a
+                  new version snapshot.
+                </p>
+              </div>
+              <button type="button" onClick={resetHistoryDrawer} className="btn-secondary !px-4 !py-2">
+                Close
+              </button>
+            </div>
+
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!historyDocument) {
+                    return;
+                  }
+
+                  const latestDocument = historyDocument;
+                  resetHistoryDrawer();
+                  openEditDrawer(latestDocument);
+                }}
+                className="btn-primary"
+                disabled={!historyDocument}
+              >
+                Edit latest version
+              </button>
+              {historyVersions[0] ? (
+                <span className="status-pill-neutral">
+                  Latest version v{historyVersions[0].versionNumber}
+                </span>
+              ) : null}
+            </div>
+
+            <div className="mt-8">
+              {historyLoading ? (
+                <p className="text-sm text-[color:var(--text-muted)]">Loading version history...</p>
+              ) : historyError ? (
+                <p className="feedback-error">{historyError}</p>
+              ) : historyVersions.length === 0 ? (
+                <p className="text-sm text-[color:var(--text-muted)]">No version history found.</p>
+              ) : (
+                <div className="table-shell overflow-x-auto">
+                  <table className="min-w-full text-sm">
+                    <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
+                      <tr>
+                        <th className="px-4 py-3 font-semibold">Version</th>
+                        <th className="px-4 py-3 font-semibold">Title</th>
+                        <th className="px-4 py-3 font-semibold">Changed by</th>
+                        <th className="px-4 py-3 font-semibold">Visibility</th>
+                        <th className="px-4 py-3 font-semibold">File</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {historyVersions.map((version) => (
+                        <tr key={version.id} className="border-t border-[color:var(--border)]">
+                          <td className="px-4 py-4 font-semibold text-slate-900">
+                            v{version.versionNumber}
+                          </td>
+                          <td className="px-4 py-4">
+                            <p className="font-medium text-slate-900">{version.title}</p>
+                            <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                              {formatDisplayDateTime(version.createdAt)}
+                            </p>
+                          </td>
+                          <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                            {version.createdByMembership.user.displayName ??
+                              version.createdByMembership.user.email}
+                          </td>
+                          <td className="px-4 py-4">
+                            {version.visibleToEmployee ? (
+                              <span className="status-pill-success">ESS visible</span>
+                            ) : (
+                              <span className="status-pill-neutral">Admin only</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-4">
+                            <a
+                              href={version.fileUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="btn-secondary !rounded-full !px-4 !py-2 no-underline"
+                            >
+                              Open file
+                            </a>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </aside>
         </>
