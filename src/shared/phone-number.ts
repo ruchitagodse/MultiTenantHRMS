@@ -18,19 +18,15 @@ export type PhoneCountryOption = {
 
 export const DEFAULT_PHONE_COUNTRY: CountryCode = 'IN';
 
-const countryNameFormatter = new Intl.DisplayNames(['en'], {
-  type: 'region'
-});
-
 const buildPhoneCountryOptions = (): PhoneCountryOption[] =>
   getCountries()
     .map((countryCode) => {
-      const countryLabel = countryNameFormatter.of(countryCode) ?? countryCode;
+      const callingCode = getCountryCallingCode(countryCode);
 
       return {
         countryCode,
-        callingCode: getCountryCallingCode(countryCode),
-        label: `${countryLabel} (+${getCountryCallingCode(countryCode)})`
+        callingCode,
+        label: `${countryCode} (+${callingCode})`
       };
     })
     .sort((left, right) => left.label.localeCompare(right.label));
@@ -82,8 +78,7 @@ export const validateInternationalPhoneInput = (
   );
 
   if (!parsedPhoneNumber || !parsedPhoneNumber.isValid()) {
-    const countryLabel = countryNameFormatter.of(value.countryCode) ?? value.countryCode;
-    return `Enter a valid phone number for ${countryLabel}.`;
+    return `Enter a valid phone number for country code ${value.countryCode}.`;
   }
 
   return null;
@@ -102,8 +97,7 @@ export const normalizeInternationalPhoneInput = (
   );
 
   if (!parsedPhoneNumber || !parsedPhoneNumber.isValid()) {
-    const countryLabel = countryNameFormatter.of(value.countryCode) ?? value.countryCode;
-    throw new Error(`Enter a valid phone number for ${countryLabel}.`);
+    throw new Error(`Enter a valid phone number for country code ${value.countryCode}.`);
   }
 
   return parsedPhoneNumber.number;
