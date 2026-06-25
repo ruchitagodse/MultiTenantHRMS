@@ -253,24 +253,13 @@ export function PerformanceTemplatesWorkspace({
     }
 
     const timeoutId = window.setTimeout(() => {
-      setTemplateDrawerOpen(false);
-      setEditingTemplateId(null);
-      setTemplateForm({
-        ...EMPTY_TEMPLATE_FORM,
-        performanceReviewDefinitionId: creatablePerformanceReviews[0]?.id ?? ''
-      });
-      setTemplateFormError(null);
-      setTemplateRequestError(null);
+      closeTemplateDrawer();
     }, TEMPLATE_SUCCESS_CLOSE_DELAY_MS);
 
     return () => {
       window.clearTimeout(timeoutId);
     };
-<<<<<<< Updated upstream
-  }, [creatablePerformanceReviews, templateDrawerOpen, templateStatusMessage]);
-=======
   }, [closeTemplateDrawer, templateDrawerOpen, templateStatusMessage]);
->>>>>>> Stashed changes
 
   const openCreateTemplateDrawer = () => {
     setTemplateDrawerOpen(true);
@@ -727,12 +716,9 @@ export function PerformanceTemplatesWorkspace({
                           <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
                             {template.performanceReviewName}
                           </p>
-<<<<<<< Updated upstream
                           <span className="status-pill-neutral">
                             {template.isSeriesHead ? 'Series head' : 'Series continuation'}
                           </span>
-=======
->>>>>>> Stashed changes
                           <span
                             className={
                               template.performanceReviewOwnedBy === 'hr'

@@ -5,13 +5,9 @@ import {
   PerformanceReviewColumnType,
   PerformanceReviewComputedScope,
   PerformanceReviewOwner,
-<<<<<<< Updated upstream
   PerformanceReviewTemplateCadence,
   PerformanceReviewTemplateStatus,
   Weekday
-=======
-  PerformanceReviewTemplateStatus
->>>>>>> Stashed changes
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';

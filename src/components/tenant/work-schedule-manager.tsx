@@ -1289,74 +1289,80 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                               {day.breaks.map((workBreak) => (
                                 <div
                                   key={workBreak.id}
-                                  className="grid gap-3 rounded-2xl border border-[color:var(--border-soft)] bg-[color:var(--surface-muted)] p-3 lg:grid-cols-[minmax(0,1fr)_9rem_9rem_8rem_minmax(0,12rem)_auto] lg:items-end"
+                                  className="rounded-2xl border border-[color:var(--border-soft)] bg-[color:var(--surface-muted)] p-4"
                                 >
-                                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                                    <FormLabel>Name</FormLabel>
-                                    <input
-                                      value={workBreak.name}
-                                      onChange={(event) => {
-                                        updateDayBreak(day.dayOfWeek, workBreak.id, {
-                                          name: event.target.value
-                                        });
+                                  <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+                                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                                      <FormLabel>Name</FormLabel>
+                                      <input
+                                        value={workBreak.name}
+                                        onChange={(event) => {
+                                          updateDayBreak(day.dayOfWeek, workBreak.id, {
+                                            name: event.target.value
+                                          });
+                                        }}
+                                        className="control-input"
+                                        placeholder="Lunch, Tea break"
+                                      />
+                                    </label>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        removeDayBreak(day.dayOfWeek, workBreak.id);
                                       }}
-                                      className="control-input"
-                                    />
-                                  </label>
-                                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                                    <FormLabel>Start</FormLabel>
-                                    <input
-                                      type="time"
-                                      value={workBreak.startTime}
-                                      onChange={(event) => {
-                                        updateDayBreak(day.dayOfWeek, workBreak.id, {
-                                          startTime: event.target.value
-                                        });
-                                      }}
-                                      className="control-input"
-                                    />
-                                  </label>
-                                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                                    <FormLabel>End</FormLabel>
-                                    <input
-                                      type="time"
-                                      value={workBreak.endTime}
-                                      onChange={(event) => {
-                                        updateDayBreak(day.dayOfWeek, workBreak.id, {
-                                          endTime: event.target.value
-                                        });
-                                      }}
-                                      className="control-input"
-                                    />
-                                  </label>
-                                  <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                                    <FormLabel>Duration</FormLabel>
-                                    <p className="control-input flex items-center">
-                                      {minutesToDisplay(deriveBreakMinutes(workBreak))}
-                                    </p>
+                                      className="btn-secondary !px-3 !py-2 text-xs"
+                                    >
+                                      Remove
+                                    </button>
                                   </div>
-                                  <label className="flex items-center gap-2 rounded-2xl border border-[color:var(--border-soft)] bg-white px-3 py-3 text-sm font-semibold text-slate-900">
-                                    <input
-                                      type="checkbox"
-                                      checked={workBreak.autoApplyOnLogout}
-                                      onChange={(event) => {
-                                        updateDayBreak(day.dayOfWeek, workBreak.id, {
-                                          autoApplyOnLogout: event.target.checked
-                                        });
-                                      }}
-                                      className="h-4 w-4 rounded border-[color:var(--border-strong)]"
-                                    />
-                                    Auto apply on logout
-                                  </label>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      removeDayBreak(day.dayOfWeek, workBreak.id);
-                                    }}
-                                    className="btn-secondary !px-3 !py-2 text-xs"
-                                  >
-                                    Remove
-                                  </button>
+
+                                  <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_8rem_minmax(0,13rem)] xl:items-end">
+                                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                                      <FormLabel>Start</FormLabel>
+                                      <input
+                                        type="time"
+                                        value={workBreak.startTime}
+                                        onChange={(event) => {
+                                          updateDayBreak(day.dayOfWeek, workBreak.id, {
+                                            startTime: event.target.value
+                                          });
+                                        }}
+                                        className="control-input"
+                                      />
+                                    </label>
+                                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                                      <FormLabel>End</FormLabel>
+                                      <input
+                                        type="time"
+                                        value={workBreak.endTime}
+                                        onChange={(event) => {
+                                          updateDayBreak(day.dayOfWeek, workBreak.id, {
+                                            endTime: event.target.value
+                                          });
+                                        }}
+                                        className="control-input"
+                                      />
+                                    </label>
+                                    <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                                      <FormLabel>Duration</FormLabel>
+                                      <p className="control-input flex items-center">
+                                        {minutesToDisplay(deriveBreakMinutes(workBreak))}
+                                      </p>
+                                    </div>
+                                    <label className="flex min-h-14 items-center gap-2 rounded-2xl border border-[color:var(--border-soft)] bg-white px-3 py-3 text-sm font-semibold text-slate-900">
+                                      <input
+                                        type="checkbox"
+                                        checked={workBreak.autoApplyOnLogout}
+                                        onChange={(event) => {
+                                          updateDayBreak(day.dayOfWeek, workBreak.id, {
+                                            autoApplyOnLogout: event.target.checked
+                                          });
+                                        }}
+                                        className="h-4 w-4 shrink-0 rounded border-[color:var(--border-strong)]"
+                                      />
+                                      <span className="leading-5">Auto apply on logout</span>
+                                    </label>
+                                  </div>
                                 </div>
                               ))}
                             </div>

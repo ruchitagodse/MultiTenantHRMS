@@ -449,11 +449,7 @@ export function PerformanceSettingsManager({
     return () => {
       window.clearTimeout(timeoutId);
     };
-<<<<<<< Updated upstream
-  }, [reviewColumnDrawerOpen, reviewColumnStatusMessage]);
-=======
   }, [closeReviewColumnDrawer, reviewColumnDrawerOpen, reviewColumnStatusMessage]);
->>>>>>> Stashed changes
 
   const openCreatePerformanceReviewDrawer = () => {
     setPerformanceReviewDrawerOpen(true);
