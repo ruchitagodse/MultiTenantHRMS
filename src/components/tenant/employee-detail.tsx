@@ -156,6 +156,7 @@ type EmployeeStatus =
   | 'active'
   | 'onboarding'
   | 'probation'
+  | 'on_leave'
   | 'inactive'
   | 'resigned'
   | 'terminated'

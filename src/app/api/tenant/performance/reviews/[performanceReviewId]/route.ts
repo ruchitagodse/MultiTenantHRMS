@@ -3,6 +3,7 @@ import {
   assertTenantSession,
   getCurrentSessionFromRequest
 } from '@/modules/auth-session';
+import { PerformanceReviewFinalScoreAggregation } from '@prisma/client';
 import { updatePerformanceReviewDefinition } from '@/modules/performance-settings';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
 import { ValidationError } from '@/shared/errors';
@@ -17,6 +18,9 @@ type RouteParams = {
 type UpdatePerformanceReviewBody = {
   name?: string;
   ownedBy?: 'hr' | 'manager';
+  finalScoreEnabled?: boolean;
+  finalScoreColumnId?: string | null;
+  finalScoreAggregation?: PerformanceReviewFinalScoreAggregation | null;
 };
 
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
@@ -35,7 +39,10 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         performanceReviewDefinitionId: performanceReviewId,
         tenantId: tenant.tenantId,
         name: body.name,
-        ownedBy: body.ownedBy
+        ownedBy: body.ownedBy,
+        finalScoreEnabled: body.finalScoreEnabled,
+        finalScoreColumnId: body.finalScoreColumnId,
+        finalScoreAggregation: body.finalScoreAggregation
       },
       session
     );

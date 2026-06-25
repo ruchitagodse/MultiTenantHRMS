@@ -516,77 +516,6 @@ export const verifySessionCookie = async (
   cookieValue: string
 ): Promise<AppSession> => parseSessionCookie(cookieValue);
 
-export const validateSession = async (
-  session: AppSession
-): Promise<AppSession | null> => {
-  if (session.scope === 'platform') {
-    const platformAdmin = await prisma.platformAdmin.findFirst({
-      where: {
-        userId: session.userId,
-        status: 'active'
-      },
-      select: {
-        id: true
-      }
-    });
-
-    return platformAdmin ? session : null;
-  }
-
-  const membership = await prisma.membership.findUnique({
-    where: {
-      id: session.membershipId
-    },
-    include: {
-      tenant: {
-        include: {
-          settings: true,
-          onboardingInvite: true
-        }
-      }
-    }
-  });
-
-  if (
-    !membership ||
-    membership.userId !== session.userId ||
-    membership.tenantId !== session.tenantId ||
-    membership.status !== 'active' ||
-    membership.tenant.status === 'suspended'
-  ) {
-    return null;
-  }
-
-  assertTenantScopeAllowed(membership.role);
-
-  const onboardingCompleted =
-    membership.tenant.settings?.onboardingCompleted ?? false;
-  const onboardingState = deriveTenantOnboardingState({
-    tenantStatus: membership.tenant.status,
-    inviteDeliveryStatus: membership.tenant.onboardingInvite?.deliveryStatus,
-    inviteClaimedAt: membership.tenant.onboardingInvite?.claimedAt,
-    onboardingCompleted
-  });
-  const onboardingAccessAllowed =
-    membership.tenant.status === 'draft' &&
-    membership.role === 'tenant_admin' &&
-    membership.tenant.onboardingInvite?.initialAdminEmail.toLowerCase() ===
-      session.email.toLowerCase();
-
-  if (membership.tenant.status === 'draft' && !onboardingAccessAllowed) {
-    return null;
-  }
-
-  return {
-    ...session,
-    role: membership.role,
-    tenantStatus: membership.tenant.status,
-    onboardingCompleted,
-    onboardingState,
-    onboardingAccessAllowed
-  };
-};
-
 export const clearSessionCookie = () => buildClearedSessionCookie();
 
 const getCurrentSessionCached = cache(async (): Promise<AppSession | null> => {
@@ -598,8 +527,7 @@ const getCurrentSessionCached = cache(async (): Promise<AppSession | null> => {
   }
 
   try {
-    const session = await verifySessionCookie(rawCookie);
-    return validateSession(session);
+    return await verifySessionCookie(rawCookie);
   } catch {
     return null;
   }

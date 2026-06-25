@@ -4,6 +4,7 @@ import { assertTenantSession } from '@/modules/auth-session';
 import { getCurrentServerSession } from '@/modules/auth-session/request';
 import {
   getPerformancePeriodSettings,
+  listPerformanceReviewScoreBands,
   listPerformanceReviewColumns,
   listPerformanceReviewDefinitions
 } from '@/modules/performance-settings';
@@ -14,9 +15,14 @@ type PerformanceReviewColumnList = Awaited<
 
 export default async function TenantSettingsPerformancePage() {
   const session = assertTenantSession(await getCurrentServerSession());
-  const [initialPerformancePeriodSettings, initialPerformanceReviews] = await Promise.all([
+  const [
+    initialPerformancePeriodSettings,
+    initialPerformanceReviews,
+    initialScoreBands
+  ] = await Promise.all([
     getPerformancePeriodSettings(session.tenantId, session),
-    listPerformanceReviewDefinitions(session.tenantId, session)
+    listPerformanceReviewDefinitions(session.tenantId, session),
+    listPerformanceReviewScoreBands(session.tenantId, session)
   ]);
   let initialSelectedPerformanceReviewId: string | null = null;
   let initialReviewColumns: PerformanceReviewColumnList = [];
@@ -52,6 +58,7 @@ export default async function TenantSettingsPerformancePage() {
         initialPerformanceReviews={initialPerformanceReviews}
         initialSelectedPerformanceReviewId={initialSelectedPerformanceReviewId}
         initialReviewColumns={initialReviewColumns}
+        initialScoreBands={initialScoreBands}
         showTemplateSection={false}
       />
     </TenantSettingsWorkspace>

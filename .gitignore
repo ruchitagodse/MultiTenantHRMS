@@ -13,3 +13,4 @@ data
 db-sync
 tsconfig.tsbuildinfo
 public/**
+public/sw.js

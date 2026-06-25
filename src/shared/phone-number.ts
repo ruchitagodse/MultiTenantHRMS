@@ -18,28 +18,6 @@ export type PhoneCountryOption = {
 
 export const DEFAULT_PHONE_COUNTRY: CountryCode = 'IN';
 
-const COUNTRY_LABELS: Partial<Record<CountryCode, string>> = {
-  IN: 'India'
-};
-
-const getCountryLabel = (countryCode: CountryCode) =>
-  COUNTRY_LABELS[countryCode] ?? countryCode;
-
-const compareLabels = (left: string, right: string) => {
-  const normalizedLeft = left.toLowerCase();
-  const normalizedRight = right.toLowerCase();
-
-  if (normalizedLeft < normalizedRight) {
-    return -1;
-  }
-
-  if (normalizedLeft > normalizedRight) {
-    return 1;
-  }
-
-  return 0;
-};
-
 const buildPhoneCountryOptions = (): PhoneCountryOption[] =>
   getCountries()
     .map((countryCode) => {
@@ -51,7 +29,7 @@ const buildPhoneCountryOptions = (): PhoneCountryOption[] =>
         label: `${countryCode} (+${callingCode})`
       };
     })
-    .sort((left, right) => compareLabels(left.label, right.label));
+    .sort((left, right) => left.label.localeCompare(right.label));
 
 export const PHONE_COUNTRY_OPTIONS = buildPhoneCountryOptions();
 
@@ -100,8 +78,7 @@ export const validateInternationalPhoneInput = (
   );
 
   if (!parsedPhoneNumber || !parsedPhoneNumber.isValid()) {
-    const countryLabel = getCountryLabel(value.countryCode);
-    return `Enter a valid phone number for ${countryLabel}.`;
+    return `Enter a valid phone number for country code ${value.countryCode}.`;
   }
 
   return null;
@@ -120,8 +97,7 @@ export const normalizeInternationalPhoneInput = (
   );
 
   if (!parsedPhoneNumber || !parsedPhoneNumber.isValid()) {
-    const countryLabel = getCountryLabel(value.countryCode);
-    throw new Error(`Enter a valid phone number for ${countryLabel}.`);
+    throw new Error(`Enter a valid phone number for country code ${value.countryCode}.`);
   }
 
   return parsedPhoneNumber.number;
