@@ -2,10 +2,6 @@
 
 import Link from 'next/link';
 import { useState, useTransition } from 'react';
-<<<<<<< Updated upstream
-=======
-import Link from 'next/link';
->>>>>>> Stashed changes
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 
 type ReviewColumn = {

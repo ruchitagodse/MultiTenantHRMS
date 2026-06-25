@@ -266,11 +266,7 @@ export function PerformanceTemplatesWorkspace({
     return () => {
       window.clearTimeout(timeoutId);
     };
-<<<<<<< Updated upstream
   }, [creatablePerformanceReviews, templateDrawerOpen, templateStatusMessage]);
-=======
-  }, [closeTemplateDrawer, templateDrawerOpen, templateStatusMessage]);
->>>>>>> Stashed changes
 
   const openCreateTemplateDrawer = () => {
     setTemplateDrawerOpen(true);
@@ -727,12 +723,9 @@ export function PerformanceTemplatesWorkspace({
                           <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
                             {template.performanceReviewName}
                           </p>
-<<<<<<< Updated upstream
                           <span className="status-pill-neutral">
                             {template.isSeriesHead ? 'Series head' : 'Series continuation'}
                           </span>
-=======
->>>>>>> Stashed changes
                           <span
                             className={
                               template.performanceReviewOwnedBy === 'hr'
