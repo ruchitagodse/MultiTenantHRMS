@@ -866,6 +866,7 @@ describe('performanceSettingsUtils', () => {
         tenantId: 'tenant_1',
         performanceReviewTemplateId: 'template_1',
         performanceReviewDefinitionId: 'definition_1',
+        performanceReviewTemplateAssignmentId: 'assignment_1',
         employeeId: 'employee_1',
         createdAt: new Date('2026-06-01T00:00:00.000Z'),
         updatedAt: new Date('2026-06-01T00:00:00.000Z'),
@@ -896,7 +897,9 @@ describe('performanceSettingsUtils', () => {
           tenantId: 'tenant_1',
           performanceReviewDefinitionId: 'definition_1',
           templateName: 'FY-26 Alignment',
+          description: null,
           cycleName: 'FY-26',
+          cadence: PerformanceReviewTemplateCadence.half_yearly,
           periodStart: new Date('2026-01-01T00:00:00.000Z'),
           periodEnd: new Date('2026-06-30T00:00:00.000Z'),
           status: PerformanceReviewTemplateStatus.active,
@@ -913,13 +916,14 @@ describe('performanceSettingsUtils', () => {
                 dataType: PerformanceReviewColumnDataType.text,
                 filledBy: PerformanceReviewColumnFilledBy.owner,
                 columnType: PerformanceReviewColumnType.fixed,
+                ratingMin: null,
+                ratingMax: null,
                 computedOperation: null,
                 computedScope: null,
                 displayOrder: 1,
                 createdAt: new Date(),
                 updatedAt: new Date(),
-                computedSourceColumns: [],
-                computedTargetColumns: []
+                computedSources: []
               },
               {
                 id: 'col_employee',
@@ -929,13 +933,14 @@ describe('performanceSettingsUtils', () => {
                 dataType: PerformanceReviewColumnDataType.text,
                 filledBy: PerformanceReviewColumnFilledBy.employee,
                 columnType: PerformanceReviewColumnType.variable,
+                ratingMin: null,
+                ratingMax: null,
                 computedOperation: null,
                 computedScope: null,
                 displayOrder: 2,
                 createdAt: new Date(),
                 updatedAt: new Date(),
-                computedSourceColumns: [],
-                computedTargetColumns: []
+                computedSources: []
               }
             ]
           },
@@ -945,6 +950,7 @@ describe('performanceSettingsUtils', () => {
               rowOrder: 1,
               cells: [
                 {
+                  id: 'template_cell_1',
                   performanceReviewDefinitionColumnId: 'col_owner',
                   valueText: 'Delivery Commitment',
                   valueNumber: null,
@@ -976,6 +982,7 @@ describe('performanceSettingsUtils', () => {
         tenantId: 'tenant_1',
         performanceReviewTemplateId: 'template_1',
         performanceReviewDefinitionId: 'definition_1',
+        performanceReviewTemplateAssignmentId: 'assignment_2',
         employeeId: 'employee_1',
         createdAt: new Date('2026-06-01T00:00:00.000Z'),
         updatedAt: new Date('2026-06-01T00:00:00.000Z'),
@@ -1011,7 +1018,9 @@ describe('performanceSettingsUtils', () => {
           tenantId: 'tenant_1',
           performanceReviewDefinitionId: 'definition_1',
           templateName: 'FY-26 Alignment',
+          description: null,
           cycleName: 'FY-26',
+          cadence: PerformanceReviewTemplateCadence.half_yearly,
           periodStart: new Date('2026-01-01T00:00:00.000Z'),
           periodEnd: new Date('2026-06-30T00:00:00.000Z'),
           status: PerformanceReviewTemplateStatus.active,
@@ -1096,6 +1105,7 @@ describe('performanceSettingsUtils', () => {
               rowOrder: 1,
               cells: [
                 {
+                  id: 'template_cell_weightage_1',
                   performanceReviewDefinitionColumnId: 'col_weightage',
                   valueText: null,
                   valueNumber: new Prisma.Decimal('5'),
