@@ -6,7 +6,8 @@ import {
   PerformanceReviewComputedScope,
   PerformanceReviewOwner,
   PerformanceReviewTemplateCadence,
-  PerformanceReviewTemplateStatus
+  PerformanceReviewTemplateStatus,
+  Weekday
 } from '@prisma/client';
 import { prisma } from '@/shared/db/prisma';
 
@@ -50,6 +51,9 @@ type PerformanceReviewTemplateRecord = {
   tenantId: string;
   performanceReviewDefinitionId: string;
   createdByMembershipId?: string | null;
+  seriesId?: string | null;
+  parentTemplateId?: string | null;
+  autoRenew?: boolean | null;
   templateName: string;
   description: string | null;
   cycleName: string;
@@ -73,6 +77,14 @@ type PerformanceReviewTemplateRecord = {
   assignmentCount?: number;
   performanceReviewCount?: number;
 };
+
+type PerformancePeriodSettingsRecord = {
+  tenantId: string;
+  weekStartsOn: Weekday;
+  fiscalYearStartMonth: number;
+};
+
+type DuePerformanceReviewTemplateRecord = PerformanceReviewTemplateRecord;
 
 type PerformanceReviewTemplatePreparationRecord = {
   id: string;
@@ -825,10 +837,97 @@ const listPerformanceReviewTemplates = async (input: {
     include: performanceReviewTemplateInclude
   });
 
-const createPerformanceReviewTemplate = async (input: {
+const listTenantIdsWithDuePerformanceReviewTemplates = async (referenceTime: Date) => {
+  const rows = await prisma.performanceReviewTemplate.findMany({
+    where: {
+      status: PerformanceReviewTemplateStatus.active,
+      periodEnd: {
+        lt: referenceTime
+      }
+    },
+    select: {
+      tenantId: true
+    },
+    distinct: ['tenantId']
+  });
+
+  return rows.map((row) => row.tenantId);
+};
+
+const listDuePerformanceReviewTemplatesForTenant = async (input: {
+  tenantId: string;
+  referenceTime: Date;
+}) =>
+  prisma.performanceReviewTemplate.findMany({
+    where: {
+      tenantId: input.tenantId,
+      status: PerformanceReviewTemplateStatus.active,
+      periodEnd: {
+        lt: input.referenceTime
+      }
+    },
+    orderBy: [{ periodEnd: 'asc' }, { createdAt: 'asc' }],
+    include: performanceReviewTemplateInclude
+  });
+
+const getPerformancePeriodSettings = async (
+  tenantId: string
+): Promise<PerformancePeriodSettingsRecord> => {
+  const settings = await prisma.tenantSettings.findUnique({
+    where: {
+      tenantId
+    },
+    select: {
+      tenantId: true,
+      performanceWeekStartsOn: true,
+      performanceFiscalYearStartMonth: true
+    }
+  });
+
+  return {
+    tenantId,
+    weekStartsOn: settings?.performanceWeekStartsOn ?? Weekday.monday,
+    fiscalYearStartMonth: settings?.performanceFiscalYearStartMonth ?? 4
+  };
+};
+
+const upsertPerformancePeriodSettings = async (input: {
+  tenantId: string;
+  weekStartsOn: Weekday;
+  fiscalYearStartMonth: number;
+}): Promise<PerformancePeriodSettingsRecord> => {
+  const settings = await prisma.tenantSettings.upsert({
+    where: {
+      tenantId: input.tenantId
+    },
+    update: {
+      performanceWeekStartsOn: input.weekStartsOn,
+      performanceFiscalYearStartMonth: input.fiscalYearStartMonth
+    },
+    create: {
+      tenantId: input.tenantId,
+      performanceWeekStartsOn: input.weekStartsOn,
+      performanceFiscalYearStartMonth: input.fiscalYearStartMonth
+    },
+    select: {
+      tenantId: true,
+      performanceWeekStartsOn: true,
+      performanceFiscalYearStartMonth: true
+    }
+  });
+
+  return {
+    tenantId: settings.tenantId,
+    weekStartsOn: settings.performanceWeekStartsOn,
+    fiscalYearStartMonth: settings.performanceFiscalYearStartMonth
+  };
+};
+
+const createPerformanceReviewTemplate = (input: {
   tenantId: string;
   performanceReviewDefinitionId: string;
   createdByMembershipId: string;
+  seriesId: string;
   templateName: string;
   description: string | null;
   cycleName: string;
@@ -836,19 +935,22 @@ const createPerformanceReviewTemplate = async (input: {
   periodStart: Date;
   periodEnd: Date;
   status: PerformanceReviewTemplateStatus;
+  autoRenew?: boolean;
 }) =>
   prisma.performanceReviewTemplate.create({
     data: {
       tenantId: input.tenantId,
       performanceReviewDefinitionId: input.performanceReviewDefinitionId,
       createdByMembershipId: input.createdByMembershipId,
+      seriesId: input.seriesId,
       templateName: input.templateName,
       description: input.description,
       cycleName: input.cycleName,
       cadence: input.cadence,
       periodStart: input.periodStart,
       periodEnd: input.periodEnd,
-      status: input.status
+      status: input.status,
+      autoRenew: input.autoRenew ?? true
     },
     include: performanceReviewTemplateInclude
   });
@@ -1396,6 +1498,181 @@ const updatePerformanceReviewTemplateStatus = async (
     include: performanceReviewTemplateInclude
   });
 
+const clonePerformanceReviewTemplateForward = async (input: {
+  tenantId: string;
+  sourceTemplateId: string;
+  createdByMembershipId: string;
+  performanceReviewDefinitionId: string;
+  seriesId: string;
+  parentTemplateId: string;
+  templateName: string;
+  description: string | null;
+  cycleName: string;
+  cadence: PerformanceReviewTemplateCadence;
+  periodStart: Date;
+  periodEnd: Date;
+  status: PerformanceReviewTemplateStatus;
+  autoRenew: boolean;
+}) =>
+  prisma.$transaction(async (transaction) => {
+    const existingSuccessor = await transaction.performanceReviewTemplate.findFirst({
+      where: {
+        tenantId: input.tenantId,
+        id: {
+          not: input.sourceTemplateId
+        },
+        seriesId: input.seriesId,
+        periodStart: input.periodStart
+      },
+      include: performanceReviewTemplateInclude
+    });
+
+    if (existingSuccessor) {
+      await transaction.performanceReviewTemplate.updateMany({
+        where: {
+          tenantId: input.tenantId,
+          id: input.sourceTemplateId,
+          status: {
+            not: PerformanceReviewTemplateStatus.closed
+          }
+        },
+        data: {
+          status: PerformanceReviewTemplateStatus.closed
+        }
+      });
+
+      return existingSuccessor;
+    }
+
+    const sourceTemplate = await transaction.performanceReviewTemplate.findFirst({
+      where: {
+        tenantId: input.tenantId,
+        id: input.sourceTemplateId
+      },
+      select: {
+        id: true,
+        rows: {
+          select: {
+            id: true,
+            rowOrder: true,
+            cells: {
+              select: {
+                performanceReviewDefinitionColumnId: true,
+                valueText: true,
+                valueNumber: true,
+                valueDate: true
+              }
+            }
+          },
+          orderBy: [{ rowOrder: 'asc' }]
+        },
+        assignments: {
+          select: {
+            employeeId: true
+          }
+        }
+      }
+    });
+
+    if (!sourceTemplate) {
+      return null;
+    }
+
+    const successor = await transaction.performanceReviewTemplate.create({
+      data: {
+        tenantId: input.tenantId,
+        performanceReviewDefinitionId: input.performanceReviewDefinitionId,
+        createdByMembershipId: input.createdByMembershipId,
+        seriesId: input.seriesId,
+        parentTemplateId: input.parentTemplateId,
+        templateName: input.templateName,
+        description: input.description,
+        cycleName: input.cycleName,
+        cadence: input.cadence,
+        periodStart: input.periodStart,
+        periodEnd: input.periodEnd,
+        status: input.status,
+        autoRenew: input.autoRenew
+      },
+      select: {
+        id: true
+      }
+    });
+
+    if (sourceTemplate.rows.length > 0) {
+      await transaction.performanceReviewTemplateRow.createMany({
+        data: sourceTemplate.rows.map((row) => ({
+          tenantId: input.tenantId,
+          performanceReviewTemplateId: successor.id,
+          rowOrder: row.rowOrder
+        }))
+      });
+
+      const successorRows = await transaction.performanceReviewTemplateRow.findMany({
+        where: {
+          tenantId: input.tenantId,
+          performanceReviewTemplateId: successor.id
+        },
+        select: {
+          id: true,
+          rowOrder: true
+        }
+      });
+      const successorRowIdByOrder = new Map(
+        successorRows.map((row) => [row.rowOrder, row.id] as const)
+      );
+      const cellsToCreate = sourceTemplate.rows.flatMap((row) => {
+        const successorRowId = successorRowIdByOrder.get(row.rowOrder);
+
+        if (!successorRowId) {
+          return [];
+        }
+
+        return row.cells.map((cell) => ({
+          tenantId: input.tenantId,
+          performanceReviewTemplateRowId: successorRowId,
+          performanceReviewTemplateId: successor.id,
+          performanceReviewDefinitionColumnId: cell.performanceReviewDefinitionColumnId,
+          valueText: cell.valueText,
+          valueNumber: cell.valueNumber,
+          valueDate: cell.valueDate
+        }));
+      });
+
+      if (cellsToCreate.length > 0) {
+        await transaction.performanceReviewTemplateCell.createMany({
+          data: cellsToCreate
+        });
+      }
+    }
+
+    if (sourceTemplate.assignments.length > 0) {
+      await transaction.performanceReviewTemplateAssignment.createMany({
+        data: sourceTemplate.assignments.map((assignment) => ({
+          tenantId: input.tenantId,
+          performanceReviewTemplateId: successor.id,
+          employeeId: assignment.employeeId
+        }))
+      });
+    }
+
+    await transaction.performanceReviewTemplate.update({
+      where: {
+        id: input.sourceTemplateId
+      },
+      data: {
+        status: PerformanceReviewTemplateStatus.closed
+      }
+    });
+
+    return transaction.performanceReviewTemplate.findUniqueOrThrow({
+      where: {
+        id: successor.id
+      },
+      include: performanceReviewTemplateInclude
+    });
+  });
+
 const deletePerformanceReviewTemplate = async (performanceReviewTemplateId: string) =>
   prisma.performanceReviewTemplate.delete({
     where: {
@@ -1506,6 +1783,7 @@ const savePerformanceReviewTemplatePreparation = async (input: {
   });
 
 export const performanceSettingsRepository = {
+  clonePerformanceReviewTemplateForward,
   createPerformanceReviewDefinition,
   createPerformanceReviewColumn,
   createPerformanceReviewTemplate,
@@ -1522,8 +1800,10 @@ export const performanceSettingsRepository = {
   findPerformanceReviewTemplateById,
   findPerformanceReviewTemplatePreparationById,
   ensureEmployeePerformanceReviewsForTemplate,
+  getPerformancePeriodSettings,
   listAssignedPerformanceReviewTemplateIdsForEmployee,
   listAssignableEmployees,
+  listDuePerformanceReviewTemplatesForTenant,
   listEmployeePerformanceReviews,
   listEmployeeSelfPerformanceReviews,
   listEmployeesByIds,
@@ -1533,10 +1813,12 @@ export const performanceSettingsRepository = {
   listPerformanceReviewColumns,
   listPerformanceReviewColumnsByIds,
   listPerformanceReviewDefinitions,
+  listTenantIdsWithDuePerformanceReviewTemplates,
   listPerformanceReviewTemplateAssignments,
   listPerformanceReviewTemplates,
   saveEmployeePerformanceReviewCells,
   savePerformanceReviewTemplatePreparation,
+  upsertPerformancePeriodSettings,
   updatePerformanceReviewColumn,
   updatePerformanceReviewDefinition,
   updatePerformanceReviewTemplate,
@@ -1549,8 +1831,10 @@ export type {
   EmployeePerformanceReviewDetailRecord,
   EmployeePerformanceReviewRecord,
   EmployeeSelfPerformanceReviewRecord,
+  DuePerformanceReviewTemplateRecord,
   PerformanceReviewColumnRecord,
   PerformanceReviewDefinitionRecord,
+  PerformancePeriodSettingsRecord,
   PerformanceReviewTemplateAssignmentRecord,
   PerformanceReviewTemplatePreparationRecord,
   PerformanceReviewTemplateRecord

@@ -41,7 +41,6 @@ type UpdateEmployeeBody = {
   oneYearCompletionDate?: string | null;
   oneYearSalaryRevisionDate?: string | null;
   timezone?: string | null;
-  address?: string | null;
   parentGuardianName?: string | null;
   parentGuardianPhone?: string | null;
   bloodGroup?: string | null;
@@ -63,7 +62,27 @@ type UpdateEmployeeBody = {
   fullAndFinalSettlementDate?: string | null;
   experienceLetterSerialNumber?: string | null;
   relievingLetterSerialNumber?: string | null;
-  employeeStatus?: 'active' | 'onboarding' | 'probation' | 'on_leave';
+  currentAddressStreetName?: string | null;
+  currentAddressLandmark?: string | null;
+  currentAddressCity?: string | null;
+  currentAddressState?: string | null;
+  currentAddressPostalCode?: string | null;
+  currentAddressCountry?: string | null;
+  commuteAddressStreetName?: string | null;
+  commuteAddressLandmark?: string | null;
+  commuteAddressCity?: string | null;
+  commuteAddressState?: string | null;
+  commuteAddressPostalCode?: string | null;
+  commuteAddressCountry?: string | null;
+  commuteAddressSameAsCurrent?: boolean;
+  employeeStatus?:
+    | 'active'
+    | 'onboarding'
+    | 'probation'
+    | 'inactive'
+    | 'resigned'
+    | 'terminated'
+    | 'absconding';
   employmentStatus?: 'active' | 'inactive' | 'resigned' | 'terminated' | 'absconding';
   loginAccessEnabled?: boolean;
   loginEmail?: string | null;
@@ -170,7 +189,6 @@ export async function PATCH(
         oneYearCompletionDate: body.oneYearCompletionDate,
         oneYearSalaryRevisionDate: body.oneYearSalaryRevisionDate,
         timezone: body.timezone,
-        address: body.address,
         parentGuardianName: body.parentGuardianName,
         parentGuardianPhone: body.parentGuardianPhone,
         bloodGroup: body.bloodGroup,
@@ -192,6 +210,19 @@ export async function PATCH(
         fullAndFinalSettlementDate: body.fullAndFinalSettlementDate,
         experienceLetterSerialNumber: body.experienceLetterSerialNumber,
         relievingLetterSerialNumber: body.relievingLetterSerialNumber,
+        currentAddressStreetName: body.currentAddressStreetName,
+        currentAddressLandmark: body.currentAddressLandmark,
+        currentAddressCity: body.currentAddressCity,
+        currentAddressState: body.currentAddressState,
+        currentAddressPostalCode: body.currentAddressPostalCode,
+        currentAddressCountry: body.currentAddressCountry,
+        commuteAddressStreetName: body.commuteAddressStreetName,
+        commuteAddressLandmark: body.commuteAddressLandmark,
+        commuteAddressCity: body.commuteAddressCity,
+        commuteAddressState: body.commuteAddressState,
+        commuteAddressPostalCode: body.commuteAddressPostalCode,
+        commuteAddressCountry: body.commuteAddressCountry,
+        commuteAddressSameAsCurrent: body.commuteAddressSameAsCurrent,
         employeeStatus: body.employeeStatus,
         employmentStatus: body.employmentStatus,
         loginAccessEnabled: body.loginAccessEnabled,

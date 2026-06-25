@@ -508,6 +508,9 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
                                   <p>
                                     Break {breakIndex + 1}:{' '}
                                     {formatDateTime(attendanceBreak.breakStartAt, today.timezone)}
+                                    {attendanceBreak.source === 'auto_logout' ? (
+                                      <span className="ml-2 status-pill-neutral">Auto-applied</span>
+                                    ) : null}
                                   </p>
                                   <p>
                                     End:{' '}

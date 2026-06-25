@@ -46,10 +46,15 @@ type EmployeeSummary = {
   designation: string | null;
   office: string | null;
   lineManagerName: string | null;
-  employeeStatus: 'active' | 'onboarding' | 'probation' | 'on_leave';
+  employeeStatus:
+    | 'active'
+    | 'onboarding'
+    | 'probation'
+    | 'inactive'
+    | 'resigned'
+    | 'terminated'
+    | 'absconding';
   employeeStatusLabel: string;
-  employmentStatus: 'active' | 'inactive' | 'resigned' | 'terminated' | 'absconding';
-  employmentStatusLabel: string;
   accountState: 'activated' | 'need_invitation' | 'disabled';
   accountStateLabel: string;
   joinDate: string | null;
@@ -76,7 +81,14 @@ type EmployeeFiltersResponse = {
   offices: string[];
   jobTitles: string[];
   employeeStatuses: Array<{
-    value: 'active' | 'onboarding' | 'probation' | 'on_leave';
+    value:
+      | 'active'
+      | 'onboarding'
+      | 'probation'
+      | 'inactive'
+      | 'resigned'
+      | 'terminated'
+      | 'absconding';
     label: string;
   }>;
 };
@@ -106,7 +118,14 @@ type EmployeeFormState = {
   office: string;
   managerEmployeeId: string;
   lineManagerName: string;
-  employeeStatus: 'active' | 'onboarding' | 'probation' | 'on_leave';
+  employeeStatus:
+    | 'active'
+    | 'onboarding'
+    | 'probation'
+    | 'inactive'
+    | 'resigned'
+    | 'terminated'
+    | 'absconding';
   loginAccessEnabled: boolean;
   loginEmail: string;
   loginRole: 'tenant_admin' | 'employee';
@@ -184,30 +203,20 @@ const formatEmployeeAccessError = (message: string) => {
   return message;
 };
 
-const getEmploymentStatusPillClass = (
-  employmentStatus: EmployeeSummary['employmentStatus']
-) => {
-  if (employmentStatus === 'active') {
-    return 'status-pill-success';
-  }
-
-  return 'status-pill-danger';
-};
-
 const getPrimaryStatusLabel = (employee: EmployeeSummary) => {
-  if (employee.employeeStatus === 'on_leave') {
-    return employee.employeeStatusLabel;
-  }
-
-  return employee.employmentStatusLabel;
+  return employee.employeeStatusLabel;
 };
 
 const getPrimaryStatusPillClass = (employee: EmployeeSummary) => {
-  if (employee.employeeStatus === 'on_leave') {
-    return 'status-pill-danger';
+  if (employee.employeeStatus === 'active') {
+    return 'status-pill-success';
   }
 
-  return getEmploymentStatusPillClass(employee.employmentStatus);
+  if (employee.employeeStatus === 'onboarding' || employee.employeeStatus === 'probation') {
+    return 'status-pill-brand';
+  }
+
+  return 'status-pill-danger';
 };
 
 const buildQueryString = (filters: {
@@ -336,9 +345,7 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
   }, [initialData]);
 
   const stats = useMemo(() => {
-    const activeCount = employees.filter(
-      (employee) => employee.employmentStatus === 'active'
-    ).length;
+    const activeCount = employees.filter((employee) => employee.employeeStatus === 'active').length;
     const onboardingCount = employees.filter((employee) => employee.employeeStatus === 'onboarding').length;
     const accessEnabledCount = employees.filter((employee) => employee.accountState === 'activated').length;
 

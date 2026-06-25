@@ -2508,7 +2508,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       asset.currentAllocation?.employee.displayName ?? asset.currentUserDisplayName ?? '',
       asset.currentAllocation?.employee.employeeCode ?? '',
       asset.currentAllocation?.employee.email ?? '',
-      asset.currentAllocation?.allocationDate.slice(0, 10) ?? '',
+      formatDisplayDate(asset.currentAllocation?.allocationDate, ''),
       String(asset.images.length)
     ]);
   };

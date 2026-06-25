@@ -43,7 +43,8 @@ export const formatDisplayDate = (
 
   const parts = dateFormatter.formatToParts(date);
   const day = parts.find((part) => part.type === 'day')?.value;
-  const month = parts.find((part) => part.type === 'month')?.value;
+  const monthPart = parts.find((part) => part.type === 'month');
+  const month = monthPart ? monthPart.value.toUpperCase() : undefined;
   const year = parts.find((part) => part.type === 'year')?.value;
 
   if (!day || !month || !year) {
@@ -68,7 +69,8 @@ export const formatDisplayDateTime = (
 
   const parts = dateTimeFormatter.formatToParts(date);
   const day = parts.find((part) => part.type === 'day')?.value;
-  const month = parts.find((part) => part.type === 'month')?.value;
+  const monthPart = parts.find((part) => part.type === 'month');
+  const month = monthPart ? monthPart.value.toUpperCase() : undefined;
   const year = parts.find((part) => part.type === 'year')?.value;
   const hour = parts.find((part) => part.type === 'hour')?.value;
   const minute = parts.find((part) => part.type === 'minute')?.value;
@@ -106,7 +108,8 @@ export const formatDisplayDateTimeInTimeZone = (
   });
   const parts = formatter.formatToParts(date);
   const day = parts.find((part) => part.type === 'day')?.value;
-  const month = parts.find((part) => part.type === 'month')?.value;
+  const monthPart = parts.find((part) => part.type === 'month');
+  const month = monthPart ? monthPart.value.toUpperCase() : undefined;
   const year = parts.find((part) => part.type === 'year')?.value;
   const hour = parts.find((part) => part.type === 'hour')?.value;
   const minute = parts.find((part) => part.type === 'minute')?.value;

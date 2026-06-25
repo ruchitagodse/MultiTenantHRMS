@@ -8,6 +8,13 @@ import type {
   PlatformAdminSession,
   TenantScopedSession
 } from '@/modules/auth-session/types';
+import {
+  formatStructuredAddressText,
+  normalizeStructuredAddress,
+  parseLegacyAddressText,
+  type StructuredAddressForm,
+  type StructuredAddressValue
+} from '@/shared/structured-address';
 
 const DEFAULT_TIMEZONE = 'Asia/Calcutta';
 
@@ -39,6 +46,19 @@ const upsertTenantSettingsSchema = z.object({
   industryType: z.string().trim().min(2, 'Industry type must be at least 2 characters').max(120, 'Industry type must be 120 characters or fewer').optional(),
   companySize: z.string().trim().min(1, 'Company size is required when provided').max(64, 'Company size must be 64 characters or fewer').optional(),
   registeredAddress: z.string().trim().min(5, 'Registered address must be at least 5 characters').max(300, 'Registered address must be 300 characters or fewer').optional(),
+  officeAddressStreetName: z.string().trim().max(120).optional().nullable(),
+  officeAddressLandmark: z.string().trim().max(120).optional().nullable(),
+  officeAddressCity: z.string().trim().max(120).optional().nullable(),
+  officeAddressState: z.string().trim().max(120).optional().nullable(),
+  officeAddressPostalCode: z.string().trim().max(32).optional().nullable(),
+  officeAddressCountry: z.string().trim().max(120).optional().nullable(),
+  commuteAddressStreetName: z.string().trim().max(120).optional().nullable(),
+  commuteAddressLandmark: z.string().trim().max(120).optional().nullable(),
+  commuteAddressCity: z.string().trim().max(120).optional().nullable(),
+  commuteAddressState: z.string().trim().max(120).optional().nullable(),
+  commuteAddressPostalCode: z.string().trim().max(32).optional().nullable(),
+  commuteAddressCountry: z.string().trim().max(120).optional().nullable(),
+  commuteAddressSameAsOffice: z.boolean().default(true),
   adminMobileNumber: z.string().trim().min(7, 'Admin mobile number must be at least 7 characters').max(32, 'Admin mobile number must be 32 characters or fewer').optional(),
   brandingName: z.string().trim().min(2, 'Branding name must be at least 2 characters').max(120, 'Branding name must be 120 characters or fewer').optional(),
   logoUrl: z.string().url('Logo URL must be a valid URL').optional().nullable(),
@@ -54,6 +74,19 @@ const settingsDefaults = {
   industryType: null,
   companySize: null,
   registeredAddress: null,
+  officeAddressStreetName: null,
+  officeAddressLandmark: null,
+  officeAddressCity: null,
+  officeAddressState: null,
+  officeAddressPostalCode: null,
+  officeAddressCountry: null,
+  commuteAddressStreetName: null,
+  commuteAddressLandmark: null,
+  commuteAddressCity: null,
+  commuteAddressState: null,
+  commuteAddressPostalCode: null,
+  commuteAddressCountry: null,
+  commuteAddressSameAsOffice: true,
   adminMobileNumber: null,
   brandingName: null,
   logoUrl: null,
@@ -69,6 +102,19 @@ const settingsDefaults = {
   | 'industryType'
   | 'companySize'
   | 'registeredAddress'
+  | 'officeAddressStreetName'
+  | 'officeAddressLandmark'
+  | 'officeAddressCity'
+  | 'officeAddressState'
+  | 'officeAddressPostalCode'
+  | 'officeAddressCountry'
+  | 'commuteAddressStreetName'
+  | 'commuteAddressLandmark'
+  | 'commuteAddressCity'
+  | 'commuteAddressState'
+  | 'commuteAddressPostalCode'
+  | 'commuteAddressCountry'
+  | 'commuteAddressSameAsOffice'
   | 'adminMobileNumber'
   | 'brandingName'
   | 'logoUrl'
@@ -115,6 +161,66 @@ const assertValidTimezone = (timezone: string) => {
   }
 };
 
+const formatAddress = (value: StructuredAddressValue | null | undefined) =>
+  formatStructuredAddressText(value);
+
+const hasAddressValue = (value: StructuredAddressForm) =>
+  Boolean(
+    value.streetName ||
+      value.landmark ||
+      value.city ||
+      value.state ||
+      value.postalCode ||
+      value.country
+  );
+
+const resolveOfficeAddress = (settings: {
+  officeAddressStreetName: string | null;
+  officeAddressLandmark: string | null;
+  officeAddressCity: string | null;
+  officeAddressState: string | null;
+  officeAddressPostalCode: string | null;
+  officeAddressCountry: string | null;
+  registeredAddress: string | null;
+}) => {
+  const structuredOffice = normalizeStructuredAddress({
+    streetName: settings.officeAddressStreetName,
+    landmark: settings.officeAddressLandmark,
+    city: settings.officeAddressCity,
+    state: settings.officeAddressState,
+    postalCode: settings.officeAddressPostalCode,
+    country: settings.officeAddressCountry
+  });
+
+  return hasAddressValue(structuredOffice)
+    ? structuredOffice
+    : parseLegacyAddressText(settings.registeredAddress);
+};
+
+const resolveCommuteAddress = (settings: {
+  commuteAddressStreetName: string | null;
+  commuteAddressLandmark: string | null;
+  commuteAddressCity: string | null;
+  commuteAddressState: string | null;
+  commuteAddressPostalCode: string | null;
+  commuteAddressCountry: string | null;
+  commuteAddressSameAsOffice: boolean | null;
+  officeAddress: StructuredAddressForm;
+}) => {
+  if (settings.commuteAddressSameAsOffice ?? true) {
+    return { ...settings.officeAddress };
+  }
+
+  return normalizeStructuredAddress({
+    streetName: settings.commuteAddressStreetName,
+    landmark: settings.commuteAddressLandmark,
+    city: settings.commuteAddressCity,
+    state: settings.commuteAddressState,
+    postalCode: settings.commuteAddressPostalCode,
+    country: settings.commuteAddressCountry
+  });
+};
+
 const resolveEffectiveSettings = cache(async (tenantId: string) => {
   const tenant = await prisma.tenant.findUnique({
     where: {
@@ -136,7 +242,47 @@ const resolveEffectiveSettings = cache(async (tenantId: string) => {
     industryType: tenant.settings?.industryType ?? settingsDefaults.industryType,
     companySize: tenant.settings?.companySize ?? settingsDefaults.companySize,
     registeredAddress:
-      tenant.settings?.registeredAddress ?? settingsDefaults.registeredAddress,
+      tenant.settings?.registeredAddress ??
+      formatAddress(
+        resolveOfficeAddress({
+          officeAddressStreetName: tenant.settings?.officeAddressStreetName ?? null,
+          officeAddressLandmark: tenant.settings?.officeAddressLandmark ?? null,
+          officeAddressCity: tenant.settings?.officeAddressCity ?? null,
+          officeAddressState: tenant.settings?.officeAddressState ?? null,
+          officeAddressPostalCode: tenant.settings?.officeAddressPostalCode ?? null,
+          officeAddressCountry: tenant.settings?.officeAddressCountry ?? null,
+          registeredAddress: tenant.settings?.registeredAddress ?? null
+        })
+      ),
+    officeAddress: resolveOfficeAddress({
+      officeAddressStreetName: tenant.settings?.officeAddressStreetName ?? null,
+      officeAddressLandmark: tenant.settings?.officeAddressLandmark ?? null,
+      officeAddressCity: tenant.settings?.officeAddressCity ?? null,
+      officeAddressState: tenant.settings?.officeAddressState ?? null,
+      officeAddressPostalCode: tenant.settings?.officeAddressPostalCode ?? null,
+      officeAddressCountry: tenant.settings?.officeAddressCountry ?? null,
+      registeredAddress: tenant.settings?.registeredAddress ?? null
+    }),
+    commuteAddress: resolveCommuteAddress({
+      commuteAddressStreetName: tenant.settings?.commuteAddressStreetName ?? null,
+      commuteAddressLandmark: tenant.settings?.commuteAddressLandmark ?? null,
+      commuteAddressCity: tenant.settings?.commuteAddressCity ?? null,
+      commuteAddressState: tenant.settings?.commuteAddressState ?? null,
+      commuteAddressPostalCode: tenant.settings?.commuteAddressPostalCode ?? null,
+      commuteAddressCountry: tenant.settings?.commuteAddressCountry ?? null,
+      commuteAddressSameAsOffice: tenant.settings?.commuteAddressSameAsOffice ?? true,
+      officeAddress: resolveOfficeAddress({
+        officeAddressStreetName: tenant.settings?.officeAddressStreetName ?? null,
+        officeAddressLandmark: tenant.settings?.officeAddressLandmark ?? null,
+        officeAddressCity: tenant.settings?.officeAddressCity ?? null,
+        officeAddressState: tenant.settings?.officeAddressState ?? null,
+        officeAddressPostalCode: tenant.settings?.officeAddressPostalCode ?? null,
+        officeAddressCountry: tenant.settings?.officeAddressCountry ?? null,
+        registeredAddress: tenant.settings?.registeredAddress ?? null
+      })
+    }),
+    commuteAddressSameAsOffice:
+      tenant.settings?.commuteAddressSameAsOffice ?? settingsDefaults.commuteAddressSameAsOffice,
     adminMobileNumber:
       tenant.settings?.adminMobileNumber ?? settingsDefaults.adminMobileNumber,
     brandingName: tenant.settings?.brandingName ?? tenant.name,
@@ -159,14 +305,14 @@ const areRequiredOnboardingFieldsComplete = ({
   legalCompanyName,
   industryType,
   companySize,
-  registeredAddress,
+  officeAddress,
   adminMobileNumber,
   defaultTimezone
 }: {
   legalCompanyName: string | null;
   industryType: string | null;
   companySize: string | null;
-  registeredAddress: string | null;
+  officeAddress: StructuredAddressForm;
   adminMobileNumber: string | null;
   defaultTimezone: string;
 }) =>
@@ -174,7 +320,7 @@ const areRequiredOnboardingFieldsComplete = ({
     legalCompanyName &&
       industryType &&
       companySize &&
-      registeredAddress &&
+      hasAddressValue(officeAddress) &&
       adminMobileNumber &&
       defaultTimezone
   );
@@ -239,7 +385,40 @@ export const upsertTenantSettings = async (
       legalCompanyName: parsedInput.legalCompanyName ?? null,
       industryType: parsedInput.industryType ?? null,
       companySize: parsedInput.companySize ?? null,
-      registeredAddress: parsedInput.registeredAddress ?? null,
+      registeredAddress:
+        formatAddress({
+          streetName: parsedInput.officeAddressStreetName ?? null,
+          landmark: parsedInput.officeAddressLandmark ?? null,
+          city: parsedInput.officeAddressCity ?? null,
+          state: parsedInput.officeAddressState ?? null,
+          postalCode: parsedInput.officeAddressPostalCode ?? null,
+          country: parsedInput.officeAddressCountry ?? null
+        }) ?? parsedInput.registeredAddress ?? null,
+      officeAddressStreetName: parsedInput.officeAddressStreetName ?? null,
+      officeAddressLandmark: parsedInput.officeAddressLandmark ?? null,
+      officeAddressCity: parsedInput.officeAddressCity ?? null,
+      officeAddressState: parsedInput.officeAddressState ?? null,
+      officeAddressPostalCode: parsedInput.officeAddressPostalCode ?? null,
+      officeAddressCountry: parsedInput.officeAddressCountry ?? null,
+      commuteAddressStreetName: parsedInput.commuteAddressSameAsOffice
+        ? parsedInput.officeAddressStreetName ?? null
+        : parsedInput.commuteAddressStreetName ?? null,
+      commuteAddressLandmark: parsedInput.commuteAddressSameAsOffice
+        ? parsedInput.officeAddressLandmark ?? null
+        : parsedInput.commuteAddressLandmark ?? null,
+      commuteAddressCity: parsedInput.commuteAddressSameAsOffice
+        ? parsedInput.officeAddressCity ?? null
+        : parsedInput.commuteAddressCity ?? null,
+      commuteAddressState: parsedInput.commuteAddressSameAsOffice
+        ? parsedInput.officeAddressState ?? null
+        : parsedInput.commuteAddressState ?? null,
+      commuteAddressPostalCode: parsedInput.commuteAddressSameAsOffice
+        ? parsedInput.officeAddressPostalCode ?? null
+        : parsedInput.commuteAddressPostalCode ?? null,
+      commuteAddressCountry: parsedInput.commuteAddressSameAsOffice
+        ? parsedInput.officeAddressCountry ?? null
+        : parsedInput.commuteAddressCountry ?? null,
+      commuteAddressSameAsOffice: parsedInput.commuteAddressSameAsOffice,
       adminMobileNumber: parsedInput.adminMobileNumber ?? null,
       brandingName: parsedInput.brandingName ?? null,
       logoUrl: parsedInput.logoUrl ?? null,
@@ -254,7 +433,40 @@ export const upsertTenantSettings = async (
       legalCompanyName: parsedInput.legalCompanyName ?? null,
       industryType: parsedInput.industryType ?? null,
       companySize: parsedInput.companySize ?? null,
-      registeredAddress: parsedInput.registeredAddress ?? null,
+      registeredAddress:
+        formatAddress({
+          streetName: parsedInput.officeAddressStreetName ?? null,
+          landmark: parsedInput.officeAddressLandmark ?? null,
+          city: parsedInput.officeAddressCity ?? null,
+          state: parsedInput.officeAddressState ?? null,
+          postalCode: parsedInput.officeAddressPostalCode ?? null,
+          country: parsedInput.officeAddressCountry ?? null
+        }) ?? parsedInput.registeredAddress ?? null,
+      officeAddressStreetName: parsedInput.officeAddressStreetName ?? null,
+      officeAddressLandmark: parsedInput.officeAddressLandmark ?? null,
+      officeAddressCity: parsedInput.officeAddressCity ?? null,
+      officeAddressState: parsedInput.officeAddressState ?? null,
+      officeAddressPostalCode: parsedInput.officeAddressPostalCode ?? null,
+      officeAddressCountry: parsedInput.officeAddressCountry ?? null,
+      commuteAddressStreetName: parsedInput.commuteAddressSameAsOffice
+        ? parsedInput.officeAddressStreetName ?? null
+        : parsedInput.commuteAddressStreetName ?? null,
+      commuteAddressLandmark: parsedInput.commuteAddressSameAsOffice
+        ? parsedInput.officeAddressLandmark ?? null
+        : parsedInput.commuteAddressLandmark ?? null,
+      commuteAddressCity: parsedInput.commuteAddressSameAsOffice
+        ? parsedInput.officeAddressCity ?? null
+        : parsedInput.commuteAddressCity ?? null,
+      commuteAddressState: parsedInput.commuteAddressSameAsOffice
+        ? parsedInput.officeAddressState ?? null
+        : parsedInput.commuteAddressState ?? null,
+      commuteAddressPostalCode: parsedInput.commuteAddressSameAsOffice
+        ? parsedInput.officeAddressPostalCode ?? null
+        : parsedInput.commuteAddressPostalCode ?? null,
+      commuteAddressCountry: parsedInput.commuteAddressSameAsOffice
+        ? parsedInput.officeAddressCountry ?? null
+        : parsedInput.commuteAddressCountry ?? null,
+      commuteAddressSameAsOffice: parsedInput.commuteAddressSameAsOffice,
       adminMobileNumber: parsedInput.adminMobileNumber ?? null,
       brandingName: parsedInput.brandingName ?? null,
       logoUrl: parsedInput.logoUrl ?? null,
@@ -387,13 +599,13 @@ export const markOnboardingComplete = async (
       legalCompanyName: effectiveSettings.legalCompanyName,
       industryType: effectiveSettings.industryType,
       companySize: effectiveSettings.companySize,
-      registeredAddress: effectiveSettings.registeredAddress,
+      officeAddress: effectiveSettings.officeAddress,
       adminMobileNumber: effectiveSettings.adminMobileNumber,
       defaultTimezone: effectiveSettings.defaultTimezone
     })
   ) {
     throw new ValidationError(
-      'Legal company name, industry type, company size, registered address, admin mobile number, and default timezone are required before onboarding can be completed'
+      'Legal company name, industry type, company size, office address, admin mobile number, and default timezone are required before onboarding can be completed'
     );
   }
 

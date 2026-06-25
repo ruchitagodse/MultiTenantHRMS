@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { formatDisplayDate } from '@/shared/config/date-display';
 
 type ApprovalRequest = {
   id: string;
@@ -261,8 +262,8 @@ export function EssApprovalsManager() {
             toCsvValue(request.employee?.displayName),
             toCsvValue(request.employee?.email),
           toCsvValue(request.leaveType),
-          toCsvValue(request.startDateKey),
-          toCsvValue(request.endDateKey),
+          toCsvValue(formatDisplayDate(request.startDateKey)),
+          toCsvValue(formatDisplayDate(request.endDateKey)),
           toCsvValue(request.status),
           toCsvValue(String(request.accounting.paidDays)),
           toCsvValue(String(request.accounting.lopDays)),

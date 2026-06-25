@@ -5,6 +5,7 @@ import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
+import { formatDisplayDateTime } from '@/shared/config/date-display';
 import {
   getPayrollPeriodJourney,
   getPayrollPeriodNextAction,
@@ -621,7 +622,7 @@ export function PayrollPeriodDetailWorkspace({
     .filter((run) => {
       const matchesSearch =
         normalizedRunSearch.length === 0 ||
-        [run.status, run.runType, new Date(run.createdAt).toLocaleString()]
+        [run.status, run.runType, formatDisplayDateTime(run.createdAt)]
           .some((value) => value.toLowerCase().includes(normalizedRunSearch));
 
       const matchesStatus = runStatusFilter === 'all' || run.status === runStatusFilter;
@@ -1260,7 +1261,7 @@ export function PayrollPeriodDetailWorkspace({
                       }
                     >
                       <td className="px-4 py-4 text-[color:var(--text-muted)]">
-                        {new Date(run.createdAt).toLocaleString()}
+                        {formatDisplayDateTime(run.createdAt)}
                       </td>
                       <td className="px-4 py-4">
                         <span className="status-pill-brand">{getPayrollRunStatusLabel(run.status)}</span>

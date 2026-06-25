@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
@@ -11,7 +11,7 @@ import {
   parseTimeZoneDateTimeLocalValue,
   toTimeZoneDateTimeLocalValue
 } from '@/shared/config/timezone-date-time';
-import { formatDisplayDate } from '@/shared/config/date-display';
+import { formatDisplayDate, formatDisplayDateTime } from '@/shared/config/date-display';
 
 type TenantAttendanceWorkspaceProps = {
   data: Awaited<ReturnType<typeof getTenantAttendanceWorkspaceData>>;
@@ -51,6 +51,8 @@ type AttendanceDetailResponse = {
         id: string;
         breakStartAt: string | null;
         breakEndAt: string | null;
+        source: 'manual' | 'auto_logout' | 'manager' | 'correction';
+        sourceLabel: string;
         active: boolean;
       }>;
     }>;
@@ -590,13 +592,18 @@ export function TenantAttendanceWorkspace({
     setExportMode('month');
     setExportError(null);
     setExportEmployeeSearch('');
-    setExportEmployeeIds([]);
+    setExportEmployeeIds(exportEmployeeOptions.map((e) => e.employeeId));
     setExportModalOpen(true);
   };
 
   const runExport = async () => {
     if (exportRangeState.error) {
       setExportError(exportRangeState.error);
+      return;
+    }
+
+    if (exportEmployeeIds.length === 0) {
+      setExportError('Please select at least one employee to export.');
       return;
     }
 
@@ -1362,19 +1369,29 @@ export function TenantAttendanceWorkspace({
                   <div>
                     <p className="text-sm font-semibold text-slate-900">Employees</p>
                     <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                      Leave empty to export all employees, or search and pick one or more employees.
+                      Select which employees to include in the export.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    className="btn-secondary !rounded-full !px-4 !py-2"
-                    onClick={() => {
-                      setExportEmployeeIds([]);
-                      setExportEmployeeSearch('');
-                    }}
-                  >
-                    All employees
-                  </button>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      className="btn-secondary !rounded-full !px-4 !py-2"
+                      onClick={() => {
+                        setExportEmployeeIds(exportEmployeeOptions.map((employee) => employee.employeeId));
+                      }}
+                    >
+                      Select all
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary !rounded-full !px-4 !py-2"
+                      onClick={() => {
+                        setExportEmployeeIds([]);
+                      }}
+                    >
+                      Clear
+                    </button>
+                  </div>
                 </div>
 
                 <label className="space-y-2 text-sm">
@@ -1569,6 +1586,11 @@ export function TenantAttendanceWorkspace({
                                   }}
                                   className="control-input"
                                 />
+                                {createEdits[dayKey].loginAt ? (
+                                  <p className="mt-1 text-xs font-semibold text-emerald-700">
+                                    Value: {formatDisplayDateTime(createEdits[dayKey].loginAt)}
+                                  </p>
+                                ) : null}
                               </label>
                               <label className="space-y-2 text-sm">
                                 <span className="font-medium text-slate-700">Logout time (optional)</span>
@@ -1586,6 +1608,11 @@ export function TenantAttendanceWorkspace({
                                   }}
                                   className="control-input"
                                 />
+                                {createEdits[dayKey].logoutAt ? (
+                                  <p className="mt-1 text-xs font-semibold text-emerald-700">
+                                    Value: {formatDisplayDateTime(createEdits[dayKey].logoutAt)}
+                                  </p>
+                                ) : null}
                               </label>
                             </div>
                             <div className="mt-4">
@@ -1643,6 +1670,11 @@ export function TenantAttendanceWorkspace({
                                     }}
                                     className="control-input"
                                   />
+                                  {sessionEdits[session.id].loginAt ? (
+                                    <p className="mt-1 text-xs font-semibold text-emerald-700">
+                                      Value: {formatDisplayDateTime(sessionEdits[session.id].loginAt)}
+                                    </p>
+                                  ) : null}
                                 </label>
                                 <label className="space-y-2 text-sm">
                                   <span className="font-medium text-slate-700">Logout time</span>
@@ -1663,6 +1695,11 @@ export function TenantAttendanceWorkspace({
                                     }}
                                     className="control-input"
                                   />
+                                  {sessionEdits[session.id].logoutAt ? (
+                                    <p className="mt-1 text-xs font-semibold text-emerald-700">
+                                      Value: {formatDisplayDateTime(sessionEdits[session.id].logoutAt)}
+                                    </p>
+                                  ) : null}
                                 </label>
                               </div>
 
@@ -1702,6 +1739,9 @@ export function TenantAttendanceWorkspace({
                                         <div className="flex items-center justify-between gap-3">
                                           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
                                             Break {index + 1}
+                                            {attendanceBreak.source === 'auto_logout' ? (
+                                              <span className="ml-2 status-pill-neutral">Auto-applied</span>
+                                            ) : null}
                                           </p>
                                           <span className={durationBadge.className}>
                                             {durationBadge.label}
@@ -1729,6 +1769,11 @@ export function TenantAttendanceWorkspace({
                                             }}
                                             className="control-input"
                                           />
+                                          {breakEdits[attendanceBreak.id].breakStartAt ? (
+                                            <p className="mt-1 text-xs font-semibold text-emerald-700">
+                                              Value: {formatDisplayDateTime(breakEdits[attendanceBreak.id].breakStartAt)}
+                                            </p>
+                                          ) : null}
                                         </label>
                                         <label className="space-y-2 text-sm">
                                           <span className="font-medium text-slate-700">End</span>
@@ -1751,6 +1796,11 @@ export function TenantAttendanceWorkspace({
                                             }}
                                             className="control-input"
                                           />
+                                          {breakEdits[attendanceBreak.id].breakEndAt ? (
+                                            <p className="mt-1 text-xs font-semibold text-emerald-700">
+                                              Value: {formatDisplayDateTime(breakEdits[attendanceBreak.id].breakEndAt)}
+                                            </p>
+                                          ) : null}
                                         </label>
                                       </div>
                                       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
@@ -1813,6 +1863,11 @@ export function TenantAttendanceWorkspace({
                                         }}
                                       className="control-input"
                                     />
+                                    {createBreakEdits[session.id].breakStartAt ? (
+                                      <p className="mt-1 text-xs font-semibold text-emerald-700">
+                                        Value: {formatDisplayDateTime(createBreakEdits[session.id].breakStartAt)}
+                                      </p>
+                                    ) : null}
                                   </label>
                                   <label className="space-y-2 text-sm">
                                     <span className="font-medium text-slate-700">End</span>
@@ -1835,6 +1890,11 @@ export function TenantAttendanceWorkspace({
                                         }}
                                       className="control-input"
                                     />
+                                    {createBreakEdits[session.id].breakEndAt ? (
+                                      <p className="mt-1 text-xs font-semibold text-emerald-700">
+                                        Value: {formatDisplayDateTime(createBreakEdits[session.id].breakEndAt)}
+                                      </p>
+                                    ) : null}
                                   </label>
                                 </div>
                                 <div className="mt-3 flex flex-wrap items-center justify-between gap-3">

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useCallback, useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 
@@ -17,6 +17,10 @@ type PerformanceReviewTemplate = {
   id: string;
   tenantId: string;
   performanceReviewDefinitionId: string;
+  seriesId: string;
+  parentTemplateId: string | null;
+  autoRenew: boolean;
+  isSeriesHead: boolean;
   performanceReviewName: string;
   performanceReviewOwnedBy: 'hr' | 'manager';
   templateName: string;
@@ -102,7 +106,7 @@ export function PerformanceTemplatesWorkspace({
   const ownerRouteLabel =
     ownerPath === 'hr' ? 'Work' : 'Reporting Manager';
   const router = useRouter();
-  const [performanceReviews, setPerformanceReviews] = useState(initialPerformanceReviews);
+  const [performanceReviews] = useState(initialPerformanceReviews);
   const [templates, setTemplates] = useState(initialTemplates);
   const [templateFilters, setTemplateFilters] = useState(EMPTY_TEMPLATE_FILTERS);
   const [templateDrawerOpen, setTemplateDrawerOpen] = useState(false);
@@ -155,28 +159,6 @@ export function PerformanceTemplatesWorkspace({
 
   const isTemplateOwnerForCurrentView = (template: PerformanceReviewTemplate) =>
     template.performanceReviewOwnedBy === ownerPath;
-
-  const loadHrPerformanceReviews = () => {
-    startTransition(async () => {
-      try {
-        setTemplateListError(null);
-        const response = await requestJson<{
-          performanceReviews: PerformanceReviewDefinition[];
-        }>(
-          ownerPath === 'hr'
-            ? '/api/tenant/performance/reviews'
-            : `/api/tenant/performance/reviews?ownedBy=${ownerPath}`
-        );
-        setPerformanceReviews(response.performanceReviews);
-      } catch (loadError) {
-        setTemplateListError(
-          loadError instanceof Error
-            ? loadError.message
-            : `Unable to load ${ownerLabel.toLowerCase()}-owned performance reviews`
-        );
-      }
-    });
-  };
 
   const loadTemplates = (filters?: typeof templateFilters) => {
     startTransition(async () => {
@@ -254,19 +236,37 @@ export function PerformanceTemplatesWorkspace({
     );
   }, [creatablePerformanceReviews]);
 
+  const closeTemplateDrawer = useCallback(() => {
+    setTemplateDrawerOpen(false);
+    setEditingTemplateId(null);
+    setTemplateForm({
+      ...EMPTY_TEMPLATE_FORM,
+      performanceReviewDefinitionId: creatablePerformanceReviews[0]?.id ?? ''
+    });
+    setTemplateFormError(null);
+    setTemplateRequestError(null);
+  }, [creatablePerformanceReviews]);
+
   useEffect(() => {
     if (!templateDrawerOpen || !templateStatusMessage) {
       return;
     }
 
     const timeoutId = window.setTimeout(() => {
-      closeTemplateDrawer();
+      setTemplateDrawerOpen(false);
+      setEditingTemplateId(null);
+      setTemplateForm({
+        ...EMPTY_TEMPLATE_FORM,
+        performanceReviewDefinitionId: creatablePerformanceReviews[0]?.id ?? ''
+      });
+      setTemplateFormError(null);
+      setTemplateRequestError(null);
     }, TEMPLATE_SUCCESS_CLOSE_DELAY_MS);
 
     return () => {
       window.clearTimeout(timeoutId);
     };
-  }, [templateDrawerOpen, templateStatusMessage]);
+  }, [creatablePerformanceReviews, templateDrawerOpen, templateStatusMessage]);
 
   const openCreateTemplateDrawer = () => {
     setTemplateDrawerOpen(true);
@@ -280,17 +280,6 @@ export function PerformanceTemplatesWorkspace({
     setTemplateStatusMessage(null);
     setTemplateListError(null);
     setTemplateActionMessage(null);
-  };
-
-  const closeTemplateDrawer = () => {
-    setTemplateDrawerOpen(false);
-    setEditingTemplateId(null);
-    setTemplateForm({
-      ...EMPTY_TEMPLATE_FORM,
-      performanceReviewDefinitionId: creatablePerformanceReviews[0]?.id ?? ''
-    });
-    setTemplateFormError(null);
-    setTemplateRequestError(null);
   };
 
   const openEditTemplateDrawer = (template: PerformanceReviewTemplate) => {
@@ -441,6 +430,41 @@ export function PerformanceTemplatesWorkspace({
           statusError instanceof Error
             ? statusError.message
             : 'Unable to update performance review template status'
+        );
+      } finally {
+        setActiveTemplateAction(null);
+      }
+    });
+  };
+
+  const cloneTemplateForward = (template: PerformanceReviewTemplate) => {
+    const actionKey = `${template.id}:clone-forward`;
+
+    startTransition(async () => {
+      try {
+        setActiveTemplateAction(actionKey);
+        setTemplateListError(null);
+        setTemplateActionMessage(null);
+
+        const response = await requestJson<{ template: PerformanceReviewTemplate }>(
+          `/api/tenant/performance/templates/${template.id}/clone-forward`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              ownerPath
+            })
+          }
+        );
+
+        setTemplateActionMessage(
+          `${template.templateName} rolled forward to ${response.template.cycleName}.`
+        );
+        loadTemplates();
+      } catch (cloneError) {
+        setTemplateListError(
+          cloneError instanceof Error
+            ? cloneError.message
+            : 'Unable to create the next Performance Review period'
         );
       } finally {
         setActiveTemplateAction(null);
@@ -699,19 +723,20 @@ export function PerformanceTemplatesWorkspace({
                           <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
                             {template.performanceReviewName}
                           </p>
-                          {ownerPath === 'hr' || ownerPath === 'manager' ? (
-                            <span
-                              className={
-                                template.performanceReviewOwnedBy === 'hr'
-                                  ? 'status-pill-success'
-                                  : 'status-pill-warning'
-                              }
-                            >
-                              {template.performanceReviewOwnedBy === 'hr'
-                                ? 'HR owned'
-                                : 'Manager owned'}
-                            </span>
-                          ) : null}
+                          <span className="status-pill-neutral">
+                            {template.isSeriesHead ? 'Series head' : 'Series continuation'}
+                          </span>
+                          <span
+                            className={
+                              template.performanceReviewOwnedBy === 'hr'
+                                ? 'status-pill-success'
+                                : 'status-pill-warning'
+                            }
+                          >
+                            {template.performanceReviewOwnedBy === 'hr'
+                              ? 'HR owned'
+                              : 'Manager owned'}
+                          </span>
                         </div>
                       </td>
                       <td className="px-4 py-4 align-top text-[color:var(--text-muted)]">
@@ -786,6 +811,20 @@ export function PerformanceTemplatesWorkspace({
                             disabled={activeTemplateAction !== null}
                           >
                               Assign
+                            </button>
+                          ) : null}
+                          {isOwnerTemplate && template.status !== 'draft' ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                cloneTemplateForward(template);
+                              }}
+                              className="btn-secondary !px-3 !py-2"
+                              disabled={activeTemplateAction !== null}
+                            >
+                              {activeTemplateAction === `${template.id}:clone-forward`
+                                ? 'Cloning...'
+                                : 'Clone next period'}
                             </button>
                           ) : null}
                           {template.hasAssignedEmployees ? (

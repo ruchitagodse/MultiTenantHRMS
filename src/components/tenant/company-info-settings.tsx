@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { FormLabel, SectionCard } from '@/components/ui/workspace-primitives';
+import { StructuredAddressFields } from '@/components/shared/structured-address-fields';
 import {
   DEFAULT_TIMEZONE,
   getInitialTimezoneOptions,
@@ -12,6 +13,12 @@ import {
   mergeTimezoneOptions,
   normalizeTimezone
 } from '@/shared/config/timezones';
+import {
+  createEmptyStructuredAddress,
+  normalizeStructuredAddress,
+  parseLegacyAddressText,
+  type StructuredAddressForm
+} from '@/shared/structured-address';
 
 const COMPANY_SIZE_OPTIONS = [
   '1-10',
@@ -31,6 +38,9 @@ type TenantSettingsState = {
   industryType: string | null;
   companySize: string | null;
   registeredAddress: string | null;
+  officeAddress: StructuredAddressForm;
+  commuteAddress: StructuredAddressForm;
+  commuteAddressSameAsOffice: boolean;
   adminMobileNumber: string | null;
   brandingName: string | null;
   logoUrl: string | null;
@@ -82,9 +92,54 @@ const readErrorMessage = (data: unknown, fallback: string) => {
   return typeof message === 'string' ? message : fallback;
 };
 
+const normalizeCompanyAddress = (
+  officeAddress: StructuredAddressForm | undefined,
+  registeredAddress: string | null | undefined
+) => {
+  const normalizedOfficeAddress = officeAddress
+    ? normalizeStructuredAddress({
+        streetName: officeAddress.streetName,
+        landmark: officeAddress.landmark,
+        city: officeAddress.city,
+        state: officeAddress.state,
+        postalCode: officeAddress.postalCode,
+        country: officeAddress.country
+      })
+    : createEmptyStructuredAddress();
+
+  if (
+    normalizedOfficeAddress.streetName ||
+    normalizedOfficeAddress.landmark ||
+    normalizedOfficeAddress.city ||
+    normalizedOfficeAddress.state ||
+    normalizedOfficeAddress.postalCode ||
+    normalizedOfficeAddress.country
+  ) {
+    return normalizedOfficeAddress;
+  }
+
+  return parseLegacyAddressText(registeredAddress);
+};
+
 export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProps) {
   const router = useRouter();
-  const [settings, setSettings] = useState<TenantSettingsState | null>(initialSettings ?? null);
+  const [settings, setSettings] = useState<TenantSettingsState | null>(
+    initialSettings
+      ? {
+          ...initialSettings,
+          officeAddress: normalizeCompanyAddress(
+            initialSettings.officeAddress,
+            initialSettings.registeredAddress
+          ),
+          commuteAddress: initialSettings.commuteAddressSameAsOffice
+            ? normalizeCompanyAddress(
+                initialSettings.officeAddress,
+                initialSettings.registeredAddress
+              )
+            : normalizeCompanyAddress(initialSettings.commuteAddress, null)
+        }
+      : null
+  );
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(null);
   const [timezoneOptions, setTimezoneOptions] = useState<string[]>(() => getInitialTimezoneOptions());
@@ -103,6 +158,16 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
         const settingsResponse = await requestJson<{ settings: TenantSettingsState }>('/api/tenant/settings');
         setSettings({
           ...settingsResponse.settings,
+          officeAddress: normalizeCompanyAddress(
+            settingsResponse.settings.officeAddress,
+            settingsResponse.settings.registeredAddress
+          ),
+          commuteAddress: settingsResponse.settings.commuteAddressSameAsOffice
+            ? normalizeCompanyAddress(
+                settingsResponse.settings.officeAddress,
+                settingsResponse.settings.registeredAddress
+              )
+            : normalizeCompanyAddress(settingsResponse.settings.commuteAddress, null),
           defaultTimezone: normalizeTimezone(settingsResponse.settings.defaultTimezone) || DEFAULT_TIMEZONE
         });
       } catch (loadError) {
@@ -207,7 +272,31 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
             legalCompanyName: settings.legalCompanyName,
             industryType: settings.industryType,
             companySize: settings.companySize,
-            registeredAddress: settings.registeredAddress,
+            officeAddressStreetName: settings.officeAddress.streetName || null,
+            officeAddressLandmark: settings.officeAddress.landmark || null,
+            officeAddressCity: settings.officeAddress.city || null,
+            officeAddressState: settings.officeAddress.state || null,
+            officeAddressPostalCode: settings.officeAddress.postalCode || null,
+            officeAddressCountry: settings.officeAddress.country || null,
+            commuteAddressStreetName: settings.commuteAddressSameAsOffice
+              ? settings.officeAddress.streetName || null
+              : settings.commuteAddress.streetName || null,
+            commuteAddressLandmark: settings.commuteAddressSameAsOffice
+              ? settings.officeAddress.landmark || null
+              : settings.commuteAddress.landmark || null,
+            commuteAddressCity: settings.commuteAddressSameAsOffice
+              ? settings.officeAddress.city || null
+              : settings.commuteAddress.city || null,
+            commuteAddressState: settings.commuteAddressSameAsOffice
+              ? settings.officeAddress.state || null
+              : settings.commuteAddress.state || null,
+            commuteAddressPostalCode: settings.commuteAddressSameAsOffice
+              ? settings.officeAddress.postalCode || null
+              : settings.commuteAddress.postalCode || null,
+            commuteAddressCountry: settings.commuteAddressSameAsOffice
+              ? settings.officeAddress.country || null
+              : settings.commuteAddress.country || null,
+            commuteAddressSameAsOffice: settings.commuteAddressSameAsOffice,
             adminMobileNumber: settings.adminMobileNumber,
             brandingName: settings.brandingName,
             logoUrl: settings.logoUrl,
@@ -221,6 +310,16 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
 
         setSettings({
           ...response.settings,
+          officeAddress: normalizeCompanyAddress(
+            response.settings.officeAddress,
+            response.settings.registeredAddress
+          ),
+          commuteAddress: response.settings.commuteAddressSameAsOffice
+            ? normalizeCompanyAddress(
+                response.settings.officeAddress,
+                response.settings.registeredAddress
+              )
+            : normalizeCompanyAddress(response.settings.commuteAddress, null),
           defaultTimezone: normalizeTimezone(response.settings.defaultTimezone) || DEFAULT_TIMEZONE
         });
         setStatusMessage('Company information saved.');
@@ -435,16 +534,46 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
               </select>
             </label>
           </div>
-          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-            <FormLabel required>Registered address</FormLabel>
-            <textarea
-              value={settings?.registeredAddress ?? ''}
-              onChange={(event) => {
-                updateField('registeredAddress', event.target.value);
-              }}
-              className="control-textarea"
-            />
-          </label>
+          <div className="space-y-6">
+            <SectionCard
+              title="Office address"
+              description="Use the company office address in structured form."
+            >
+              <StructuredAddressFields
+                title="Office address"
+                value={settings?.officeAddress ?? createEmptyStructuredAddress()}
+                onChange={(value) => {
+                  updateField('officeAddress', value);
+                  if (settings?.commuteAddressSameAsOffice) {
+                    updateField('commuteAddress', value);
+                  }
+                }}
+                sameAsChecked={false}
+              />
+            </SectionCard>
+
+            <SectionCard
+              title="Commute address"
+              description="Use this when the commute address differs from the office address."
+            >
+              <StructuredAddressFields
+                title="Commute address"
+                value={settings?.commuteAddress ?? createEmptyStructuredAddress()}
+                onChange={(value) => {
+                  updateField('commuteAddress', value);
+                }}
+                sameAsChecked={settings?.commuteAddressSameAsOffice ?? true}
+                sameAsLabel="Same as office address"
+                onSameAsChange={(checked) => {
+                  updateField('commuteAddressSameAsOffice', checked);
+                  if (checked && settings?.officeAddress) {
+                    updateField('commuteAddress', settings.officeAddress);
+                  }
+                }}
+                disabled={settings?.commuteAddressSameAsOffice ?? true}
+              />
+            </SectionCard>
+          </div>
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               <FormLabel required>Primary contact number</FormLabel>

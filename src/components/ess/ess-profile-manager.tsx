@@ -4,6 +4,11 @@ import { useEffect, useMemo, useState, useTransition } from 'react';
 import { PageHeader } from '@/components/ui/workspace-primitives';
 import type { EssProfileData } from '@/modules/ess-portal';
 import {
+  normalizeInternationalPhoneInput,
+  parseStoredPhoneNumber,
+  type InternationalPhoneInputValue
+} from '@/shared/phone-number';
+import {
   AssetImageViewer,
   AssetsTab,
   DocumentsTab,
@@ -98,7 +103,9 @@ const filterAssetAllocations = (
 export function EssProfileManager({ initialData, initialTab = 'profile' }: EssProfileManagerProps) {
   const [profileData, setProfileData] = useState(initialData);
   const [activeTab, setActiveTab] = useState<EssProfileTab>(initialTab);
-  const [phone, setPhone] = useState(initialData.profile.phone ?? '');
+  const [phone, setPhone] = useState<InternationalPhoneInputValue>(
+    parseStoredPhoneNumber(initialData.profile.phone)
+  );
   const [address, setAddress] = useState(initialData.profile.address ?? '');
   const [assets, setAssets] = useState<EssAssetAllocation[]>([]);
   const [assetHistory, setAssetHistory] = useState<EssAssetAllocation[]>([]);
@@ -130,13 +137,13 @@ export function EssProfileManager({ initialData, initialTab = 'profile' }: EssPr
         const response = await requestJson<EssProfileData>('/api/ess/profile', {
           method: 'PATCH',
           body: JSON.stringify({
-            phone,
+            phone: normalizeInternationalPhoneInput(phone),
             address
           })
         });
 
         setProfileData(response);
-        setPhone(response.profile.phone ?? '');
+        setPhone(parseStoredPhoneNumber(response.profile.phone));
         setAddress(response.profile.address ?? '');
         setStatusMessage('Profile details updated.');
       } catch (saveError) {
@@ -231,9 +238,9 @@ export function EssProfileManager({ initialData, initialTab = 'profile' }: EssPr
       </div>
 
       {activeTab === 'profile' ? (
-        <ProfileOverviewTab
-          profile={profile}
-          phone={phone}
+          <ProfileOverviewTab
+            profile={profile}
+            phone={phone}
           address={address}
           pending={pending}
           onPhoneChange={setPhone}
