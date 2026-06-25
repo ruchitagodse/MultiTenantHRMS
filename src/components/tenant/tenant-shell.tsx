@@ -31,6 +31,7 @@ const navigationGroups = [
           { label: 'User Access', href: '/app/users', icon: 'shield' as const },
           { label: 'HR Policies', href: '/app/documents', icon: 'folder' as const },
           { label: 'Attendance', href: '/app/attendance', icon: 'clock' as const },
+          { label: 'Attendance Corrections', href: '/app/attendance/corrections', icon: 'clock' as const },
           { label: 'Leave', href: '/app/leave', icon: 'calendar' as const },
           { label: 'Performance Review', href: '/app/work/performance', icon: 'folder' as const },
           { label: 'Payroll', href: '/app/payroll', icon: 'grid' as const },

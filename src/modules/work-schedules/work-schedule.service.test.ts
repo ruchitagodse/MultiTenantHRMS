@@ -25,6 +25,77 @@ describe('workScheduleUtils', () => {
     expect(days[5].enabled).toBe(false);
   });
 
+  it('normalizes clock-based day breaks and deducts them from daily minutes', () => {
+    const days = workScheduleUtils.normalizeDays(
+      'clock_based',
+      [
+        {
+          dayOfWeek: 'monday',
+          enabled: true,
+          dailyMinutes: null,
+          startTime: '09:00',
+          endTime: '18:00',
+          breaks: [
+            {
+              name: 'Lunch',
+              startTime: '13:00',
+              endTime: '14:00',
+              durationMinutes: 60,
+              sortOrder: 0,
+              autoApplyOnLogout: true
+            },
+            {
+              name: 'Tea',
+              startTime: '16:30',
+              endTime: '16:45',
+              durationMinutes: 15,
+              sortOrder: 1,
+              autoApplyOnLogout: false
+            }
+          ]
+        },
+        { dayOfWeek: 'tuesday', enabled: false, dailyMinutes: null, startTime: null, endTime: null },
+        { dayOfWeek: 'wednesday', enabled: false, dailyMinutes: null, startTime: null, endTime: null },
+        { dayOfWeek: 'thursday', enabled: false, dailyMinutes: null, startTime: null, endTime: null },
+        { dayOfWeek: 'friday', enabled: false, dailyMinutes: null, startTime: null, endTime: null },
+        { dayOfWeek: 'saturday', enabled: false, dailyMinutes: null, startTime: null, endTime: null },
+        { dayOfWeek: 'sunday', enabled: false, dailyMinutes: null, startTime: null, endTime: null }
+      ]
+    );
+
+    expect(days[0].dailyMinutes).toBe(465);
+    expect(days[0].breaks).toHaveLength(2);
+    expect(days[0].breaks[0].autoApplyOnLogout).toBe(true);
+    expect(days[0].breaks[1].autoApplyOnLogout).toBe(false);
+  });
+
+  it('rejects overlapping clock-based break rows', () => {
+    expect(() =>
+      workScheduleUtils.normalizeDays(
+        'clock_based',
+        [
+          {
+            dayOfWeek: 'monday',
+            enabled: true,
+            dailyMinutes: null,
+            startTime: '09:00',
+            endTime: '18:00',
+            breaks: [
+              { name: 'Lunch', startTime: '13:00', endTime: '14:00' },
+              { name: 'Overlap', startTime: '13:30', endTime: '14:30' }
+            ]
+          },
+          { dayOfWeek: 'tuesday', enabled: false, dailyMinutes: null, startTime: null, endTime: null },
+          { dayOfWeek: 'wednesday', enabled: false, dailyMinutes: null, startTime: null, endTime: null },
+          { dayOfWeek: 'thursday', enabled: false, dailyMinutes: null, startTime: null, endTime: null },
+          { dayOfWeek: 'friday', enabled: false, dailyMinutes: null, startTime: null, endTime: null },
+          { dayOfWeek: 'saturday', enabled: false, dailyMinutes: null, startTime: null, endTime: null },
+          { dayOfWeek: 'sunday', enabled: false, dailyMinutes: null, startTime: null, endTime: null }
+        ]
+      )
+    ).toThrow('Monday break rows must not overlap');
+  });
+
   it('accepts enabled Saturday with 2nd/4th/5th occurrence rules', () => {
     const days = workScheduleUtils.normalizeDays(
       'duration_based',

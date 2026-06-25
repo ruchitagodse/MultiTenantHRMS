@@ -21,6 +21,18 @@ type WorkScheduleDay = {
   dailyHoursLabel: string;
   startTime: string | null;
   endTime: string | null;
+  breaks: WorkScheduleDayBreak[];
+};
+
+type WorkScheduleDayBreak = {
+  id: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  durationMinutes: number;
+  durationLabel: string;
+  sortOrder: number;
+  autoApplyOnLogout: boolean;
 };
 
 type WorkSchedule = {
@@ -67,6 +79,15 @@ type WorkScheduleDayFormState = {
   dailyMinutes: number;
   startTime: string;
   endTime: string;
+  breaks: WorkScheduleDayBreakFormState[];
+};
+
+type WorkScheduleDayBreakFormState = {
+  id: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  autoApplyOnLogout: boolean;
 };
 
 type WorkScheduleFormState = {
@@ -102,7 +123,8 @@ const buildDefaultDays = (): WorkScheduleDayFormState[] =>
     enabled: index < 5,
     dailyMinutes: index === 4 ? 420 : 480,
     startTime: '09:00',
-    endTime: index === 4 ? '16:00' : '17:00'
+    endTime: index === 4 ? '16:00' : '17:00',
+    breaks: []
   }));
 
 const DEFAULT_FORM_STATE: WorkScheduleFormState = {
@@ -151,6 +173,20 @@ const parseTimeToMinutes = (value: string) => {
   return hours * 60 + minutes;
 };
 
+const deriveBreakMinutes = (workBreak: Pick<WorkScheduleDayBreakFormState, 'startTime' | 'endTime'>) => {
+  const startMinutes = parseTimeToMinutes(workBreak.startTime);
+  const endMinutes = parseTimeToMinutes(workBreak.endTime);
+  return endMinutes > startMinutes ? endMinutes - startMinutes : 0;
+};
+
+const createDefaultBreak = (sortOrder: number): WorkScheduleDayBreakFormState => ({
+  id: `new-${Date.now().toString()}-${sortOrder.toString()}`,
+  name: sortOrder === 0 ? 'Lunch' : `Break ${String(sortOrder + 1)}`,
+  startTime: '13:00',
+  endTime: '14:00',
+  autoApplyOnLogout: true
+});
+
 const deriveDailyMinutes = (
   scheduleType: WorkScheduleFormState['scheduleType'],
   day: WorkScheduleDayFormState
@@ -165,7 +201,11 @@ const deriveDailyMinutes = (
 
   const startMinutes = parseTimeToMinutes(day.startTime);
   const endMinutes = parseTimeToMinutes(day.endTime);
-  return endMinutes > startMinutes ? endMinutes - startMinutes : 0;
+  const breakMinutes = day.breaks.reduce(
+    (sum, workBreak) => sum + deriveBreakMinutes(workBreak),
+    0
+  );
+  return endMinutes > startMinutes ? Math.max(0, endMinutes - startMinutes - breakMinutes) : 0;
 };
 
 const deriveWeeklyMinutes = (
@@ -407,7 +447,14 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
         enabled: day.enabled,
         dailyMinutes: day.dailyMinutes ?? schedule.standardHoursPerDayMinutes,
         startTime: day.startTime ?? '09:00',
-        endTime: day.endTime ?? '17:00'
+        endTime: day.endTime ?? '17:00',
+        breaks: day.breaks.map((workBreak) => ({
+          id: workBreak.id,
+          name: workBreak.name,
+          startTime: workBreak.startTime,
+          endTime: workBreak.endTime,
+          autoApplyOnLogout: workBreak.autoApplyOnLogout
+        }))
       }))
     });
     setStatusMessage(null);
@@ -423,6 +470,54 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
       ...current,
       days: current.days.map((day) =>
         day.dayOfWeek === dayOfWeek ? { ...day, ...nextValues } : day
+      )
+    }));
+  };
+
+  const updateDayBreak = (
+    dayOfWeek: string,
+    breakId: string,
+    nextValues: Partial<Omit<WorkScheduleDayBreakFormState, 'id'>>
+  ) => {
+    setFormState((current) => ({
+      ...current,
+      days: current.days.map((day) =>
+        day.dayOfWeek === dayOfWeek
+          ? {
+              ...day,
+              breaks: day.breaks.map((workBreak) =>
+                workBreak.id === breakId ? { ...workBreak, ...nextValues } : workBreak
+              )
+            }
+          : day
+      )
+    }));
+  };
+
+  const addDayBreak = (dayOfWeek: string) => {
+    setFormState((current) => ({
+      ...current,
+      days: current.days.map((day) =>
+        day.dayOfWeek === dayOfWeek
+          ? {
+              ...day,
+              breaks: [...day.breaks, createDefaultBreak(day.breaks.length)]
+            }
+          : day
+      )
+    }));
+  };
+
+  const removeDayBreak = (dayOfWeek: string, breakId: string) => {
+    setFormState((current) => ({
+      ...current,
+      days: current.days.map((day) =>
+        day.dayOfWeek === dayOfWeek
+          ? {
+              ...day,
+              breaks: day.breaks.filter((workBreak) => workBreak.id !== breakId)
+            }
+          : day
       )
     }));
   };
@@ -460,7 +555,18 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
               formState.scheduleType === 'clock_based' &&
               (day.dayOfWeek === 'saturday' ? saturdayEnabled : day.enabled)
                 ? day.endTime
-                : null
+                : null,
+            breaks:
+              (day.dayOfWeek === 'saturday' ? saturdayEnabled : day.enabled)
+                ? day.breaks.map((workBreak, index) => ({
+                    name: workBreak.name,
+                    startTime: workBreak.startTime,
+                    endTime: workBreak.endTime,
+                    durationMinutes: deriveBreakMinutes(workBreak),
+                    sortOrder: index,
+                    autoApplyOnLogout: workBreak.autoApplyOnLogout
+                  }))
+                : []
           }))
         };
 
@@ -787,9 +893,19 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                           {day.enabled
                             ? schedule.scheduleType === 'duration_based'
                               ? day.dailyHoursLabel
-                              : `${String(day.startTime)} - ${String(day.endTime)}`
+                              : `${String(day.startTime)} - ${String(day.endTime)} (${day.dailyHoursLabel} net)`
                             : 'No working hours'}
                         </p>
+                        {day.enabled && day.breaks.length ? (
+                          <div className="mt-3 space-y-1 text-xs text-[color:var(--text-muted)]">
+                            {day.breaks.map((workBreak) => (
+                              <p key={workBreak.id}>
+                                {workBreak.name}: {workBreak.startTime} - {workBreak.endTime}
+                                {workBreak.autoApplyOnLogout ? ' · auto logout' : ''}
+                              </p>
+                            ))}
+                          </div>
+                        ) : null}
                       </div>
                     ))}
                   </div>
@@ -1147,6 +1263,110 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                           </span>
                         </div>
                       </div>
+
+                      {day.enabled ? (
+                        <div className="mt-4 border-t border-[color:var(--border-soft)] pt-4">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <p className="text-sm font-semibold text-slate-900">Breaks</p>
+                              <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                                Scheduled breaks can be auto-applied during checkout.
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                addDayBreak(day.dayOfWeek);
+                              }}
+                              className="btn-secondary !px-3 !py-2 text-xs"
+                            >
+                              Add break
+                            </button>
+                          </div>
+
+                          {day.breaks.length ? (
+                            <div className="mt-3 space-y-3">
+                              {day.breaks.map((workBreak) => (
+                                <div
+                                  key={workBreak.id}
+                                  className="grid gap-3 rounded-2xl border border-[color:var(--border-soft)] bg-[color:var(--surface-muted)] p-3 lg:grid-cols-[minmax(0,1fr)_9rem_9rem_8rem_minmax(0,12rem)_auto] lg:items-end"
+                                >
+                                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                                    <FormLabel>Name</FormLabel>
+                                    <input
+                                      value={workBreak.name}
+                                      onChange={(event) => {
+                                        updateDayBreak(day.dayOfWeek, workBreak.id, {
+                                          name: event.target.value
+                                        });
+                                      }}
+                                      className="control-input"
+                                    />
+                                  </label>
+                                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                                    <FormLabel>Start</FormLabel>
+                                    <input
+                                      type="time"
+                                      value={workBreak.startTime}
+                                      onChange={(event) => {
+                                        updateDayBreak(day.dayOfWeek, workBreak.id, {
+                                          startTime: event.target.value
+                                        });
+                                      }}
+                                      className="control-input"
+                                    />
+                                  </label>
+                                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                                    <FormLabel>End</FormLabel>
+                                    <input
+                                      type="time"
+                                      value={workBreak.endTime}
+                                      onChange={(event) => {
+                                        updateDayBreak(day.dayOfWeek, workBreak.id, {
+                                          endTime: event.target.value
+                                        });
+                                      }}
+                                      className="control-input"
+                                    />
+                                  </label>
+                                  <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                                    <FormLabel>Duration</FormLabel>
+                                    <p className="control-input flex items-center">
+                                      {minutesToDisplay(deriveBreakMinutes(workBreak))}
+                                    </p>
+                                  </div>
+                                  <label className="flex items-center gap-2 rounded-2xl border border-[color:var(--border-soft)] bg-white px-3 py-3 text-sm font-semibold text-slate-900">
+                                    <input
+                                      type="checkbox"
+                                      checked={workBreak.autoApplyOnLogout}
+                                      onChange={(event) => {
+                                        updateDayBreak(day.dayOfWeek, workBreak.id, {
+                                          autoApplyOnLogout: event.target.checked
+                                        });
+                                      }}
+                                      className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                                    />
+                                    Auto apply on logout
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      removeDayBreak(day.dayOfWeek, workBreak.id);
+                                    }}
+                                    className="btn-secondary !px-3 !py-2 text-xs"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="mt-3 text-sm text-[color:var(--text-muted)]">
+                              No scheduled breaks for this day.
+                            </p>
+                          )}
+                        </div>
+                      ) : null}
                     </div>
                   ))}
                 </div>

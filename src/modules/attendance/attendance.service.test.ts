@@ -340,6 +340,123 @@ describe('attendanceUtils', () => {
     expect(workedMinutes).toBe(210);
   });
 
+  it('selects only auto-logout breaks fully inside the attendance session', () => {
+    const session = createSession('2026-04-20T03:30:00.000Z', null);
+    const scheduledBreaks = attendanceUtils.getAutoLogoutScheduledBreaks({
+      session,
+      businessDateKey: '2026-04-20',
+      timezone: 'Asia/Kolkata',
+      logoutAt: new Date('2026-04-20T12:30:00.000Z'),
+      scheduleDay: {
+        weekday: 'monday',
+        label: 'Monday',
+        enabled: true,
+        dailyMinutes: 465,
+        dailyHoursLabel: '7h 45m',
+        startTime: '09:00',
+        endTime: '18:00',
+        occurrenceNumber: null,
+        breaks: [
+          {
+            id: 'break-lunch',
+            name: 'Lunch',
+            startTime: '13:00',
+            endTime: '14:00',
+            durationMinutes: 60,
+            durationLabel: '1h 00m',
+            sortOrder: 0,
+            autoApplyOnLogout: true
+          },
+          {
+            id: 'break-tea',
+            name: 'Tea',
+            startTime: '16:30',
+            endTime: '16:45',
+            durationMinutes: 15,
+            durationLabel: '0h 15m',
+            sortOrder: 1,
+            autoApplyOnLogout: false
+          }
+        ]
+      }
+    });
+
+    expect(scheduledBreaks).toHaveLength(1);
+    expect(scheduledBreaks[0].breakStartAt.toISOString()).toBe('2026-04-20T07:30:00.000Z');
+    expect(scheduledBreaks[0].breakEndAt.toISOString()).toBe('2026-04-20T08:30:00.000Z');
+    expect(scheduledBreaks[0].source).toBe('auto_logout');
+  });
+
+  it('does not auto-apply scheduled breaks outside a half-day session', () => {
+    const session = createSession('2026-04-20T03:30:00.000Z', null);
+    const scheduledBreaks = attendanceUtils.getAutoLogoutScheduledBreaks({
+      session,
+      businessDateKey: '2026-04-20',
+      timezone: 'Asia/Kolkata',
+      logoutAt: new Date('2026-04-20T07:00:00.000Z'),
+      scheduleDay: {
+        weekday: 'monday',
+        label: 'Monday',
+        enabled: true,
+        dailyMinutes: 480,
+        dailyHoursLabel: '8h 00m',
+        startTime: '09:00',
+        endTime: '18:00',
+        occurrenceNumber: null,
+        breaks: [
+          {
+            id: 'break-lunch',
+            name: 'Lunch',
+            startTime: '13:00',
+            endTime: '14:00',
+            durationMinutes: 60,
+            durationLabel: '1h 00m',
+            sortOrder: 0,
+            autoApplyOnLogout: true
+          }
+        ]
+      }
+    });
+
+    expect(scheduledBreaks).toHaveLength(0);
+  });
+
+  it('does not auto-apply a scheduled break when an existing break overlaps it', () => {
+    const session = createSession('2026-04-20T03:30:00.000Z', null, [
+      createBreak('2026-04-20T07:20:00.000Z', '2026-04-20T07:40:00.000Z')
+    ]);
+    const scheduledBreaks = attendanceUtils.getAutoLogoutScheduledBreaks({
+      session,
+      businessDateKey: '2026-04-20',
+      timezone: 'Asia/Kolkata',
+      logoutAt: new Date('2026-04-20T12:30:00.000Z'),
+      scheduleDay: {
+        weekday: 'monday',
+        label: 'Monday',
+        enabled: true,
+        dailyMinutes: 480,
+        dailyHoursLabel: '8h 00m',
+        startTime: '09:00',
+        endTime: '18:00',
+        occurrenceNumber: null,
+        breaks: [
+          {
+            id: 'break-lunch',
+            name: 'Lunch',
+            startTime: '13:00',
+            endTime: '14:00',
+            durationMinutes: 60,
+            durationLabel: '1h 00m',
+            sortOrder: 0,
+            autoApplyOnLogout: true
+          }
+        ]
+      }
+    });
+
+    expect(scheduledBreaks).toHaveLength(0);
+  });
+
   it('reports an active break state when the latest session has an open break', () => {
     const state = attendanceUtils.buildAttendanceState(
       {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 
 type PerformanceReviewDefinition = {
@@ -10,6 +10,12 @@ type PerformanceReviewDefinition = {
   ownedBy: 'hr' | 'manager';
   createdAt: string;
   updatedAt: string;
+};
+
+type PerformancePeriodSettings = {
+  tenantId: string;
+  weekStartsOn: 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday';
+  fiscalYearStartMonth: number;
 };
 
 type PerformanceReviewColumn = {
@@ -58,6 +64,7 @@ type PerformanceReviewTemplate = {
 };
 
 type PerformanceSettingsManagerProps = {
+  initialPerformancePeriodSettings: PerformancePeriodSettings;
   initialPerformanceReviews: PerformanceReviewDefinition[];
   initialSelectedPerformanceReviewId: string | null;
   initialReviewColumns: PerformanceReviewColumn[];
@@ -102,6 +109,31 @@ const COMPUTED_OPERATION_OPTIONS = [
   { value: 'multiply', label: 'Multiply' }
 ] as const;
 
+const WEEK_START_OPTIONS = [
+  { value: 'monday', label: 'Monday' },
+  { value: 'tuesday', label: 'Tuesday' },
+  { value: 'wednesday', label: 'Wednesday' },
+  { value: 'thursday', label: 'Thursday' },
+  { value: 'friday', label: 'Friday' },
+  { value: 'saturday', label: 'Saturday' },
+  { value: 'sunday', label: 'Sunday' }
+] as const;
+
+const FISCAL_YEAR_MONTH_OPTIONS = [
+  { value: 1, label: 'January' },
+  { value: 2, label: 'February' },
+  { value: 3, label: 'March' },
+  { value: 4, label: 'April' },
+  { value: 5, label: 'May' },
+  { value: 6, label: 'June' },
+  { value: 7, label: 'July' },
+  { value: 8, label: 'August' },
+  { value: 9, label: 'September' },
+  { value: 10, label: 'October' },
+  { value: 11, label: 'November' },
+  { value: 12, label: 'December' }
+] as const;
+
 const EMPTY_REVIEW_COLUMN_FORM = {
   columnName: '',
   dataType: 'text' as PerformanceReviewColumn['dataType'],
@@ -142,6 +174,7 @@ const EMPTY_TEMPLATE_FILTERS = {
 };
 
 export function PerformanceSettingsManager({
+  initialPerformancePeriodSettings,
   initialPerformanceReviews,
   initialSelectedPerformanceReviewId,
   initialReviewColumns,
@@ -153,9 +186,13 @@ export function PerformanceSettingsManager({
     initialSelectedPerformanceReviewId
   );
   const [reviewColumns, setReviewColumns] = useState(initialReviewColumns);
+  const selectedReviewColumns = selectedPerformanceReviewId ? reviewColumns : [];
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [periodSettings, setPeriodSettings] = useState(initialPerformancePeriodSettings);
+  const [periodSettingsStatusMessage, setPeriodSettingsStatusMessage] = useState<string | null>(null);
+  const [periodSettingsError, setPeriodSettingsError] = useState<string | null>(null);
 
   const [performanceReviewDrawerOpen, setPerformanceReviewDrawerOpen] = useState(false);
   const [editingPerformanceReviewId, setEditingPerformanceReviewId] = useState<string | null>(null);
@@ -265,6 +302,32 @@ export function PerformanceSettingsManager({
     });
   };
 
+  const savePerformancePeriodSettings = () => {
+    startTransition(async () => {
+      try {
+        setPeriodSettingsError(null);
+        setPeriodSettingsStatusMessage(null);
+        const response = await requestJson<{
+          settings: PerformancePeriodSettings;
+        }>('/api/tenant/performance/period-settings', {
+          method: 'PATCH',
+          body: JSON.stringify({
+            weekStartsOn: periodSettings.weekStartsOn,
+            fiscalYearStartMonth: periodSettings.fiscalYearStartMonth
+          })
+        });
+        setPeriodSettings(response.settings);
+        setPeriodSettingsStatusMessage('Performance Review period settings updated.');
+      } catch (saveError) {
+        setPeriodSettingsError(
+          saveError instanceof Error
+            ? saveError.message
+            : 'Unable to update Performance Review period settings'
+        );
+      }
+    });
+  };
+
   const loadTemplates = (filters?: typeof templateFilters) => {
     startTransition(async () => {
       try {
@@ -350,12 +413,22 @@ export function PerformanceSettingsManager({
   useEffect(() => {
     if (!selectedPerformanceReviewId) {
       reviewColumnsRequestSequenceRef.current += 1;
-      setReviewColumns([]);
       return;
     }
 
     loadReviewColumns(selectedPerformanceReviewId);
   }, [selectedPerformanceReviewId]);
+
+  const closeReviewColumnDrawer = useCallback(() => {
+    setReviewColumnDrawerOpen(false);
+    setEditingReviewColumnId(null);
+    setReviewColumnPerformanceReviewId(null);
+    setReviewColumnForm(EMPTY_REVIEW_COLUMN_FORM);
+    setReviewColumnFormError(null);
+    setReviewColumnStatusMessage(null);
+    setReviewColumnRequestError(null);
+    setReviewColumnAvailableColumns([]);
+  }, []);
 
   useEffect(() => {
     if (!reviewColumnDrawerOpen || !reviewColumnStatusMessage) {
@@ -363,32 +436,20 @@ export function PerformanceSettingsManager({
     }
 
     const timeoutId = window.setTimeout(() => {
-      closeReviewColumnDrawer();
+      setReviewColumnDrawerOpen(false);
+      setEditingReviewColumnId(null);
+      setReviewColumnPerformanceReviewId(null);
+      setReviewColumnForm(EMPTY_REVIEW_COLUMN_FORM);
+      setReviewColumnFormError(null);
+      setReviewColumnStatusMessage(null);
+      setReviewColumnRequestError(null);
+      setReviewColumnAvailableColumns([]);
     }, REVIEW_COLUMN_SUCCESS_CLOSE_DELAY_MS);
 
     return () => {
       window.clearTimeout(timeoutId);
     };
   }, [reviewColumnDrawerOpen, reviewColumnStatusMessage]);
-
-  useEffect(() => {
-    if (!showTemplateSection) {
-      return;
-    }
-
-    if (!hrPerformanceReviews.length) {
-      return;
-    }
-
-    setTemplateForm((current) =>
-      current.performanceReviewDefinitionId
-        ? current
-        : {
-            ...current,
-            performanceReviewDefinitionId: hrPerformanceReviews[0]?.id ?? ''
-          }
-    );
-  }, [hrPerformanceReviews, showTemplateSection]);
 
   const openCreatePerformanceReviewDrawer = () => {
     setPerformanceReviewDrawerOpen(true);
@@ -467,7 +528,7 @@ export function PerformanceSettingsManager({
 
   const openCreateReviewColumnDrawer = () => {
     const nextDisplayOrder =
-      reviewColumns.reduce(
+      selectedReviewColumns.reduce(
         (highestDisplayOrder, reviewColumn) =>
           Math.max(highestDisplayOrder, reviewColumn.displayOrder),
         0
@@ -476,7 +537,7 @@ export function PerformanceSettingsManager({
     setReviewColumnDrawerOpen(true);
     setEditingReviewColumnId(null);
     setReviewColumnPerformanceReviewId(selectedPerformanceReviewId);
-    setReviewColumnAvailableColumns(reviewColumns);
+    setReviewColumnAvailableColumns(selectedReviewColumns);
     setReviewColumnForm({
       ...EMPTY_REVIEW_COLUMN_FORM,
       displayOrder: nextDisplayOrder
@@ -492,7 +553,7 @@ export function PerformanceSettingsManager({
     setReviewColumnDrawerOpen(true);
     setEditingReviewColumnId(reviewColumn.id);
     setReviewColumnPerformanceReviewId(reviewColumn.performanceReviewDefinitionId);
-    setReviewColumnAvailableColumns(reviewColumns);
+    setReviewColumnAvailableColumns(selectedReviewColumns);
     setReviewColumnForm({
       columnName: reviewColumn.columnName,
       dataType: reviewColumn.dataType,
@@ -510,17 +571,6 @@ export function PerformanceSettingsManager({
     setReviewColumnRequestError(null);
     setStatusMessage(null);
     setError(null);
-  };
-
-  const closeReviewColumnDrawer = () => {
-    setReviewColumnDrawerOpen(false);
-    setEditingReviewColumnId(null);
-    setReviewColumnPerformanceReviewId(null);
-    setReviewColumnForm(EMPTY_REVIEW_COLUMN_FORM);
-    setReviewColumnFormError(null);
-    setReviewColumnStatusMessage(null);
-    setReviewColumnRequestError(null);
-    setReviewColumnAvailableColumns([]);
   };
 
   const openCreateTemplateDrawer = () => {
@@ -776,6 +826,65 @@ export function PerformanceSettingsManager({
       </section>
 
       <SectionCard
+        title="Performance Review period settings"
+        description="These tenant-wide settings control how weekly and fiscal cadence boundaries are derived for recurring Performance Review series."
+        actions={
+          <button
+            type="button"
+            onClick={savePerformancePeriodSettings}
+            className="btn-primary"
+          >
+            Save settings
+          </button>
+        }
+      >
+        <div className="grid gap-4 md:grid-cols-2">
+          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+            Week starts on
+            <select
+              value={periodSettings.weekStartsOn}
+              onChange={(event) => {
+                setPeriodSettings((current) => ({
+                  ...current,
+                  weekStartsOn: event.target.value as PerformancePeriodSettings['weekStartsOn']
+                }));
+              }}
+              className="control-input"
+            >
+              {WEEK_START_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+            Fiscal year start month
+            <select
+              value={String(periodSettings.fiscalYearStartMonth)}
+              onChange={(event) => {
+                setPeriodSettings((current) => ({
+                  ...current,
+                  fiscalYearStartMonth: Number(event.target.value)
+                }));
+              }}
+              className="control-input"
+            >
+              {FISCAL_YEAR_MONTH_OPTIONS.map((option) => (
+                <option key={option.value} value={String(option.value)}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {periodSettingsStatusMessage ? (
+          <p className="feedback-success mt-4">{periodSettingsStatusMessage}</p>
+        ) : null}
+        {periodSettingsError ? <p className="feedback-error mt-4">{periodSettingsError}</p> : null}
+      </SectionCard>
+
+      <SectionCard
         title="Performance review definitions"
         actions={
           <>
@@ -940,8 +1049,8 @@ export function PerformanceSettingsManager({
             ) : null}
 
             <div className="table-shell divide-y divide-[color:var(--border)]">
-              {reviewColumns.length ? (
-                reviewColumns.map((reviewColumn) => (
+              {selectedReviewColumns.length ? (
+                selectedReviewColumns.map((reviewColumn) => (
                   <div
                     key={reviewColumn.id}
                     className="flex flex-col gap-3 px-5 py-4 md:flex-row md:items-start md:justify-between"

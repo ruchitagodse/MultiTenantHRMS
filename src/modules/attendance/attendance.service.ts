@@ -1,4 +1,9 @@
-import { HolidayScope, WorkScheduleAssigneeType } from '@prisma/client';
+import {
+  AttendanceBreakSource,
+  HolidayScope,
+  WorkScheduleAssigneeType,
+  type Prisma
+} from '@prisma/client';
 import { cache } from 'react';
 import { HolidayType } from '@prisma/client';
 import { resolveHolidayForDepartment } from '@/modules/holidays';
@@ -61,6 +66,16 @@ type AttendanceResolutionSnapshot = {
       dailyHoursLabel: string;
       startTime: string | null;
       endTime: string | null;
+      breaks?: Array<{
+        id: string;
+        name: string;
+        startTime: string;
+        endTime: string;
+        durationMinutes: number;
+        durationLabel: string;
+        sortOrder: number;
+        autoApplyOnLogout: boolean;
+      }>;
     }>;
   };
 };
@@ -69,6 +84,7 @@ type AttendanceBreakRecord = {
   id: string;
   breakStartAt: Date;
   breakEndAt: Date | null;
+  source?: AttendanceBreakSource;
 };
 
 type AttendanceSessionRecord = {
@@ -94,6 +110,62 @@ type AttendanceDayRecord = {
   createdAt: Date;
   updatedAt: Date;
   sessions: AttendanceSessionRecord[];
+};
+
+type AttendanceCorrectionBreakSnapshot = {
+  id: string | null;
+  breakStartAt: string;
+  breakEndAt: string;
+};
+
+type AttendanceCorrectionSnapshot = {
+  loginAt: string;
+  logoutAt: string | null;
+  breaks: AttendanceCorrectionBreakSnapshot[];
+};
+
+type AttendanceCorrectionRequestRecord = {
+  id: string;
+  tenantId: string;
+  employeeId: string;
+  attendanceDayId: string;
+  attendanceSessionId: string;
+  businessDateKey: string;
+  originalSnapshot: Prisma.JsonValue;
+  requestedSnapshot: Prisma.JsonValue;
+  finalSnapshot: Prisma.JsonValue | null;
+  employeeReason: string;
+  status: 'pending' | 'approved' | 'rejected';
+  submittedByMembershipId: string;
+  approvedByMembershipId: string | null;
+  rejectedByMembershipId: string | null;
+  hrRemarks: string | null;
+  submittedAt: Date;
+  approvedAt: Date | null;
+  rejectedAt: Date | null;
+  employee: {
+    id: string;
+    employeeCode: string | null;
+    displayName: string;
+  };
+  submittedBy?: {
+    user: {
+      displayName: string;
+      email: string;
+    };
+  };
+  approvedBy?: {
+    user: {
+      displayName: string;
+      email: string;
+    };
+  } | null;
+  rejectedBy?: {
+    user: {
+      displayName: string;
+      email: string;
+    };
+  } | null;
 };
 
 type AttendanceState = 'not_marked' | 'active_session' | 'on_break' | 'completed';
@@ -202,6 +274,78 @@ const ensureAttendanceCorrectionAuthority = async (
   }
 };
 
+const ensureAttendanceCorrectionReviewAuthority = async (
+  session: TenantScopedSession,
+  targetEmployeeId: string
+) => {
+  if (session.role === 'tenant_admin') {
+    return;
+  }
+
+  const actorEmployee = await prisma.employee.findFirst({
+    where: {
+      tenantId: session.tenantId,
+      membershipId: session.membershipId
+    },
+    select: {
+      id: true,
+      directReports: {
+        where: {
+          employmentStatus: {
+            not: 'terminated'
+          }
+        },
+        select: {
+          id: true
+        }
+      }
+    }
+  });
+
+  if (!actorEmployee) {
+    throw new ForbiddenError('Attendance correction review is allowed only for tenant admins and reporting managers');
+  }
+
+  const hasAccess = actorEmployee.directReports.some(
+    (directReport) => directReport.id === targetEmployeeId
+  );
+
+  if (!hasAccess) {
+    throw new ForbiddenError('You can review attendance corrections only for your direct reports');
+  }
+};
+
+const getReviewableEmployeeIds = async (session: TenantScopedSession) => {
+  if (session.role === 'tenant_admin') {
+    return null;
+  }
+
+  const actorEmployee = await prisma.employee.findFirst({
+    where: {
+      tenantId: session.tenantId,
+      membershipId: session.membershipId
+    },
+    select: {
+      directReports: {
+        where: {
+          employmentStatus: {
+            not: 'terminated'
+          }
+        },
+        select: {
+          id: true
+        }
+      }
+    }
+  });
+
+  if (!actorEmployee?.directReports.length) {
+    return [];
+  }
+
+  return actorEmployee.directReports.map((employee) => employee.id);
+};
+
 const getEmployeeBySession = async (session: EmployeeEssSession) => {
   return getEmployeeBySessionCached(session.tenantId, session.membershipId);
 };
@@ -302,6 +446,56 @@ const toBusinessDateReference = (businessDateKey: string) =>
 const toBusinessDateEnd = (businessDateKey: string) =>
   new Date(`${businessDateKey}T23:59:59.999Z`);
 
+const getTimezoneOffsetMinutes = (date: Date, timeZone: string) => {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(date);
+  const values = Object.fromEntries(
+    parts
+      .filter((part) => part.type !== 'literal')
+      .map((part) => [part.type, Number(part.value)])
+  );
+  const utcAsLocal = Date.UTC(
+    values.year,
+    values.month - 1,
+    values.day,
+    values.hour,
+    values.minute,
+    values.second
+  );
+
+  return (utcAsLocal - date.getTime()) / 60000;
+};
+
+const localDateTimeToUtc = (businessDateKey: string, time: string, timeZone: string) => {
+  const { year, month, day } = parseBusinessDateKey(businessDateKey);
+  const [hour, minute] = time.split(':').map((part) => Number(part));
+  const utcGuess = new Date(Date.UTC(year, month - 1, day, hour, minute, 0, 0));
+  const offsetMinutes = getTimezoneOffsetMinutes(utcGuess, timeZone);
+  const utcDate = new Date(utcGuess.getTime() - offsetMinutes * 60000);
+  const correctedOffsetMinutes = getTimezoneOffsetMinutes(utcDate, timeZone);
+
+  if (correctedOffsetMinutes !== offsetMinutes) {
+    return new Date(utcGuess.getTime() - correctedOffsetMinutes * 60000);
+  }
+
+  return utcDate;
+};
+
+const breaksOverlap = (
+  firstStartAt: Date,
+  firstEndAt: Date,
+  secondStartAt: Date,
+  secondEndAt: Date
+) => firstStartAt < secondEndAt && secondStartAt < firstEndAt;
+
 const addUtcDays = (date: Date, days: number) => {
   const next = new Date(date);
   next.setUTCDate(next.getUTCDate() + days);
@@ -326,6 +520,119 @@ const formatMinutesAsHours = (minutes: number) => {
 };
 
 const formatTimestamp = (value: Date | null) => (value ? value.toISOString() : null);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const coerceCorrectionSnapshot = (value: Prisma.JsonValue | null): AttendanceCorrectionSnapshot | null => {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const rawBreaks: unknown[] = Array.isArray(value.breaks) ? value.breaks : [];
+  const breaks = rawBreaks
+    .filter((attendanceBreak): attendanceBreak is Record<string, unknown> =>
+      isRecord(attendanceBreak)
+    )
+    .map((attendanceBreak) => ({
+      id: typeof attendanceBreak.id === 'string' ? attendanceBreak.id : null,
+      breakStartAt:
+        typeof attendanceBreak.breakStartAt === 'string' ? attendanceBreak.breakStartAt : '',
+      breakEndAt:
+        typeof attendanceBreak.breakEndAt === 'string' ? attendanceBreak.breakEndAt : ''
+    }))
+    .filter((attendanceBreak) => attendanceBreak.breakStartAt && attendanceBreak.breakEndAt);
+
+  return {
+    loginAt: typeof value.loginAt === 'string' ? value.loginAt : '',
+    logoutAt: typeof value.logoutAt === 'string' ? value.logoutAt : null,
+    breaks
+  };
+};
+
+const formatCorrectionSnapshot = (
+  session: AttendanceSessionRecord
+): AttendanceCorrectionSnapshot => ({
+  loginAt: session.loginAt.toISOString(),
+  logoutAt: session.logoutAt?.toISOString() ?? null,
+  breaks: session.breaks.map((attendanceBreak) => ({
+    id: attendanceBreak.id,
+    breakStartAt: attendanceBreak.breakStartAt.toISOString(),
+    breakEndAt: attendanceBreak.breakEndAt?.toISOString() ?? ''
+  }))
+});
+
+const formatCorrectionRequestSummary = (request: {
+  id: string;
+  businessDateKey: string;
+  status: 'pending' | 'approved' | 'rejected';
+  employeeReason: string;
+  hrRemarks: string | null;
+  submittedAt: Date;
+  approvedAt: Date | null;
+  rejectedAt: Date | null;
+}) => ({
+  id: request.id,
+  businessDateKey: request.businessDateKey,
+  status: request.status,
+  employeeReason: request.employeeReason,
+  hrRemarks: request.hrRemarks,
+  submittedAt: request.submittedAt.toISOString(),
+  approvedAt: request.approvedAt?.toISOString() ?? null,
+  rejectedAt: request.rejectedAt?.toISOString() ?? null
+});
+
+const formatCorrectionActor = (
+  membership:
+    | {
+        user: {
+          displayName: string;
+          email: string;
+        };
+      }
+    | null
+    | undefined
+) =>
+  membership
+    ? {
+        displayName: membership.user.displayName,
+        email: membership.user.email
+      }
+    : null;
+
+const formatCorrectionRequestDetail = (request: AttendanceCorrectionRequestRecord) => ({
+  id: request.id,
+  employee: {
+    id: request.employee.id,
+    employeeCode: request.employee.employeeCode,
+    displayName: request.employee.displayName
+  },
+  attendanceDayId: request.attendanceDayId,
+  attendanceSessionId: request.attendanceSessionId,
+  businessDateKey: request.businessDateKey,
+  originalSnapshot: coerceCorrectionSnapshot(request.originalSnapshot),
+  requestedSnapshot: coerceCorrectionSnapshot(request.requestedSnapshot),
+  finalSnapshot: coerceCorrectionSnapshot(request.finalSnapshot),
+  employeeReason: request.employeeReason,
+  status: request.status,
+  hrRemarks: request.hrRemarks,
+  submittedAt: request.submittedAt.toISOString(),
+  approvedAt: request.approvedAt?.toISOString() ?? null,
+  rejectedAt: request.rejectedAt?.toISOString() ?? null,
+  submittedBy: formatCorrectionActor(request.submittedBy),
+  approvedBy: formatCorrectionActor(request.approvedBy),
+  rejectedBy: formatCorrectionActor(request.rejectedBy)
+});
+
+const emptyCorrectionRequests: ReturnType<typeof formatCorrectionRequestSummary>[] = [];
+
+const attachCorrectionRequestsToAttendanceDay = <T extends ReturnType<typeof formatAttendanceDay>>(
+  attendanceDay: T,
+  correctionRequests: ReturnType<typeof formatCorrectionRequestSummary>[] | undefined
+) => ({
+  ...attendanceDay,
+  correctionRequests: correctionRequests ?? emptyCorrectionRequests
+});
 
 const formatTimestampTimeOnlyInTimezone = (value: Date | null, timezone: string) => {
   if (!value) {
@@ -360,11 +667,160 @@ const calculateSessionWorkedMinutes = (
   return Math.max(0, Math.round(sessionDurationMinutes - breakMinutes));
 };
 
+const parseCorrectionDate = (value: string, label: string) => {
+  const date = new Date(value);
+
+  if (!value || Number.isNaN(date.getTime())) {
+    throw new ValidationError(`${label} is invalid`);
+  }
+
+  return date;
+};
+
+const normalizeRequestedCorrectionSnapshot = (
+  input: {
+    loginAt?: string | null;
+    logoutAt?: string | null;
+    breaks?: Array<{
+      id?: string | null;
+      breakStartAt?: string | null;
+      breakEndAt?: string | null;
+    }>;
+  },
+  attendanceDay: Pick<AttendanceDayRecord, 'businessDateKey' | 'timezone'>
+): AttendanceCorrectionSnapshot => {
+  const loginAt = parseCorrectionDate(input.loginAt ?? '', 'Login time');
+  const logoutAt = parseCorrectionDate(input.logoutAt ?? '', 'Logout time');
+
+  if (logoutAt <= loginAt) {
+    throw new ValidationError('Logout time must be after login time');
+  }
+
+  if (getBusinessDateKey(loginAt, attendanceDay.timezone) !== attendanceDay.businessDateKey) {
+    throw new ValidationError('Login time must stay within the selected attendance date');
+  }
+
+  if (getBusinessDateKey(logoutAt, attendanceDay.timezone) !== attendanceDay.businessDateKey) {
+    throw new ValidationError('Logout time must stay within the selected attendance date');
+  }
+
+  const requestedBreaks = (input.breaks ?? [])
+    .filter((attendanceBreak) => {
+      const hasStart = Boolean(attendanceBreak.breakStartAt?.trim());
+      const hasEnd = Boolean(attendanceBreak.breakEndAt?.trim());
+
+      if (hasStart !== hasEnd) {
+        throw new ValidationError('Break rows must include both start and end time');
+      }
+
+      return hasStart && hasEnd;
+    })
+    .map((attendanceBreak, index) => {
+      const breakStartAt = parseCorrectionDate(
+        attendanceBreak.breakStartAt ?? '',
+        `Break ${String(index + 1)} start time`
+      );
+      const breakEndAt = parseCorrectionDate(
+        attendanceBreak.breakEndAt ?? '',
+        `Break ${String(index + 1)} end time`
+      );
+
+      if (breakEndAt <= breakStartAt) {
+        throw new ValidationError(`Break ${String(index + 1)} end time must be after start time`);
+      }
+
+      if (breakStartAt < loginAt || breakEndAt > logoutAt) {
+        throw new ValidationError('Break timings must stay inside login and logout time');
+      }
+
+      if (
+        getBusinessDateKey(breakStartAt, attendanceDay.timezone) !== attendanceDay.businessDateKey ||
+        getBusinessDateKey(breakEndAt, attendanceDay.timezone) !== attendanceDay.businessDateKey
+      ) {
+        throw new ValidationError('Break timings must stay within the selected attendance date');
+      }
+
+      return {
+        id: attendanceBreak.id?.trim() || null,
+        breakStartAt: breakStartAt.toISOString(),
+        breakEndAt: breakEndAt.toISOString()
+      };
+    })
+    .sort((first, second) => first.breakStartAt.localeCompare(second.breakStartAt));
+
+  for (let index = 1; index < requestedBreaks.length; index += 1) {
+    const previousBreakEnd = new Date(requestedBreaks[index - 1].breakEndAt);
+    const currentBreakStart = new Date(requestedBreaks[index].breakStartAt);
+
+    if (currentBreakStart < previousBreakEnd) {
+      throw new ValidationError('Break rows must not overlap');
+    }
+  }
+
+  return {
+    loginAt: loginAt.toISOString(),
+    logoutAt: logoutAt.toISOString(),
+    breaks: requestedBreaks
+  };
+};
+
 const getActiveSession = (day: AttendanceDayRecord | null) =>
   day?.sessions.find((session) => session.logoutAt === null) ?? null;
 
 const getActiveBreak = (session: AttendanceSessionRecord | null) =>
   session?.breaks.find((attendanceBreak) => attendanceBreak.breakEndAt === null) ?? null;
+
+const getAutoLogoutScheduledBreaks = ({
+  session,
+  scheduleDay,
+  businessDateKey,
+  timezone,
+  logoutAt
+}: {
+  session: AttendanceSessionRecord;
+  scheduleDay: ReturnType<typeof getScheduleDaySnapshot>;
+  businessDateKey: string;
+  timezone: string;
+  logoutAt: Date;
+}) =>
+  scheduleDay.breaks.flatMap((scheduledBreak) => {
+    if (!scheduledBreak.autoApplyOnLogout) {
+      return [];
+    }
+
+    const breakStartAt = localDateTimeToUtc(businessDateKey, scheduledBreak.startTime, timezone);
+    const breakEndAt = localDateTimeToUtc(businessDateKey, scheduledBreak.endTime, timezone);
+
+    if (breakStartAt < session.loginAt || breakEndAt > logoutAt || breakEndAt <= breakStartAt) {
+      return [];
+    }
+
+    const hasExistingBreak = session.breaks.some((attendanceBreak) => {
+      if (!attendanceBreak.breakEndAt) {
+        return false;
+      }
+
+      return breaksOverlap(
+        breakStartAt,
+        breakEndAt,
+        attendanceBreak.breakStartAt,
+        attendanceBreak.breakEndAt
+      );
+    });
+
+    if (hasExistingBreak) {
+      return [];
+    }
+
+    return [
+      {
+        attendanceSessionId: session.id,
+        breakStartAt,
+        breakEndAt,
+        source: 'auto_logout' as const
+      }
+    ];
+  });
 
 const getScheduleDaySnapshot = (
   resolution: AttendanceResolutionSnapshot,
@@ -384,7 +840,8 @@ const getScheduleDaySnapshot = (
       dailyHoursLabel: '0h 00m',
       startTime: null,
       endTime: null,
-      occurrenceNumber: null
+      occurrenceNumber: null,
+      breaks: []
     };
   }
 
@@ -418,7 +875,8 @@ const getScheduleDaySnapshot = (
     dailyHoursLabel: formatMinutesAsHours(dailyMinutes),
     startTime: enabled ? weekdayConfig.startTime : null,
     endTime: enabled ? weekdayConfig.endTime : null,
-    occurrenceNumber
+    occurrenceNumber,
+    breaks: enabled ? weekdayConfig.breaks ?? [] : []
   };
 };
 
@@ -470,7 +928,12 @@ const getFormattedScheduleForAttendance = async (
     include: {
       days: {
         include: {
-          occurrences: true
+          occurrences: true,
+          breaks: {
+            orderBy: {
+              sortOrder: 'asc'
+            }
+          }
         }
       }
     }
@@ -643,7 +1106,12 @@ const resolveWorkScheduleForAttendanceEmployee = async (
         include: {
           days: {
             include: {
-              occurrences: true
+              occurrences: true,
+              breaks: {
+                orderBy: {
+                  sortOrder: 'asc'
+                }
+              }
             }
           }
         }
@@ -803,12 +1271,25 @@ const formatAttendanceDay = (
         breakMinutes,
         breakLabel: formatMinutesAsHours(breakMinutes),
         active: session.logoutAt === null,
-        breaks: session.breaks.map((attendanceBreak) => ({
-          id: attendanceBreak.id,
-          breakStartAt: formatTimestamp(attendanceBreak.breakStartAt),
-          breakEndAt: formatTimestamp(attendanceBreak.breakEndAt),
-          active: attendanceBreak.breakEndAt === null
-        }))
+        breaks: session.breaks.map((attendanceBreak) => {
+          const source = attendanceBreak.source ?? 'manual';
+
+          return {
+            id: attendanceBreak.id,
+            breakStartAt: formatTimestamp(attendanceBreak.breakStartAt),
+            breakEndAt: formatTimestamp(attendanceBreak.breakEndAt),
+            source,
+            sourceLabel:
+              source === 'auto_logout'
+                ? 'Auto-applied'
+                : source === 'manager'
+                  ? 'Manager'
+                  : source === 'correction'
+                    ? 'Correction'
+                    : 'Manual',
+            active: attendanceBreak.breakEndAt === null
+          };
+        })
       };
     }) ?? [];
 
@@ -917,7 +1398,8 @@ const formatAttendanceDayFromSnapshot = (
       dailyHoursLabel: '0h 00m',
       startTime: null,
       endTime: null,
-      occurrenceNumber: null
+      occurrenceNumber: null,
+      breaks: []
     },
     referenceNow
   );
@@ -994,7 +1476,12 @@ const resolveMonthScheduleContextMap = async (
               include: {
                 days: {
                   include: {
-                    occurrences: true
+                    occurrences: true,
+                    breaks: {
+                      orderBy: {
+                        sortOrder: 'asc'
+                      }
+                    }
                   }
                 }
               }
@@ -1021,7 +1508,12 @@ const resolveMonthScheduleContextMap = async (
           include: {
             days: {
               include: {
-                occurrences: true
+                occurrences: true,
+                breaks: {
+                  orderBy: {
+                    sortOrder: 'asc'
+                  }
+                }
               }
             }
           }
@@ -1330,8 +1822,26 @@ const getTodayAttendanceForEmployee = async (
       businessDateKey: context.businessDateKey
     }
   );
+  const correctionRequests = await prisma.attendanceCorrectionRequest.findMany({
+    where: {
+      tenantId: employee.tenantId,
+      employeeId: employee.id,
+      businessDateKey: context.businessDateKey
+    },
+    orderBy: {
+      submittedAt: 'desc'
+    }
+  });
 
-  return formatAttendanceDay(day, context.resolution, context.holiday, context.scheduleDay, now);
+  return attachCorrectionRequestsToAttendanceDay(
+    formatAttendanceDay(day, context.resolution, context.holiday, context.scheduleDay, now),
+    correctionRequests.map((request) =>
+      formatCorrectionRequestSummary({
+        ...request,
+        status: request.status
+      })
+    )
+  );
 };
 
 export const getTodayAttendance = async (session: TenantScopedSession) => {
@@ -1445,7 +1955,7 @@ const formatMonthData = async (
     throw new ValidationError('Requested month is outside the allowed attendance range');
   }
 
-  const [attendanceDays, approvedLeaveRequests, scheduleContextByDateKey, holidayByDateKey] =
+  const [attendanceDays, approvedLeaveRequests, correctionRequests, scheduleContextByDateKey, holidayByDateKey] =
     await Promise.all([
       measureAsync(
         'attendance.ess.month.attendanceDays',
@@ -1511,6 +2021,28 @@ const formatMonthData = async (
         }
       ),
       measureAsync(
+        'attendance.ess.month.correctionRequests',
+        () =>
+          prisma.attendanceCorrectionRequest.findMany({
+            where: {
+              tenantId: employee.tenantId,
+              employeeId: employee.id,
+              businessDateKey: {
+                gte: monthStartKey,
+                lte: monthEndKey
+              }
+            },
+            orderBy: {
+              submittedAt: 'desc'
+            }
+          }),
+        {
+          tenantId: employee.tenantId,
+          employeeId: employee.id,
+          monthKey
+        }
+      ),
+      measureAsync(
         'attendance.ess.month.scheduleContext',
         () =>
           resolveMonthScheduleContextMap(
@@ -1537,7 +2069,25 @@ const formatMonthData = async (
       )
     ]);
 
-  const attendanceEntries: Array<ReturnType<typeof formatAttendanceDay>> = await measureAsync(
+  const correctionRequestsByDateKey = new Map<
+    string,
+    ReturnType<typeof formatCorrectionRequestSummary>[]
+  >();
+
+  for (const request of correctionRequests) {
+    const requestsForDate = correctionRequestsByDateKey.get(request.businessDateKey) ?? [];
+    requestsForDate.push(
+      formatCorrectionRequestSummary({
+        ...request,
+        status: request.status
+      })
+    );
+    correctionRequestsByDateKey.set(request.businessDateKey, requestsForDate);
+  }
+
+  const attendanceEntries: Array<
+    ReturnType<typeof attachCorrectionRequestsToAttendanceDay>
+  > = await measureAsync(
     'attendance.ess.month.entries',
     () =>
       Promise.resolve(
@@ -1550,12 +2100,15 @@ const formatMonthData = async (
             );
           }
 
-          return formatAttendanceDay(
-            day,
-            buildAttendanceResolutionSnapshotFromDay(employee.tenantId, day),
-            buildAttendanceHolidaySnapshotFromDay(employee.tenantId, day),
-            scheduleContext.scheduleDay,
-            referenceNow
+          return attachCorrectionRequestsToAttendanceDay(
+            formatAttendanceDay(
+              day,
+              buildAttendanceResolutionSnapshotFromDay(employee.tenantId, day),
+              buildAttendanceHolidaySnapshotFromDay(employee.tenantId, day),
+              scheduleContext.scheduleDay,
+              referenceNow
+            ),
+            correctionRequestsByDateKey.get(day.businessDateKey)
           );
         })
       ),
@@ -1780,6 +2333,20 @@ export const markAttendanceLogout = async (session: TenantScopedSession) => {
   }
 
   const updatedDay = await prisma.$transaction(async (transaction) => {
+    const autoLogoutBreaks = getAutoLogoutScheduledBreaks({
+      session: activeSession,
+      scheduleDay: context.scheduleDay,
+      businessDateKey: context.businessDateKey,
+      timezone: day.timezone,
+      logoutAt: now
+    });
+
+    if (autoLogoutBreaks.length) {
+      await transaction.attendanceBreak.createMany({
+        data: autoLogoutBreaks
+      });
+    }
+
     await transaction.attendanceSession.update({
       where: {
         id: activeSession.id
@@ -1845,7 +2412,8 @@ export const startBreak = async (session: TenantScopedSession) => {
     await transaction.attendanceBreak.create({
       data: {
         attendanceSessionId: activeSession.id,
-        breakStartAt: now
+        breakStartAt: now,
+        source: 'manual'
       }
     });
 
@@ -2708,6 +3276,438 @@ export const getTenantAttendanceWorkspaceData = async (
   };
 };
 
+const correctionRequestInclude = {
+  employee: {
+    select: {
+      id: true,
+      employeeCode: true,
+      displayName: true
+    }
+  },
+  submittedBy: {
+    select: {
+      user: {
+        select: {
+          displayName: true,
+          email: true
+        }
+      }
+    }
+  },
+  approvedBy: {
+    select: {
+      user: {
+        select: {
+          displayName: true,
+          email: true
+        }
+      }
+    }
+  },
+  rejectedBy: {
+    select: {
+      user: {
+        select: {
+          displayName: true,
+          email: true
+        }
+      }
+    }
+  }
+} satisfies Prisma.AttendanceCorrectionRequestInclude;
+
+export const createEmployeeAttendanceCorrectionRequest = async (
+  session: TenantScopedSession,
+  input: {
+    attendanceDayId: string;
+    requestedSnapshot: {
+      loginAt?: string | null;
+      logoutAt?: string | null;
+      breaks?: Array<{
+        id?: string | null;
+        breakStartAt?: string | null;
+        breakEndAt?: string | null;
+      }>;
+    };
+    employeeReason: string;
+  }
+) => {
+  const employeeSession = ensureEmployeeSession(session);
+  const employee = await getEmployeeBySession(employeeSession);
+  const employeeReason = input.employeeReason.trim();
+
+  if (!employeeReason) {
+    throw new ValidationError('Reason for correction is required');
+  }
+
+  const attendanceDay = await prisma.attendanceDay.findFirst({
+    where: {
+      id: input.attendanceDayId,
+      tenantId: employee.tenantId,
+      employeeId: employee.id
+    },
+    include: {
+      sessions: {
+        include: {
+          breaks: {
+            orderBy: {
+              breakStartAt: 'asc'
+            }
+          }
+        },
+        orderBy: {
+          loginAt: 'asc'
+        }
+      }
+    }
+  });
+
+  if (!attendanceDay) {
+    throw new NotFoundError('Attendance day');
+  }
+
+  if (attendanceDay.sessions.length === 0) {
+    throw new ValidationError('Correction requests require an existing attendance session');
+  }
+
+  const primarySession = attendanceDay.sessions[0];
+  const requestedSnapshot = normalizeRequestedCorrectionSnapshot(input.requestedSnapshot, attendanceDay);
+  const originalSnapshot = formatCorrectionSnapshot(primarySession);
+
+  const createdRequest = await prisma.$transaction(async (tx) => {
+    const pendingRequest = await tx.attendanceCorrectionRequest.findFirst({
+      where: {
+        tenantId: employee.tenantId,
+        employeeId: employee.id,
+        attendanceDayId: attendanceDay.id,
+        status: 'pending'
+      },
+      select: {
+        id: true
+      }
+    });
+
+    if (pendingRequest) {
+      throw new ConflictError('A pending correction request already exists for this attendance date');
+    }
+
+    return tx.attendanceCorrectionRequest.create({
+      data: {
+        tenantId: employee.tenantId,
+        employeeId: employee.id,
+        attendanceDayId: attendanceDay.id,
+        attendanceSessionId: primarySession.id,
+        businessDateKey: attendanceDay.businessDateKey,
+        originalSnapshot: originalSnapshot as unknown as Prisma.InputJsonValue,
+        requestedSnapshot: requestedSnapshot as unknown as Prisma.InputJsonValue,
+        employeeReason,
+        submittedByMembershipId: employeeSession.membershipId
+      },
+      include: correctionRequestInclude
+    });
+  });
+
+  logOperationalEvent('Attendance correction requested', {
+    tenantId: employee.tenantId,
+    employeeId: employee.id,
+    attendanceDayId: attendanceDay.id,
+    attendanceSessionId: primarySession.id,
+    businessDateKey: attendanceDay.businessDateKey,
+    requestId: createdRequest.id,
+    submittedByMembershipId: employeeSession.membershipId
+  });
+
+  return formatCorrectionRequestDetail(createdRequest as AttendanceCorrectionRequestRecord);
+};
+
+export const listEmployeeAttendanceCorrectionRequests = async (
+  session: TenantScopedSession,
+  filters?: {
+    businessDateKey?: string;
+  }
+) => {
+  const employeeSession = ensureEmployeeSession(session);
+  const employee = await getEmployeeBySession(employeeSession);
+
+  if (filters?.businessDateKey) {
+    parseBusinessDateKey(filters.businessDateKey);
+  }
+
+  const requests = await prisma.attendanceCorrectionRequest.findMany({
+    where: {
+      tenantId: employee.tenantId,
+      employeeId: employee.id,
+      businessDateKey: filters?.businessDateKey
+    },
+    include: correctionRequestInclude,
+    orderBy: {
+      submittedAt: 'desc'
+    }
+  });
+
+  return requests.map((request) =>
+    formatCorrectionRequestDetail(request as AttendanceCorrectionRequestRecord)
+  );
+};
+
+export const listReviewableAttendanceCorrectionRequests = async (
+  session: TenantScopedSession,
+  filters?: {
+    status?: 'pending' | 'approved' | 'rejected' | 'all';
+  }
+) => {
+  const reviewableEmployeeIds = await getReviewableEmployeeIds(session);
+
+  if (Array.isArray(reviewableEmployeeIds) && reviewableEmployeeIds.length === 0) {
+    return [];
+  }
+
+  const requests = await prisma.attendanceCorrectionRequest.findMany({
+    where: {
+      tenantId: session.tenantId,
+      employeeId: Array.isArray(reviewableEmployeeIds)
+        ? {
+            in: reviewableEmployeeIds
+          }
+        : undefined,
+      status:
+        filters?.status && filters.status !== 'all'
+          ? filters.status
+          : undefined
+    },
+    include: correctionRequestInclude,
+    orderBy: {
+      submittedAt: 'desc'
+    }
+  });
+
+  return requests.map((request) =>
+    formatCorrectionRequestDetail(request as AttendanceCorrectionRequestRecord)
+  );
+};
+
+export const getAttendanceCorrectionRequestForReview = async (
+  session: TenantScopedSession,
+  requestId: string
+) => {
+  const request = await prisma.attendanceCorrectionRequest.findFirst({
+    where: {
+      id: requestId,
+      tenantId: session.tenantId
+    },
+    include: correctionRequestInclude
+  });
+
+  if (!request) {
+    throw new NotFoundError('Attendance correction request');
+  }
+
+  await ensureAttendanceCorrectionReviewAuthority(session, request.employeeId);
+
+  return formatCorrectionRequestDetail(request as AttendanceCorrectionRequestRecord);
+};
+
+export const approveAttendanceCorrectionRequest = async (
+  session: TenantScopedSession,
+  requestId: string
+) => {
+  const existingRequest = await prisma.attendanceCorrectionRequest.findFirst({
+    where: {
+      id: requestId,
+      tenantId: session.tenantId
+    },
+    select: {
+      employeeId: true
+    }
+  });
+
+  if (!existingRequest) {
+    throw new NotFoundError('Attendance correction request');
+  }
+
+  await ensureAttendanceCorrectionReviewAuthority(session, existingRequest.employeeId);
+
+  const approvedRequest = await prisma.$transaction(async (tx) => {
+    const request = await tx.attendanceCorrectionRequest.findFirst({
+      where: {
+        id: requestId,
+        tenantId: session.tenantId
+      },
+      include: {
+        ...correctionRequestInclude,
+        attendanceDay: true,
+        attendanceSession: {
+          include: {
+            breaks: true
+          }
+        }
+      }
+    });
+
+    if (!request) {
+      throw new NotFoundError('Attendance correction request');
+    }
+
+    if (request.status !== 'pending') {
+      throw new ConflictError('Only pending correction requests can be approved');
+    }
+
+    const requestedSnapshot = coerceCorrectionSnapshot(request.requestedSnapshot);
+
+    if (!requestedSnapshot?.logoutAt) {
+      throw new ValidationError('Requested attendance snapshot is invalid');
+    }
+
+    const normalizedSnapshot = normalizeRequestedCorrectionSnapshot(
+      requestedSnapshot,
+      request.attendanceDay
+    );
+    const loginAt = new Date(normalizedSnapshot.loginAt);
+    const logoutAt = new Date(normalizedSnapshot.logoutAt ?? '');
+
+    await tx.attendanceSession.update({
+      where: {
+        id: request.attendanceSessionId
+      },
+      data: {
+        loginAt,
+        logoutAt
+      }
+    });
+
+    await tx.attendanceBreak.deleteMany({
+      where: {
+        attendanceSessionId: request.attendanceSessionId
+      }
+    });
+
+    if (normalizedSnapshot.breaks.length > 0) {
+      await tx.attendanceBreak.createMany({
+        data: normalizedSnapshot.breaks.map((attendanceBreak) => ({
+          attendanceSessionId: request.attendanceSessionId,
+          breakStartAt: new Date(attendanceBreak.breakStartAt),
+          breakEndAt: new Date(attendanceBreak.breakEndAt),
+          source: 'correction'
+        }))
+      });
+    }
+
+    const finalSession = await tx.attendanceSession.findUnique({
+      where: {
+        id: request.attendanceSessionId
+      },
+      include: {
+        breaks: {
+          orderBy: {
+            breakStartAt: 'asc'
+          }
+        }
+      }
+    });
+
+    if (!finalSession) {
+      throw new ValidationError('Attendance session could not be loaded after correction approval');
+    }
+
+    const finalSnapshot = formatCorrectionSnapshot(finalSession);
+
+    return tx.attendanceCorrectionRequest.update({
+      where: {
+        id: request.id
+      },
+      data: {
+        status: 'approved',
+        finalSnapshot: finalSnapshot as unknown as Prisma.InputJsonValue,
+        approvedByMembershipId: session.membershipId,
+        approvedAt: new Date()
+      },
+      include: correctionRequestInclude
+    });
+  });
+
+  logOperationalEvent('Attendance correction approved', {
+    tenantId: session.tenantId,
+    requestId,
+    employeeId: approvedRequest.employeeId,
+    reviewedByMembershipId: session.membershipId
+  });
+
+  return formatCorrectionRequestDetail(approvedRequest as AttendanceCorrectionRequestRecord);
+};
+
+export const rejectAttendanceCorrectionRequest = async (
+  session: TenantScopedSession,
+  requestId: string,
+  input: {
+    hrRemarks: string;
+  }
+) => {
+  const hrRemarks = input.hrRemarks.trim();
+
+  if (!hrRemarks) {
+    throw new ValidationError('Rejection remarks are required');
+  }
+
+  const existingRequest = await prisma.attendanceCorrectionRequest.findFirst({
+    where: {
+      id: requestId,
+      tenantId: session.tenantId
+    },
+    select: {
+      employeeId: true
+    }
+  });
+
+  if (!existingRequest) {
+    throw new NotFoundError('Attendance correction request');
+  }
+
+  await ensureAttendanceCorrectionReviewAuthority(session, existingRequest.employeeId);
+
+  const rejectedRequest = await prisma.$transaction(async (tx) => {
+    const request = await tx.attendanceCorrectionRequest.findFirst({
+      where: {
+        id: requestId,
+        tenantId: session.tenantId
+      },
+      select: {
+        id: true,
+        status: true
+      }
+    });
+
+    if (!request) {
+      throw new NotFoundError('Attendance correction request');
+    }
+
+    if (request.status !== 'pending') {
+      throw new ConflictError('Only pending correction requests can be rejected');
+    }
+
+    return tx.attendanceCorrectionRequest.update({
+      where: {
+        id: request.id
+      },
+      data: {
+        status: 'rejected',
+        hrRemarks,
+        rejectedByMembershipId: session.membershipId,
+        rejectedAt: new Date()
+      },
+      include: correctionRequestInclude
+    });
+  });
+
+  logOperationalEvent('Attendance correction rejected', {
+    tenantId: session.tenantId,
+    requestId,
+    employeeId: rejectedRequest.employeeId,
+    reviewedByMembershipId: session.membershipId
+  });
+
+  return formatCorrectionRequestDetail(rejectedRequest as AttendanceCorrectionRequestRecord);
+};
+
 export const getTenantAttendanceEmployeeDetail = async (
   session: TenantScopedSession,
   employeeId: string,
@@ -3203,7 +4203,8 @@ export const createTenantAttendanceBreak = async (
     data: {
       attendanceSessionId: sessionRecord.id,
       breakStartAt,
-      breakEndAt
+      breakEndAt,
+      source: 'manager'
     }
   });
 
@@ -3362,6 +4363,7 @@ export const attendanceUtils = {
   resolveScheduleResolutionForDate,
   calculateBreakMinutes,
   calculateSessionWorkedMinutes,
+  getAutoLogoutScheduledBreaks,
   buildAttendanceState,
   formatMinutesAsHours
 };

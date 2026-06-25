@@ -6,12 +6,17 @@ import {
   PerformanceReviewComputedScope,
   PerformanceReviewOwner,
   PerformanceReviewTemplateCadence,
-  PerformanceReviewTemplateStatus
+  PerformanceReviewTemplateStatus,
+  Weekday
 } from '@prisma/client';
 import { describe, expect, it } from 'vitest';
 import { performanceSettingsUtils } from '@/modules/performance-settings';
 
 describe('performanceSettingsUtils', () => {
+  type FormatEmployeePerformanceReviewDetailInput = Parameters<
+    typeof performanceSettingsUtils.formatEmployeePerformanceReviewDetail
+  >[0];
+
   const tenantAdminContext = {
     scope: 'tenant' as const,
     userId: 'user_1',
@@ -41,31 +46,31 @@ describe('performanceSettingsUtils', () => {
   } as const;
 
   it('accepts valid performance review ownership values', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.performanceReviewDefinitionSchema.parse({
         tenantId: 'tenant_1',
         name: 'Contribution',
         ownedBy: 'manager'
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.performanceReviewDefinitionSchema.parse({
         tenantId: 'tenant_1',
         name: 'Enhancement',
         ownedBy: 'hr'
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
   });
 
   it('rejects invalid performance review ownership values', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.performanceReviewDefinitionSchema.parse({
         tenantId: 'tenant_1',
         name: 'Alignment',
         ownedBy: 'employee'
-      })
-    ).toThrow();
+      });
+    }).toThrow();
   });
 
   it('marks only rating, number, and computed columns as scorable', () => {
@@ -92,75 +97,75 @@ describe('performanceSettingsUtils', () => {
   });
 
   it('accepts owner fixed, actor variable, and system computed combinations', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.text,
         filledBy: PerformanceReviewColumnFilledBy.owner,
         type: PerformanceReviewColumnType.fixed
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.number,
         filledBy: PerformanceReviewColumnFilledBy.employee,
         type: PerformanceReviewColumnType.variable
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.computed,
         filledBy: PerformanceReviewColumnFilledBy.system,
         type: PerformanceReviewColumnType.computed,
         computedOperation: 'sum',
         computedSourceColumnIds: ['col_1']
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
   });
 
   it('rejects invalid filledBy and type combinations', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.text,
         filledBy: PerformanceReviewColumnFilledBy.owner,
         type: PerformanceReviewColumnType.variable
-      })
-    ).toThrow();
+      });
+    }).toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.number,
         filledBy: PerformanceReviewColumnFilledBy.system,
         type: PerformanceReviewColumnType.fixed
-      })
-    ).toThrow();
+      });
+    }).toThrow();
   });
 
   it('locks rating columns to the 1..5 contract', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.rating,
         filledBy: PerformanceReviewColumnFilledBy.manager,
         type: PerformanceReviewColumnType.variable,
         ratingMin: 1,
         ratingMax: 5
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.rating,
         filledBy: PerformanceReviewColumnFilledBy.manager,
         type: PerformanceReviewColumnType.variable,
         ratingMin: 0,
         ratingMax: 10
-      })
-    ).toThrow();
+      });
+    }).toThrow();
   });
 
   it('requires computed operation and source columns', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.computed,
         filledBy: PerformanceReviewColumnFilledBy.system,
@@ -168,8 +173,8 @@ describe('performanceSettingsUtils', () => {
         computedOperation: '',
         computedSourceColumnIds: [],
         computedScope: null
-      })
-    ).toThrow();
+      });
+    }).toThrow();
   });
 
   it('accepts only supported computed operations and defaults scope to per_row', () => {
@@ -184,7 +189,7 @@ describe('performanceSettingsUtils', () => {
       }).computedScope
     ).toBe(PerformanceReviewComputedScope.per_row);
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.computed,
         filledBy: PerformanceReviewColumnFilledBy.system,
@@ -192,10 +197,10 @@ describe('performanceSettingsUtils', () => {
         computedOperation: 'multiply',
         computedSourceColumnIds: ['col_1', 'col_2'],
         computedScope: null
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.computed,
         filledBy: PerformanceReviewColumnFilledBy.system,
@@ -203,10 +208,10 @@ describe('performanceSettingsUtils', () => {
         computedOperation: 'median',
         computedSourceColumnIds: ['col_1'],
         computedScope: PerformanceReviewComputedScope.per_row
-      })
-    ).toThrow();
+      });
+    }).toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.computed,
         filledBy: PerformanceReviewColumnFilledBy.system,
@@ -214,12 +219,12 @@ describe('performanceSettingsUtils', () => {
         computedOperation: 'sum',
         computedSourceColumnIds: ['col_1'],
         computedScope: PerformanceReviewComputedScope.down_rows
-      })
-    ).toThrow();
+      });
+    }).toThrow();
   });
 
   it('accepts a valid HR-owned performance review template payload', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.performanceReviewTemplateSchema.parse({
         tenantId: 'tenant_1',
         ownerPath: 'hr',
@@ -230,12 +235,12 @@ describe('performanceSettingsUtils', () => {
         cadence: PerformanceReviewTemplateCadence.quarterly,
         periodStart: '2026-01-01',
         periodEnd: '2026-06-30'
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
   });
 
   it('rejects a performance review template period when end comes before start', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.performanceReviewTemplateSchema.parse({
         tenantId: 'tenant_1',
         ownerPath: 'hr',
@@ -246,46 +251,244 @@ describe('performanceSettingsUtils', () => {
         cadence: PerformanceReviewTemplateCadence.quarterly,
         periodStart: '2026-06-30',
         periodEnd: '2026-01-01'
+      });
+    }).toThrow();
+  });
+
+  it('accepts valid performance review period settings', () => {
+    expect(
+      performanceSettingsUtils.performanceReviewPeriodSettingsSchema.parse({
+        tenantId: 'tenant_1',
+        weekStartsOn: Weekday.monday,
+        fiscalYearStartMonth: 4
       })
-    ).toThrow();
+    ).toEqual({
+      tenantId: 'tenant_1',
+      weekStartsOn: Weekday.monday,
+      fiscalYearStartMonth: 4
+    });
+  });
+
+  it('derives weekly periods from tenant week-start settings', () => {
+    expect(
+      performanceSettingsUtils.derivePeriodBounds({
+        anchorDate: new Date('2026-06-24T00:00:00.000Z'),
+        cadence: PerformanceReviewTemplateCadence.weekly,
+        settings: {
+          tenantId: 'tenant_1',
+          weekStartsOn: Weekday.monday,
+          fiscalYearStartMonth: 4
+        }
+      })
+    ).toEqual({
+      periodStart: new Date('2026-06-22T00:00:00.000Z'),
+      periodEnd: new Date('2026-06-28T00:00:00.000Z')
+    });
+
+    expect(
+      performanceSettingsUtils.derivePeriodBounds({
+        anchorDate: new Date('2026-06-24T00:00:00.000Z'),
+        cadence: PerformanceReviewTemplateCadence.weekly,
+        settings: {
+          tenantId: 'tenant_1',
+          weekStartsOn: Weekday.sunday,
+          fiscalYearStartMonth: 4
+        }
+      })
+    ).toEqual({
+      periodStart: new Date('2026-06-21T00:00:00.000Z'),
+      periodEnd: new Date('2026-06-27T00:00:00.000Z')
+    });
+  });
+
+  it('derives monthly periods with correct month-end and leap-year handling', () => {
+    expect(
+      performanceSettingsUtils.derivePeriodBounds({
+        anchorDate: new Date('2026-04-10T00:00:00.000Z'),
+        cadence: PerformanceReviewTemplateCadence.monthly,
+        settings: {
+          tenantId: 'tenant_1',
+          weekStartsOn: Weekday.monday,
+          fiscalYearStartMonth: 4
+        }
+      })
+    ).toEqual({
+      periodStart: new Date('2026-04-01T00:00:00.000Z'),
+      periodEnd: new Date('2026-04-30T00:00:00.000Z')
+    });
+
+    expect(
+      performanceSettingsUtils.derivePeriodBounds({
+        anchorDate: new Date('2028-02-12T00:00:00.000Z'),
+        cadence: PerformanceReviewTemplateCadence.monthly,
+        settings: {
+          tenantId: 'tenant_1',
+          weekStartsOn: Weekday.monday,
+          fiscalYearStartMonth: 4
+        }
+      })
+    ).toEqual({
+      periodStart: new Date('2028-02-01T00:00:00.000Z'),
+      periodEnd: new Date('2028-02-29T00:00:00.000Z')
+    });
+  });
+
+  it('derives fiscal quarter, half-year, and yearly periods from the configured fiscal start month', () => {
+    expect(
+      performanceSettingsUtils.derivePeriodBounds({
+        anchorDate: new Date('2026-06-24T00:00:00.000Z'),
+        cadence: PerformanceReviewTemplateCadence.quarterly,
+        settings: {
+          tenantId: 'tenant_1',
+          weekStartsOn: Weekday.monday,
+          fiscalYearStartMonth: 4
+        }
+      })
+    ).toEqual({
+      periodStart: new Date('2026-04-01T00:00:00.000Z'),
+      periodEnd: new Date('2026-06-30T00:00:00.000Z')
+    });
+
+    expect(
+      performanceSettingsUtils.derivePeriodBounds({
+        anchorDate: new Date('2026-06-24T00:00:00.000Z'),
+        cadence: PerformanceReviewTemplateCadence.half_yearly,
+        settings: {
+          tenantId: 'tenant_1',
+          weekStartsOn: Weekday.monday,
+          fiscalYearStartMonth: 4
+        }
+      })
+    ).toEqual({
+      periodStart: new Date('2026-04-01T00:00:00.000Z'),
+      periodEnd: new Date('2026-09-30T00:00:00.000Z')
+    });
+
+    expect(
+      performanceSettingsUtils.derivePeriodBounds({
+        anchorDate: new Date('2026-06-24T00:00:00.000Z'),
+        cadence: PerformanceReviewTemplateCadence.yearly,
+        settings: {
+          tenantId: 'tenant_1',
+          weekStartsOn: Weekday.monday,
+          fiscalYearStartMonth: 4
+        }
+      })
+    ).toEqual({
+      periodStart: new Date('2026-04-01T00:00:00.000Z'),
+      periodEnd: new Date('2027-03-31T00:00:00.000Z')
+    });
+  });
+
+  it('shifts fiscal-quarter boundaries when the fiscal start month changes', () => {
+    expect(
+      performanceSettingsUtils.derivePeriodBounds({
+        anchorDate: new Date('2026-06-24T00:00:00.000Z'),
+        cadence: PerformanceReviewTemplateCadence.quarterly,
+        settings: {
+          tenantId: 'tenant_1',
+          weekStartsOn: Weekday.monday,
+          fiscalYearStartMonth: 1
+        }
+      })
+    ).toEqual({
+      periodStart: new Date('2026-04-01T00:00:00.000Z'),
+      periodEnd: new Date('2026-06-30T00:00:00.000Z')
+    });
+  });
+
+  it('derives a strict next weekly period after a legacy partial-week template', () => {
+    expect(
+      performanceSettingsUtils.deriveStrictNextPeriodBounds({
+        currentPeriodStart: new Date('2026-06-01T00:00:00.000Z'),
+        currentPeriodEnd: new Date('2026-06-05T00:00:00.000Z'),
+        cadence: PerformanceReviewTemplateCadence.weekly,
+        settings: {
+          tenantId: 'tenant_1',
+          weekStartsOn: Weekday.monday,
+          fiscalYearStartMonth: 4
+        }
+      })
+    ).toEqual({
+      periodStart: new Date('2026-06-08T00:00:00.000Z'),
+      periodEnd: new Date('2026-06-14T00:00:00.000Z')
+    });
+  });
+
+  it('treats only active templates past period end as due for lifecycle', () => {
+    expect(
+      performanceSettingsUtils.isPerformanceReviewTemplateDueForLifecycle({
+        status: PerformanceReviewTemplateStatus.active,
+        periodEnd: new Date('2026-06-24T00:00:00.000Z'),
+        now: new Date('2026-06-25T00:00:00.000Z')
+      })
+    ).toBe(true);
+
+    expect(
+      performanceSettingsUtils.isPerformanceReviewTemplateDueForLifecycle({
+        status: PerformanceReviewTemplateStatus.closed,
+        periodEnd: new Date('2026-06-24T00:00:00.000Z'),
+        now: new Date('2026-06-25T00:00:00.000Z')
+      })
+    ).toBe(false);
+
+    expect(
+      performanceSettingsUtils.isPerformanceReviewTemplateDueForLifecycle({
+        status: PerformanceReviewTemplateStatus.active,
+        periodEnd: new Date('2026-06-25T00:00:00.000Z'),
+        now: new Date('2026-06-25T00:00:00.000Z')
+      })
+    ).toBe(false);
+  });
+
+  it('resolves lifecycle action from auto-renew state', () => {
+    expect(performanceSettingsUtils.resolvePerformanceReviewLifecycleAction(true)).toBe(
+      'rolled_forward'
+    );
+    expect(performanceSettingsUtils.resolvePerformanceReviewLifecycleAction(false)).toBe(
+      'closed_only'
+    );
+    expect(performanceSettingsUtils.resolvePerformanceReviewLifecycleAction(null)).toBe(
+      'rolled_forward'
+    );
   });
 
   it('allows HR path only for HR-owned performance reviews in this phase', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertTemplateOwnerAccess({
         ownerPath: 'hr',
         performanceReviewOwnedBy: PerformanceReviewOwner.hr,
         ctx: tenantAdminContext
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertTemplateOwnerAccess({
         ownerPath: 'hr',
         performanceReviewOwnedBy: PerformanceReviewOwner.manager,
         ctx: tenantAdminContext
-      })
-    ).toThrow();
+      });
+    }).toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertTemplateOwnerAccess({
         ownerPath: 'manager',
         performanceReviewOwnedBy: PerformanceReviewOwner.manager,
         ctx: managerEssContext
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertTemplateOwnerAccess({
         ownerPath: 'manager',
         performanceReviewOwnedBy: PerformanceReviewOwner.hr,
         ctx: managerEssContext
-      })
-    ).toThrow();
+      });
+    }).toThrow();
   });
 
   it('validates template list filter date ranges', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.performanceReviewTemplateFiltersSchema.parse({
         tenantId: 'tenant_1',
         ownerPath: 'hr',
@@ -294,40 +497,40 @@ describe('performanceSettingsUtils', () => {
         cadence: PerformanceReviewTemplateCadence.yearly,
         periodStartFrom: '2026-01-01',
         periodEndTo: '2026-12-31'
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.performanceReviewTemplateFiltersSchema.parse({
         tenantId: 'tenant_1',
         ownerPath: 'hr',
         periodStartFrom: '2026-12-31',
         periodEndTo: '2026-01-01'
-      })
-    ).toThrow();
+      });
+    }).toThrow();
   });
 
   it('allows only active to closed through the public status transition helper', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertTemplateStatusTransition({
         currentStatus: PerformanceReviewTemplateStatus.active,
         nextStatus: 'closed'
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertTemplateStatusTransition({
         currentStatus: PerformanceReviewTemplateStatus.draft,
         nextStatus: 'closed'
-      })
-    ).toThrow();
+      });
+    }).toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertTemplateStatusTransition({
         currentStatus: PerformanceReviewTemplateStatus.closed,
         nextStatus: 'closed'
-      })
-    ).toThrow();
+      });
+    }).toThrow();
   });
 
   it('treats only owner fixed columns as editable in prepare', () => {
@@ -401,7 +604,7 @@ describe('performanceSettingsUtils', () => {
       true
     );
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.normalizePrepareCellValue({
         column: {
           ...numberColumn,
@@ -412,10 +615,10 @@ describe('performanceSettingsUtils', () => {
           columnType: PerformanceReviewColumnType.computed
         },
         rawValue: '20'
-      })
-    ).toThrow();
+      });
+    }).toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.normalizePrepareCellValue({
         column: {
           ...numberColumn,
@@ -424,8 +627,8 @@ describe('performanceSettingsUtils', () => {
           dataType: PerformanceReviewColumnDataType.date
         },
         rawValue: '2026-02-31'
-      })
-    ).toThrow();
+      });
+    }).toThrow();
   });
 
   it('keeps partial used rows in draft and marks fully completed used rows active-ready', () => {
@@ -510,7 +713,7 @@ describe('performanceSettingsUtils', () => {
   });
 
   it('blocks assignment until the Performance Review template is active', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertTemplateReadyForAssignment({
         id: 'template_1',
         tenantId: 'tenant_1',
@@ -530,10 +733,10 @@ describe('performanceSettingsUtils', () => {
           ownedBy: PerformanceReviewOwner.hr
         },
         assignments: []
-      })
-    ).toThrow();
+      });
+    }).toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.assertTemplateReadyForAssignment({
         id: 'template_1',
         tenantId: 'tenant_1',
@@ -553,8 +756,8 @@ describe('performanceSettingsUtils', () => {
           ownedBy: PerformanceReviewOwner.hr
         },
         assignments: []
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
   });
 
   it('derives employee, manager, and HR completion flags from saved variable values', () => {
@@ -663,6 +866,7 @@ describe('performanceSettingsUtils', () => {
         tenantId: 'tenant_1',
         performanceReviewTemplateId: 'template_1',
         performanceReviewDefinitionId: 'definition_1',
+        performanceReviewTemplateAssignmentId: 'assignment_1',
         employeeId: 'employee_1',
         createdAt: new Date('2026-06-01T00:00:00.000Z'),
         updatedAt: new Date('2026-06-01T00:00:00.000Z'),
@@ -693,7 +897,9 @@ describe('performanceSettingsUtils', () => {
           tenantId: 'tenant_1',
           performanceReviewDefinitionId: 'definition_1',
           templateName: 'FY-26 Alignment',
+          description: null,
           cycleName: 'FY-26',
+          cadence: PerformanceReviewTemplateCadence.half_yearly,
           periodStart: new Date('2026-01-01T00:00:00.000Z'),
           periodEnd: new Date('2026-06-30T00:00:00.000Z'),
           status: PerformanceReviewTemplateStatus.active,
@@ -710,13 +916,14 @@ describe('performanceSettingsUtils', () => {
                 dataType: PerformanceReviewColumnDataType.text,
                 filledBy: PerformanceReviewColumnFilledBy.owner,
                 columnType: PerformanceReviewColumnType.fixed,
+                ratingMin: null,
+                ratingMax: null,
                 computedOperation: null,
                 computedScope: null,
                 displayOrder: 1,
                 createdAt: new Date(),
                 updatedAt: new Date(),
-                computedSourceColumns: [],
-                computedTargetColumns: []
+                computedSources: []
               },
               {
                 id: 'col_employee',
@@ -726,13 +933,14 @@ describe('performanceSettingsUtils', () => {
                 dataType: PerformanceReviewColumnDataType.text,
                 filledBy: PerformanceReviewColumnFilledBy.employee,
                 columnType: PerformanceReviewColumnType.variable,
+                ratingMin: null,
+                ratingMax: null,
                 computedOperation: null,
                 computedScope: null,
                 displayOrder: 2,
                 createdAt: new Date(),
                 updatedAt: new Date(),
-                computedSourceColumns: [],
-                computedTargetColumns: []
+                computedSources: []
               }
             ]
           },
@@ -742,6 +950,7 @@ describe('performanceSettingsUtils', () => {
               rowOrder: 1,
               cells: [
                 {
+                  id: 'template_cell_1',
                   performanceReviewDefinitionColumnId: 'col_owner',
                   valueText: 'Delivery Commitment',
                   valueNumber: null,
@@ -758,8 +967,8 @@ describe('performanceSettingsUtils', () => {
         },
         rows: [],
         cells: []
-      } as any
-    });
+      } as FormatEmployeePerformanceReviewDetailInput['review']
+    } satisfies FormatEmployeePerformanceReviewDetailInput);
 
     expect(detail.rows).toHaveLength(1);
     expect(detail.rows[0]?.rowOrder).toBe(1);
@@ -773,6 +982,7 @@ describe('performanceSettingsUtils', () => {
         tenantId: 'tenant_1',
         performanceReviewTemplateId: 'template_1',
         performanceReviewDefinitionId: 'definition_1',
+        performanceReviewTemplateAssignmentId: 'assignment_2',
         employeeId: 'employee_1',
         createdAt: new Date('2026-06-01T00:00:00.000Z'),
         updatedAt: new Date('2026-06-01T00:00:00.000Z'),
@@ -808,7 +1018,9 @@ describe('performanceSettingsUtils', () => {
           tenantId: 'tenant_1',
           performanceReviewDefinitionId: 'definition_1',
           templateName: 'FY-26 Alignment',
+          description: null,
           cycleName: 'FY-26',
+          cadence: PerformanceReviewTemplateCadence.half_yearly,
           periodStart: new Date('2026-01-01T00:00:00.000Z'),
           periodEnd: new Date('2026-06-30T00:00:00.000Z'),
           status: PerformanceReviewTemplateStatus.active,
@@ -893,6 +1105,7 @@ describe('performanceSettingsUtils', () => {
               rowOrder: 1,
               cells: [
                 {
+                  id: 'template_cell_weightage_1',
                   performanceReviewDefinitionColumnId: 'col_weightage',
                   valueText: null,
                   valueNumber: new Prisma.Decimal('5'),
@@ -931,8 +1144,8 @@ describe('performanceSettingsUtils', () => {
             }
           }
         ]
-      } as any
-    });
+      } as FormatEmployeePerformanceReviewDetailInput['review']
+    } satisfies FormatEmployeePerformanceReviewDetailInput);
 
     const scoreCell = detail.rows[0]?.cells.find(
       (cell) => cell.performanceReviewColumnId === 'col_score'
@@ -942,7 +1155,7 @@ describe('performanceSettingsUtils', () => {
   });
 
   it('validates employee Performance Review list date filters', () => {
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.performanceReviewRecordFiltersSchema.parse({
         tenantId: 'tenant_1',
         ownerPath: 'hr',
@@ -950,17 +1163,17 @@ describe('performanceSettingsUtils', () => {
         employeeName: 'Faisal',
         createdFrom: '2026-01-01',
         createdTo: '2026-12-31'
-      })
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
-    expect(() =>
+    expect(() => {
       performanceSettingsUtils.performanceReviewRecordFiltersSchema.parse({
         tenantId: 'tenant_1',
         ownerPath: 'manager',
         performanceReviewTemplateId: 'template_1',
         createdFrom: '2026-12-31',
         createdTo: '2026-01-01'
-      })
-    ).toThrow();
+      });
+    }).toThrow();
   });
 });

@@ -1,0 +1,74 @@
+import { NextRequest, NextResponse } from 'next/server';
+import {
+  createEmployeeAttendanceCorrectionRequest,
+  listReviewableAttendanceCorrectionRequests
+} from '@/modules/attendance';
+import { toErrorResponse } from '@/shared/http/error-response';
+import { ValidationError } from '@/shared/errors';
+import { requireTenantAttendanceSession } from '../route-helpers';
+
+type CreateCorrectionBody = {
+  attendanceDayId?: string;
+  requestedSnapshot?: {
+    loginAt?: string | null;
+    logoutAt?: string | null;
+    breaks?: Array<{
+      id?: string | null;
+      breakStartAt?: string | null;
+      breakEndAt?: string | null;
+    }>;
+  };
+  employeeReason?: string;
+};
+
+const parseStatus = (value: string | null) => {
+  if (!value || value === 'all') {
+    return 'all' as const;
+  }
+
+  if (value === 'pending' || value === 'approved' || value === 'rejected') {
+    return value;
+  }
+
+  throw new ValidationError('Correction status filter is invalid');
+};
+
+export async function GET(request: NextRequest) {
+  try {
+    const { session } = await requireTenantAttendanceSession(request);
+    const status = parseStatus(request.nextUrl.searchParams.get('status'));
+    const correctionRequests = await listReviewableAttendanceCorrectionRequests(session, {
+      status
+    });
+
+    return NextResponse.json({
+      correctionRequests
+    });
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const { session } = await requireTenantAttendanceSession(request);
+    const body = (await request.json()) as CreateCorrectionBody;
+
+    const correctionRequest = await createEmployeeAttendanceCorrectionRequest(session, {
+      attendanceDayId: body.attendanceDayId ?? '',
+      requestedSnapshot: body.requestedSnapshot ?? {},
+      employeeReason: body.employeeReason ?? ''
+    });
+
+    return NextResponse.json(
+      {
+        correctionRequest
+      },
+      {
+        status: 201
+      }
+    );
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+}
