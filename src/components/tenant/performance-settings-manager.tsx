@@ -8,6 +8,18 @@ type PerformanceReviewDefinition = {
   tenantId: string;
   name: string;
   ownedBy: 'hr' | 'manager';
+  finalScoreConfig: {
+    enabled: boolean;
+    aggregation: 'sum' | 'average' | null;
+    sourceColumnId: string | null;
+    sourceColumn: {
+      id: string;
+      columnName: string;
+      dataType: PerformanceReviewColumn['dataType'];
+      filledBy: PerformanceReviewColumn['filledBy'];
+      type: PerformanceReviewColumn['type'];
+    } | null;
+  } | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -68,7 +80,27 @@ type PerformanceSettingsManagerProps = {
   initialPerformanceReviews: PerformanceReviewDefinition[];
   initialSelectedPerformanceReviewId: string | null;
   initialReviewColumns: PerformanceReviewColumn[];
+  initialScoreBands: PerformanceReviewScoreBand[];
   showTemplateSection?: boolean;
+};
+
+type PerformanceReviewScoreBand = {
+  id: string;
+  tenantId: string;
+  label: string;
+  lowerBound: number;
+  upperBound: number;
+  displayOrder: number;
+  color: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type ReviewColumnComputedScopeOption = 'per_row' | 'down_rows';
+type FinalScoreFormState = {
+  enabled: boolean;
+  sourceColumnId: string;
+  aggregation: 'sum' | 'average';
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -144,7 +176,13 @@ const EMPTY_REVIEW_COLUMN_FORM = {
   ratingMax: 5,
   computedOperation: '',
   computedSourceColumnIds: [] as string[],
-  computedScope: 'per_row' as NonNullable<PerformanceReviewColumn['computedConfig']>['scope']
+  computedScope: 'per_row' as ReviewColumnComputedScopeOption
+};
+
+const EMPTY_FINAL_SCORE_FORM: FinalScoreFormState = {
+  enabled: false,
+  sourceColumnId: '',
+  aggregation: 'average'
 };
 
 const CADENCE_OPTIONS = [
@@ -178,6 +216,7 @@ export function PerformanceSettingsManager({
   initialPerformanceReviews,
   initialSelectedPerformanceReviewId,
   initialReviewColumns,
+  initialScoreBands,
   showTemplateSection = true
 }: PerformanceSettingsManagerProps) {
   const REVIEW_COLUMN_SUCCESS_CLOSE_DELAY_MS = 1800;
@@ -186,7 +225,10 @@ export function PerformanceSettingsManager({
     initialSelectedPerformanceReviewId
   );
   const [reviewColumns, setReviewColumns] = useState(initialReviewColumns);
-  const selectedReviewColumns = selectedPerformanceReviewId ? reviewColumns : [];
+  const selectedReviewColumns = useMemo(
+    () => (selectedPerformanceReviewId ? reviewColumns : []),
+    [reviewColumns, selectedPerformanceReviewId]
+  );
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -215,6 +257,12 @@ export function PerformanceSettingsManager({
   const [reviewColumnAvailableColumns, setReviewColumnAvailableColumns] = useState<
     PerformanceReviewColumn[]
   >(initialReviewColumns);
+  const [finalScoreForms, setFinalScoreForms] = useState<Record<string, FinalScoreFormState>>({});
+  const [finalScoreStatusMessage, setFinalScoreStatusMessage] = useState<string | null>(null);
+  const [finalScoreError, setFinalScoreError] = useState<string | null>(null);
+  const [scoreBands, setScoreBands] = useState(initialScoreBands);
+  const [scoreBandStatusMessage, setScoreBandStatusMessage] = useState<string | null>(null);
+  const [scoreBandError, setScoreBandError] = useState<string | null>(null);
   const reviewColumnsRequestSequenceRef = useRef(0);
   const [hrPerformanceReviews, setHrPerformanceReviews] = useState<PerformanceReviewDefinition[]>([]);
   const [templates, setTemplates] = useState<PerformanceReviewTemplate[]>([]);
@@ -237,6 +285,20 @@ export function PerformanceSettingsManager({
     [performanceReviews, selectedPerformanceReviewId]
   );
 
+  const finalScoreForm = useMemo(() => {
+    if (!selectedPerformanceReview) {
+      return EMPTY_FINAL_SCORE_FORM;
+    }
+
+    return (
+      finalScoreForms[selectedPerformanceReview.id] ?? {
+        enabled: selectedPerformanceReview.finalScoreConfig?.enabled ?? false,
+        sourceColumnId: selectedPerformanceReview.finalScoreConfig?.sourceColumnId ?? '',
+        aggregation: selectedPerformanceReview.finalScoreConfig?.aggregation ?? 'average'
+      }
+    );
+  }, [finalScoreForms, selectedPerformanceReview]);
+
   const selectableSourceColumns = useMemo(
     () =>
       reviewColumnAvailableColumns.filter(
@@ -254,6 +316,27 @@ export function PerformanceSettingsManager({
           reviewColumn.dataType === 'computed'
       ),
     [selectableSourceColumns]
+  );
+
+  const scorableColumns = useMemo(
+    () => selectedReviewColumns.filter((reviewColumn) => reviewColumn.isScorable),
+    [selectedReviewColumns]
+  );
+
+  const computedOperationOptions = useMemo(
+    () =>
+      reviewColumnForm.computedScope === 'down_rows'
+        ? COMPUTED_OPERATION_OPTIONS.filter((option) => option.value !== 'multiply')
+        : COMPUTED_OPERATION_OPTIONS,
+    [reviewColumnForm.computedScope]
+  );
+
+  const selectableComputedSourceColumns = useMemo(
+    () =>
+      reviewColumnForm.computedScope === 'down_rows'
+        ? compatibleComputedSourceColumns.filter((reviewColumn) => reviewColumn.isScorable)
+        : compatibleComputedSourceColumns,
+    [compatibleComputedSourceColumns, reviewColumnForm.computedScope]
   );
 
   const loadPerformanceReviews = () => {
@@ -302,6 +385,26 @@ export function PerformanceSettingsManager({
     });
   };
 
+  const loadScoreBands = () => {
+    startTransition(async () => {
+      try {
+        const response = await requestJson<{
+          scoreBands: PerformanceReviewScoreBand[];
+        }>('/api/tenant/performance/score-bands');
+        setScoreBands(response.scoreBands);
+      } catch (loadError) {
+        setScoreBandError(
+          loadError instanceof Error ? loadError.message : 'Unable to load score bands'
+        );
+      }
+    });
+  };
+
+  useEffect(() => {
+    loadHrPerformanceReviews();
+    loadScoreBands();
+  }, []);
+
   const savePerformancePeriodSettings = () => {
     startTransition(async () => {
       try {
@@ -323,6 +426,88 @@ export function PerformanceSettingsManager({
           saveError instanceof Error
             ? saveError.message
             : 'Unable to update Performance Review period settings'
+        );
+      }
+    });
+  };
+
+  const saveFinalScoreConfig = () => {
+    if (!selectedPerformanceReview) {
+      setFinalScoreError('Choose a Performance Review first.');
+      return;
+    }
+
+    if (finalScoreForm.enabled && !finalScoreForm.sourceColumnId) {
+      setFinalScoreError('Choose the source column for the final score.');
+      return;
+    }
+
+    startTransition(async () => {
+      try {
+        setFinalScoreError(null);
+        setFinalScoreStatusMessage(null);
+
+        await requestJson<{ performanceReview: PerformanceReviewDefinition }>(
+          `/api/tenant/performance/reviews/${selectedPerformanceReview.id}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({
+              finalScoreEnabled: finalScoreForm.enabled,
+              finalScoreColumnId: finalScoreForm.enabled
+                ? finalScoreForm.sourceColumnId
+                : null,
+              finalScoreAggregation: finalScoreForm.enabled
+                ? finalScoreForm.aggregation
+                : null
+            })
+          }
+        );
+
+        setFinalScoreForms((current) => {
+          return Object.fromEntries(
+            Object.entries(current).filter(
+              ([reviewId]) => reviewId !== selectedPerformanceReview.id
+            )
+          );
+        });
+        setFinalScoreStatusMessage('Final score configuration updated.');
+        loadPerformanceReviews();
+      } catch (saveError) {
+        setFinalScoreError(
+          saveError instanceof Error
+            ? saveError.message
+            : 'Unable to update final score configuration'
+        );
+      }
+    });
+  };
+
+  const saveScoreBands = () => {
+    startTransition(async () => {
+      try {
+        setScoreBandError(null);
+        setScoreBandStatusMessage(null);
+
+        const response = await requestJson<{
+          scoreBands: PerformanceReviewScoreBand[];
+        }>('/api/tenant/performance/score-bands', {
+          method: 'PATCH',
+          body: JSON.stringify({
+            bands: scoreBands.map((band, index) => ({
+              label: band.label,
+              lowerBound: band.lowerBound,
+              upperBound: band.upperBound,
+              displayOrder: band.displayOrder || index + 1,
+              color: band.color
+            }))
+          })
+        });
+
+        setScoreBands(response.scoreBands);
+        setScoreBandStatusMessage('Performance Review score bands updated.');
+      } catch (saveError) {
+        setScoreBandError(
+          saveError instanceof Error ? saveError.message : 'Unable to update score bands'
         );
       }
     });
@@ -564,7 +749,8 @@ export function PerformanceSettingsManager({
       ratingMax: reviewColumn.ratingScale?.max ?? 5,
       computedOperation: reviewColumn.computedConfig?.operation ?? '',
       computedSourceColumnIds: reviewColumn.computedConfig?.sourceColumnIds ?? [],
-      computedScope: reviewColumn.computedConfig?.scope ?? 'per_row'
+      computedScope:
+        reviewColumn.computedConfig?.scope === 'down_rows' ? 'down_rows' : 'per_row'
     });
     setReviewColumnFormError(null);
     setReviewColumnStatusMessage(null);
@@ -672,7 +858,7 @@ export function PerformanceSettingsManager({
               ? reviewColumnForm.computedSourceColumnIds
               : [],
           computedScope:
-            reviewColumnForm.type === 'computed' ? 'per_row' : null
+            reviewColumnForm.type === 'computed' ? reviewColumnForm.computedScope : null
         };
 
         if (editingReviewColumnId) {
@@ -696,7 +882,10 @@ export function PerformanceSettingsManager({
             ratingMax: response.reviewColumn.ratingScale?.max ?? 5,
             computedOperation: response.reviewColumn.computedConfig?.operation ?? '',
             computedSourceColumnIds: response.reviewColumn.computedConfig?.sourceColumnIds ?? [],
-            computedScope: response.reviewColumn.computedConfig?.scope ?? 'per_row'
+            computedScope:
+              response.reviewColumn.computedConfig?.scope === 'down_rows'
+                ? 'down_rows'
+                : 'per_row'
           });
           setReviewColumnStatusMessage('Performance review column updated.');
         } else {
@@ -795,6 +984,79 @@ export function PerformanceSettingsManager({
     setTemplateActionMessage(
       `${action} for ${template.templateName} will be wired in the next performance review story.`
     );
+  };
+
+  const addScoreBand = () => {
+    setScoreBands((current) => {
+      const lastBand = [...current].sort((left, right) => left.displayOrder - right.displayOrder).at(-1);
+      const nextLowerBound = lastBand ? Number((lastBand.upperBound + 0.01).toFixed(2)) : 1;
+      const nextUpperBound = Number((nextLowerBound + 0.99).toFixed(2));
+
+      return [
+        ...current,
+        {
+          id: `draft-${String(Date.now())}`,
+          tenantId: current[0]?.tenantId ?? '',
+          label: '',
+          lowerBound: nextLowerBound,
+          upperBound: nextUpperBound,
+          displayOrder: current.length + 1,
+          color: null,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        }
+      ];
+    });
+  };
+
+  const updateScoreBand = (
+    bandId: string,
+    field: 'label' | 'lowerBound' | 'upperBound' | 'displayOrder' | 'color',
+    value: string
+  ) => {
+    setScoreBands((current) =>
+      current.map((band) =>
+        band.id !== bandId
+          ? band
+          : {
+              ...band,
+              [field]:
+                field === 'lowerBound' || field === 'upperBound' || field === 'displayOrder'
+                  ? Number(value || 0)
+                  : value
+            }
+      )
+    );
+  };
+
+  const removeScoreBand = (bandId: string) => {
+    setScoreBands((current) =>
+      current
+        .filter((band) => band.id !== bandId)
+        .map((band, index) => ({
+          ...band,
+          displayOrder: index + 1
+        }))
+    );
+  };
+
+  const updateActiveFinalScoreForm = (
+    updater: (current: FinalScoreFormState) => FinalScoreFormState
+  ) => {
+    if (!selectedPerformanceReview) {
+      return;
+    }
+
+    setFinalScoreForms((current) => ({
+      ...current,
+      [selectedPerformanceReview.id]: updater(
+        current[selectedPerformanceReview.id] ?? {
+          enabled: selectedPerformanceReview.finalScoreConfig?.enabled ?? false,
+          sourceColumnId: selectedPerformanceReview.finalScoreConfig?.sourceColumnId ?? '',
+          aggregation: selectedPerformanceReview.finalScoreConfig?.aggregation ?? 'average'
+        }
+      )
+    }));
   };
 
   return (
@@ -1102,6 +1364,199 @@ export function PerformanceSettingsManager({
             Create or select a performance review definition to unlock column management.
           </div>
         )}
+      </SectionCard>
+
+      <SectionCard
+        title="Final score configuration"
+        description={
+          selectedPerformanceReview
+            ? `Choose which scorable column becomes the final score for ${selectedPerformanceReview.name}.`
+            : 'Select a Performance Review definition first.'
+        }
+        actions={
+          <button
+            type="button"
+            onClick={saveFinalScoreConfig}
+            className="btn-primary"
+            disabled={!selectedPerformanceReview}
+          >
+            Save final score
+          </button>
+        }
+      >
+        {selectedPerformanceReview ? (
+          <div className="space-y-4">
+            <label className="flex items-center gap-3 text-sm text-slate-900">
+              <input
+                type="checkbox"
+                checked={finalScoreForm.enabled}
+                onChange={(event) => {
+                  updateActiveFinalScoreForm((current) => ({
+                    ...current,
+                    enabled: event.target.checked
+                  }));
+                }}
+              />
+              Enable final score for this Performance Review
+            </label>
+
+            {finalScoreForm.enabled ? (
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Source column
+                  <select
+                    value={finalScoreForm.sourceColumnId}
+                    onChange={(event) => {
+                      updateActiveFinalScoreForm((current) => ({
+                        ...current,
+                        sourceColumnId: event.target.value
+                      }));
+                    }}
+                    className="control-input"
+                  >
+                    <option value="" disabled>
+                      Select scorable column
+                    </option>
+                    {scorableColumns.map((reviewColumn) => (
+                      <option key={reviewColumn.id} value={reviewColumn.id}>
+                        {reviewColumn.columnName} ({reviewColumn.dataType})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Aggregation
+                  <select
+                    value={finalScoreForm.aggregation}
+                    onChange={(event) => {
+                      updateActiveFinalScoreForm((current) => ({
+                        ...current,
+                        aggregation: event.target.value as 'sum' | 'average'
+                      }));
+                    }}
+                    className="control-input"
+                  >
+                    <option value="average">Average</option>
+                    <option value="sum">Sum</option>
+                  </select>
+                </label>
+              </div>
+            ) : (
+              <p className="text-sm text-[color:var(--text-muted)]">
+                Comment-only Performance Reviews can keep final scoring disabled.
+              </p>
+            )}
+
+            {finalScoreStatusMessage ? (
+              <p className="feedback-success">{finalScoreStatusMessage}</p>
+            ) : null}
+            {finalScoreError ? <p className="feedback-error">{finalScoreError}</p> : null}
+          </div>
+        ) : (
+          <div className="px-1 text-sm text-[color:var(--text-muted)]">
+            Create or select a Performance Review definition to configure final scoring.
+          </div>
+        )}
+      </SectionCard>
+
+      <SectionCard
+        title="Performance Review score bands"
+        description="These tenant-wide score bands map the computed final score to a label and color."
+        actions={
+          <div className="flex flex-wrap gap-3">
+            <button type="button" onClick={addScoreBand} className="btn-secondary">
+              Add band
+            </button>
+            <button type="button" onClick={saveScoreBands} className="btn-primary">
+              Save score bands
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          {scoreBands.map((band) => (
+            <div
+              key={band.id}
+              className="grid gap-4 rounded-[var(--radius-xl)] border border-[color:var(--border)] p-4 md:grid-cols-[minmax(0,1.4fr)_10rem_10rem_8rem_minmax(0,1fr)_auto]"
+            >
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Label
+                <input
+                  value={band.label}
+                  onChange={(event) => {
+                    updateScoreBand(band.id, 'label', event.target.value);
+                  }}
+                  className="control-input"
+                  placeholder="Excellent"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Lower bound
+                <input
+                  type="number"
+                  step="0.01"
+                  value={band.lowerBound}
+                  onChange={(event) => {
+                    updateScoreBand(band.id, 'lowerBound', event.target.value);
+                  }}
+                  className="control-input"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Upper bound
+                <input
+                  type="number"
+                  step="0.01"
+                  value={band.upperBound}
+                  onChange={(event) => {
+                    updateScoreBand(band.id, 'upperBound', event.target.value);
+                  }}
+                  className="control-input"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Order
+                <input
+                  type="number"
+                  min={1}
+                  value={band.displayOrder}
+                  onChange={(event) => {
+                    updateScoreBand(band.id, 'displayOrder', event.target.value);
+                  }}
+                  className="control-input"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Color
+                <input
+                  value={band.color ?? ''}
+                  onChange={(event) => {
+                    updateScoreBand(band.id, 'color', event.target.value);
+                  }}
+                  className="control-input"
+                  placeholder="#22c55e"
+                />
+              </label>
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    removeScoreBand(band.id);
+                  }}
+                  className="btn-secondary"
+                  disabled={scoreBands.length === 1}
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          ))}
+
+          {scoreBandStatusMessage ? (
+            <p className="feedback-success">{scoreBandStatusMessage}</p>
+          ) : null}
+          {scoreBandError ? <p className="feedback-error">{scoreBandError}</p> : null}
+        </div>
       </SectionCard>
 
       {showTemplateSection ? (
@@ -1608,26 +2063,53 @@ export function PerformanceSettingsManager({
                           computedOperation: event.target.value
                         }));
                       }}
-                      className="control-input"
-                    >
-                      <option value="" disabled>
-                        Select operation
-                      </option>
-                      {COMPUTED_OPERATION_OPTIONS.map((operation) => (
+                    className="control-input"
+                  >
+                    <option value="" disabled>
+                      Select operation
+                    </option>
+                      {computedOperationOptions.map((operation) => (
                         <option key={operation.value} value={operation.value}>
                           {operation.label}
                         </option>
                       ))}
                     </select>
                   </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Scope
+                    <select
+                      value={reviewColumnForm.computedScope}
+                      onChange={(event) => {
+                        const nextScope = event.target.value as 'per_row' | 'down_rows';
+                        setReviewColumnForm((current) => ({
+                          ...current,
+                          computedScope: nextScope,
+                          computedOperation:
+                            nextScope === 'down_rows' && current.computedOperation === 'multiply'
+                              ? ''
+                              : current.computedOperation,
+                          computedSourceColumnIds:
+                            nextScope === 'down_rows'
+                              ? current.computedSourceColumnIds.slice(0, 1)
+                              : current.computedSourceColumnIds
+                        }));
+                      }}
+                      className="control-input"
+                    >
+                      <option value="per_row">Per row</option>
+                      <option value="down_rows">Down rows</option>
+                    </select>
+                  </label>
                   <div className="space-y-2">
                     <p className="text-sm font-medium text-slate-900">Source columns</p>
                     <p className="text-sm text-[color:var(--text-muted)]">
-                      Only numeric-compatible columns are available for computed operations in this phase.
+                      {reviewColumnForm.computedScope === 'down_rows'
+                        ? 'Down-rows aggregation uses exactly one scorable numeric-compatible source column across the used rows.'
+                        : 'Only numeric-compatible columns are available for computed operations in this phase.'}
                     </p>
-                    {compatibleComputedSourceColumns.length ? (
+                    {selectableComputedSourceColumns.length ? (
                       <div className="grid gap-2">
-                        {compatibleComputedSourceColumns.map((sourceColumn) => {
+                        {selectableComputedSourceColumns.map((sourceColumn) => {
                           const checked = reviewColumnForm.computedSourceColumnIds.includes(
                             sourceColumn.id
                           );
@@ -1638,19 +2120,28 @@ export function PerformanceSettingsManager({
                               className="flex items-center gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-3 py-3 text-sm text-[color:var(--text-muted)]"
                             >
                               <input
-                                type="checkbox"
+                                type={
+                                  reviewColumnForm.computedScope === 'down_rows'
+                                    ? 'radio'
+                                    : 'checkbox'
+                                }
                                 checked={checked}
                                 onChange={() => {
                                   setReviewColumnForm((current) => ({
                                     ...current,
-                                    computedSourceColumnIds: checked
-                                      ? current.computedSourceColumnIds.filter(
-                                          (value) => value !== sourceColumn.id
-                                        )
-                                      : [
-                                          ...current.computedSourceColumnIds,
-                                          sourceColumn.id
-                                        ]
+                                    computedSourceColumnIds:
+                                      current.computedScope === 'down_rows'
+                                        ? checked
+                                          ? []
+                                          : [sourceColumn.id]
+                                        : checked
+                                          ? current.computedSourceColumnIds.filter(
+                                              (value) => value !== sourceColumn.id
+                                            )
+                                          : [
+                                              ...current.computedSourceColumnIds,
+                                              sourceColumn.id
+                                            ]
                                   }));
                                 }}
                               />

@@ -4,6 +4,7 @@ import {
   PerformanceReviewColumnFilledBy,
   PerformanceReviewColumnType,
   PerformanceReviewComputedScope,
+  PerformanceReviewFinalScoreAggregation,
   PerformanceReviewOwner,
   PerformanceReviewTemplateCadence,
   PerformanceReviewTemplateStatus,
@@ -16,8 +17,18 @@ type PerformanceReviewDefinitionRecord = {
   tenantId: string;
   name: string;
   ownedBy: PerformanceReviewOwner;
+  finalScoreEnabled: boolean;
+  finalScoreColumnId: string | null;
+  finalScoreAggregation: PerformanceReviewFinalScoreAggregation | null;
   createdAt: Date;
   updatedAt: Date;
+  finalScoreColumn?: {
+    id: string;
+    columnName: string;
+    dataType: PerformanceReviewColumnDataType;
+    columnType: PerformanceReviewColumnType;
+    filledBy: PerformanceReviewColumnFilledBy;
+  } | null;
 };
 
 type PerformanceReviewColumnRecord = {
@@ -101,6 +112,9 @@ type PerformanceReviewTemplatePreparationRecord = {
     id: string;
     name: string;
     ownedBy: PerformanceReviewOwner;
+    finalScoreEnabled: boolean;
+    finalScoreColumnId: string | null;
+    finalScoreAggregation: PerformanceReviewFinalScoreAggregation | null;
     columns: PerformanceReviewColumnRecord[];
   };
   rows: Array<{
@@ -140,6 +154,9 @@ type EmployeePerformanceReviewRecord = {
   performanceReviewDefinitionId: string;
   performanceReviewTemplateAssignmentId: string;
   employeeId: string;
+  finalScore: Prisma.Decimal | null;
+  finalScoreBandId: string | null;
+  finalScoreComputedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
   employee: {
@@ -168,6 +185,14 @@ type EmployeePerformanceReviewRecord = {
       columnType: PerformanceReviewColumnType;
     };
   }>;
+  finalScoreBand?: {
+    id: string;
+    label: string;
+    color: string | null;
+    lowerBound: Prisma.Decimal;
+    upperBound: Prisma.Decimal;
+    displayOrder: number;
+  } | null;
 };
 
 type EmployeePerformanceReviewDetailRecord = {
@@ -177,6 +202,9 @@ type EmployeePerformanceReviewDetailRecord = {
   performanceReviewDefinitionId: string;
   performanceReviewTemplateAssignmentId: string;
   employeeId: string;
+  finalScore: Prisma.Decimal | null;
+  finalScoreBandId: string | null;
+  finalScoreComputedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
   employee: {
@@ -189,6 +217,7 @@ type EmployeePerformanceReviewDetailRecord = {
   performanceReviewTemplate: PerformanceReviewTemplatePreparationRecord;
   performanceReviewDefinition: EmployeePerformanceReviewRecord['performanceReviewDefinition'];
   cells: EmployeePerformanceReviewRecord['cells'];
+  finalScoreBand?: EmployeePerformanceReviewRecord['finalScoreBand'];
   rows: Array<{
     id: string;
     rowOrder: number;
@@ -210,6 +239,9 @@ type EmployeeSelfPerformanceReviewRecord = {
   performanceReviewDefinitionId: string;
   performanceReviewTemplateAssignmentId: string;
   employeeId: string;
+  finalScore: Prisma.Decimal | null;
+  finalScoreBandId: string | null;
+  finalScoreComputedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
   performanceReviewTemplate: {
@@ -227,6 +259,7 @@ type EmployeeSelfPerformanceReviewRecord = {
   };
   performanceReviewDefinition: EmployeePerformanceReviewRecord['performanceReviewDefinition'];
   cells: EmployeePerformanceReviewRecord['cells'];
+  finalScoreBand?: EmployeePerformanceReviewRecord['finalScoreBand'];
 };
 
 type AssignableEmployeeRecord = {
@@ -238,6 +271,18 @@ type AssignableEmployeeRecord = {
   designation: string | null;
   employmentStatus: string;
   managerEmployeeId?: string | null;
+};
+
+type PerformanceReviewScoreBandRecord = {
+  id: string;
+  tenantId: string;
+  label: string;
+  lowerBound: Prisma.Decimal;
+  upperBound: Prisma.Decimal;
+  displayOrder: number;
+  color: string | null;
+  createdAt: Date;
+  updatedAt: Date;
 };
 
 const performanceReviewColumnInclude = {
@@ -262,7 +307,10 @@ const performanceReviewTemplateInclude = {
     select: {
       id: true,
       name: true,
-      ownedBy: true
+      ownedBy: true,
+      finalScoreEnabled: true,
+      finalScoreColumnId: true,
+      finalScoreAggregation: true
     }
   },
   _count: {
@@ -283,6 +331,9 @@ const performanceReviewTemplatePreparationInclude = {
       id: true,
       name: true,
       ownedBy: true,
+      finalScoreEnabled: true,
+      finalScoreColumnId: true,
+      finalScoreAggregation: true,
       columns: {
         orderBy: [{ displayOrder: 'asc' as const }, { createdAt: 'asc' as const }],
         include: performanceReviewColumnInclude
@@ -343,6 +394,16 @@ const employeePerformanceReviewListInclude = {
         }
       }
     }
+  },
+  finalScoreBand: {
+    select: {
+      id: true,
+      label: true,
+      color: true,
+      lowerBound: true,
+      upperBound: true,
+      displayOrder: true
+    }
   }
 };
 
@@ -390,6 +451,16 @@ const employeeSelfPerformanceReviewListInclude = {
         }
       }
     }
+  },
+  finalScoreBand: {
+    select: {
+      id: true,
+      label: true,
+      color: true,
+      lowerBound: true,
+      upperBound: true,
+      displayOrder: true
+    }
   }
 };
 
@@ -417,6 +488,16 @@ const employeePerformanceReviewDetailInclude = {
           columnType: true
         }
       }
+    }
+  },
+  finalScoreBand: {
+    select: {
+      id: true,
+      label: true,
+      color: true,
+      lowerBound: true,
+      upperBound: true,
+      displayOrder: true
     }
   },
   cells: {
@@ -458,6 +539,17 @@ const listPerformanceReviewDefinitions = async (tenantId: string) =>
     where: {
       tenantId
     },
+    include: {
+      finalScoreColumn: {
+        select: {
+          id: true,
+          columnName: true,
+          dataType: true,
+          columnType: true,
+          filledBy: true
+        }
+      }
+    },
     orderBy: [{ name: 'asc' }]
   });
 
@@ -469,6 +561,17 @@ const findPerformanceReviewDefinitionById = async (
     where: {
       tenantId,
       id: performanceReviewDefinitionId
+    },
+    include: {
+      finalScoreColumn: {
+        select: {
+          id: true,
+          columnName: true,
+          dataType: true,
+          columnType: true,
+          filledBy: true
+        }
+      }
     }
   });
 
@@ -494,12 +597,29 @@ const createPerformanceReviewDefinition = async (input: {
   tenantId: string;
   name: string;
   ownedBy: PerformanceReviewOwner;
+  finalScoreEnabled?: boolean;
+  finalScoreColumnId?: string | null;
+  finalScoreAggregation?: PerformanceReviewFinalScoreAggregation | null;
 }) =>
   prisma.performanceReviewDefinition.create({
     data: {
       tenantId: input.tenantId,
       name: input.name,
-      ownedBy: input.ownedBy
+      ownedBy: input.ownedBy,
+      finalScoreEnabled: input.finalScoreEnabled ?? false,
+      finalScoreColumnId: input.finalScoreColumnId ?? null,
+      finalScoreAggregation: input.finalScoreAggregation ?? null
+    },
+    include: {
+      finalScoreColumn: {
+        select: {
+          id: true,
+          columnName: true,
+          dataType: true,
+          columnType: true,
+          filledBy: true
+        }
+      }
     }
   });
 
@@ -511,6 +631,17 @@ const listPerformanceReviewDefinitionsByOwner = async (
     where: {
       tenantId,
       ownedBy
+    },
+    include: {
+      finalScoreColumn: {
+        select: {
+          id: true,
+          columnName: true,
+          dataType: true,
+          columnType: true,
+          filledBy: true
+        }
+      }
     },
     orderBy: [{ name: 'asc' }]
   });
@@ -542,6 +673,17 @@ const listManagerVisiblePerformanceReviewDefinitions = async (input: {
         }
       ]
     },
+    include: {
+      finalScoreColumn: {
+        select: {
+          id: true,
+          columnName: true,
+          dataType: true,
+          columnType: true,
+          filledBy: true
+        }
+      }
+    },
     orderBy: [{ name: 'asc' }]
   });
 
@@ -550,13 +692,73 @@ const updatePerformanceReviewDefinition = async (
   data: {
     name: string;
     ownedBy: PerformanceReviewOwner;
+    finalScoreEnabled?: boolean;
+    finalScoreColumnId?: string | null;
+    finalScoreAggregation?: PerformanceReviewFinalScoreAggregation | null;
   }
 ) =>
   prisma.performanceReviewDefinition.update({
     where: {
       id: performanceReviewDefinitionId
     },
-    data
+    data,
+    include: {
+      finalScoreColumn: {
+        select: {
+          id: true,
+          columnName: true,
+          dataType: true,
+          columnType: true,
+          filledBy: true
+        }
+      }
+    }
+  });
+
+const listPerformanceReviewScoreBands = async (tenantId: string) =>
+  prisma.performanceReviewScoreBand.findMany({
+    where: {
+      tenantId
+    },
+    orderBy: [{ displayOrder: 'asc' }, { createdAt: 'asc' }]
+  });
+
+const replacePerformanceReviewScoreBands = async (input: {
+  tenantId: string;
+  bands: Array<{
+    label: string;
+    lowerBound: Prisma.Decimal | number;
+    upperBound: Prisma.Decimal | number;
+    displayOrder: number;
+    color: string | null;
+  }>;
+}) =>
+  prisma.$transaction(async (transaction) => {
+    await transaction.performanceReviewScoreBand.deleteMany({
+      where: {
+        tenantId: input.tenantId
+      }
+    });
+
+    if (input.bands.length > 0) {
+      await transaction.performanceReviewScoreBand.createMany({
+        data: input.bands.map((band) => ({
+          tenantId: input.tenantId,
+          label: band.label,
+          lowerBound: band.lowerBound,
+          upperBound: band.upperBound,
+          displayOrder: band.displayOrder,
+          color: band.color
+        }))
+      });
+    }
+
+    return transaction.performanceReviewScoreBand.findMany({
+      where: {
+        tenantId: input.tenantId
+      },
+      orderBy: [{ displayOrder: 'asc' }, { createdAt: 'asc' }]
+    });
   });
 
 const listPerformanceReviewColumns = async (
@@ -1411,6 +1613,9 @@ const findEmployeePerformanceReviewByIdForEmployee = async (
 const saveEmployeePerformanceReviewCells = async (input: {
   tenantId: string;
   employeePerformanceReviewId: string;
+  finalScore: Prisma.Decimal | null;
+  finalScoreBandId: string | null;
+  finalScoreComputedAt: Date | null;
   cells: Array<{
     employeePerformanceReviewRowId: string;
     performanceReviewDefinitionColumnId: string;
@@ -1447,6 +1652,17 @@ const saveEmployeePerformanceReviewCells = async (input: {
         });
       }
     }
+
+    await transaction.employeePerformanceReview.update({
+      where: {
+        id: input.employeePerformanceReviewId
+      },
+      data: {
+        finalScore: input.finalScore,
+        finalScoreBandId: input.finalScoreBandId,
+        finalScoreComputedAt: input.finalScoreComputedAt
+      }
+    });
 
     return transaction.employeePerformanceReview.findUniqueOrThrow({
       where: {
@@ -1813,9 +2029,11 @@ export const performanceSettingsRepository = {
   listPerformanceReviewColumns,
   listPerformanceReviewColumnsByIds,
   listPerformanceReviewDefinitions,
+  listPerformanceReviewScoreBands,
   listTenantIdsWithDuePerformanceReviewTemplates,
   listPerformanceReviewTemplateAssignments,
   listPerformanceReviewTemplates,
+  replacePerformanceReviewScoreBands,
   saveEmployeePerformanceReviewCells,
   savePerformanceReviewTemplatePreparation,
   upsertPerformancePeriodSettings,
@@ -1834,6 +2052,7 @@ export type {
   DuePerformanceReviewTemplateRecord,
   PerformanceReviewColumnRecord,
   PerformanceReviewDefinitionRecord,
+  PerformanceReviewScoreBandRecord,
   PerformancePeriodSettingsRecord,
   PerformanceReviewTemplateAssignmentRecord,
   PerformanceReviewTemplatePreparationRecord,

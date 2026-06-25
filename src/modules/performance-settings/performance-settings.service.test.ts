@@ -211,7 +211,7 @@ describe('performanceSettingsUtils', () => {
       });
     }).toThrow();
 
-    expect(() => {
+    expect(
       performanceSettingsUtils.assertColumnCombination({
         dataType: PerformanceReviewColumnDataType.computed,
         filledBy: PerformanceReviewColumnFilledBy.system,
@@ -219,8 +219,8 @@ describe('performanceSettingsUtils', () => {
         computedOperation: 'sum',
         computedSourceColumnIds: ['col_1'],
         computedScope: PerformanceReviewComputedScope.down_rows
-      });
-    }).toThrow();
+      }).computedScope
+    ).toBe(PerformanceReviewComputedScope.down_rows);
   });
 
   it('accepts a valid HR-owned performance review template payload', () => {
@@ -868,6 +868,9 @@ describe('performanceSettingsUtils', () => {
         performanceReviewDefinitionId: 'definition_1',
         performanceReviewTemplateAssignmentId: 'assignment_1',
         employeeId: 'employee_1',
+        finalScore: null,
+        finalScoreBandId: null,
+        finalScoreComputedAt: null,
         createdAt: new Date('2026-06-01T00:00:00.000Z'),
         updatedAt: new Date('2026-06-01T00:00:00.000Z'),
         employee: {
@@ -907,6 +910,9 @@ describe('performanceSettingsUtils', () => {
             id: 'definition_1',
             name: 'Contribution',
             ownedBy: PerformanceReviewOwner.hr,
+            finalScoreEnabled: false,
+            finalScoreColumnId: null,
+            finalScoreAggregation: null,
             columns: [
               {
                 id: 'col_owner',

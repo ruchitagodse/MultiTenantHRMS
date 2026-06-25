@@ -42,6 +42,13 @@ type ReviewDetailPayload = {
       filledByManager: boolean | 'na';
       filledByHr: boolean | 'na';
     };
+    finalScore: number | null;
+    finalScoreBand: {
+      id: string;
+      label: string;
+      color: string | null;
+    } | null;
+    finalScoreComputedAt: string | null;
     createdAt: string;
     updatedAt: string;
   };
@@ -264,7 +271,7 @@ export function PerformanceReviewRecordEditor({
         }
       />
 
-      <section className="grid gap-4 md:grid-cols-4">
+      <section className="grid gap-4 md:grid-cols-5">
         <StatCard
           label="Current actor"
           value={roleLabel}
@@ -324,6 +331,20 @@ export function PerformanceReviewRecordEditor({
                 ? 'success'
                 : 'neutral'
           }
+        />
+        <StatCard
+          label="Final score"
+          value={
+            detail.review.finalScoreBand
+              ? (detail.review.finalScore?.toFixed(2) ?? 'NA')
+              : 'NA'
+          }
+          hint={
+            detail.review.finalScoreBand
+              ? `Band: ${detail.review.finalScoreBand.label}`
+              : 'No final score is configured yet for this Performance Review.'
+          }
+          tone={detail.review.finalScoreBand ? 'success' : 'neutral'}
         />
       </section>
 

@@ -20,6 +20,13 @@ type PerformanceReviewRecordSummary = {
   filledByEmployee: boolean | 'na';
   filledByManager: boolean | 'na';
   filledByHr: boolean | 'na';
+  finalScore: number | null;
+  finalScoreBand: {
+    id: string;
+    label: string;
+    color: string | null;
+  } | null;
+  finalScoreComputedAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -260,6 +267,7 @@ export function PerformanceReviewRecordsWorkspace({
                 <th className="px-4 py-3 font-semibold">Filled by employee</th>
                 <th className="px-4 py-3 font-semibold">Filled by manager</th>
                 <th className="px-4 py-3 font-semibold">Filled by HR</th>
+                <th className="px-4 py-3 font-semibold">Final score</th>
                 <th className="px-4 py-3 font-semibold">Action</th>
               </tr>
             </thead>
@@ -289,6 +297,18 @@ export function PerformanceReviewRecordsWorkspace({
                         {getFlagLabel(review.filledByHr)}
                       </span>
                     </td>
+                    <td className="px-4 py-4 align-top text-[color:var(--text-muted)]">
+                      {review.finalScoreBand ? (
+                        <div className="space-y-2">
+                          <p className="font-semibold text-slate-900">
+                            {review.finalScore?.toFixed(2) ?? 'NA'}
+                          </p>
+                          <span className="status-pill-success">{review.finalScoreBand.label}</span>
+                        </div>
+                      ) : (
+                        <span className="status-pill-neutral">NA</span>
+                      )}
+                    </td>
                     <td className="px-4 py-4 align-top">
                       <button
                         type="button"
@@ -306,7 +326,7 @@ export function PerformanceReviewRecordsWorkspace({
               ) : (
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={6}
                     className="px-4 py-6 text-sm text-[color:var(--text-muted)]"
                   >
                     No employee Performance Review records match the current filters.

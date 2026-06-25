@@ -28,7 +28,7 @@ type CreatePerformanceReviewColumnBody = {
   ratingMax?: number | null;
   computedOperation?: string | null;
   computedSourceColumnIds?: string[] | null;
-  computedScope?: 'per_row' | null;
+  computedScope?: 'per_row' | 'down_rows' | null;
 };
 
 export async function GET(request: NextRequest, { params }: RouteParams) {

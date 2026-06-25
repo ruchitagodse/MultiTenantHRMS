@@ -534,6 +534,11 @@ enum PerformanceReviewTemplateStatus {
   closed
 }
 
+enum PerformanceReviewFinalScoreAggregation {
+  sum
+  average
+}
+
 model Tenant {
   id        String       @id @default(cuid())
   name      String
@@ -618,6 +623,7 @@ model Tenant {
   performanceReviewTemplateRows        PerformanceReviewTemplateRow[]
   performanceReviewTemplateCells       PerformanceReviewTemplateCell[]
   performanceReviewTemplateAssignments  PerformanceReviewTemplateAssignment[]
+  performanceReviewScoreBands          PerformanceReviewScoreBand[]
   employeePerformanceReviews           EmployeePerformanceReview[]
   employeePerformanceReviewRows        EmployeePerformanceReviewRow[]
   employeePerformanceReviewCells       EmployeePerformanceReviewCell[]
@@ -679,20 +685,26 @@ model TenantSettings {
 }
 
 model PerformanceReviewDefinition {
-  id        String                 @id @default(cuid())
-  tenantId  String                 @map("tenant_id")
-  name      String
-  ownedBy   PerformanceReviewOwner @map("owned_by")
-  createdAt DateTime               @default(now()) @map("created_at")
-  updatedAt DateTime               @updatedAt @map("updated_at")
+  id                    String                               @id @default(cuid())
+  tenantId              String                               @map("tenant_id")
+  name                  String
+  ownedBy               PerformanceReviewOwner               @map("owned_by")
+  finalScoreEnabled     Boolean                              @default(false) @map("final_score_enabled")
+  finalScoreColumnId    String?                              @map("final_score_column_id")
+  finalScoreAggregation PerformanceReviewFinalScoreAggregation? @map("final_score_aggregation")
+  createdAt             DateTime                             @default(now()) @map("created_at")
+  updatedAt             DateTime                             @updatedAt @map("updated_at")
 
-  tenant    Tenant                              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  columns   PerformanceReviewDefinitionColumn[]
-  templates PerformanceReviewTemplate[]
+  tenant                    Tenant                              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  columns                   PerformanceReviewDefinitionColumn[]
+  finalScoreColumn          PerformanceReviewDefinitionColumn?  @relation("PerformanceReviewDefinitionFinalScoreColumn", fields: [finalScoreColumnId], references: [id], onDelete: SetNull)
+  templates                 PerformanceReviewTemplate[]
   employeePerformanceReviews EmployeePerformanceReview[]
 
   @@unique([tenantId, name])
   @@index([tenantId, ownedBy, name])
+  @@index([tenantId, finalScoreEnabled], map: "performance_review_definitions_final_score_enabled_idx")
+  @@index([tenantId, finalScoreColumnId], map: "performance_review_definitions_final_score_column_idx")
   @@map("performance_review_definitions")
 }
 
@@ -811,6 +823,7 @@ model PerformanceReviewDefinitionColumn {
 
   tenant                      Tenant                          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   performanceReviewDefinition PerformanceReviewDefinition     @relation(fields: [performanceReviewDefinitionId], references: [id], onDelete: Cascade)
+  finalScoreForDefinitions    PerformanceReviewDefinition[]   @relation("PerformanceReviewDefinitionFinalScoreColumn")
   computedSources             PerformanceReviewColumnSource[] @relation("PerformanceReviewComputedColumnSources")
   sourceForComputedColumns    PerformanceReviewColumnSource[] @relation("PerformanceReviewSourceColumnReferences")
   templateCells               PerformanceReviewTemplateCell[]
@@ -829,6 +842,9 @@ model EmployeePerformanceReview {
   performanceReviewDefinitionId         String    @map("performance_review_definition_id")
   performanceReviewTemplateAssignmentId String    @unique @map("performance_review_template_assignment_id")
   employeeId                            String    @map("employee_id")
+  finalScore                            Decimal?  @map("final_score") @db.Decimal(12, 2)
+  finalScoreBandId                      String?   @map("final_score_band_id")
+  finalScoreComputedAt                  DateTime? @map("final_score_computed_at")
   createdAt                             DateTime  @default(now()) @map("created_at")
   updatedAt                             DateTime  @updatedAt @map("updated_at")
 
@@ -837,13 +853,34 @@ model EmployeePerformanceReview {
   performanceReviewDefinition       PerformanceReviewDefinition       @relation(fields: [performanceReviewDefinitionId], references: [id], onDelete: Cascade)
   performanceReviewTemplateAssignment PerformanceReviewTemplateAssignment @relation(fields: [performanceReviewTemplateAssignmentId], references: [id], onDelete: Cascade)
   employee                          Employee                          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  finalScoreBand                    PerformanceReviewScoreBand?       @relation(fields: [finalScoreBandId], references: [id], onDelete: SetNull)
   rows                              EmployeePerformanceReviewRow[]
   cells                             EmployeePerformanceReviewCell[]   @relation("EmployeePerformanceReviewCells")
 
   @@unique([tenantId, performanceReviewTemplateId, employeeId], map: "employee_performance_reviews_template_employee_key")
   @@index([tenantId, performanceReviewTemplateId], map: "employee_performance_reviews_template_idx")
   @@index([tenantId, employeeId], map: "employee_performance_reviews_employee_idx")
+  @@index([tenantId, finalScoreBandId], map: "employee_performance_reviews_final_score_band_idx")
   @@map("employee_performance_reviews")
+}
+
+model PerformanceReviewScoreBand {
+  id           String   @id @default(cuid())
+  tenantId     String   @map("tenant_id")
+  label        String
+  lowerBound   Decimal  @map("lower_bound") @db.Decimal(12, 2)
+  upperBound   Decimal  @map("upper_bound") @db.Decimal(12, 2)
+  displayOrder Int      @map("display_order")
+  color        String?  @map("color")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  tenant                     Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employeePerformanceReviews EmployeePerformanceReview[]
+
+  @@unique([tenantId, displayOrder], map: "performance_review_score_bands_order_key")
+  @@index([tenantId, displayOrder], map: "performance_review_score_bands_tenant_order_idx")
+  @@map("performance_review_score_bands")
 }
 
 model EmployeePerformanceReviewRow {
