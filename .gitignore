@@ -12,3 +12,4 @@ prisma/dev.db
 data
 db-sync
 tsconfig.tsbuildinfo
+public/**

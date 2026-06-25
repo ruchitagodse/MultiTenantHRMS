@@ -13,10 +13,6 @@ import { describe, expect, it } from 'vitest';
 import { performanceSettingsUtils } from '@/modules/performance-settings';
 
 describe('performanceSettingsUtils', () => {
-  type FormatEmployeePerformanceReviewDetailInput = Parameters<
-    typeof performanceSettingsUtils.formatEmployeePerformanceReviewDetail
-  >[0];
-
   const tenantAdminContext = {
     scope: 'tenant' as const,
     userId: 'user_1',

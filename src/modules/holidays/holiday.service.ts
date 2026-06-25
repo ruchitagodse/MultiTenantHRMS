@@ -1,4 +1,4 @@
-import { HolidayScope } from '@prisma/client';
+import { HolidayScope, HolidayType } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '@/shared/db/prisma';
 import {
@@ -23,6 +23,7 @@ const createHolidaySchema = z.object({
     .max(120, 'Holiday name must be 120 characters or fewer'),
   holidayDate: z.string().trim().min(10, 'Holiday date is required'),
   scope: z.nativeEnum(HolidayScope),
+  holidayType: z.nativeEnum(HolidayType),
   departmentId: z.string().trim().optional().nullable()
 });
 
@@ -37,6 +38,7 @@ const updateHolidaySchema = z.object({
     .optional(),
   holidayDate: z.string().trim().min(10, 'Holiday date is required').optional(),
   scope: z.nativeEnum(HolidayScope).optional(),
+  holidayType: z.nativeEnum(HolidayType).optional(),
   departmentId: z.string().trim().optional().nullable()
 });
 
@@ -99,6 +101,7 @@ const formatHoliday = (holiday: {
   name: string;
   holidayDate: Date;
   scope: HolidayScope;
+  holidayType: HolidayType;
   departmentId: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -110,6 +113,7 @@ const formatHoliday = (holiday: {
   holidayDate: holiday.holidayDate,
   holidayDateKey: holiday.holidayDate.toISOString().slice(0, 10),
   scope: holiday.scope,
+  holidayType: holiday.holidayType,
   departmentId: holiday.departmentId,
   departmentName: holiday.department?.name ?? null,
   createdAt: holiday.createdAt,
@@ -288,6 +292,7 @@ export const createHoliday = async (
       name: normalizedName,
       holidayDate,
       scope: parsedInput.scope,
+      holidayType: parsedInput.holidayType,
       departmentId: department?.id ?? null
     },
     include: {
@@ -329,6 +334,7 @@ export const updateHoliday = async (
   }
 
   const scope = parsedInput.scope ?? existingHoliday.scope;
+  const holidayType = parsedInput.holidayType ?? existingHoliday.holidayType;
   const normalizedName =
     parsedInput.name === undefined ? existingHoliday.name : normalizeName(parsedInput.name);
   const holidayDate =
@@ -357,6 +363,7 @@ export const updateHoliday = async (
       name: normalizedName,
       holidayDate,
       scope,
+      holidayType,
       departmentId: department?.id ?? null
     },
     include: {

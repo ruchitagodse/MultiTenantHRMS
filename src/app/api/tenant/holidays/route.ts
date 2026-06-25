@@ -12,6 +12,7 @@ type CreateHolidayBody = {
   name?: string;
   holidayDate?: string;
   scope?: 'tenant' | 'department';
+  holidayType?: 'compulsory' | 'optional';
   departmentId?: string | null;
 };
 
@@ -52,6 +53,7 @@ export async function POST(request: NextRequest) {
         name: body.name ?? '',
         holidayDate: body.holidayDate ?? '',
         scope: body.scope ?? 'tenant',
+        holidayType: body.holidayType ?? 'compulsory',
         departmentId: body.departmentId ?? null
       },
       session

@@ -5,7 +5,6 @@ import {
 } from '@/modules/auth-session';
 import { getFirebaseAdminStorage } from '@/modules/auth-session/firebase-admin';
 import {
-  replaceEmployeeDocument,
   updateEmployeeDocument,
 } from '@/modules/employees';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
@@ -50,27 +49,29 @@ const readBoolean = (value: FormDataEntryValue | null, fallback: boolean) => {
   return fallback;
 };
 
-export async function PATCH(request: NextRequest, { params }: RouteParams) {
+const readJsonArray = (value: FormDataEntryValue | null) => {
+  if (typeof value !== 'string' || !value.trim()) {
+    return [];
+  }
+
   try {
-    const session = assertTenantSession(await getCurrentSessionFromRequest(request));
-    const tenant = await getTenantContextFromRequest(request);
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.filter((item) => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+};
 
-    if (!tenant) {
-      throw new ValidationError('Tenant context is required');
-    }
+const collectFiles = (formData: FormData) =>
+  [...formData.getAll('files'), ...formData.getAll('file')].filter(
+    (value): value is File => value instanceof File && value.size > 0
+  );
 
-    const { employeeId, documentId } = await params;
-    const formData = await request.formData();
-    const fileEntry = formData.get('file');
-    const categoryIdValue = formData.get('categoryId');
-    const titleValue = formData.get('title');
-    const notesValue = formData.get('notes');
-    const visibleToEmployee = readBoolean(formData.get('visibleToEmployee'), true);
-    const categoryId = typeof categoryIdValue === 'string' ? categoryIdValue : '';
-    const title = typeof titleValue === 'string' && titleValue.trim().length > 0 ? titleValue : undefined;
-    const notes = typeof notesValue === 'string' ? notesValue : undefined;
+const uploadFiles = async (tenantId: string, employeeId: string, files: File[]) => {
+  const bucket = getFirebaseAdminStorage().bucket();
 
-    if (fileEntry instanceof File && fileEntry.size > 0) {
+  return Promise.all(
+    files.map(async (fileEntry) => {
       if (fileEntry.size > MAX_UPLOAD_SIZE_BYTES) {
         throw new ValidationError('File size exceeds 25 MB limit');
       }
@@ -81,9 +82,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
       const originalName = fileEntry.name || 'employee-document';
       const safeName = sanitizeFileName(originalName) || 'employee-document';
-      const storagePath = `tenants/${tenant.tenantId}/employees/${employeeId}/documents/${String(Date.now())}-${safeName}`;
+      const storagePath = `tenants/${tenantId}/employees/${employeeId}/documents/${String(Date.now())}-${safeName}`;
       const buffer = Buffer.from(await fileEntry.arrayBuffer());
-      const bucket = getFirebaseAdminStorage().bucket();
       const storageFile = bucket.file(storagePath);
 
       await storageFile.save(buffer, {
@@ -98,24 +98,38 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         expires: '03-01-2500'
       });
 
-      const result = await replaceEmployeeDocument(
-        {
-          tenantId: tenant.tenantId,
-          employeeId,
-          documentId,
-          categoryId: categoryId || undefined,
-          title,
-          fileName: originalName,
-          fileUrl,
-          mimeType: fileEntry.type || null,
-          notes,
-          visibleToEmployee
-        },
-        session
-      );
+      return {
+        fileName: originalName,
+        fileUrl,
+        storagePath,
+        mimeType: fileEntry.type || null,
+        fileSizeBytes: fileEntry.size
+      };
+    })
+  );
+};
 
-      return NextResponse.json(result);
+export async function PATCH(request: NextRequest, { params }: RouteParams) {
+  try {
+    const session = assertTenantSession(await getCurrentSessionFromRequest(request));
+    const tenant = await getTenantContextFromRequest(request);
+
+    if (!tenant) {
+      throw new ValidationError('Tenant context is required');
     }
+
+    const { employeeId, documentId } = await params;
+    const formData = await request.formData();
+    const categoryIdValue = formData.get('categoryId');
+    const titleValue = formData.get('title');
+    const notesValue = formData.get('notes');
+    const visibleToEmployee = readBoolean(formData.get('visibleToEmployee'), true);
+    const removeAttachmentIds = readJsonArray(formData.get('removeAttachmentIds'));
+    const files = collectFiles(formData);
+    const categoryId = typeof categoryIdValue === 'string' ? categoryIdValue : '';
+    const title = typeof titleValue === 'string' && titleValue.trim().length > 0 ? titleValue : undefined;
+    const notes = typeof notesValue === 'string' ? notesValue : undefined;
+    const attachmentsToAdd = files.length > 0 ? await uploadFiles(tenant.tenantId, employeeId, files) : [];
 
     const document = await updateEmployeeDocument(
       {
@@ -125,7 +139,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         categoryId: categoryId || undefined,
         title,
         notes,
-        visibleToEmployee
+        visibleToEmployee,
+        attachmentsToAdd,
+        attachmentIdsToRemove: removeAttachmentIds
       },
       session
     );

@@ -80,7 +80,20 @@ type EmployeeDocument = {
   archivedAt: string | Date | null;
   isArchived: boolean;
   category: EmployeeDocumentCategory;
+  attachments: EmployeeDocumentAttachment[];
   events: EmployeeDocumentEvent[];
+};
+
+type EmployeeDocumentAttachment = {
+  id: string;
+  fileName: string | null;
+  fileUrl: string;
+  storagePath: string | null;
+  mimeType: string | null;
+  fileSizeBytes: number | null;
+  sortOrder: number;
+  createdAt: string | Date;
+  updatedAt: string | Date;
 };
 
 type EmployeeDocumentEvent = {
@@ -556,6 +569,11 @@ type DocumentForm = {
   visibleToEmployee: boolean;
 };
 
+type DocumentDraftFile = {
+  id: string;
+  file: File;
+};
+
 type DocumentFormMode = 'create' | 'edit';
 
 type PayrollAssignment = {
@@ -866,7 +884,8 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     notes: '',
     visibleToEmployee: true
   });
-  const [documentUploadFile, setDocumentUploadFile] = useState<File | null>(null);
+  const [documentDraftFiles, setDocumentDraftFiles] = useState<DocumentDraftFile[]>([]);
+  const [documentRemovedAttachmentIds, setDocumentRemovedAttachmentIds] = useState<string[]>([]);
   const [payrollAssignments, setPayrollAssignments] = useState<PayrollAssignment[]>([]);
   const [payrollStructures, setPayrollStructures] = useState<PayrollStructureOption[]>([]);
   const [legacyPayslips, setLegacyPayslips] = useState<EmployeePayslip[]>([]);
@@ -1299,7 +1318,8 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
       notes: '',
       visibleToEmployee: defaultCategory.visibleToEmployeeByDefault
     });
-    setDocumentUploadFile(null);
+    setDocumentDraftFiles([]);
+    setDocumentRemovedAttachmentIds([]);
     setShowAddDocumentForm(true);
   }, [documentCategories]);
 
@@ -1312,8 +1332,35 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
       notes: document.notes ?? '',
       visibleToEmployee: document.visibleToEmployee
     });
-    setDocumentUploadFile(null);
+    setDocumentDraftFiles([]);
+    setDocumentRemovedAttachmentIds([]);
     setShowAddDocumentForm(true);
+  }, []);
+
+  const addDocumentDraftFiles = useCallback((files: File[]) => {
+    if (files.length === 0) {
+      return;
+    }
+
+    setDocumentDraftFiles((current) => [
+      ...current,
+      ...files.map((file) => ({
+        id: `${String(Date.now())}-${Math.random().toString(36).slice(2)}`,
+        file
+      }))
+    ]);
+  }, []);
+
+  const removeDocumentDraftFile = useCallback((draftFileId: string) => {
+    setDocumentDraftFiles((current) => current.filter((item) => item.id !== draftFileId));
+  }, []);
+
+  const toggleDocumentAttachmentRemoval = useCallback((attachmentId: string) => {
+    setDocumentRemovedAttachmentIds((current) =>
+      current.includes(attachmentId)
+        ? current.filter((id) => id !== attachmentId)
+        : [...current, attachmentId]
+    );
   }, []);
 
   const saveDocument = useCallback(() => {
@@ -1325,8 +1372,8 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
       return;
     }
 
-    if (documentFormMode === 'create' && !documentUploadFile) {
-      updateTabState('documents', { error: 'Select a document file before saving.' });
+    if (documentFormMode === 'create' && documentDraftFiles.length === 0) {
+      updateTabState('documents', { error: 'Add at least one doc/img before saving.' });
       return;
     }
 
@@ -1344,9 +1391,10 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         formData.set('title', documentForm.title);
         formData.set('notes', documentForm.notes);
         formData.set('visibleToEmployee', String(documentForm.visibleToEmployee));
-        if (documentUploadFile) {
-          formData.set('file', documentUploadFile);
-        }
+        documentDraftFiles.forEach((draftFile) => {
+          formData.append('files', draftFile.file);
+        });
+        formData.set('removeAttachmentIds', JSON.stringify(documentRemovedAttachmentIds));
 
         const endpoint =
           documentFormMode === 'create'
@@ -1371,15 +1419,16 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           notes: '',
           visibleToEmployee: defaultCategory.visibleToEmployeeByDefault
         });
-        setDocumentUploadFile(null);
+        setDocumentDraftFiles([]);
+        setDocumentRemovedAttachmentIds([]);
         setShowAddDocumentForm(false);
         setDocumentFormMode('create');
         setEditingDocumentId(null);
         setStatusMessage(
           documentFormMode === 'create'
             ? 'Employee document saved.'
-            : documentUploadFile
-              ? 'Employee document replaced.'
+            : documentDraftFiles.length > 0 || documentRemovedAttachmentIds.length > 0
+              ? 'Employee document attachments updated.'
               : 'Employee document updated.'
         );
         await loadTab('documents', true);
@@ -1395,7 +1444,8 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     documentCategories,
     documentForm,
     documentFormMode,
-    documentUploadFile,
+    documentDraftFiles,
+    documentRemovedAttachmentIds,
     editingDocumentId,
     employeeId,
     loadTab,
@@ -1820,15 +1870,21 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           formMode={documentFormMode}
           saving={savingSection === 'documents'}
           showAddDocumentForm={showAddDocumentForm}
-          uploadFile={documentUploadFile}
+          draftFiles={documentDraftFiles}
+          removedAttachmentIds={documentRemovedAttachmentIds}
+          editingDocumentId={editingDocumentId}
           onChange={(patch) => { setDocumentForm((current) => ({ ...current, ...patch })); }}
-          onFileChange={setDocumentUploadFile}
+          onAddFiles={addDocumentDraftFiles}
+          onRemoveDraftFile={removeDocumentDraftFile}
+          onToggleAttachmentRemoval={toggleDocumentAttachmentRemoval}
           onSave={saveDocument}
           onToggleForm={() => {
             if (showAddDocumentForm) {
               setShowAddDocumentForm(false);
               setDocumentFormMode('create');
               setEditingDocumentId(null);
+              setDocumentDraftFiles([]);
+              setDocumentRemovedAttachmentIds([]);
               return;
             }
 
@@ -3313,11 +3369,15 @@ type DocumentsTabProps = {
   formMode: DocumentFormMode;
   saving: boolean;
   showAddDocumentForm: boolean;
-  uploadFile: File | null;
+  draftFiles: DocumentDraftFile[];
+  removedAttachmentIds: string[];
+  editingDocumentId: string | null;
   onChange: (patch: Partial<DocumentForm>) => void;
   onEdit: (document: EmployeeDocument) => void;
   onArchive: (documentId: string) => void;
-  onFileChange: (file: File | null) => void;
+  onAddFiles: (files: File[]) => void;
+  onRemoveDraftFile: (draftFileId: string) => void;
+  onToggleAttachmentRemoval: (attachmentId: string) => void;
   onSave: () => void;
   onToggleForm: () => void;
 };
@@ -3331,14 +3391,41 @@ function DocumentsTab({
   formMode,
   saving,
   showAddDocumentForm,
-  uploadFile,
+  draftFiles,
+  removedAttachmentIds,
+  editingDocumentId,
   onChange,
   onEdit,
   onArchive,
-  onFileChange,
+  onAddFiles,
+  onRemoveDraftFile,
+  onToggleAttachmentRemoval,
   onSave,
   onToggleForm
 }: DocumentsTabProps) {
+  const editingDocument = editingDocumentId
+    ? documents.find((document) => document.id === editingDocumentId) ?? null
+    : null;
+  const visibleAttachments = editingDocument
+    ? editingDocument.attachments.filter(
+        (attachment) => !removedAttachmentIds.includes(attachment.id)
+      )
+    : [];
+  const canSave =
+    form.title.trim().length > 0 &&
+    form.categoryId.trim().length > 0 &&
+    (formMode === 'edit'
+      ? visibleAttachments.length + draftFiles.length > 0
+      : draftFiles.length > 0);
+
+  const viewDraftFile = (file: File) => {
+    const objectUrl = URL.createObjectURL(file);
+    window.open(objectUrl, '_blank', 'noopener,noreferrer');
+    window.setTimeout(() => {
+      URL.revokeObjectURL(objectUrl);
+    }, 60_000);
+  };
+
   return (
     <SectionCard
       title="Employee documents"
@@ -3354,125 +3441,251 @@ function DocumentsTab({
         {renderSavingOverlay(saving, 'Saving document changes...')}
         <div className={getSavingClass(saving)}>
           {showAddDocumentForm ? (
-            <div className="mb-6 rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
-              <div className="mb-4 flex items-center justify-between gap-3">
-                <div>
-                  <p className="section-label">
-                    {formMode === 'edit' ? 'Edit document' : 'Add document'}
-                  </p>
-                  <p className="text-sm text-[color:var(--text-muted)]">
-                    {formMode === 'edit'
-                      ? 'Update metadata now, or attach a new file to archive the prior version.'
-                      : 'Create a new employee document. Category defaults determine the initial visibility.'}
-                  </p>
+            <>
+              <button
+                type="button"
+                aria-label="Close document drawer"
+                className="app-drawer-backdrop"
+                onClick={() => {
+                  onToggleForm();
+                }}
+              />
+              <aside className="app-drawer-panel" role="dialog" aria-modal="true" aria-label="Document form">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="section-label">
+                      {formMode === 'edit' ? 'Edit document' : 'Add document'}
+                    </p>
+                    <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                      {formMode === 'edit' ? 'Update employee document' : 'Add employee document'}
+                    </h2>
+                    <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                      {formMode === 'edit'
+                        ? 'Update metadata now, or attach a new file to archive the prior version.'
+                        : 'Create a new employee document. Category defaults determine the initial visibility.'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    {formMode === 'edit' ? (
+                      <span className="status-pill-brand">Editing existing record</span>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onToggleForm();
+                      }}
+                      className="btn-secondary !px-4 !py-2"
+                    >
+                      Close
+                    </button>
+                  </div>
                 </div>
-                {formMode === 'edit' ? (
-                  <span className="status-pill-brand">Editing existing record</span>
-                ) : null}
-              </div>
 
-              <div className="grid gap-4 md:grid-cols-2">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Category
-                  <select
-                    value={form.categoryId}
-                    onChange={(event) => {
-                      const categoryId = event.target.value;
-                      const selectedCategory = categories.find((category) => category.id === categoryId);
-                      onChange({
-                        categoryId,
-                        visibleToEmployee:
-                          selectedCategory?.visibleToEmployeeByDefault ?? form.visibleToEmployee
-                      });
-                    }}
-                    className="control-input"
-                  >
-                    <option value="">Select a category</option>
-                    {categories.map((category) => (
-                      <option key={category.id} value={category.id}>
-                        {category.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Title
-                  <input
-                    value={form.title}
-                    onChange={(event) => { onChange({ title: event.target.value }); }}
-                    className="control-input"
-                    placeholder="e.g. Passport Copy"
-                  />
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  File
-                  <input
-                    type="file"
-                    accept="image/*,application/pdf"
-                    onChange={(event) => { onFileChange(event.target.files?.[0] ?? null); }}
-                    className="control-input"
-                  />
-                  <span className="text-xs text-[color:var(--text-soft)]">
-                    Leave empty to update metadata only. Select a new file to archive the current version.
-                    Allowed: JPG, PNG, WEBP, and PDF. Max file size: 25 MB.
-                  </span>
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Visible to employee
-                  <select
-                    value={String(form.visibleToEmployee)}
-                    onChange={(event) =>
-                      { onChange({ visibleToEmployee: event.target.value === 'true' }); }
-                    }
-                    className="control-input"
-                  >
-                    <option value="true">Yes</option>
-                    <option value="false">No</option>
-                  </select>
-                </label>
-              </div>
+                <div className="mt-8 grid gap-4 md:grid-cols-2">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Category
+                    <select
+                      value={form.categoryId}
+                      onChange={(event) => {
+                        const categoryId = event.target.value;
+                        const selectedCategory = categories.find((category) => category.id === categoryId);
+                        onChange({
+                          categoryId,
+                          visibleToEmployee:
+                            selectedCategory?.visibleToEmployeeByDefault ?? form.visibleToEmployee
+                        });
+                      }}
+                      className="control-input"
+                    >
+                      <option value="">Select a category</option>
+                      {categories.map((category) => (
+                        <option key={category.id} value={category.id}>
+                          {category.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Title
+                    <input
+                      value={form.title}
+                      onChange={(event) => { onChange({ title: event.target.value }); }}
+                      className="control-input"
+                      placeholder="e.g. Passport Copy"
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Visible to employee
+                    <select
+                      value={String(form.visibleToEmployee)}
+                      onChange={(event) =>
+                        { onChange({ visibleToEmployee: event.target.value === 'true' }); }
+                      }
+                      className="control-input"
+                    >
+                      <option value="true">Yes</option>
+                      <option value="false">No</option>
+                    </select>
+                  </label>
+                </div>
 
-              <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Notes
-                <textarea
-                  value={form.notes}
-                  onChange={(event) => { onChange({ notes: event.target.value }); }}
-                  className="control-textarea"
+                <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Notes
+                  <textarea
+                    value={form.notes}
+                    onChange={(event) => { onChange({ notes: event.target.value }); }}
+                    className="control-textarea"
                   placeholder="e.g. Handover copy verified against original"
                 />
               </label>
 
-              <div className="mt-4">
-                {uploadFile ? (
-                  <p className="mb-2 text-xs text-[color:var(--text-soft)]">
-                    Selected: {uploadFile.name}
-                  </p>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={onSave}
-                  disabled={saving || !form.categoryId || !form.title || (formMode === 'create' && !uploadFile)}
-                  className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {saving
-                    ? 'Saving...'
-                    : formMode === 'edit'
-                      ? uploadFile
-                        ? 'Replace Document'
-                        : 'Save Changes'
-                      : 'Save Document'}
-                </button>
-              </div>
-            </div>
+                <div className="mt-6 space-y-4 rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="section-label">Attachments</p>
+                      <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                        Add doc/img files to this document. You can remove a selected file before saving,
+                        or mark an existing attachment for removal.
+                      </p>
+                    </div>
+                    <label className="btn-secondary cursor-pointer">
+                      Add doc/img
+                      <input
+                        type="file"
+                        multiple
+                        accept="image/*,application/pdf"
+                        className="sr-only"
+                        onChange={(event) => {
+                          const nextFiles = Array.from(event.target.files ?? []);
+                          onAddFiles(nextFiles);
+                          event.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+
+                  {editingDocument ? (
+                    <div className="space-y-2">
+                      <p className="text-sm font-semibold text-slate-900">Saved attachments</p>
+                      {editingDocument.attachments.length === 0 ? (
+                        <p className="text-sm text-[color:var(--text-muted)]">No saved attachments yet.</p>
+                      ) : (
+                        editingDocument.attachments.map((attachment) => {
+                          const removed = removedAttachmentIds.includes(attachment.id);
+                          return (
+                            <div
+                              key={attachment.id}
+                              className={[
+                                'flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3',
+                                removed
+                                  ? 'border-rose-300 bg-rose-50'
+                                  : 'border-[color:var(--border)] bg-white'
+                              ].join(' ')}
+                            >
+                              <div>
+                                <p className="text-sm font-semibold text-slate-900">
+                                  {attachment.fileName ?? 'Document file'}
+                                </p>
+                                <p className="text-xs text-[color:var(--text-soft)]">
+                                  {attachment.mimeType ?? 'Unknown type'}
+                                </p>
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                <a
+                                  href={attachment.fileUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="btn-secondary !rounded-full !px-4 !py-2"
+                                >
+                                  View
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onToggleAttachmentRemoval(attachment.id);
+                                  }}
+                                  className={removed ? 'btn-primary !rounded-full !px-4 !py-2' : 'btn-accent !rounded-full !px-4 !py-2'}
+                                >
+                                  {removed ? 'Undo remove' : 'Remove'}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  ) : null}
+
+                  <div className="space-y-2">
+                    <p className="text-sm font-semibold text-slate-900">New files</p>
+                    {draftFiles.length === 0 ? (
+                      <p className="text-sm text-[color:var(--text-muted)]">No new files selected.</p>
+                    ) : (
+                      draftFiles.map((draftFile) => (
+                        <div
+                          key={draftFile.id}
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-3"
+                        >
+                          <div>
+                            <p className="text-sm font-semibold text-slate-900">{draftFile.file.name}</p>
+                            <p className="text-xs text-[color:var(--text-soft)]">
+                              {draftFile.file.type || 'Unknown type'} · {formatFileSize(draftFile.file.size)}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                viewDraftFile(draftFile.file);
+                              }}
+                              className="btn-secondary !rounded-full !px-4 !py-2"
+                            >
+                              View
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onRemoveDraftFile(draftFile.id);
+                              }}
+                              className="btn-accent !rounded-full !px-4 !py-2"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={onSave}
+                    disabled={saving || !canSave}
+                    className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {saving
+                      ? 'Saving...'
+                      : formMode === 'edit'
+                        ? 'Save Changes'
+                        : 'Save Document'}
+                  </button>
+                  <button type="button" onClick={onToggleForm} className="btn-secondary">
+                    Cancel
+                  </button>
+                </div>
+              </aside>
+            </>
           ) : null}
 
           <div className="space-y-3">
             <div>
-              <div className="mb-3 flex items-center justify-between gap-3">
-                <h3 className="text-base font-semibold text-slate-900">Active documents</h3>
-                <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-                  {documents.length} active
-                </span>
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <h3 className="text-base font-semibold text-slate-900">Active documents</h3>
+                  <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                    {documents.length} active
+                  </span>
               </div>
             {documents.length === 0 ? (
               <p className="text-sm text-[color:var(--text-muted)]">
@@ -3484,16 +3697,17 @@ function DocumentsTab({
                   key={document.id}
                   className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <p className="font-semibold text-slate-900">{document.title}</p>
-                      <p className="text-sm text-[color:var(--text-muted)]">
-                        {document.category.name}
-                      </p>
-                      <p className="mt-1 text-xs text-[color:var(--text-soft)]">
-                        Updated {formatDisplayDate(document.updatedAt)}
-                      </p>
-                    </div>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-slate-900">{document.title}</p>
+                    <p className="text-sm text-[color:var(--text-muted)]">
+                      {document.category.name}
+                    </p>
+                    <p className="mt-1 text-xs text-[color:var(--text-soft)]">
+                      Updated {formatDisplayDate(document.updatedAt)} · {document.attachments.length} file
+                      {document.attachments.length === 1 ? '' : 's'}
+                    </p>
+                  </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="status-pill-brand">
                         {document.visibleToEmployee ? 'Visible in ESS' : 'Internal only'}
@@ -3515,18 +3729,22 @@ function DocumentsTab({
                     </div>
                   </div>
                   <div className="mt-3 space-y-1 text-sm text-[color:var(--text-muted)]">
-                    <p>File: {document.fileName ?? 'Linked file'}</p>
-                    <p>
-                      URL:{' '}
-                      <a
-                        href={document.fileUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-[color:var(--brand)] underline"
-                      >
-                        Open document
-                      </a>
-                    </p>
+                    <p>Primary file: {document.attachments[0]?.fileName ?? document.fileName ?? 'Linked file'}</p>
+                    <div className="space-y-1">
+                      {document.attachments.map((attachment) => (
+                        <p key={attachment.id} className="flex flex-wrap items-center gap-3">
+                          <span>{attachment.fileName ?? 'Attachment'}</span>
+                          <a
+                            href={attachment.fileUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[color:var(--brand)] underline"
+                          >
+                            View
+                          </a>
+                        </p>
+                      ))}
+                    </div>
                     {document.notes ? <p>Notes: {document.notes}</p> : null}
                   </div>
                   <details className="mt-4 rounded-2xl border border-dashed border-[color:var(--border)] px-4 py-3">
@@ -3578,31 +3796,36 @@ function DocumentsTab({
                       key={document.id}
                       className="rounded-[var(--radius-lg)] border border-dashed border-[color:var(--border)] bg-slate-50/50 p-4"
                     >
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                          <p className="font-semibold text-slate-900">{document.title}</p>
-                          <p className="text-sm text-[color:var(--text-muted)]">
-                            {document.category.name}
-                          </p>
-                          <p className="mt-1 text-xs text-[color:var(--text-soft)]">
-                            Archived {document.archivedAt ? formatDisplayDate(document.archivedAt) : 'recently'}
-                          </p>
-                        </div>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="font-semibold text-slate-900">{document.title}</p>
+                      <p className="text-sm text-[color:var(--text-muted)]">
+                        {document.category.name}
+                      </p>
+                      <p className="mt-1 text-xs text-[color:var(--text-soft)]">
+                        Archived {document.archivedAt ? formatDisplayDate(document.archivedAt) : 'recently'} · {document.attachments.length} file
+                        {document.attachments.length === 1 ? '' : 's'}
+                      </p>
+                    </div>
                         <span className="status-pill-brand">Archived</span>
                       </div>
                       <div className="mt-3 space-y-1 text-sm text-[color:var(--text-muted)]">
-                        <p>File: {document.fileName ?? 'Linked file'}</p>
-                        <p>
-                          URL:{' '}
-                          <a
-                            href={document.fileUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-[color:var(--brand)] underline"
-                          >
-                            Open document
-                          </a>
-                        </p>
+                        <p>Primary file: {document.attachments[0]?.fileName ?? document.fileName ?? 'Linked file'}</p>
+                        <div className="space-y-1">
+                          {document.attachments.map((attachment) => (
+                            <p key={attachment.id} className="flex flex-wrap items-center gap-3">
+                              <span>{attachment.fileName ?? 'Attachment'}</span>
+                              <a
+                                href={attachment.fileUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-[color:var(--brand)] underline"
+                              >
+                                View
+                              </a>
+                            </p>
+                          ))}
+                        </div>
                       </div>
                       <p className="mt-3 text-xs text-[color:var(--text-soft)]">
                         Archived versions are read-only in v1. Delete and restore are disabled.
