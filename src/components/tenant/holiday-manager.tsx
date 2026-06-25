@@ -16,6 +16,7 @@ type Holiday = {
   holidayDate: string | Date;
   holidayDateKey: string;
   scope: 'tenant' | 'department';
+  holidayType: 'compulsory' | 'optional';
   departmentId: string | null;
   departmentName: string | null;
   createdAt: string | Date;
@@ -26,6 +27,7 @@ type HolidayFormState = {
   name: string;
   holidayDate: string;
   scope: 'tenant' | 'department';
+  holidayType: 'compulsory' | 'optional';
   departmentIds: string[];
 };
 
@@ -58,6 +60,7 @@ const DEFAULT_FORM_STATE: HolidayFormState = {
   name: '',
   holidayDate: new Date().toISOString().slice(0, 10),
   scope: 'tenant',
+  holidayType: 'compulsory',
   departmentIds: []
 };
 
@@ -81,6 +84,9 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 
 const formatScopeLabel = (scope: Holiday['scope']) =>
   scope === 'tenant' ? 'Tenant-wide' : 'Department';
+
+const formatHolidayTypeLabel = (holidayType: Holiday['holidayType']) =>
+  holidayType === 'compulsory' ? 'Compulsory' : 'Optional';
 
 export function HolidayManager({ initialData }: { initialData?: HolidayManagerInitialData | null }) {
   const [holidays, setHolidays] = useState<Holiday[]>(initialData?.holidays ?? []);
@@ -169,6 +175,7 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
       name: holiday.name,
       holidayDate: holiday.holidayDateKey,
       scope: holiday.scope,
+      holidayType: holiday.holidayType,
       departmentIds: holiday.departmentId ? [holiday.departmentId] : []
     });
     setStatusMessage(null);
@@ -185,7 +192,8 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
         const payload = {
           name: formState.name,
           holidayDate: formState.holidayDate,
-          scope: formState.scope
+          scope: formState.scope,
+          holidayType: formState.holidayType
         };
 
         if (editingHolidayId) {
@@ -292,6 +300,7 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
   };
 
   const tenantWideCount = holidays.filter((holiday) => holiday.scope === 'tenant').length;
+  const compulsoryCount = holidays.filter((holiday) => holiday.holidayType === 'compulsory').length;
   const nextHoliday = [...holidays]
     .filter((holiday) => holiday.holidayDateKey >= new Date().toISOString().slice(0, 10))
     .sort((left, right) => left.holidayDateKey.localeCompare(right.holidayDateKey))
@@ -299,7 +308,7 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 xl:grid-cols-3">
+      <div className="grid gap-4 xl:grid-cols-4">
         <StatCard
           label="Total holidays"
           value={holidays.length}
@@ -311,6 +320,12 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
           value={tenantWideCount}
           hint="Base holiday records that apply across the tenant."
           tone="success"
+        />
+        <StatCard
+          label="Compulsory"
+          value={compulsoryCount}
+          hint="Holiday records marked as compulsory."
+          tone="warning"
         />
         <StatCard
           label="Next holiday"
@@ -371,6 +386,15 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
                           }
                         >
                           {formatScopeLabel(holiday.scope)}
+                        </span>
+                        <span
+                          className={
+                            holiday.holidayType === 'compulsory'
+                              ? 'status-pill-warning'
+                              : 'status-pill-neutral'
+                          }
+                        >
+                          {formatHolidayTypeLabel(holiday.holidayType)}
                         </span>
                       </div>
                       <p className="mt-2 text-sm text-[color:var(--text-muted)]">
@@ -465,7 +489,7 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
                         }));
                       }}
                     className="control-input"
-                  />
+                      />
                 </label>
 
                 <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -511,6 +535,50 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
                       </p>
                     </button>
                   </div>
+                </div>
+              </div>
+
+              <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                <FormLabel required>Holiday type</FormLabel>
+                <div className="grid gap-3 md:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormState((current) => ({
+                        ...current,
+                        holidayType: 'compulsory'
+                      }));
+                    }}
+                    className={
+                      formState.holidayType === 'compulsory'
+                        ? 'surface-card border-[color:var(--brand)] px-4 py-4 text-left'
+                        : 'surface-muted px-4 py-4 text-left'
+                    }
+                  >
+                    <p className="text-sm font-semibold text-slate-900">Compulsory</p>
+                    <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                      Standard company holiday that applies to everyone.
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormState((current) => ({
+                        ...current,
+                        holidayType: 'optional'
+                      }));
+                    }}
+                    className={
+                      formState.holidayType === 'optional'
+                        ? 'surface-card border-[color:var(--brand)] px-4 py-4 text-left'
+                        : 'surface-muted px-4 py-4 text-left'
+                    }
+                  >
+                    <p className="text-sm font-semibold text-slate-900">Optional</p>
+                    <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                      Employee can choose to observe this holiday.
+                    </p>
+                  </button>
                 </div>
               </div>
 

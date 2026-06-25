@@ -61,6 +61,11 @@ enum HolidayScope {
   department
 }
 
+enum HolidayType {
+  compulsory
+  optional
+}
+
 enum WorkScheduleType {
   duration_based
   clock_based
@@ -208,6 +213,8 @@ enum EmployeeDocumentEventType {
   updated
   archived
   replaced
+  attachment_added
+  attachment_removed
 }
 
 enum PayrollPeriodStatus {
@@ -554,6 +561,7 @@ model Tenant {
   employeeExitDetails         EmployeeExitDetails[]
   employeeDocumentCategories  EmployeeDocumentCategory[]
   employeeDocuments           EmployeeDocument[]
+  employeeDocumentAttachments  EmployeeDocumentAttachment[]
   employeeDocumentEvents      EmployeeDocumentEvent[]
   employeePayslips            EmployeePayslip[]
   payrollPeriods              PayrollPeriod[]
@@ -1065,6 +1073,7 @@ model Employee {
   bankDetails                          EmployeeBankDetails?
   exitDetails                          EmployeeExitDetails?
   documents                            EmployeeDocument[]
+  documentAttachments                  EmployeeDocumentAttachment[]
   payslips                             EmployeePayslip[]
   salaryAssignments                    EmployeeSalaryAssignment[]
   payrollRunEmployees                  PayrollRunEmployee[]
@@ -1869,6 +1878,7 @@ model EmployeeDocument {
   tenant   Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   employee Employee                 @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   category EmployeeDocumentCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  attachments EmployeeDocumentAttachment[]
   events   EmployeeDocumentEvent[]
 
   @@index([tenantId])
@@ -1897,6 +1907,29 @@ model EmployeeDocumentEvent {
   @@index([tenantId, documentId, eventAt])
   @@index([actorMembershipId])
   @@map("employee_document_events")
+}
+
+model EmployeeDocumentAttachment {
+  id             String   @id @default(cuid())
+  tenantId       String   @map("tenant_id")
+  employeeId     String   @map("employee_id")
+  documentId     String   @map("document_id")
+  fileName       String?  @map("file_name")
+  fileUrl        String   @map("file_url")
+  storagePath    String?  @map("storage_path")
+  mimeType       String?  @map("mime_type")
+  fileSizeBytes  Int?     @map("file_size_bytes")
+  sortOrder      Int      @default(0) @map("sort_order")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  document EmployeeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, documentId, sortOrder, createdAt])
+  @@index([employeeId])
+  @@map("employee_document_attachments")
 }
 
 model EmployeePayslip {
@@ -3008,6 +3041,7 @@ model Holiday {
   name         String
   holidayDate  DateTime     @map("holiday_date")
   scope        HolidayScope
+  holidayType  HolidayType  @default(compulsory) @map("holiday_type")
   departmentId String?      @map("department_id")
   createdAt    DateTime     @default(now()) @map("created_at")
   updatedAt    DateTime     @updatedAt @map("updated_at")

@@ -1,3 +1,4 @@
+import { HolidayScope, HolidayType } from '@prisma/client';
 import { prisma } from '@/shared/db/prisma';
 import { parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js';
 import { ForbiddenError, NotFoundError } from '@/shared/errors';
@@ -21,6 +22,7 @@ export type EssPortalContext = {
   employeeStatus: string;
   designation: string | null;
   office: string | null;
+  departmentId: string | null;
   departmentName: string | null;
   directReportsCount: number;
   isManager: boolean;
@@ -46,6 +48,31 @@ export type EssDashboardData = {
     label: string;
   };
   team: Awaited<ReturnType<typeof getManagerTeamAttendanceSummary>>;
+};
+
+export type EssHolidayRecord = {
+  id: string;
+  name: string;
+  holidayDate: string;
+  holidayDateKey: string;
+  scope: HolidayScope;
+  holidayType: HolidayType;
+  departmentId: string | null;
+  departmentName: string | null;
+  appliesToEmployeeDepartment: boolean;
+  isToday: boolean;
+  isUpcoming: boolean;
+};
+
+export type EssHolidayPageData = {
+  employee: EssPortalContext;
+  holidays: EssHolidayRecord[];
+  summary: {
+    totalVisible: number;
+    tenantWide: number;
+    departmentScoped: number;
+    nextHoliday: EssHolidayRecord | null;
+  };
 };
 
 export type EssProfileData = {
@@ -235,6 +262,7 @@ export const getEssPortalContext = async (
     employeeStatus: employee.employeeStatus,
     designation: employee.designation,
     office: employee.office,
+    departmentId: employee.departmentId,
     departmentName: employee.department?.name ?? null,
     directReportsCount,
     isManager: directReportsCount > 0
@@ -286,6 +314,73 @@ export const getEssDashboardData = async (
           : 'No pending leave requests right now.'
     },
     team
+  };
+};
+
+export const getEssHolidayPageData = async (
+  session: TenantScopedSession
+): Promise<EssHolidayPageData> => {
+  const employee = await getEssPortalContext(session);
+  const todayKey = new Date().toISOString().slice(0, 10);
+
+  const holidays = await prisma.holiday.findMany({
+    where: {
+      tenantId: session.tenantId,
+      OR: [
+        {
+          scope: HolidayScope.tenant,
+          departmentId: null
+        },
+        ...(employee.departmentId
+          ? [
+              {
+                scope: HolidayScope.department,
+                departmentId: employee.departmentId
+              }
+            ]
+          : [])
+      ]
+    },
+    include: {
+      department: {
+        select: {
+          id: true,
+          name: true
+        }
+      }
+    },
+    orderBy: [{ holidayDate: 'asc' }, { scope: 'asc' }, { name: 'asc' }]
+  });
+
+  const holidayRecords = holidays.map((holiday) => {
+    const holidayDateKey = holiday.holidayDate.toISOString().slice(0, 10);
+    return {
+      id: holiday.id,
+      name: holiday.name,
+      holidayDate: holiday.holidayDate.toISOString(),
+      holidayDateKey,
+      scope: holiday.scope,
+      holidayType: holiday.holidayType,
+      departmentId: holiday.departmentId,
+      departmentName: holiday.department?.name ?? null,
+      appliesToEmployeeDepartment:
+        holiday.scope === HolidayScope.department && holiday.departmentId === employee.departmentId,
+      isToday: holidayDateKey === todayKey,
+      isUpcoming: holidayDateKey >= todayKey
+    };
+  });
+
+  const nextHoliday = holidayRecords.find((holiday) => holiday.isUpcoming) ?? null;
+
+  return {
+    employee,
+    holidays: holidayRecords,
+    summary: {
+      totalVisible: holidayRecords.length,
+      tenantWide: holidayRecords.filter((holiday) => holiday.scope === HolidayScope.tenant).length,
+      departmentScoped: holidayRecords.filter((holiday) => holiday.scope === HolidayScope.department).length,
+      nextHoliday
+    }
   };
 };
 
