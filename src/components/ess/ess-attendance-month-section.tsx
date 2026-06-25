@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type {
   getEssAttendanceCalendarMonthData,
-  getEssAttendancePageShellData
+  getEssAttendancePageShellData,
+  listEmployeeAttendanceCorrectionRequests
 } from '@/modules/attendance';
 import { formatDisplayDate, formatDisplayDateTimeInTimeZone } from '@/shared/config/date-display';
 
@@ -15,6 +16,9 @@ type AttendanceMonthSectionProps = {
 type AttendanceEntry = AttendanceMonthSectionProps['data']['today'];
 type CalendarMonthData = AttendanceMonthSectionProps['initialCalendarMonth'];
 type CalendarDayEntry = CalendarMonthData['calendarDays'][number];
+type CorrectionRequest = AttendanceEntry['correctionRequests'][number];
+type CorrectionRequestDetail = Awaited<ReturnType<typeof listEmployeeAttendanceCorrectionRequests>>[number];
+type CorrectionSnapshot = NonNullable<CorrectionRequestDetail['requestedSnapshot']>;
 
 type OverviewStatus =
   | 'present'
@@ -89,6 +93,24 @@ const formatClock = (value: string | null, timeZone: string) =>
 
 const formatDateTime = (value: string | null, timeZone: string) =>
   value ? formatDisplayDateTimeInTimeZone(value, timeZone) : 'Active';
+
+const formatDateTimeLocalInput = (value: string | null) => {
+  if (!value) {
+    return '';
+  }
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+
+  const offsetDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return offsetDate.toISOString().slice(0, 16);
+};
+
+const parseDateTimeLocalInput = (value: string) =>
+  value ? new Date(value).toISOString() : null;
 
 const formatSaturdayPatternLabel = (pattern: string) => {
   switch (pattern) {
@@ -367,16 +389,469 @@ function AttendanceMonthStats({
   );
 }
 
+type CorrectionBreakForm = {
+  id: string | null;
+  breakStartAt: string;
+  breakEndAt: string;
+};
+
+type CorrectionFormState = {
+  loginAt: string;
+  logoutAt: string;
+  breaks: CorrectionBreakForm[];
+  employeeReason: string;
+};
+
+const createDefaultBreakRows = (
+  session: AttendanceEntry['sessions'][number] | null
+): CorrectionBreakForm[] => {
+  const rows: CorrectionBreakForm[] =
+    session?.breaks.map((attendanceBreak) => ({
+      id: attendanceBreak.id,
+      breakStartAt: formatDateTimeLocalInput(attendanceBreak.breakStartAt),
+      breakEndAt: formatDateTimeLocalInput(attendanceBreak.breakEndAt)
+    })) ?? [];
+
+  while (rows.length < 2) {
+    rows.push({
+      id: null,
+      breakStartAt: '',
+      breakEndAt: ''
+    });
+  }
+
+  return rows;
+};
+
+function AttendanceCorrectionModal({
+  open,
+  employee,
+  selectedDateKey,
+  selectedEntry,
+  pending,
+  error,
+  formState,
+  onChange,
+  onBreakChange,
+  onAddBreak,
+  onRemoveBreak,
+  onSubmit,
+  onCancel
+}: {
+  open: boolean;
+  employee: AttendanceMonthSectionProps['data']['employee'];
+  selectedDateKey: string | null;
+  selectedEntry: AttendanceEntry | null;
+  pending: boolean;
+  error: string | null;
+  formState: CorrectionFormState;
+  onChange: <K extends keyof CorrectionFormState>(key: K, value: CorrectionFormState[K]) => void;
+  onBreakChange: (index: number, patch: Partial<CorrectionBreakForm>) => void;
+  onAddBreak: () => void;
+  onRemoveBreak: (index: number) => void;
+  onSubmit: () => void;
+  onCancel: () => void;
+}) {
+  if (!open) {
+    return null;
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4">
+      <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-[1.5rem] bg-white p-6 shadow-2xl">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="section-label">Attendance correction</p>
+            <h3 className="mt-2 text-xl font-semibold text-slate-900">
+              Request full-day correction
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onCancel}
+            className="rounded-full border border-[color:var(--border)] px-3 py-1 text-sm font-semibold text-slate-700 transition hover:bg-[color:var(--surface-muted)]"
+          >
+            Close
+          </button>
+        </div>
+
+        <div className="mt-5 grid gap-3 rounded-[1.25rem] bg-[color:var(--surface-muted)] p-4 text-sm md:grid-cols-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+              Employee
+            </p>
+            <p className="mt-1 font-semibold text-slate-900">{employee.displayName}</p>
+          </div>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+              Employee ID
+            </p>
+            <p className="mt-1 font-semibold text-slate-900">{employee.id}</p>
+          </div>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+              Attendance date
+            </p>
+            <p className="mt-1 font-semibold text-slate-900">
+              {formatBusinessDate(selectedDateKey)}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-5 grid gap-4 md:grid-cols-2">
+          <label className="text-sm font-semibold text-slate-800">
+            Login time
+            <input
+              type="datetime-local"
+              value={formState.loginAt}
+              onChange={(event) => {
+                onChange('loginAt', event.target.value);
+              }}
+              className="mt-2 w-full rounded-2xl border border-[color:var(--border)] px-3 py-2 text-sm"
+              required
+            />
+          </label>
+          <label className="text-sm font-semibold text-slate-800">
+            Logout time
+            <input
+              type="datetime-local"
+              value={formState.logoutAt}
+              onChange={(event) => {
+                onChange('logoutAt', event.target.value);
+              }}
+              className="mt-2 w-full rounded-2xl border border-[color:var(--border)] px-3 py-2 text-sm"
+              required
+            />
+          </label>
+        </div>
+
+        <div className="mt-5">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm font-semibold text-slate-900">Breaks</p>
+            <button
+              type="button"
+              onClick={onAddBreak}
+              className="rounded-full border border-[color:var(--border)] px-3 py-1 text-sm font-semibold text-[color:var(--brand-strong)] transition hover:bg-[color:var(--surface-muted)]"
+            >
+              Add break
+            </button>
+          </div>
+          <div className="mt-3 space-y-3">
+            {formState.breaks.map((attendanceBreak, index) => (
+              <div
+                key={`${attendanceBreak.id ?? 'new'}-${String(index)}`}
+                className="grid gap-3 rounded-[1.1rem] border border-[color:var(--border)] p-3 md:grid-cols-[1fr_1fr_auto]"
+              >
+                <label className="text-sm font-semibold text-slate-800">
+                  Break {index + 1} start
+                  <input
+                    type="datetime-local"
+                    value={attendanceBreak.breakStartAt}
+                    onChange={(event) => {
+                      onBreakChange(index, { breakStartAt: event.target.value });
+                    }}
+                    className="mt-2 w-full rounded-2xl border border-[color:var(--border)] px-3 py-2 text-sm"
+                  />
+                </label>
+                <label className="text-sm font-semibold text-slate-800">
+                  Break {index + 1} end
+                  <input
+                    type="datetime-local"
+                    value={attendanceBreak.breakEndAt}
+                    onChange={(event) => {
+                      onBreakChange(index, { breakEndAt: event.target.value });
+                    }}
+                    className="mt-2 w-full rounded-2xl border border-[color:var(--border)] px-3 py-2 text-sm"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onRemoveBreak(index);
+                  }}
+                  disabled={formState.breaks.length <= 1}
+                  className="self-end rounded-2xl border border-rose-100 px-3 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <label className="mt-5 block text-sm font-semibold text-slate-800">
+          Reason for correction
+          <textarea
+            value={formState.employeeReason}
+            onChange={(event) => {
+              onChange('employeeReason', event.target.value);
+            }}
+            className="mt-2 min-h-28 w-full rounded-2xl border border-[color:var(--border)] px-3 py-2 text-sm"
+            required
+          />
+        </label>
+
+        {error ? <p className="feedback-error mt-4">{error}</p> : null}
+
+        <div className="mt-6 flex flex-wrap justify-end gap-3">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={pending}
+            className="rounded-2xl border border-[color:var(--border)] px-5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-[color:var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onSubmit}
+            disabled={pending || !selectedEntry?.id}
+            className="btn-accent disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {pending ? 'Submitting...' : 'Submit request'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const getCorrectionStatusClassName = (status: CorrectionRequest['status']) => {
+  switch (status) {
+    case 'approved':
+      return 'bg-emerald-50 text-emerald-700';
+    case 'rejected':
+      return 'bg-rose-50 text-rose-700';
+    default:
+      return 'bg-amber-50 text-amber-700';
+  }
+};
+
+const formatAuditDateTime = (value: string | null | undefined) =>
+  value ? formatDisplayDateTimeInTimeZone(value, 'Asia/Calcutta') : '--';
+
+function CorrectionSnapshotPanel({
+  title,
+  snapshot
+}: {
+  title: string;
+  snapshot: CorrectionSnapshot | null;
+}) {
+  return (
+    <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-white p-4">
+      <p className="section-label">{title}</p>
+      <div className="mt-4 space-y-3 text-sm">
+        <div className="flex items-start justify-between gap-4 border-b border-[color:var(--border)] pb-2">
+          <span className="text-[color:var(--text-muted)]">Login</span>
+          <strong className="text-right text-slate-900">{formatAuditDateTime(snapshot?.loginAt)}</strong>
+        </div>
+        <div className="flex items-start justify-between gap-4 border-b border-[color:var(--border)] pb-2">
+          <span className="text-[color:var(--text-muted)]">Logout</span>
+          <strong className="text-right text-slate-900">{formatAuditDateTime(snapshot?.logoutAt)}</strong>
+        </div>
+        <div>
+          <p className="font-semibold text-slate-900">Breaks</p>
+          {snapshot?.breaks.length ? (
+            <div className="mt-2 space-y-2">
+              {snapshot.breaks.map((attendanceBreak, index) => (
+                <div
+                  key={`${attendanceBreak.id ?? 'break'}-${String(index)}`}
+                  className="rounded-xl bg-[color:var(--surface-muted)] px-3 py-2"
+                >
+                  <p>
+                    Break {index + 1}: {formatAuditDateTime(attendanceBreak.breakStartAt)}
+                  </p>
+                  <p>End: {formatAuditDateTime(attendanceBreak.breakEndAt)}</p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-2 text-[color:var(--text-muted)]">No breaks recorded.</p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AttendanceCorrectionAuditModal({
+  open,
+  selectedDateKey,
+  requests,
+  selectedRequest,
+  loading,
+  error,
+  onSelectRequest,
+  onClose
+}: {
+  open: boolean;
+  selectedDateKey: string | null;
+  requests: CorrectionRequestDetail[];
+  selectedRequest: CorrectionRequestDetail | null;
+  loading: boolean;
+  error: string | null;
+  onSelectRequest: (request: CorrectionRequestDetail) => void;
+  onClose: () => void;
+}) {
+  if (!open) {
+    return null;
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4">
+      <div className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-[1.5rem] bg-white p-6 shadow-2xl">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="section-label">Correction audit</p>
+            <h3 className="mt-2 text-xl font-semibold text-slate-900">
+              {formatBusinessDate(selectedDateKey)}
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-full border border-[color:var(--border)] px-3 py-1 text-sm font-semibold text-slate-700 transition hover:bg-[color:var(--surface-muted)]"
+          >
+            Close
+          </button>
+        </div>
+
+        {loading ? (
+          <p className="mt-5 text-sm text-[color:var(--text-muted)]">Loading audit trail...</p>
+        ) : null}
+        {error ? <p className="feedback-error mt-4">{error}</p> : null}
+
+        {!loading && requests.length > 0 ? (
+          <div className="mt-5 grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
+            <div className="space-y-2">
+              {requests.map((request) => (
+                <button
+                  key={request.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectRequest(request);
+                  }}
+                  className={`w-full rounded-[1rem] border p-3 text-left text-sm transition ${
+                    selectedRequest?.id === request.id
+                      ? 'border-slate-900 bg-slate-50'
+                      : 'border-[color:var(--border)] bg-white hover:bg-[color:var(--surface-muted)]'
+                  }`}
+                >
+                  <span
+                    className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold uppercase tracking-[0.12em] ${getCorrectionStatusClassName(
+                      request.status
+                    )}`}
+                  >
+                    {request.status}
+                  </span>
+                  <p className="mt-2 text-xs text-[color:var(--text-muted)]">
+                    Submitted {formatAuditDateTime(request.submittedAt)}
+                  </p>
+                </button>
+              ))}
+            </div>
+
+            {selectedRequest ? (
+              <div>
+                <div className="grid gap-4 xl:grid-cols-2">
+                  <CorrectionSnapshotPanel
+                    title="Existing attendance"
+                    snapshot={selectedRequest.originalSnapshot}
+                  />
+                  <CorrectionSnapshotPanel
+                    title="Requested correction"
+                    snapshot={selectedRequest.requestedSnapshot}
+                  />
+                </div>
+                {selectedRequest.finalSnapshot ? (
+                  <div className="mt-4">
+                    <CorrectionSnapshotPanel
+                      title="Final approved attendance"
+                      snapshot={selectedRequest.finalSnapshot}
+                    />
+                  </div>
+                ) : null}
+                <div className="mt-4 grid gap-3 rounded-[1.25rem] bg-[color:var(--surface-muted)] p-4 text-sm">
+                  <div>
+                    <p className="section-label">Employee reason</p>
+                    <p className="mt-2 leading-7 text-slate-900">{selectedRequest.employeeReason}</p>
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                        HR decision
+                      </p>
+                      <p className="mt-1 font-semibold capitalize text-slate-900">
+                        {selectedRequest.status}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                        Decision date
+                      </p>
+                      <p className="mt-1 font-semibold text-slate-900">
+                        {formatAuditDateTime(
+                          selectedRequest.approvedAt ?? selectedRequest.rejectedAt
+                        )}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                        Reviewed by
+                      </p>
+                      <p className="mt-1 font-semibold text-slate-900">
+                        {selectedRequest.approvedBy?.displayName ??
+                          selectedRequest.rejectedBy?.displayName ??
+                          '--'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                        Submitted by
+                      </p>
+                      <p className="mt-1 font-semibold text-slate-900">
+                        {selectedRequest.submittedBy?.displayName ?? '--'}
+                      </p>
+                    </div>
+                  </div>
+                  {selectedRequest.hrRemarks ? (
+                    <div className="rounded-[1rem] bg-white p-3">
+                      <p className="section-label">HR remarks</p>
+                      <p className="mt-2 leading-7 text-slate-900">{selectedRequest.hrRemarks}</p>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {!loading && !error && requests.length === 0 ? (
+          <p className="mt-5 rounded-[1rem] bg-[color:var(--surface-muted)] p-4 text-sm text-[color:var(--text-muted)]">
+            No correction audit entries are available for this date.
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function AttendanceSelectedDayPanel({
   selectedDateKey,
   selectedDay,
   selectedEntry,
-  todayTimezone
+  todayTimezone,
+  employee,
+  correctionRequests,
+  onCorrectionCreated
 }: {
   selectedDateKey: string | null;
   selectedDay: OverviewDay | null;
   selectedEntry: AttendanceEntry | null;
   todayTimezone: string;
+  employee: AttendanceMonthSectionProps['data']['employee'];
+  correctionRequests: CorrectionRequest[];
+  onCorrectionCreated: (request: CorrectionRequest) => void;
 }) {
   const selectedSession = selectedEntry?.sessions[0] ?? null;
   const timezone = selectedEntry?.timezone ?? todayTimezone;
@@ -385,6 +860,126 @@ function AttendanceSelectedDayPanel({
     selectedEntry?.scheduleDay.weekday === 'saturday'
       ? selectedEntry.scheduleDay.occurrenceNumber
       : null;
+  const [correctionModalOpen, setCorrectionModalOpen] = useState(false);
+  const [correctionPending, setCorrectionPending] = useState(false);
+  const [correctionError, setCorrectionError] = useState<string | null>(null);
+  const [correctionSuccess, setCorrectionSuccess] = useState<string | null>(null);
+  const [auditModalOpen, setAuditModalOpen] = useState(false);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
+  const [auditRequests, setAuditRequests] = useState<CorrectionRequestDetail[]>([]);
+  const [selectedAuditRequest, setSelectedAuditRequest] = useState<CorrectionRequestDetail | null>(
+    null
+  );
+  const [formState, setFormState] = useState<CorrectionFormState>(() => ({
+    loginAt: formatDateTimeLocalInput(selectedSession?.loginAt ?? null),
+    logoutAt: formatDateTimeLocalInput(selectedSession?.logoutAt ?? null),
+    breaks: createDefaultBreakRows(selectedSession),
+    employeeReason: ''
+  }));
+  const pendingCorrection = correctionRequests.find((request) => request.status === 'pending') ?? null;
+  const latestCorrection = correctionRequests.length > 0 ? correctionRequests[0] : null;
+
+  const openCorrectionModal = () => {
+    setCorrectionError(null);
+    setCorrectionSuccess(null);
+    setFormState({
+      loginAt: formatDateTimeLocalInput(selectedSession?.loginAt ?? null),
+      logoutAt: formatDateTimeLocalInput(selectedSession?.logoutAt ?? null),
+      breaks: createDefaultBreakRows(selectedSession),
+      employeeReason: ''
+    });
+    setCorrectionModalOpen(true);
+  };
+
+  const openAuditModal = async () => {
+    if (!selectedDateKey) {
+      return;
+    }
+
+    setAuditModalOpen(true);
+    setAuditLoading(true);
+    setAuditError(null);
+
+    try {
+      const response = await requestJson<{ correctionRequests: CorrectionRequestDetail[] }>(
+        `/api/tenant/attendance/corrections/my?businessDateKey=${encodeURIComponent(
+          selectedDateKey
+        )}`
+      );
+      setAuditRequests(response.correctionRequests);
+      setSelectedAuditRequest(response.correctionRequests[0] ?? null);
+    } catch (error) {
+      setAuditError(error instanceof Error ? error.message : 'Unable to load audit trail.');
+      setAuditRequests([]);
+      setSelectedAuditRequest(null);
+    } finally {
+      setAuditLoading(false);
+    }
+  };
+
+  const submitCorrectionRequest = async () => {
+    setCorrectionError(null);
+    setCorrectionSuccess(null);
+
+    if (!selectedEntry?.id) {
+      setCorrectionError('Correction requests require an existing attendance record.');
+      return;
+    }
+
+    if (!formState.loginAt || !formState.logoutAt) {
+      setCorrectionError('Login and logout time are required.');
+      return;
+    }
+
+    if (!formState.employeeReason.trim()) {
+      setCorrectionError('Reason for correction is required.');
+      return;
+    }
+
+    const breaks = formState.breaks
+      .filter((attendanceBreak) => attendanceBreak.breakStartAt || attendanceBreak.breakEndAt)
+      .map((attendanceBreak) => ({
+        id: attendanceBreak.id,
+        breakStartAt: parseDateTimeLocalInput(attendanceBreak.breakStartAt),
+        breakEndAt: parseDateTimeLocalInput(attendanceBreak.breakEndAt)
+      }));
+
+    if (breaks.some((attendanceBreak) => !attendanceBreak.breakStartAt || !attendanceBreak.breakEndAt)) {
+      setCorrectionError('Break rows must include both start and end time.');
+      return;
+    }
+
+    setCorrectionPending(true);
+
+    try {
+      const response = await requestJson<{ correctionRequest: CorrectionRequest }>(
+        '/api/tenant/attendance/corrections',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            attendanceDayId: selectedEntry.id,
+            requestedSnapshot: {
+              loginAt: parseDateTimeLocalInput(formState.loginAt),
+              logoutAt: parseDateTimeLocalInput(formState.logoutAt),
+              breaks
+            },
+            employeeReason: formState.employeeReason
+          })
+        }
+      );
+
+      onCorrectionCreated(response.correctionRequest);
+      setCorrectionSuccess('Correction request submitted.');
+      setCorrectionModalOpen(false);
+    } catch (error) {
+      setCorrectionError(
+        error instanceof Error ? error.message : 'Unable to submit correction request.'
+      );
+    } finally {
+      setCorrectionPending(false);
+    }
+  };
 
   return (
     <div className="rounded-[1.75rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-5">
@@ -397,6 +992,34 @@ function AttendanceSelectedDayPanel({
       <h3 className="mt-3 text-xl font-semibold text-slate-900">
         {selectedDay ? getStatusLabel(selectedDay.status) : 'No day selected'}
       </h3>
+      {latestCorrection ? (
+        <div className="mt-3 rounded-[1rem] border border-[color:var(--border)] bg-white p-3 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span
+              className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold uppercase tracking-[0.12em] ${getCorrectionStatusClassName(
+                latestCorrection.status
+              )}`}
+            >
+              {latestCorrection.status}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                void openAuditModal();
+              }}
+              className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--brand-strong)] transition hover:text-slate-900"
+            >
+              View audit log
+            </button>
+          </div>
+          {latestCorrection.status === 'rejected' && latestCorrection.hrRemarks ? (
+            <p className="mt-2 text-[color:var(--text-muted)]">
+              Remarks: {latestCorrection.hrRemarks}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {correctionSuccess ? <p className="feedback-success mt-3">{correctionSuccess}</p> : null}
       <div className="mt-4 grid gap-3">
         <div className="rounded-[1.2rem] bg-white p-4">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
@@ -466,7 +1089,98 @@ function AttendanceSelectedDayPanel({
             ) : null}
           </div>
         ) : null}
+        {selectedEntry?.id ? (
+          <div className="rounded-[1.2rem] bg-white p-4">
+            {pendingCorrection ? (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm font-semibold text-slate-900">Correction request</span>
+                <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] text-amber-700">
+                  Pending
+                </span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={openCorrectionModal}
+                className="btn-accent w-full justify-center"
+              >
+                Request Correction
+              </button>
+            )}
+            {correctionRequests.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  void openAuditModal();
+                }}
+                className="mt-3 w-full rounded-2xl border border-[color:var(--border)] px-4 py-2 text-sm font-semibold text-[color:var(--brand-strong)] transition hover:bg-[color:var(--surface-muted)]"
+              >
+                View Audit Log
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
+      <AttendanceCorrectionModal
+        open={correctionModalOpen}
+        employee={employee}
+        selectedDateKey={selectedDateKey}
+        selectedEntry={selectedEntry}
+        pending={correctionPending}
+        error={correctionError}
+        formState={formState}
+        onChange={(key, value) => {
+          setFormState((current) => ({
+            ...current,
+            [key]: value
+          }));
+        }}
+        onBreakChange={(index, patch) => {
+          setFormState((current) => ({
+            ...current,
+            breaks: current.breaks.map((attendanceBreak, currentIndex) =>
+              currentIndex === index ? { ...attendanceBreak, ...patch } : attendanceBreak
+            )
+          }));
+        }}
+        onAddBreak={() => {
+          setFormState((current) => ({
+            ...current,
+            breaks: [
+              ...current.breaks,
+              {
+                id: null,
+                breakStartAt: '',
+                breakEndAt: ''
+              }
+            ]
+          }));
+        }}
+        onRemoveBreak={(index) => {
+          setFormState((current) => ({
+            ...current,
+            breaks: current.breaks.filter((_, currentIndex) => currentIndex !== index)
+          }));
+        }}
+        onSubmit={() => {
+          void submitCorrectionRequest();
+        }}
+        onCancel={() => {
+          setCorrectionModalOpen(false);
+        }}
+      />
+      <AttendanceCorrectionAuditModal
+        open={auditModalOpen}
+        selectedDateKey={selectedDateKey}
+        requests={auditRequests}
+        selectedRequest={selectedAuditRequest}
+        loading={auditLoading}
+        error={auditError}
+        onSelectRequest={setSelectedAuditRequest}
+        onClose={() => {
+          setAuditModalOpen(false);
+        }}
+      />
     </div>
   );
 }
@@ -478,6 +1192,9 @@ export function EssAttendanceMonthSection({
   const [calendarMonth, setCalendarMonth] = useState(initialCalendarMonth);
   const [calendarRefreshing, setCalendarRefreshing] = useState(false);
   const [monthError, setMonthError] = useState<string | null>(null);
+  const [localCorrectionRequests, setLocalCorrectionRequests] = useState<
+    Partial<Record<string, CorrectionRequest[]>>
+  >({});
   const [selectedMonth, setSelectedMonth] = useState(() =>
     startOfMonth(parseBusinessDate(`${initialCalendarMonth.monthKey}-01`))
   );
@@ -673,6 +1390,10 @@ export function EssAttendanceMonthSection({
   const selectedDay =
     attendanceOverview.days.find((day) => day.key === selectedDateKey) ?? null;
   const selectedEntry = selectedDay?.entry ?? null;
+  const selectedCorrectionRequests =
+    (selectedDateKey ? localCorrectionRequests[selectedDateKey] : undefined) ??
+    selectedEntry?.correctionRequests ??
+    [];
 
   return (
     <section className="surface-card p-6">
@@ -726,6 +1447,21 @@ export function EssAttendanceMonthSection({
           selectedDay={selectedDay}
           selectedEntry={selectedEntry}
           todayTimezone={today.timezone}
+          employee={employee}
+          correctionRequests={selectedCorrectionRequests}
+          onCorrectionCreated={(request) => {
+            setLocalCorrectionRequests((current) => {
+              const existingRequests =
+                current[request.businessDateKey] ??
+                attendanceMap.get(request.businessDateKey)?.correctionRequests ??
+                [];
+
+              return {
+                ...current,
+                [request.businessDateKey]: [request, ...existingRequests]
+              };
+            });
+          }}
         />
       </div>
     </section>

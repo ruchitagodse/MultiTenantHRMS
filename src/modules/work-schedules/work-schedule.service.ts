@@ -45,6 +45,23 @@ const dayInputSchema = z.object({
     .nullable()
 });
 
+const breakInputSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Break name is required')
+    .max(80, 'Break name must be 80 characters or fewer'),
+  startTime: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):([0-5]\d)$/, 'Break start time must use HH:MM'),
+  endTime: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):([0-5]\d)$/, 'Break end time must use HH:MM'),
+  durationMinutes: z.number().int().min(1).max(1440).optional(),
+  sortOrder: z.number().int().min(0).optional(),
+  autoApplyOnLogout: z.boolean().optional()
+});
+
 const occurrenceRuleInputSchema = z.object({
   dayOfWeek: weekdaySchema,
   occurrenceNumber: z.number().int().min(1).max(5),
@@ -67,7 +84,13 @@ const createWorkScheduleSchema = z.object({
     .max(1440, 'Standard hours per day cannot exceed 24 hours'),
   scheduleType: scheduleTypeSchema,
   isDefault: z.boolean().optional(),
-  days: z.array(dayInputSchema).length(7, 'All seven weekdays must be configured'),
+  days: z
+    .array(
+      dayInputSchema.extend({
+        breaks: z.array(breakInputSchema).optional()
+      })
+    )
+    .length(7, 'All seven weekdays must be configured'),
   occurrenceRules: z.array(occurrenceRuleInputSchema).optional()
 });
 
@@ -224,9 +247,83 @@ const deriveSaturdayPattern = (
   return 'custom';
 };
 
+const normalizeBreaks = (
+  scheduleType: z.infer<typeof scheduleTypeSchema>,
+  weekday: (typeof weekdayValues)[number],
+  dayEnabled: boolean,
+  dayStartTime: string | null,
+  dayEndTime: string | null,
+  breaks: z.infer<typeof breakInputSchema>[] | undefined
+) => {
+  if (!dayEnabled || !breaks?.length) {
+    return [];
+  }
+
+  const dayStartMinutes = dayStartTime ? parseTimeToMinutes(dayStartTime) : null;
+  const dayEndMinutes = dayEndTime ? parseTimeToMinutes(dayEndTime) : null;
+  const normalizedBreaks = breaks
+    .map((workBreak, index) => {
+      const breakStartMinutes = parseTimeToMinutes(workBreak.startTime);
+      const breakEndMinutes = parseTimeToMinutes(workBreak.endTime);
+
+      if (breakEndMinutes <= breakStartMinutes) {
+        throw new ValidationError(
+          `${weekdayLabels[weekday]} break "${workBreak.name.trim()}" end time must be later than start time`
+        );
+      }
+
+      if (
+        scheduleType === 'clock_based' &&
+        (dayStartMinutes === null ||
+          dayEndMinutes === null ||
+          breakStartMinutes < dayStartMinutes ||
+          breakEndMinutes > dayEndMinutes)
+      ) {
+        throw new ValidationError(
+          `${weekdayLabels[weekday]} break "${workBreak.name.trim()}" must stay inside working hours`
+        );
+      }
+
+      const durationMinutes = breakEndMinutes - breakStartMinutes;
+      if (workBreak.durationMinutes !== undefined && workBreak.durationMinutes !== durationMinutes) {
+        throw new ValidationError(
+          `${weekdayLabels[weekday]} break "${workBreak.name.trim()}" duration must match start and end time`
+        );
+      }
+
+      return {
+        name: workBreak.name.trim(),
+        startTime: workBreak.startTime,
+        endTime: workBreak.endTime,
+        durationMinutes,
+        sortOrder: workBreak.sortOrder ?? index,
+        autoApplyOnLogout: workBreak.autoApplyOnLogout ?? true
+      };
+    })
+    .sort((first, second) =>
+      first.startTime === second.startTime
+        ? first.endTime.localeCompare(second.endTime)
+        : first.startTime.localeCompare(second.startTime)
+    );
+
+  for (let index = 1; index < normalizedBreaks.length; index += 1) {
+    const previousBreakEnd = parseTimeToMinutes(normalizedBreaks[index - 1].endTime);
+    const currentBreakStart = parseTimeToMinutes(normalizedBreaks[index].startTime);
+
+    if (currentBreakStart < previousBreakEnd) {
+      throw new ValidationError(`${weekdayLabels[weekday]} break rows must not overlap`);
+    }
+  }
+
+  return normalizedBreaks.map((workBreak) => ({
+    ...workBreak,
+    sortOrder: workBreak.sortOrder
+  }));
+};
+
 const normalizeDays = (
   scheduleType: z.infer<typeof scheduleTypeSchema>,
-  days: z.infer<typeof dayInputSchema>[]
+  days: Array<z.infer<typeof dayInputSchema> & { breaks?: z.infer<typeof breakInputSchema>[] }>
 ) => {
   const uniqueDays = new Set(days.map((day) => day.dayOfWeek));
   if (uniqueDays.size !== weekdayValues.length) {
@@ -245,7 +342,8 @@ const normalizeDays = (
         enabled: false,
         dailyMinutes: null,
         startTime: null,
-        endTime: null
+        endTime: null,
+        breaks: []
       };
     }
 
@@ -261,7 +359,8 @@ const normalizeDays = (
         enabled: true,
         dailyMinutes: input.dailyMinutes,
         startTime: null,
-        endTime: null
+        endTime: null,
+        breaks: normalizeBreaks(scheduleType, weekday, true, null, null, input.breaks)
       };
     }
 
@@ -280,12 +379,32 @@ const normalizeDays = (
       );
     }
 
+    const normalizedBreaks = normalizeBreaks(
+      scheduleType,
+      weekday,
+      true,
+      input.startTime,
+      input.endTime,
+      input.breaks
+    );
+    const netDailyMinutes =
+      endMinutes -
+      startMinutes -
+      normalizedBreaks.reduce((sum, workBreak) => sum + workBreak.durationMinutes, 0);
+
+    if (netDailyMinutes < 30) {
+      throw new ValidationError(
+        `${weekdayLabels[weekday]} working time after breaks must be at least 30 minutes`
+      );
+    }
+
     return {
       dayOfWeek: weekday as Weekday,
       enabled: true,
-      dailyMinutes: endMinutes - startMinutes,
+      dailyMinutes: netDailyMinutes,
       startTime: input.startTime,
-      endTime: input.endTime
+      endTime: input.endTime,
+      breaks: normalizedBreaks
     };
   });
 
@@ -338,7 +457,17 @@ const createScheduleDaysPayload = ({
               enabled: rule.enabled
             }))
           }
-        : undefined
+        : undefined,
+    breaks: {
+      create: day.breaks.map((workBreak) => ({
+        name: workBreak.name,
+        startTime: workBreak.startTime,
+        endTime: workBreak.endTime,
+        durationMinutes: workBreak.durationMinutes,
+        sortOrder: workBreak.sortOrder,
+        autoApplyOnLogout: workBreak.autoApplyOnLogout
+      }))
+    }
   }))
 });
 
@@ -366,6 +495,15 @@ export const formatWorkSchedule = (
         id: string;
         occurrenceNumber: number;
         enabled: boolean;
+      }>;
+      breaks?: Array<{
+        id: string;
+        name: string;
+        startTime: string;
+        endTime: string;
+        durationMinutes: number;
+        sortOrder: number;
+        autoApplyOnLogout: boolean;
       }>;
     }>;
   }
@@ -421,7 +559,19 @@ export const formatWorkSchedule = (
       dailyMinutes: day.dailyMinutes,
       dailyHoursLabel: formatMinutesAsHours(day.dailyMinutes),
       startTime: day.startTime,
-      endTime: day.endTime
+      endTime: day.endTime,
+      breaks: (day.breaks ?? [])
+        .sort((first, second) => first.sortOrder - second.sortOrder)
+        .map((workBreak) => ({
+          id: workBreak.id,
+          name: workBreak.name,
+          startTime: workBreak.startTime,
+          endTime: workBreak.endTime,
+          durationMinutes: workBreak.durationMinutes,
+          durationLabel: formatMinutesAsHours(workBreak.durationMinutes),
+          sortOrder: workBreak.sortOrder,
+          autoApplyOnLogout: workBreak.autoApplyOnLogout
+        }))
     }))
   };
 };
@@ -446,7 +596,12 @@ export const listWorkSchedules = async (tenantId: string, ctx: WorkScheduleConte
     include: {
       days: {
         include: {
-          occurrences: true
+          occurrences: true,
+          breaks: {
+            orderBy: {
+              sortOrder: 'asc'
+            }
+          }
         }
       }
     },
@@ -472,7 +627,12 @@ export const getWorkScheduleById = async (
     include: {
       days: {
         include: {
-          occurrences: true
+          occurrences: true,
+          breaks: {
+            orderBy: {
+              sortOrder: 'asc'
+            }
+          }
         }
       }
     }
@@ -534,7 +694,12 @@ export const createWorkSchedule = async (
       include: {
         days: {
           include: {
-            occurrences: true
+          occurrences: true,
+          breaks: {
+            orderBy: {
+              sortOrder: 'asc'
+            }
+          }
           }
         }
       }
@@ -566,7 +731,12 @@ export const updateWorkSchedule = async (
     include: {
       days: {
         include: {
-          occurrences: true
+          occurrences: true,
+          breaks: {
+            orderBy: {
+              sortOrder: 'asc'
+            }
+          }
         }
       }
     }
@@ -588,7 +758,15 @@ export const updateWorkSchedule = async (
             enabled: day.enabled,
             dailyMinutes: day.dailyMinutes,
             startTime: day.startTime,
-            endTime: day.endTime
+            endTime: day.endTime,
+            breaks: day.breaks.map((workBreak) => ({
+              name: workBreak.name,
+              startTime: workBreak.startTime,
+              endTime: workBreak.endTime,
+              durationMinutes: workBreak.durationMinutes,
+              sortOrder: workBreak.sortOrder,
+              autoApplyOnLogout: workBreak.autoApplyOnLogout
+            }))
           }))
         )
       : normalizeDays(nextScheduleType, parsedInput.days);
@@ -662,7 +840,12 @@ export const updateWorkSchedule = async (
       include: {
         days: {
           include: {
-            occurrences: true
+          occurrences: true,
+          breaks: {
+            orderBy: {
+              sortOrder: 'asc'
+            }
+          }
           }
         }
       }
@@ -694,7 +877,12 @@ export const archiveWorkSchedule = async (
     include: {
       days: {
         include: {
-          occurrences: true
+          occurrences: true,
+          breaks: {
+            orderBy: {
+              sortOrder: 'asc'
+            }
+          }
         }
       }
     }
@@ -719,7 +907,12 @@ export const archiveWorkSchedule = async (
     include: {
       days: {
         include: {
-          occurrences: true
+          occurrences: true,
+          breaks: {
+            orderBy: {
+              sortOrder: 'asc'
+            }
+          }
         }
       }
     }
@@ -750,7 +943,12 @@ export const restoreWorkSchedule = async (
     include: {
       days: {
         include: {
-          occurrences: true
+          occurrences: true,
+          breaks: {
+            orderBy: {
+              sortOrder: 'asc'
+            }
+          }
         }
       }
     }
@@ -774,7 +972,12 @@ export const restoreWorkSchedule = async (
     include: {
       days: {
         include: {
-          occurrences: true
+          occurrences: true,
+          breaks: {
+            orderBy: {
+              sortOrder: 'asc'
+            }
+          }
         }
       }
     }
@@ -805,7 +1008,12 @@ export const setDefaultWorkSchedule = async (
     include: {
       days: {
         include: {
-          occurrences: true
+          occurrences: true,
+          breaks: {
+            orderBy: {
+              sortOrder: 'asc'
+            }
+          }
         }
       }
     }
@@ -840,7 +1048,12 @@ export const setDefaultWorkSchedule = async (
       include: {
         days: {
           include: {
-            occurrences: true
+          occurrences: true,
+          breaks: {
+            orderBy: {
+              sortOrder: 'asc'
+            }
+          }
           }
         }
       }

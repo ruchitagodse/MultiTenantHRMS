@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 
 type PerformanceReviewDefinition = {
@@ -186,6 +186,7 @@ export function PerformanceSettingsManager({
     initialSelectedPerformanceReviewId
   );
   const [reviewColumns, setReviewColumns] = useState(initialReviewColumns);
+  const selectedReviewColumns = selectedPerformanceReviewId ? reviewColumns : [];
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -418,6 +419,17 @@ export function PerformanceSettingsManager({
     loadReviewColumns(selectedPerformanceReviewId);
   }, [selectedPerformanceReviewId]);
 
+  const closeReviewColumnDrawer = useCallback(() => {
+    setReviewColumnDrawerOpen(false);
+    setEditingReviewColumnId(null);
+    setReviewColumnPerformanceReviewId(null);
+    setReviewColumnForm(EMPTY_REVIEW_COLUMN_FORM);
+    setReviewColumnFormError(null);
+    setReviewColumnStatusMessage(null);
+    setReviewColumnRequestError(null);
+    setReviewColumnAvailableColumns([]);
+  }, []);
+
   useEffect(() => {
     if (!reviewColumnDrawerOpen || !reviewColumnStatusMessage) {
       return;
@@ -437,7 +449,11 @@ export function PerformanceSettingsManager({
     return () => {
       window.clearTimeout(timeoutId);
     };
+<<<<<<< Updated upstream
   }, [reviewColumnDrawerOpen, reviewColumnStatusMessage]);
+=======
+  }, [closeReviewColumnDrawer, reviewColumnDrawerOpen, reviewColumnStatusMessage]);
+>>>>>>> Stashed changes
 
   const openCreatePerformanceReviewDrawer = () => {
     setPerformanceReviewDrawerOpen(true);
@@ -516,7 +532,7 @@ export function PerformanceSettingsManager({
 
   const openCreateReviewColumnDrawer = () => {
     const nextDisplayOrder =
-      reviewColumns.reduce(
+      selectedReviewColumns.reduce(
         (highestDisplayOrder, reviewColumn) =>
           Math.max(highestDisplayOrder, reviewColumn.displayOrder),
         0
@@ -525,7 +541,7 @@ export function PerformanceSettingsManager({
     setReviewColumnDrawerOpen(true);
     setEditingReviewColumnId(null);
     setReviewColumnPerformanceReviewId(selectedPerformanceReviewId);
-    setReviewColumnAvailableColumns(reviewColumns);
+    setReviewColumnAvailableColumns(selectedReviewColumns);
     setReviewColumnForm({
       ...EMPTY_REVIEW_COLUMN_FORM,
       displayOrder: nextDisplayOrder
@@ -541,7 +557,7 @@ export function PerformanceSettingsManager({
     setReviewColumnDrawerOpen(true);
     setEditingReviewColumnId(reviewColumn.id);
     setReviewColumnPerformanceReviewId(reviewColumn.performanceReviewDefinitionId);
-    setReviewColumnAvailableColumns(reviewColumns);
+    setReviewColumnAvailableColumns(selectedReviewColumns);
     setReviewColumnForm({
       columnName: reviewColumn.columnName,
       dataType: reviewColumn.dataType,
@@ -559,17 +575,6 @@ export function PerformanceSettingsManager({
     setReviewColumnRequestError(null);
     setStatusMessage(null);
     setError(null);
-  };
-
-  const closeReviewColumnDrawer = () => {
-    setReviewColumnDrawerOpen(false);
-    setEditingReviewColumnId(null);
-    setReviewColumnPerformanceReviewId(null);
-    setReviewColumnForm(EMPTY_REVIEW_COLUMN_FORM);
-    setReviewColumnFormError(null);
-    setReviewColumnStatusMessage(null);
-    setReviewColumnRequestError(null);
-    setReviewColumnAvailableColumns([]);
   };
 
   const openCreateTemplateDrawer = () => {
@@ -1048,8 +1053,8 @@ export function PerformanceSettingsManager({
             ) : null}
 
             <div className="table-shell divide-y divide-[color:var(--border)]">
-              {reviewColumns.length ? (
-                reviewColumns.map((reviewColumn) => (
+              {selectedReviewColumns.length ? (
+                selectedReviewColumns.map((reviewColumn) => (
                   <div
                     key={reviewColumn.id}
                     className="flex flex-col gap-3 px-5 py-4 md:flex-row md:items-start md:justify-between"

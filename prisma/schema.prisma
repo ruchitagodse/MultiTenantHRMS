@@ -73,6 +73,13 @@ enum WorkScheduleAssigneeType {
   tenant
 }
 
+enum AttendanceBreakSource {
+  manual
+  auto_logout
+  manager
+  correction
+}
+
 enum Weekday {
   monday
   tuesday
@@ -81,6 +88,12 @@ enum Weekday {
   friday
   saturday
   sunday
+}
+
+enum AttendanceCorrectionStatus {
+  pending
+  approved
+  rejected
 }
 
 enum EmploymentStatus {
@@ -541,6 +554,7 @@ model Tenant {
   workScheduleAssignments     WorkScheduleAssignment[]
   holidays                    Holiday[]
   attendanceDays              AttendanceDay[]
+  attendanceCorrectionRequests AttendanceCorrectionRequest[]
   leaveRequests               LeaveRequest[]
   leavePolicySettings         LeavePolicySettings?
   leaveTypes                  LeaveType[]
@@ -985,6 +999,9 @@ model Membership {
   scrumTaskComments            ScrumTaskComment[]
   scrumTimeLogs                ScrumTimeLog[]
   scrumActivityEvents          ScrumActivityEvent[]
+  submittedAttendanceCorrections AttendanceCorrectionRequest[] @relation("AttendanceCorrectionSubmittedByMembership")
+  approvedAttendanceCorrections  AttendanceCorrectionRequest[] @relation("AttendanceCorrectionApprovedByMembership")
+  rejectedAttendanceCorrections  AttendanceCorrectionRequest[] @relation("AttendanceCorrectionRejectedByMembership")
 
   @@unique([tenantId, userId])
   @@index([tenantId])
@@ -1065,6 +1082,7 @@ model Employee {
   manager                              Employee?                             @relation("EmployeeManager", fields: [managerEmployeeId], references: [id], onDelete: SetNull)
   directReports                        Employee[]                            @relation("EmployeeManager")
   attendanceDays                       AttendanceDay[]
+  attendanceCorrectionRequests         AttendanceCorrectionRequest[]
   leaveRequests                        LeaveRequest[]
   leaveBalanceSnapshots                LeaveBalanceSnapshot[]
   leaveBalanceLedger                   LeaveBalanceLedger[]
@@ -2966,10 +2984,29 @@ model WorkScheduleDay {
 
   workSchedule WorkSchedule                @relation(fields: [workScheduleId], references: [id], onDelete: Cascade)
   occurrences  WorkScheduleDayOccurrence[]
+  breaks       WorkScheduleDayBreak[]
 
   @@unique([workScheduleId, dayOfWeek])
   @@index([workScheduleId])
   @@map("work_schedule_days")
+}
+
+model WorkScheduleDayBreak {
+  id                    String   @id @default(cuid())
+  workScheduleDayId     String   @map("work_schedule_day_id")
+  name                  String
+  startTime             String   @map("start_time")
+  endTime               String   @map("end_time")
+  durationMinutes       Int      @map("duration_minutes")
+  sortOrder             Int      @default(0) @map("sort_order")
+  autoApplyOnLogout     Boolean  @default(true) @map("auto_apply_on_logout")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  workScheduleDay WorkScheduleDay @relation(fields: [workScheduleDayId], references: [id], onDelete: Cascade)
+
+  @@index([workScheduleDayId])
+  @@map("work_schedule_day_breaks")
 }
 
 model WorkScheduleDayOccurrence {
@@ -3055,6 +3092,7 @@ model AttendanceDay {
   employee Employee            @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   holiday  Holiday?            @relation(fields: [holidayId], references: [id], onDelete: SetNull)
   sessions AttendanceSession[]
+  correctionRequests AttendanceCorrectionRequest[]
 
   @@unique([tenantId, employeeId, businessDateKey])
   @@index([tenantId])
@@ -3074,19 +3112,61 @@ model AttendanceSession {
 
   attendanceDay AttendanceDay     @relation(fields: [attendanceDayId], references: [id], onDelete: Cascade)
   breaks        AttendanceBreak[]
+  correctionRequests AttendanceCorrectionRequest[]
 
   @@index([attendanceDayId])
   @@index([logoutAt])
   @@map("attendance_sessions")
 }
 
+model AttendanceCorrectionRequest {
+  id                       String                     @id @default(cuid())
+  tenantId                 String                     @map("tenant_id")
+  employeeId               String                     @map("employee_id")
+  attendanceDayId          String                     @map("attendance_day_id")
+  attendanceSessionId      String                     @map("attendance_session_id")
+  businessDateKey          String                     @map("business_date_key")
+  originalSnapshot         Json                       @map("original_snapshot")
+  requestedSnapshot        Json                       @map("requested_snapshot")
+  finalSnapshot            Json?                      @map("final_snapshot")
+  employeeReason           String                     @map("employee_reason")
+  status                   AttendanceCorrectionStatus @default(pending)
+  submittedByMembershipId  String                     @map("submitted_by_membership_id")
+  approvedByMembershipId   String?                    @map("approved_by_membership_id")
+  rejectedByMembershipId   String?                    @map("rejected_by_membership_id")
+  hrRemarks                String?                    @map("hr_remarks")
+  submittedAt              DateTime                   @default(now()) @map("submitted_at")
+  approvedAt               DateTime?                  @map("approved_at")
+  rejectedAt               DateTime?                  @map("rejected_at")
+  createdAt                DateTime                   @default(now()) @map("created_at")
+  updatedAt                DateTime                   @updatedAt @map("updated_at")
+
+  tenant        Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee      Employee          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  attendanceDay AttendanceDay     @relation(fields: [attendanceDayId], references: [id], onDelete: Cascade)
+  attendanceSession AttendanceSession @relation(fields: [attendanceSessionId], references: [id], onDelete: Cascade)
+  submittedBy   Membership        @relation("AttendanceCorrectionSubmittedByMembership", fields: [submittedByMembershipId], references: [id], onDelete: Restrict)
+  approvedBy    Membership?       @relation("AttendanceCorrectionApprovedByMembership", fields: [approvedByMembershipId], references: [id], onDelete: SetNull)
+  rejectedBy    Membership?       @relation("AttendanceCorrectionRejectedByMembership", fields: [rejectedByMembershipId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, status, submittedAt])
+  @@index([tenantId, employeeId, businessDateKey])
+  @@index([attendanceDayId])
+  @@index([attendanceSessionId])
+  @@index([submittedByMembershipId])
+  @@index([approvedByMembershipId])
+  @@index([rejectedByMembershipId])
+  @@map("attendance_correction_requests")
+}
+
 model AttendanceBreak {
-  id                  String    @id @default(cuid())
-  attendanceSessionId String    @map("attendance_session_id")
-  breakStartAt        DateTime  @map("break_start_at")
-  breakEndAt          DateTime? @map("break_end_at")
-  createdAt           DateTime  @default(now()) @map("created_at")
-  updatedAt           DateTime  @updatedAt @map("updated_at")
+  id                  String                @id @default(cuid())
+  attendanceSessionId String                @map("attendance_session_id")
+  breakStartAt        DateTime              @map("break_start_at")
+  breakEndAt          DateTime?             @map("break_end_at")
+  source              AttendanceBreakSource @default(manual)
+  createdAt           DateTime              @default(now()) @map("created_at")
+  updatedAt           DateTime              @updatedAt @map("updated_at")
 
   attendanceSession AttendanceSession @relation(fields: [attendanceSessionId], references: [id], onDelete: Cascade)
 

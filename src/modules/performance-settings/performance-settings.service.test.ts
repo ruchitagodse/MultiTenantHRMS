@@ -967,8 +967,15 @@ describe('performanceSettingsUtils', () => {
         },
         rows: [],
         cells: []
+<<<<<<< Updated upstream
       } as FormatEmployeePerformanceReviewDetailInput['review']
     } satisfies FormatEmployeePerformanceReviewDetailInput);
+=======
+      } as unknown as Parameters<
+        typeof performanceSettingsUtils.formatEmployeePerformanceReviewDetail
+      >[0]['review']
+    });
+>>>>>>> Stashed changes
 
     expect(detail.rows).toHaveLength(1);
     expect(detail.rows[0]?.rowOrder).toBe(1);
@@ -1144,8 +1151,15 @@ describe('performanceSettingsUtils', () => {
             }
           }
         ]
+<<<<<<< Updated upstream
       } as FormatEmployeePerformanceReviewDetailInput['review']
     } satisfies FormatEmployeePerformanceReviewDetailInput);
+=======
+      } as unknown as Parameters<
+        typeof performanceSettingsUtils.formatEmployeePerformanceReviewDetail
+      >[0]['review']
+    });
+>>>>>>> Stashed changes
 
     const scoreCell = detail.rows[0]?.cells.find(
       (cell) => cell.performanceReviewColumnId === 'col_score'
