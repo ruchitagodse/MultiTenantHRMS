@@ -253,7 +253,14 @@ export function PerformanceTemplatesWorkspace({
     }
 
     const timeoutId = window.setTimeout(() => {
-      closeTemplateDrawer();
+      setTemplateDrawerOpen(false);
+      setEditingTemplateId(null);
+      setTemplateForm({
+        ...EMPTY_TEMPLATE_FORM,
+        performanceReviewDefinitionId: creatablePerformanceReviews[0]?.id ?? ''
+      });
+      setTemplateFormError(null);
+      setTemplateRequestError(null);
     }, TEMPLATE_SUCCESS_CLOSE_DELAY_MS);
 
     return () => {
