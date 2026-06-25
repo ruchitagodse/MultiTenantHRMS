@@ -19,6 +19,7 @@ export {
   listPerformanceReviewDefinitions,
   listPerformanceReviewTemplates,
   performanceSettingsUtils,
+  runPerformanceReviewLifecycleJob,
   saveEmployeePerformanceReview,
   saveEssEmployeePerformanceReview,
   savePerformanceReviewTemplatePreparation,

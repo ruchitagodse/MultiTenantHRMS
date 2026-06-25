@@ -393,6 +393,62 @@ describe('performanceSettingsUtils', () => {
     });
   });
 
+  it('derives a strict next weekly period after a legacy partial-week template', () => {
+    expect(
+      performanceSettingsUtils.deriveStrictNextPeriodBounds({
+        currentPeriodStart: new Date('2026-06-01T00:00:00.000Z'),
+        currentPeriodEnd: new Date('2026-06-05T00:00:00.000Z'),
+        cadence: PerformanceReviewTemplateCadence.weekly,
+        settings: {
+          tenantId: 'tenant_1',
+          weekStartsOn: Weekday.monday,
+          fiscalYearStartMonth: 4
+        }
+      })
+    ).toEqual({
+      periodStart: new Date('2026-06-08T00:00:00.000Z'),
+      periodEnd: new Date('2026-06-14T00:00:00.000Z')
+    });
+  });
+
+  it('treats only active templates past period end as due for lifecycle', () => {
+    expect(
+      performanceSettingsUtils.isPerformanceReviewTemplateDueForLifecycle({
+        status: PerformanceReviewTemplateStatus.active,
+        periodEnd: new Date('2026-06-24T00:00:00.000Z'),
+        now: new Date('2026-06-25T00:00:00.000Z')
+      })
+    ).toBe(true);
+
+    expect(
+      performanceSettingsUtils.isPerformanceReviewTemplateDueForLifecycle({
+        status: PerformanceReviewTemplateStatus.closed,
+        periodEnd: new Date('2026-06-24T00:00:00.000Z'),
+        now: new Date('2026-06-25T00:00:00.000Z')
+      })
+    ).toBe(false);
+
+    expect(
+      performanceSettingsUtils.isPerformanceReviewTemplateDueForLifecycle({
+        status: PerformanceReviewTemplateStatus.active,
+        periodEnd: new Date('2026-06-25T00:00:00.000Z'),
+        now: new Date('2026-06-25T00:00:00.000Z')
+      })
+    ).toBe(false);
+  });
+
+  it('resolves lifecycle action from auto-renew state', () => {
+    expect(performanceSettingsUtils.resolvePerformanceReviewLifecycleAction(true)).toBe(
+      'rolled_forward'
+    );
+    expect(performanceSettingsUtils.resolvePerformanceReviewLifecycleAction(false)).toBe(
+      'closed_only'
+    );
+    expect(performanceSettingsUtils.resolvePerformanceReviewLifecycleAction(null)).toBe(
+      'rolled_forward'
+    );
+  });
+
   it('allows HR path only for HR-owned performance reviews in this phase', () => {
     expect(() =>
       performanceSettingsUtils.assertTemplateOwnerAccess({

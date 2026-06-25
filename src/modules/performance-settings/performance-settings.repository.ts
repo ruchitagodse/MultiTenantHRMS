@@ -84,6 +84,8 @@ type PerformancePeriodSettingsRecord = {
   fiscalYearStartMonth: number;
 };
 
+type DuePerformanceReviewTemplateRecord = PerformanceReviewTemplateRecord;
+
 type PerformanceReviewTemplatePreparationRecord = {
   id: string;
   tenantId: string;
@@ -835,6 +837,39 @@ const listPerformanceReviewTemplates = async (input: {
     include: performanceReviewTemplateInclude
   });
 
+const listTenantIdsWithDuePerformanceReviewTemplates = async (referenceTime: Date) => {
+  const rows = await prisma.performanceReviewTemplate.findMany({
+    where: {
+      status: PerformanceReviewTemplateStatus.active,
+      periodEnd: {
+        lt: referenceTime
+      }
+    },
+    select: {
+      tenantId: true
+    },
+    distinct: ['tenantId']
+  });
+
+  return rows.map((row) => row.tenantId);
+};
+
+const listDuePerformanceReviewTemplatesForTenant = async (input: {
+  tenantId: string;
+  referenceTime: Date;
+}) =>
+  prisma.performanceReviewTemplate.findMany({
+    where: {
+      tenantId: input.tenantId,
+      status: PerformanceReviewTemplateStatus.active,
+      periodEnd: {
+        lt: input.referenceTime
+      }
+    },
+    orderBy: [{ periodEnd: 'asc' }, { createdAt: 'asc' }],
+    include: performanceReviewTemplateInclude
+  });
+
 const getPerformancePeriodSettings = async (
   tenantId: string
 ): Promise<PerformancePeriodSettingsRecord> => {
@@ -1483,6 +1518,9 @@ const clonePerformanceReviewTemplateForward = async (input: {
     const existingSuccessor = await (transaction.performanceReviewTemplate as any).findFirst({
       where: {
         tenantId: input.tenantId,
+        id: {
+          not: input.sourceTemplateId
+        },
         seriesId: input.seriesId,
         periodStart: input.periodStart
       },
@@ -1765,6 +1803,7 @@ export const performanceSettingsRepository = {
   getPerformancePeriodSettings,
   listAssignedPerformanceReviewTemplateIdsForEmployee,
   listAssignableEmployees,
+  listDuePerformanceReviewTemplatesForTenant,
   listEmployeePerformanceReviews,
   listEmployeeSelfPerformanceReviews,
   listEmployeesByIds,
@@ -1774,6 +1813,7 @@ export const performanceSettingsRepository = {
   listPerformanceReviewColumns,
   listPerformanceReviewColumnsByIds,
   listPerformanceReviewDefinitions,
+  listTenantIdsWithDuePerformanceReviewTemplates,
   listPerformanceReviewTemplateAssignments,
   listPerformanceReviewTemplates,
   saveEmployeePerformanceReviewCells,
@@ -1791,6 +1831,7 @@ export type {
   EmployeePerformanceReviewDetailRecord,
   EmployeePerformanceReviewRecord,
   EmployeeSelfPerformanceReviewRecord,
+  DuePerformanceReviewTemplateRecord,
   PerformanceReviewColumnRecord,
   PerformanceReviewDefinitionRecord,
   PerformancePeriodSettingsRecord,

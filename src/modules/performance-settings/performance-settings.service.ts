@@ -21,6 +21,7 @@ import {
   type EmployeePerformanceReviewDetailRecord,
   type EmployeePerformanceReviewRecord,
   type EmployeeSelfPerformanceReviewRecord,
+  type DuePerformanceReviewTemplateRecord,
   type PerformanceReviewColumnRecord,
   type PerformanceReviewDefinitionRecord,
   type PerformancePeriodSettingsRecord,
@@ -60,6 +61,7 @@ const PERFORMANCE_REVIEW_WEEKDAY_VALUES = [
 const PERFORMANCE_REVIEW_PREPARE_DEFAULT_ROW_COUNT = 10 as const;
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const UTC_DAY_IN_MS = 24 * 60 * 60 * 1000;
+const PERFORMANCE_REVIEW_LIFECYCLE_ACTOR_USER_ID = 'internal_scheduler';
 
 const performanceReviewDefinitionSchema = z.object({
   tenantId: z.string().min(1),
@@ -619,6 +621,112 @@ const deriveCycleNameForPeriod = (input: {
       return `${input.periodStart.toISOString().slice(0, 10)} to ${input.periodEnd.toISOString().slice(0, 10)}`;
   }
 };
+
+const deriveStrictNextPeriodBounds = (input: {
+  currentPeriodStart: Date;
+  currentPeriodEnd: Date;
+  cadence: PerformanceReviewTemplateCadence;
+  settings: PerformancePeriodSettingsRecord;
+}) => {
+  let nextPeriod = derivePeriodBounds({
+    anchorDate: addUtcDays(input.currentPeriodEnd, 1),
+    cadence: input.cadence,
+    settings: input.settings
+  });
+  let guard = 0;
+
+  while (
+    (nextPeriod.periodStart.getTime() <= startOfUtcDay(input.currentPeriodStart).getTime() ||
+      nextPeriod.periodEnd.getTime() <= startOfUtcDay(input.currentPeriodEnd).getTime()) &&
+    guard < 12
+  ) {
+    nextPeriod = derivePeriodBounds({
+      anchorDate: addUtcDays(nextPeriod.periodEnd, 1),
+      cadence: input.cadence,
+      settings: input.settings
+    });
+    guard += 1;
+  }
+
+  return nextPeriod;
+};
+
+const clonePerformanceReviewTemplateSuccessor = async (input: {
+  tenantId: string;
+  existingTemplate: Pick<
+    DuePerformanceReviewTemplateRecord,
+    | 'id'
+    | 'tenantId'
+    | 'performanceReviewDefinitionId'
+    | 'seriesId'
+    | 'autoRenew'
+    | 'createdByMembershipId'
+    | 'templateName'
+    | 'description'
+    | 'cycleName'
+    | 'cadence'
+    | 'periodStart'
+    | 'periodEnd'
+  >;
+}) => {
+  const [periodSettings, preparedTemplate] = await Promise.all([
+    performanceSettingsRepository.getPerformancePeriodSettings(input.tenantId),
+    resolvePerformanceReviewTemplatePreparation(input.existingTemplate.id, input.tenantId)
+  ]);
+  const nextPeriod = deriveStrictNextPeriodBounds({
+    currentPeriodStart: input.existingTemplate.periodStart,
+    currentPeriodEnd: input.existingTemplate.periodEnd,
+    cadence: input.existingTemplate.cadence,
+    settings: periodSettings
+  });
+  const successorCycleName = deriveCycleNameForPeriod({
+    cadence: input.existingTemplate.cadence,
+    periodStart: nextPeriod.periodStart,
+    periodEnd: nextPeriod.periodEnd,
+    settings: periodSettings
+  });
+  const nextStatus = formatPerformanceReviewTemplatePreparation(preparedTemplate).completion.isComplete
+    ? PerformanceReviewTemplateStatus.active
+    : PerformanceReviewTemplateStatus.draft;
+
+  const successorTemplate = await performanceSettingsRepository.clonePerformanceReviewTemplateForward({
+    tenantId: input.tenantId,
+    sourceTemplateId: input.existingTemplate.id,
+    createdByMembershipId: input.existingTemplate.createdByMembershipId ?? '',
+    performanceReviewDefinitionId: input.existingTemplate.performanceReviewDefinitionId,
+    seriesId: input.existingTemplate.seriesId ?? input.existingTemplate.id,
+    parentTemplateId: input.existingTemplate.id,
+    templateName: input.existingTemplate.templateName,
+    description: input.existingTemplate.description,
+    cycleName: successorCycleName,
+    cadence: input.existingTemplate.cadence,
+    periodStart: nextPeriod.periodStart,
+    periodEnd: nextPeriod.periodEnd,
+    status: nextStatus,
+    autoRenew: input.existingTemplate.autoRenew ?? true
+  });
+
+  if (!successorTemplate) {
+    throw new NotFoundError('Performance review template', input.existingTemplate.id);
+  }
+
+  return {
+    template: successorTemplate,
+    nextPeriod,
+    periodSettings
+  };
+};
+
+const isPerformanceReviewTemplateDueForLifecycle = (input: {
+  status: PerformanceReviewTemplateStatus;
+  periodEnd: Date;
+  now: Date;
+}) =>
+  input.status === PerformanceReviewTemplateStatus.active &&
+  startOfUtcDay(input.periodEnd).getTime() < input.now.getTime();
+
+const resolvePerformanceReviewLifecycleAction = (autoRenew: boolean | null | undefined) =>
+  autoRenew === false ? ('closed_only' as const) : ('rolled_forward' as const);
 
 const formatAssignableEmployee = (employee: AssignableEmployeeRecord) => ({
   id: employee.id,
@@ -1400,6 +1508,36 @@ const assertManagerCanViewTemplate = async (input: {
   if (!visible) {
     throw new ForbiddenError(
       'Managers can view only their own templates or HR templates assigned to their reportees'
+    );
+  }
+};
+
+const assertManagerCanManageTemplate = async (input: {
+  tenantId: string;
+  template: Pick<
+    PerformanceReviewTemplateRecord,
+    'id' | 'createdByMembershipId' | 'performanceReviewDefinition'
+  >;
+  ctx: PerformanceSettingsContext;
+}) => {
+  if (input.template.performanceReviewDefinition.ownedBy !== PerformanceReviewOwner.manager) {
+    return;
+  }
+
+  ensureManagerEssActor(input.ctx);
+
+  if (input.ctx.scope === 'platform') {
+    throw new ForbiddenError(
+      'Manager ESS session required for manager-owned performance review templates'
+    );
+  }
+
+  if (
+    input.template.createdByMembershipId &&
+    input.template.createdByMembershipId !== input.ctx.membershipId
+  ) {
+    throw new ForbiddenError(
+      'Only the creating manager can manage this Performance Review template'
     );
   }
 };
@@ -2330,6 +2468,13 @@ export const updatePerformanceReviewTemplateStatus = async (
     performanceReviewOwnedBy: existingTemplate.performanceReviewDefinition.ownedBy,
     ctx
   });
+  if (parsedInput.ownerPath === 'manager') {
+    await assertManagerCanManageTemplate({
+      tenantId: parsedInput.tenantId,
+      template: existingTemplate,
+      ctx
+    });
+  }
   assertTemplateStatusTransition({
     currentStatus: existingTemplate.status,
     nextStatus: parsedInput.status
@@ -2369,6 +2514,13 @@ export const clonePerformanceReviewTemplateForward = async (
     performanceReviewOwnedBy: existingTemplate.performanceReviewDefinition.ownedBy,
     ctx
   });
+  if (parsedInput.ownerPath === 'manager') {
+    await assertManagerCanManageTemplate({
+      tenantId: parsedInput.tenantId,
+      template: existingTemplate,
+      ctx
+    });
+  }
 
   if (existingTemplate.status === PerformanceReviewTemplateStatus.draft) {
     throw new ValidationError(
@@ -2376,45 +2528,16 @@ export const clonePerformanceReviewTemplateForward = async (
     );
   }
 
-  const [periodSettings, preparedTemplate] = await Promise.all([
-    performanceSettingsRepository.getPerformancePeriodSettings(parsedInput.tenantId),
-    resolvePerformanceReviewTemplatePreparation(parsedInput.performanceReviewTemplateId, parsedInput.tenantId)
-  ]);
-  const nextPeriod = derivePeriodBounds({
-    anchorDate: addUtcDays(existingTemplate.periodEnd, 1),
-    cadence: existingTemplate.cadence,
-    settings: periodSettings
-  });
-  const successorCycleName = deriveCycleNameForPeriod({
-    cadence: existingTemplate.cadence,
-    periodStart: nextPeriod.periodStart,
-    periodEnd: nextPeriod.periodEnd,
-    settings: periodSettings
-  });
-  const nextStatus = formatPerformanceReviewTemplatePreparation(preparedTemplate).completion.isComplete
-    ? PerformanceReviewTemplateStatus.active
-    : PerformanceReviewTemplateStatus.draft;
-
-  const successorTemplate = await performanceSettingsRepository.clonePerformanceReviewTemplateForward({
+  const result = await clonePerformanceReviewTemplateSuccessor({
     tenantId: parsedInput.tenantId,
-    sourceTemplateId: existingTemplate.id,
-    createdByMembershipId: ctx.scope === 'tenant' ? ctx.membershipId : '',
-    performanceReviewDefinitionId: existingTemplate.performanceReviewDefinitionId,
-    seriesId: existingTemplate.seriesId ?? existingTemplate.id,
-    parentTemplateId: existingTemplate.id,
-    templateName: existingTemplate.templateName,
-    description: existingTemplate.description,
-    cycleName: successorCycleName,
-    cadence: existingTemplate.cadence,
-    periodStart: nextPeriod.periodStart,
-    periodEnd: nextPeriod.periodEnd,
-    status: nextStatus,
-    autoRenew: existingTemplate.autoRenew ?? true
+    existingTemplate: {
+      ...existingTemplate,
+      createdByMembershipId:
+        ctx.scope === 'tenant'
+          ? existingTemplate.createdByMembershipId ?? ctx.membershipId
+          : existingTemplate.createdByMembershipId ?? ''
+    }
   });
-
-  if (!successorTemplate) {
-    throw new NotFoundError('Performance review template', existingTemplate.id);
-  }
 
   logAuditEvent('Performance review template cloned forward', {
     actorUserId: ctx.userId,
@@ -2422,14 +2545,164 @@ export const clonePerformanceReviewTemplateForward = async (
     ownerPath: parsedInput.ownerPath,
     performanceReviewDefinitionId: existingTemplate.performanceReviewDefinitionId,
     performanceReviewTemplateId: existingTemplate.id,
-    successorPerformanceReviewTemplateId: successorTemplate.id,
-    nextPeriodStart: nextPeriod.periodStart.toISOString(),
-    nextPeriodEnd: nextPeriod.periodEnd.toISOString()
+    successorPerformanceReviewTemplateId: result.template.id,
+    nextPeriodStart: result.nextPeriod.periodStart.toISOString(),
+    nextPeriodEnd: result.nextPeriod.periodEnd.toISOString()
   });
 
   return {
-    template: formatPerformanceReviewTemplate(successorTemplate),
-    periodSettings: formatPerformancePeriodSettings(periodSettings)
+    template: formatPerformanceReviewTemplate(result.template),
+    periodSettings: formatPerformancePeriodSettings(result.periodSettings)
+  };
+};
+
+export const runPerformanceReviewLifecycleJob = async (input?: {
+  now?: Date;
+}) => {
+  const referenceTime = input?.now ?? new Date();
+  const tenantIds =
+    await performanceSettingsRepository.listTenantIdsWithDuePerformanceReviewTemplates(
+      referenceTime
+    );
+
+  const tenantResults: Array<{
+    tenantId: string;
+    processed: number;
+    rolledForward: number;
+    closedOnly: number;
+    failed: number;
+    templateResults: Array<{
+      performanceReviewTemplateId: string;
+      action: 'rolled_forward' | 'closed_only' | 'failed';
+      successorPerformanceReviewTemplateId?: string;
+      message?: string;
+    }>;
+  }> = [];
+
+  for (const tenantId of tenantIds) {
+    const tenantResult = {
+      tenantId,
+      processed: 0,
+      rolledForward: 0,
+      closedOnly: 0,
+      failed: 0,
+      templateResults: [] as Array<{
+        performanceReviewTemplateId: string;
+        action: 'rolled_forward' | 'closed_only' | 'failed';
+        successorPerformanceReviewTemplateId?: string;
+        message?: string;
+      }>
+    };
+
+    try {
+      const dueTemplates =
+        await performanceSettingsRepository.listDuePerformanceReviewTemplatesForTenant({
+          tenantId,
+          referenceTime
+        });
+
+      for (const template of dueTemplates) {
+        tenantResult.processed += 1;
+
+        try {
+          if (
+            resolvePerformanceReviewLifecycleAction(template.autoRenew) === 'closed_only'
+          ) {
+            await performanceSettingsRepository.updatePerformanceReviewTemplateStatus(
+              template.id,
+              PerformanceReviewTemplateStatus.closed
+            );
+
+            logAuditEvent('Performance review lifecycle auto-closed template', {
+              actorUserId: PERFORMANCE_REVIEW_LIFECYCLE_ACTOR_USER_ID,
+              tenantId,
+              ownerPath: template.performanceReviewDefinition.ownedBy,
+              performanceReviewDefinitionId: template.performanceReviewDefinitionId,
+              performanceReviewTemplateId: template.id
+            });
+
+            tenantResult.closedOnly += 1;
+            tenantResult.templateResults.push({
+              performanceReviewTemplateId: template.id,
+              action: 'closed_only'
+            });
+            continue;
+          }
+
+          const result = await clonePerformanceReviewTemplateSuccessor({
+            tenantId,
+            existingTemplate: template
+          });
+
+          logAuditEvent('Performance review lifecycle rolled forward template', {
+            actorUserId: PERFORMANCE_REVIEW_LIFECYCLE_ACTOR_USER_ID,
+            tenantId,
+            ownerPath: template.performanceReviewDefinition.ownedBy,
+            performanceReviewDefinitionId: template.performanceReviewDefinitionId,
+            performanceReviewTemplateId: template.id,
+            successorPerformanceReviewTemplateId: result.template.id,
+            nextPeriodStart: result.nextPeriod.periodStart.toISOString(),
+            nextPeriodEnd: result.nextPeriod.periodEnd.toISOString()
+          });
+
+          tenantResult.rolledForward += 1;
+          tenantResult.templateResults.push({
+            performanceReviewTemplateId: template.id,
+            action: 'rolled_forward',
+            successorPerformanceReviewTemplateId: result.template.id
+          });
+        } catch (error) {
+          tenantResult.failed += 1;
+          tenantResult.templateResults.push({
+            performanceReviewTemplateId: template.id,
+            action: 'failed',
+            message: error instanceof Error ? error.message : 'Unexpected lifecycle failure'
+          });
+
+          logger.error(
+            {
+              service: 'performance-settings',
+              tenantId,
+              performanceReviewTemplateId: template.id,
+              error:
+                error instanceof Error
+                  ? { message: error.message, stack: error.stack }
+                  : error
+            },
+            'Performance review lifecycle template processing failed'
+          );
+        }
+      }
+    } catch (error) {
+      tenantResult.failed += 1;
+      tenantResult.templateResults.push({
+        performanceReviewTemplateId: 'tenant_lifecycle',
+        action: 'failed',
+        message: error instanceof Error ? error.message : 'Unexpected tenant lifecycle failure'
+      });
+
+      logger.error(
+        {
+          service: 'performance-settings',
+          tenantId,
+          error:
+            error instanceof Error ? { message: error.message, stack: error.stack } : error
+        },
+        'Performance review lifecycle tenant processing failed'
+      );
+    }
+
+    tenantResults.push(tenantResult);
+  }
+
+  return {
+    ranAt: referenceTime.toISOString(),
+    tenantCount: tenantResults.length,
+    processed: tenantResults.reduce((sum, tenant) => sum + tenant.processed, 0),
+    rolledForward: tenantResults.reduce((sum, tenant) => sum + tenant.rolledForward, 0),
+    closedOnly: tenantResults.reduce((sum, tenant) => sum + tenant.closedOnly, 0),
+    failed: tenantResults.reduce((sum, tenant) => sum + tenant.failed, 0),
+    tenants: tenantResults
   };
 };
 
@@ -2452,6 +2725,13 @@ export const getPerformanceReviewTemplatePreparation = async (
     performanceReviewOwnedBy: template.performanceReviewDefinition.ownedBy,
     ctx
   });
+  if (input.ownerPath === 'manager') {
+    await assertManagerCanManageTemplate({
+      tenantId: input.tenantId,
+      template,
+      ctx
+    });
+  }
 
   return formatPerformanceReviewTemplatePreparation(template);
 };
@@ -2525,6 +2805,13 @@ export const listPerformanceReviewTemplateAssignments = async (
     performanceReviewOwnedBy: template.performanceReviewDefinition.ownedBy,
     ctx
   });
+  if (parsedInput.ownerPath === 'manager') {
+    await assertManagerCanManageTemplate({
+      tenantId: parsedInput.tenantId,
+      template,
+      ctx
+    });
+  }
   assertTemplateReadyForAssignment(template);
 
   const managerActorEmployeeId =
@@ -2571,6 +2858,13 @@ export const createPerformanceReviewTemplateAssignments = async (
     performanceReviewOwnedBy: template.performanceReviewDefinition.ownedBy,
     ctx
   });
+  if (parsedInput.ownerPath === 'manager') {
+    await assertManagerCanManageTemplate({
+      tenantId: parsedInput.tenantId,
+      template,
+      ctx
+    });
+  }
   assertTemplateReadyForAssignment(template);
 
   const managerActorEmployeeId =
@@ -2692,6 +2986,13 @@ export const deletePerformanceReviewTemplateAssignment = async (
     performanceReviewOwnedBy: template.performanceReviewDefinition.ownedBy,
     ctx
   });
+  if (parsedInput.ownerPath === 'manager') {
+    await assertManagerCanManageTemplate({
+      tenantId: parsedInput.tenantId,
+      template,
+      ctx
+    });
+  }
   assertTemplateReadyForAssignment(template);
 
   const deleted = await performanceSettingsRepository.deletePerformanceReviewTemplateAssignment(
@@ -3159,6 +3460,13 @@ export const deletePerformanceReviewTemplate = async (
     performanceReviewOwnedBy: existingTemplate.performanceReviewDefinition.ownedBy,
     ctx
   });
+  if (input.ownerPath === 'manager') {
+    await assertManagerCanManageTemplate({
+      tenantId: input.tenantId,
+      template: existingTemplate,
+      ctx
+    });
+  }
   assertTemplateCanDelete(existingTemplate);
 
   await performanceSettingsRepository.deletePerformanceReviewTemplate(existingTemplate.id);
@@ -3182,7 +3490,9 @@ export const performanceSettingsUtils = {
   assertColumnCombination,
   deriveCycleNameForPeriod,
   derivePeriodBounds,
+  deriveStrictNextPeriodBounds,
   derivePerformanceReviewCompletionFlags,
+  isPerformanceReviewTemplateDueForLifecycle,
   isScorableDataType,
   isNumericComputedSourceDataType,
   isEditablePrepareColumn,
@@ -3196,5 +3506,6 @@ export const performanceSettingsUtils = {
   performanceReviewTemplatePrepareSaveSchema,
   performanceReviewTemplateFiltersSchema,
   performanceReviewTemplateSchema,
+  resolvePerformanceReviewLifecycleAction,
   supportedComputedOperations: SUPPORTED_COMPUTED_OPERATIONS
 };
