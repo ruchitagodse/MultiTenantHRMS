@@ -264,6 +264,7 @@ export function EssShell({ user, initialAttendance, children }: EssShellProps) {
                 icon: 'layers' as const,
                 children: [
                   { label: 'Team Attendance', href: '/ess/team-attendance', icon: 'clock' as const },
+                  { label: 'Attendance Corrections', href: '/ess/team-attendance/corrections', icon: 'clock' as const },
                   { label: 'Approvals', href: '/ess/approvals', icon: 'layers' as const },
                   { label: 'Performance Review', href: '/ess/performance/manage', icon: 'folder' as const },
                   { label: 'Team Helpdesk', href: '/ess/helpdesk/team', icon: 'bell' as const }

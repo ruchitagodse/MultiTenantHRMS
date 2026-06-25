@@ -48,6 +48,8 @@ type AttendanceDetailResponse = {
         id: string;
         breakStartAt: string | null;
         breakEndAt: string | null;
+        source: 'manual' | 'auto_logout' | 'manager' | 'correction';
+        sourceLabel: string;
         active: boolean;
       }>;
     }>;
@@ -1440,6 +1442,9 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                         <div className="flex items-center justify-between gap-3">
                                           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
                                             Break {index + 1}
+                                            {attendanceBreak.source === 'auto_logout' ? (
+                                              <span className="ml-2 status-pill-neutral">Auto-applied</span>
+                                            ) : null}
                                           </p>
                                           <span className={durationBadge.className}>
                                             {durationBadge.label}

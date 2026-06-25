@@ -24,6 +24,16 @@ type WorkScheduleDayBody = {
   dailyMinutes?: number | null;
   startTime?: string | null;
   endTime?: string | null;
+  breaks?: WorkScheduleDayBreakBody[];
+};
+
+type WorkScheduleDayBreakBody = {
+  name?: string;
+  startTime?: string;
+  endTime?: string;
+  durationMinutes?: number;
+  sortOrder?: number;
+  autoApplyOnLogout?: boolean;
 };
 
 type WorkScheduleOccurrenceRuleBody = {
@@ -92,7 +102,23 @@ export async function POST(request: NextRequest) {
                   enabled: day.enabled,
                   dailyMinutes: day.dailyMinutes ?? null,
                   startTime: day.startTime ?? null,
-                  endTime: day.endTime ?? null
+                  endTime: day.endTime ?? null,
+                  breaks: Array.isArray(day.breaks)
+                    ? day.breaks.flatMap((workBreak, index) =>
+                        workBreak.name && workBreak.startTime && workBreak.endTime
+                          ? [
+                              {
+                                name: workBreak.name,
+                                startTime: workBreak.startTime,
+                                endTime: workBreak.endTime,
+                                durationMinutes: workBreak.durationMinutes,
+                                sortOrder: workBreak.sortOrder ?? index,
+                                autoApplyOnLogout: workBreak.autoApplyOnLogout ?? true
+                              }
+                            ]
+                          : []
+                      )
+                    : []
                 }
               ]
             : []

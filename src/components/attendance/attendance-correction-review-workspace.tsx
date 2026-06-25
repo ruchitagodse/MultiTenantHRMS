@@ -1,0 +1,324 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import type { listReviewableAttendanceCorrectionRequests } from '@/modules/attendance';
+import { formatDisplayDate, formatDisplayDateTimeInTimeZone } from '@/shared/config/date-display';
+
+type CorrectionRequest = Awaited<ReturnType<typeof listReviewableAttendanceCorrectionRequests>>[number];
+type CorrectionStatus = CorrectionRequest['status'] | 'all';
+type CorrectionSnapshot = NonNullable<CorrectionRequest['requestedSnapshot']>;
+
+type AttendanceCorrectionReviewWorkspaceProps = {
+  initialRequests: CorrectionRequest[];
+  title: string;
+  subtitle: string;
+};
+
+const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+
+  const response = await fetch(input, {
+    ...init,
+    credentials: 'include',
+    headers
+  });
+  const payload: unknown = await response.json().catch(() => null);
+  const errorPayload = payload as { error?: { message?: string } } | null;
+
+  if (!response.ok) {
+    throw new Error(errorPayload?.error?.message ?? 'Request failed');
+  }
+
+  return payload as T;
+};
+
+const statusClassName = (status: CorrectionRequest['status']) => {
+  switch (status) {
+    case 'approved':
+      return 'bg-emerald-50 text-emerald-700';
+    case 'rejected':
+      return 'bg-rose-50 text-rose-700';
+    default:
+      return 'bg-amber-50 text-amber-700';
+  }
+};
+
+const formatDateTime = (value: string | null | undefined) =>
+  value ? formatDisplayDateTimeInTimeZone(value, 'Asia/Calcutta') : '--';
+
+function SnapshotPanel({
+  title,
+  snapshot
+}: {
+  title: string;
+  snapshot: CorrectionSnapshot | null;
+}) {
+  return (
+    <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-white p-4">
+      <p className="section-label">{title}</p>
+      <div className="mt-4 space-y-3 text-sm">
+        <div className="flex items-start justify-between gap-4 border-b border-[color:var(--border)] pb-2">
+          <span className="text-[color:var(--text-muted)]">Login</span>
+          <strong className="text-right text-slate-900">{formatDateTime(snapshot?.loginAt)}</strong>
+        </div>
+        <div className="flex items-start justify-between gap-4 border-b border-[color:var(--border)] pb-2">
+          <span className="text-[color:var(--text-muted)]">Logout</span>
+          <strong className="text-right text-slate-900">{formatDateTime(snapshot?.logoutAt)}</strong>
+        </div>
+        <div>
+          <p className="font-semibold text-slate-900">Breaks</p>
+          {snapshot?.breaks.length ? (
+            <div className="mt-2 space-y-2">
+              {snapshot.breaks.map((attendanceBreak, index) => (
+                <div
+                  key={`${attendanceBreak.id ?? 'break'}-${String(index)}`}
+                  className="rounded-xl bg-[color:var(--surface-muted)] px-3 py-2"
+                >
+                  <p>
+                    Break {index + 1}: {formatDateTime(attendanceBreak.breakStartAt)}
+                  </p>
+                  <p>End: {formatDateTime(attendanceBreak.breakEndAt)}</p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-2 text-[color:var(--text-muted)]">No breaks recorded.</p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function AttendanceCorrectionReviewWorkspace({
+  initialRequests,
+  title,
+  subtitle
+}: AttendanceCorrectionReviewWorkspaceProps) {
+  const [requests, setRequests] = useState(initialRequests);
+  const [status, setStatus] = useState<CorrectionStatus>('pending');
+  const [selectedRequest, setSelectedRequest] = useState<CorrectionRequest | null>(null);
+  const [rejectRemarks, setRejectRemarks] = useState('');
+  const [actionPending, setActionPending] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const filteredRequests = useMemo(
+    () =>
+      status === 'all'
+        ? requests
+        : requests.filter((request) => request.status === status),
+    [requests, status]
+  );
+
+  const updateRequest = (updatedRequest: CorrectionRequest) => {
+    setRequests((current) =>
+      current.map((request) => (request.id === updatedRequest.id ? updatedRequest : request))
+    );
+    setSelectedRequest(updatedRequest);
+  };
+
+  const runReviewAction = async (action: 'approve' | 'reject') => {
+    if (!selectedRequest) {
+      return;
+    }
+
+    if (action === 'reject' && !rejectRemarks.trim()) {
+      setError('Decline reason is required.');
+      return;
+    }
+
+    setActionPending(true);
+    setError(null);
+    setStatusMessage(null);
+
+    try {
+      const response = await requestJson<{ correctionRequest: CorrectionRequest }>(
+        `/api/tenant/attendance/corrections/${selectedRequest.id}/${action === 'approve' ? 'approve' : 'reject'}`,
+        {
+          method: 'POST',
+          body:
+            action === 'reject'
+              ? JSON.stringify({
+                  hrRemarks: rejectRemarks
+                })
+              : JSON.stringify({})
+        }
+      );
+
+      updateRequest(response.correctionRequest);
+      setRejectRemarks('');
+      setStatusMessage(action === 'approve' ? 'Correction approved.' : 'Correction declined.');
+    } catch (reviewError) {
+      setError(reviewError instanceof Error ? reviewError.message : 'Unable to review request.');
+    } finally {
+      setActionPending(false);
+    }
+  };
+
+  return (
+    <>
+      <section className="surface-card p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="section-label">Attendance</p>
+            <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">{title}</h1>
+            <p className="mt-3 max-w-3xl text-sm leading-7 text-[color:var(--text-muted)]">
+              {subtitle}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {(['pending', 'approved', 'rejected', 'all'] as CorrectionStatus[]).map((item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() => {
+                  setStatus(item);
+                }}
+                className={`rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] transition ${
+                  status === item
+                    ? 'border-slate-900 bg-slate-900 text-white'
+                    : 'border-[color:var(--border)] bg-white text-slate-700 hover:bg-[color:var(--surface-muted)]'
+                }`}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {statusMessage ? <p className="feedback-success mt-4">{statusMessage}</p> : null}
+        {error ? <p className="feedback-error mt-4">{error}</p> : null}
+
+        <div className="mt-6 overflow-hidden rounded-[1.25rem] border border-[color:var(--border)] bg-white">
+          <div className="grid grid-cols-[1fr_1fr_1fr_1fr_auto] gap-3 border-b border-[color:var(--border)] bg-[color:var(--surface-muted)] px-4 py-3 text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+            <span>Employee ID</span>
+            <span>Name</span>
+            <span>Date</span>
+            <span>Status</span>
+            <span>Action</span>
+          </div>
+          {filteredRequests.length ? (
+            filteredRequests.map((request) => (
+              <div
+                key={request.id}
+                className="grid grid-cols-[1fr_1fr_1fr_1fr_auto] items-center gap-3 border-b border-[color:var(--border)] px-4 py-3 text-sm last:border-b-0"
+              >
+                <span className="font-semibold text-slate-900">
+                  {request.employee.employeeCode ?? request.employee.id}
+                </span>
+                <span className="text-[color:var(--text-muted)]">{request.employee.displayName}</span>
+                <span className="text-[color:var(--text-muted)]">
+                  {formatDisplayDate(request.businessDateKey)}
+                </span>
+                <span>
+                  <i
+                    className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold uppercase tracking-[0.12em] not-italic ${statusClassName(
+                      request.status
+                    )}`}
+                  >
+                    {request.status}
+                  </i>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedRequest(request);
+                    setRejectRemarks('');
+                    setError(null);
+                    setStatusMessage(null);
+                  }}
+                  className="rounded-full border border-[color:var(--border)] px-3 py-1 text-sm font-semibold text-[color:var(--brand-strong)] transition hover:bg-[color:var(--surface-muted)]"
+                >
+                  View
+                </button>
+              </div>
+            ))
+          ) : (
+            <div className="px-4 py-8 text-center text-sm text-[color:var(--text-muted)]">
+              No correction requests found.
+            </div>
+          )}
+        </div>
+      </section>
+
+      {selectedRequest ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4">
+          <div className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-[1.5rem] bg-white p-6 shadow-2xl">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="section-label">Review request</p>
+                <h2 className="mt-2 text-xl font-semibold text-slate-900">
+                  {selectedRequest.employee.displayName} | {formatDisplayDate(selectedRequest.businessDateKey)}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedRequest(null);
+                }}
+                className="rounded-full border border-[color:var(--border)] px-3 py-1 text-sm font-semibold text-slate-700 transition hover:bg-[color:var(--surface-muted)]"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="mt-5 grid gap-4 lg:grid-cols-2">
+              <SnapshotPanel title="Existing attendance" snapshot={selectedRequest.originalSnapshot} />
+              <SnapshotPanel title="Requested correction" snapshot={selectedRequest.requestedSnapshot} />
+            </div>
+
+            <div className="mt-5 rounded-[1.25rem] bg-[color:var(--surface-muted)] p-4">
+              <p className="section-label">Employee reason</p>
+              <p className="mt-2 text-sm leading-7 text-slate-900">{selectedRequest.employeeReason}</p>
+            </div>
+
+            {selectedRequest.status === 'rejected' && selectedRequest.hrRemarks ? (
+              <div className="mt-4 rounded-[1.25rem] bg-rose-50 p-4 text-sm text-rose-800">
+                <strong>Decline remarks:</strong> {selectedRequest.hrRemarks}
+              </div>
+            ) : null}
+
+            {selectedRequest.status === 'pending' ? (
+              <div className="mt-5">
+                <label className="block text-sm font-semibold text-slate-800">
+                  Decline reason
+                  <textarea
+                    value={rejectRemarks}
+                    onChange={(event) => {
+                      setRejectRemarks(event.target.value);
+                    }}
+                    className="mt-2 min-h-24 w-full rounded-2xl border border-[color:var(--border)] px-3 py-2 text-sm"
+                  />
+                </label>
+                <div className="mt-4 flex flex-wrap justify-end gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void runReviewAction('reject');
+                    }}
+                    disabled={actionPending}
+                    className="rounded-2xl border border-rose-200 px-5 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {actionPending ? 'Working...' : 'Decline'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void runReviewAction('approve');
+                    }}
+                    disabled={actionPending}
+                    className="btn-accent disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {actionPending ? 'Working...' : 'Approve'}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}

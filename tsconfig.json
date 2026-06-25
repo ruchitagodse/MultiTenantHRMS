@@ -19,6 +19,7 @@
     "jsx": "react-jsx",
     "incremental": true,
     "types": [
+      "node",
       "vitest/globals"
     ],
     "plugins": [
@@ -42,6 +43,8 @@
   ],
   "exclude": [
     "node_modules",
-    ".next"
+    ".next",
+    "playwright.config.ts",
+    "tests/e2e"
   ]
 }

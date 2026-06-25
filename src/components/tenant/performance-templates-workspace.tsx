@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useCallback, useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 
@@ -236,6 +236,17 @@ export function PerformanceTemplatesWorkspace({
     );
   }, [creatablePerformanceReviews]);
 
+  const closeTemplateDrawer = useCallback(() => {
+    setTemplateDrawerOpen(false);
+    setEditingTemplateId(null);
+    setTemplateForm({
+      ...EMPTY_TEMPLATE_FORM,
+      performanceReviewDefinitionId: creatablePerformanceReviews[0]?.id ?? ''
+    });
+    setTemplateFormError(null);
+    setTemplateRequestError(null);
+  }, [creatablePerformanceReviews]);
+
   useEffect(() => {
     if (!templateDrawerOpen || !templateStatusMessage) {
       return;
@@ -255,7 +266,11 @@ export function PerformanceTemplatesWorkspace({
     return () => {
       window.clearTimeout(timeoutId);
     };
+<<<<<<< Updated upstream
   }, [creatablePerformanceReviews, templateDrawerOpen, templateStatusMessage]);
+=======
+  }, [closeTemplateDrawer, templateDrawerOpen, templateStatusMessage]);
+>>>>>>> Stashed changes
 
   const openCreateTemplateDrawer = () => {
     setTemplateDrawerOpen(true);
@@ -269,17 +284,6 @@ export function PerformanceTemplatesWorkspace({
     setTemplateStatusMessage(null);
     setTemplateListError(null);
     setTemplateActionMessage(null);
-  };
-
-  const closeTemplateDrawer = () => {
-    setTemplateDrawerOpen(false);
-    setEditingTemplateId(null);
-    setTemplateForm({
-      ...EMPTY_TEMPLATE_FORM,
-      performanceReviewDefinitionId: creatablePerformanceReviews[0]?.id ?? ''
-    });
-    setTemplateFormError(null);
-    setTemplateRequestError(null);
   };
 
   const openEditTemplateDrawer = (template: PerformanceReviewTemplate) => {
@@ -723,9 +727,12 @@ export function PerformanceTemplatesWorkspace({
                           <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
                             {template.performanceReviewName}
                           </p>
+<<<<<<< Updated upstream
                           <span className="status-pill-neutral">
                             {template.isSeriesHead ? 'Series head' : 'Series continuation'}
                           </span>
+=======
+>>>>>>> Stashed changes
                           <span
                             className={
                               template.performanceReviewOwnedBy === 'hr'
