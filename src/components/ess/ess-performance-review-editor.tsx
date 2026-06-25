@@ -43,6 +43,13 @@ type ReviewDetailPayload = {
       filledByManager: boolean | 'na';
       filledByHr: boolean | 'na';
     };
+    finalScore: number | null;
+    finalScoreBand: {
+      id: string;
+      label: string;
+      color: string | null;
+    } | null;
+    finalScoreComputedAt: string | null;
     createdAt: string;
     updatedAt: string;
   };
@@ -251,7 +258,7 @@ export function EssPerformanceReviewEditor({
         </Link>
       </div>
 
-      <section className="grid gap-4 md:grid-cols-3">
+      <section className="grid gap-4 md:grid-cols-4">
         <StatCard
           label="Template"
           value={detail.template.templateName}
@@ -268,6 +275,20 @@ export function EssPerformanceReviewEditor({
           value="EMPLOYEE"
           hint="Only employee-owned variable columns are editable here."
           tone="warning"
+        />
+        <StatCard
+          label="Final score"
+          value={
+            detail.review.finalScoreBand
+              ? (detail.review.finalScore?.toFixed(2) ?? 'NA')
+              : 'NA'
+          }
+          hint={
+            detail.review.finalScoreBand
+              ? `Band: ${detail.review.finalScoreBand.label}`
+              : 'No final score is configured yet for this Performance Review.'
+          }
+          tone={detail.review.finalScoreBand ? 'success' : 'neutral'}
         />
       </section>
 

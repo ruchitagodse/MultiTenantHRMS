@@ -4,6 +4,7 @@ import {
   PerformanceReviewColumnFilledBy,
   PerformanceReviewColumnType,
   PerformanceReviewComputedScope,
+  PerformanceReviewFinalScoreAggregation,
   PerformanceReviewOwner,
   PerformanceReviewTemplateCadence,
   PerformanceReviewTemplateStatus,
@@ -25,6 +26,7 @@ import {
   type PerformanceReviewColumnRecord,
   type PerformanceReviewDefinitionRecord,
   type PerformancePeriodSettingsRecord,
+  type PerformanceReviewScoreBandRecord,
   type PerformanceReviewTemplateAssignmentRecord,
   type PerformanceReviewTemplatePreparationRecord,
   type PerformanceReviewTemplateRecord
@@ -40,6 +42,7 @@ import { logger } from '@/shared/logging/logger';
 type PerformanceSettingsContext = TenantScopedSession | PlatformAdminSession;
 
 const SUPPORTED_COMPUTED_OPERATIONS = ['sum', 'average', 'min', 'max', 'multiply'] as const;
+const SUPPORTED_DOWN_ROWS_OPERATIONS = ['sum', 'average', 'min', 'max'] as const;
 const PERFORMANCE_REVIEW_TEMPLATE_CADENCE_VALUES = [
   'weekly',
   'monthly',
@@ -70,7 +73,10 @@ const performanceReviewDefinitionSchema = z.object({
     .trim()
     .min(2, 'Performance review name must be at least 2 characters')
     .max(120, 'Performance review name must be 120 characters or fewer'),
-  ownedBy: z.nativeEnum(PerformanceReviewOwner)
+  ownedBy: z.nativeEnum(PerformanceReviewOwner),
+  finalScoreEnabled: z.boolean().optional(),
+  finalScoreColumnId: z.string().min(1).optional().nullable(),
+  finalScoreAggregation: z.nativeEnum(PerformanceReviewFinalScoreAggregation).optional().nullable()
 });
 
 const updatePerformanceReviewDefinitionSchema = performanceReviewDefinitionSchema
@@ -276,6 +282,20 @@ const ownerPerformanceReviewSaveSchema = z.object({
   cells: z.array(employeeSelfPerformanceReviewSaveCellSchema)
 });
 
+const performanceReviewScoreBandSchema = z.object({
+  id: z.string().min(1).optional(),
+  label: z.string().trim().min(1).max(80),
+  lowerBound: z.number().finite(),
+  upperBound: z.number().finite(),
+  displayOrder: z.number().int().min(1).max(999),
+  color: z.string().trim().max(32).optional().nullable()
+});
+
+const performanceReviewScoreBandsSchema = z.object({
+  tenantId: z.string().min(1),
+  bands: z.array(performanceReviewScoreBandSchema).min(1)
+});
+
 const performanceReviewTemplateFiltersSchema = z
   .object({
     tenantId: z.string().min(1),
@@ -317,7 +337,11 @@ const performanceReviewColumnSchema = z.object({
   computedOperation: z.string().trim().max(80).optional().nullable(),
   computedSourceColumnIds: z.array(z.string().min(1)).optional().nullable(),
   computedScope: z
-    .union([z.literal(PerformanceReviewComputedScope.per_row), z.null()])
+    .union([
+      z.literal(PerformanceReviewComputedScope.per_row),
+      z.literal(PerformanceReviewComputedScope.down_rows),
+      z.null()
+    ])
     .optional()
 });
 
@@ -387,8 +411,41 @@ const formatPerformanceReviewDefinition = (
   tenantId: definition.tenantId,
   name: definition.name,
   ownedBy: definition.ownedBy,
+  finalScoreConfig: definition.finalScoreEnabled
+    ? {
+        enabled: true,
+        aggregation: definition.finalScoreAggregation,
+        sourceColumnId: definition.finalScoreColumnId,
+        sourceColumn: definition.finalScoreColumn
+          ? {
+              id: definition.finalScoreColumn.id,
+              columnName: definition.finalScoreColumn.columnName,
+              dataType: definition.finalScoreColumn.dataType,
+              filledBy: definition.finalScoreColumn.filledBy,
+              type: definition.finalScoreColumn.columnType
+            }
+          : null
+      }
+    : {
+        enabled: false,
+        aggregation: null,
+        sourceColumnId: null,
+        sourceColumn: null
+      },
   createdAt: definition.createdAt.toISOString(),
   updatedAt: definition.updatedAt.toISOString()
+});
+
+const formatPerformanceReviewScoreBand = (band: PerformanceReviewScoreBandRecord) => ({
+  id: band.id,
+  tenantId: band.tenantId,
+  label: band.label,
+  lowerBound: Number(band.lowerBound.toString()),
+  upperBound: Number(band.upperBound.toString()),
+  displayOrder: band.displayOrder,
+  color: band.color,
+  createdAt: band.createdAt.toISOString(),
+  updatedAt: band.updatedAt.toISOString()
 });
 
 const formatPerformanceReviewColumn = (column: PerformanceReviewColumnRecord) => ({
@@ -457,6 +514,26 @@ const formatPerformancePeriodSettings = (
   weekStartsOn: settings.weekStartsOn,
   fiscalYearStartMonth: settings.fiscalYearStartMonth
 });
+
+const DEFAULT_PERFORMANCE_REVIEW_SCORE_BANDS = [
+  { label: 'Poor', lowerBound: '1.00', upperBound: '1.99', displayOrder: 1, color: '#ef4444' },
+  { label: 'Fair', lowerBound: '2.00', upperBound: '2.99', displayOrder: 2, color: '#f97316' },
+  { label: 'Good', lowerBound: '3.00', upperBound: '3.99', displayOrder: 3, color: '#eab308' },
+  {
+    label: 'Very Good',
+    lowerBound: '4.00',
+    upperBound: '4.49',
+    displayOrder: 4,
+    color: '#22c55e'
+  },
+  {
+    label: 'Excellent',
+    lowerBound: '4.50',
+    upperBound: '5.00',
+    displayOrder: 5,
+    color: '#0ea5e9'
+  }
+] as const;
 
 const startOfUtcDay = (value: Date) =>
   new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()));
@@ -765,6 +842,104 @@ const hasPersistedEmployeePerformanceReviewValue = (cell: {
   cell.valueNumber !== null ||
   cell.valueDate !== null;
 
+const ensureDefaultPerformanceReviewScoreBands = async (tenantId: string) => {
+  const existingBands = await performanceSettingsRepository.listPerformanceReviewScoreBands(tenantId);
+
+  if (existingBands.length > 0) {
+    return existingBands;
+  }
+
+  return performanceSettingsRepository.replacePerformanceReviewScoreBands({
+    tenantId,
+    bands: DEFAULT_PERFORMANCE_REVIEW_SCORE_BANDS.map((band) => ({
+      label: band.label,
+      lowerBound: new Prisma.Decimal(band.lowerBound),
+      upperBound: new Prisma.Decimal(band.upperBound),
+      displayOrder: band.displayOrder,
+      color: band.color
+    }))
+  });
+};
+
+const findPerformanceReviewScoreBandForValue = (input: {
+  bands: PerformanceReviewScoreBandRecord[];
+  score: Prisma.Decimal;
+}) => {
+  const scoreValue = Number(input.score.toString());
+  const matchingBands = input.bands.filter((band) => {
+    const lowerBound = Number(band.lowerBound.toString());
+    const upperBound = Number(band.upperBound.toString());
+
+    return scoreValue >= lowerBound && scoreValue <= upperBound;
+  });
+
+  if (matchingBands.length !== 1) {
+    throw new ValidationError('Final score must map to exactly one score band');
+  }
+
+  return matchingBands[0];
+};
+
+const deriveEmployeePerformanceReviewFinalScore = async (input: {
+  review: EmployeePerformanceReviewDetailRecord;
+  overrideCells?: PersistedEmployeeReviewCellValue[];
+}) => {
+  const definition = input.review.performanceReviewTemplate.performanceReviewDefinition;
+
+  if (
+    !definition.finalScoreEnabled ||
+    !definition.finalScoreColumnId ||
+    !definition.finalScoreAggregation
+  ) {
+    return {
+      finalScore: null,
+      finalScoreBandId: null,
+      finalScoreComputedAt: null
+    };
+  }
+
+  const { usedRowOrders, resolveValue } = createEmployeeReviewNumericValueResolver(
+    input.review,
+    input.overrideCells
+  );
+  const scoredValues = usedRowOrders
+    .map((rowOrder) => resolveValue(rowOrder, definition.finalScoreColumnId ?? '', new Set()))
+    .filter((value): value is Prisma.Decimal => value !== null);
+
+  if (scoredValues.length === 0) {
+    return {
+      finalScore: null,
+      finalScoreBandId: null,
+      finalScoreComputedAt: new Date()
+    };
+  }
+
+  const finalScore = computePerformanceReviewOperationValue(
+    definition.finalScoreAggregation,
+    scoredValues
+  );
+
+  if (!finalScore) {
+    return {
+      finalScore: null,
+      finalScoreBandId: null,
+      finalScoreComputedAt: new Date()
+    };
+  }
+
+  const bands = await ensureDefaultPerformanceReviewScoreBands(input.review.tenantId);
+  const finalScoreBand = findPerformanceReviewScoreBandForValue({
+    bands,
+    score: finalScore
+  });
+
+  return {
+    finalScore,
+    finalScoreBandId: finalScoreBand.id,
+    finalScoreComputedAt: new Date()
+  };
+};
+
 const derivePerformanceReviewCompletionFlags = (
   review: Pick<EmployeePerformanceReviewRecord, 'cells' | 'performanceReviewDefinition'>
 ) => {
@@ -839,6 +1014,15 @@ const formatEmployeePerformanceReviewSummary = (
     filledByEmployee: completion.filledByEmployee,
     filledByManager: completion.filledByManager,
     filledByHr: completion.filledByHr,
+    finalScore: review.finalScore ? Number(review.finalScore.toString()) : null,
+    finalScoreBand: review.finalScoreBand
+      ? {
+          id: review.finalScoreBand.id,
+          label: review.finalScoreBand.label,
+          color: review.finalScoreBand.color
+        }
+      : null,
+    finalScoreComputedAt: review.finalScoreComputedAt?.toISOString() ?? null,
     createdAt: review.createdAt.toISOString(),
     updatedAt: review.updatedAt.toISOString()
   };
@@ -864,6 +1048,15 @@ const formatEmployeeSelfPerformanceReviewSummary = (
     filledByEmployee: completion.filledByEmployee,
     filledByManager: completion.filledByManager,
     filledByHr: completion.filledByHr,
+    finalScore: review.finalScore ? Number(review.finalScore.toString()) : null,
+    finalScoreBand: review.finalScoreBand
+      ? {
+          id: review.finalScoreBand.id,
+          label: review.finalScoreBand.label,
+          color: review.finalScoreBand.color
+        }
+      : null,
+    finalScoreComputedAt: review.finalScoreComputedAt?.toISOString() ?? null,
     createdAt: review.createdAt.toISOString(),
     updatedAt: review.updatedAt.toISOString()
   };
@@ -1045,7 +1238,34 @@ const computePerformanceReviewOperationValue = (
   }
 };
 
-const deriveComputedPerformanceReviewValues = (
+const hasPersistedTemplateCellValue = (cell: {
+  valueText: string | null;
+  valueNumber: Prisma.Decimal | null;
+  valueDate: Date | null;
+}) =>
+  (cell.valueText !== null && cell.valueText.trim().length > 0) ||
+  cell.valueNumber !== null ||
+  cell.valueDate !== null;
+
+const getUsedTemplateRowOrders = (template: PerformanceReviewTemplatePreparationRecord) => {
+  const editableColumnIds = new Set(
+    template.performanceReviewDefinition.columns
+      .filter(isEditablePrepareColumn)
+      .map((column) => column.id)
+  );
+
+  return template.rows
+    .filter((row) =>
+      row.cells.some(
+        (cell) =>
+          editableColumnIds.has(cell.performanceReviewDefinitionColumnId) &&
+          hasPersistedTemplateCellValue(cell)
+      )
+    )
+    .map((row) => row.rowOrder);
+};
+
+const createEmployeeReviewNumericValueResolver = (
   review: EmployeePerformanceReviewDetailRecord,
   overrides?: PersistedEmployeeReviewCellValue[]
 ) => {
@@ -1068,6 +1288,7 @@ const deriveComputedPerformanceReviewValues = (
       ] as const;
     })
   );
+  const usedRowOrders = getUsedTemplateRowOrders(review.performanceReviewTemplate);
   const memo = new Map<string, Prisma.Decimal | null>();
 
   const resolveValue = (
@@ -1103,6 +1324,42 @@ const deriveComputedPerformanceReviewValues = (
       column.columnType === PerformanceReviewColumnType.computed &&
       column.dataType === PerformanceReviewColumnDataType.computed
     ) {
+      if (column.computedScope === PerformanceReviewComputedScope.down_rows) {
+        const aggregateMemoKey = `down_rows:${column.id}`;
+
+        if (memo.has(aggregateMemoKey)) {
+          const aggregateValue = memo.get(aggregateMemoKey) ?? null;
+          memo.set(memoKey, aggregateValue);
+          return aggregateValue;
+        }
+
+        if (path.has(aggregateMemoKey)) {
+          return null;
+        }
+
+        const nextPath = new Set(path);
+        nextPath.add(aggregateMemoKey);
+        const sourceColumnId = column.computedSources[0]?.sourceColumnId;
+
+        if (!sourceColumnId) {
+          memo.set(aggregateMemoKey, null);
+          memo.set(memoKey, null);
+          return null;
+        }
+
+        const sourceValues = usedRowOrders
+          .map((usedRowOrder) => resolveValue(usedRowOrder, sourceColumnId, nextPath))
+          .filter((value): value is Prisma.Decimal => value !== null);
+        const aggregateValue = computePerformanceReviewOperationValue(
+          column.computedOperation ?? '',
+          sourceValues
+        );
+
+        memo.set(aggregateMemoKey, aggregateValue);
+        memo.set(memoKey, aggregateValue);
+        return aggregateValue;
+      }
+
       const nextPath = new Set(path);
       nextPath.add(memoKey);
 
@@ -1135,18 +1392,33 @@ const deriveComputedPerformanceReviewValues = (
     return readNumericCellValue(column.dataType, employeeCell);
   };
 
+  return {
+    usedRowOrders,
+    resolveValue
+  };
+};
+
+const deriveComputedPerformanceReviewValues = (
+  review: EmployeePerformanceReviewDetailRecord,
+  overrides?: PersistedEmployeeReviewCellValue[]
+) => {
+  const { usedRowOrders, resolveValue } = createEmployeeReviewNumericValueResolver(
+    review,
+    overrides
+  );
   const computedColumns = review.performanceReviewTemplate.performanceReviewDefinition.columns.filter(
     (column) =>
       column.columnType === PerformanceReviewColumnType.computed &&
       column.dataType === PerformanceReviewColumnDataType.computed &&
-      column.computedScope === PerformanceReviewComputedScope.per_row
+      (column.computedScope === PerformanceReviewComputedScope.per_row ||
+        column.computedScope === PerformanceReviewComputedScope.down_rows)
   );
 
   return new Map(
-    review.rows.flatMap((row) =>
+    usedRowOrders.flatMap((rowOrder) =>
       computedColumns.map((column) => [
-        getPersistedCellMapKey(row.rowOrder, column.id),
-        resolveValue(row.rowOrder, column.id, new Set())
+        getPersistedCellMapKey(rowOrder, column.id),
+        resolveValue(rowOrder, column.id, new Set())
       ] as const)
     )
   );
@@ -1184,6 +1456,15 @@ const formatEmployeePerformanceReviewDetail = (input: {
         designation: input.review.employee.designation
       },
       completion: completion,
+      finalScore: input.review.finalScore ? Number(input.review.finalScore.toString()) : null,
+      finalScoreBand: input.review.finalScoreBand
+        ? {
+            id: input.review.finalScoreBand.id,
+            label: input.review.finalScoreBand.label,
+            color: input.review.finalScoreBand.color
+          }
+        : null,
+      finalScoreComputedAt: input.review.finalScoreComputedAt?.toISOString() ?? null,
       createdAt: input.review.createdAt.toISOString(),
       updatedAt: input.review.updatedAt.toISOString()
     },
@@ -1865,11 +2146,24 @@ const assertColumnCombination = (input: {
       throw new ValidationError('Computed columns require at least one source column');
     }
 
+    const computedScope = input.computedScope ?? PerformanceReviewComputedScope.per_row;
+
     if (
-      input.computedScope &&
-      input.computedScope !== PerformanceReviewComputedScope.per_row
+      computedScope === PerformanceReviewComputedScope.down_rows &&
+      !SUPPORTED_DOWN_ROWS_OPERATIONS.includes(
+        computedOperation as (typeof SUPPORTED_DOWN_ROWS_OPERATIONS)[number]
+      )
     ) {
-      throw new ValidationError('Computed columns in this phase must use per_row scope');
+      throw new ValidationError(
+        'Down-rows computed columns support sum, average, min, or max only'
+      );
+    }
+
+    if (
+      computedScope === PerformanceReviewComputedScope.down_rows &&
+      computedSourceColumnIds.length !== 1
+    ) {
+      throw new ValidationError('Down-rows computed columns require exactly one source column');
     }
 
     return {
@@ -1877,7 +2171,7 @@ const assertColumnCombination = (input: {
       ratingMax: null,
       computedOperation,
       computedSourceColumnIds,
-      computedScope: input.computedScope ?? PerformanceReviewComputedScope.per_row
+      computedScope
     };
   }
 
@@ -1931,6 +2225,7 @@ const validateComputedSourceColumns = async (input: {
   performanceReviewDefinitionId: string;
   performanceReviewColumnId?: string;
   sourceColumnIds: string[];
+  computedScope?: PerformanceReviewComputedScope | null;
 }) => {
   if (!input.sourceColumnIds.length) {
     return;
@@ -1964,6 +2259,133 @@ const validateComputedSourceColumns = async (input: {
       'Computed source columns must use numeric-compatible column types only'
     );
   }
+
+  if (input.computedScope === PerformanceReviewComputedScope.down_rows) {
+    const hasNonScorableSourceColumn = matchingColumns.some(
+      (column) => !isScorableDataType(column.dataType)
+    );
+
+    if (hasNonScorableSourceColumn) {
+      throw new ValidationError(
+        'Down-rows computed columns require a scorable numeric-compatible source column'
+      );
+    }
+  }
+};
+
+const normalizePerformanceReviewFinalScoreConfig = async (input: {
+  tenantId: string;
+  performanceReviewDefinitionId: string;
+  finalScoreEnabled?: boolean;
+  finalScoreColumnId?: string | null;
+  finalScoreAggregation?: PerformanceReviewFinalScoreAggregation | null;
+}) => {
+  if (!input.finalScoreEnabled) {
+    return {
+      finalScoreEnabled: false,
+      finalScoreColumnId: null,
+      finalScoreAggregation: null
+    };
+  }
+
+  if (!input.finalScoreColumnId) {
+    throw new ValidationError('Choose a final score source column');
+  }
+
+  if (!input.finalScoreAggregation) {
+    throw new ValidationError('Choose a final score aggregation');
+  }
+
+  const matchingColumns = await performanceSettingsRepository.listPerformanceReviewColumnsByIds({
+    tenantId: input.tenantId,
+    performanceReviewDefinitionId: input.performanceReviewDefinitionId,
+    columnIds: [input.finalScoreColumnId]
+  });
+  if (matchingColumns.length === 0) {
+    throw new ValidationError(
+      'Final score source column must belong to the same Performance Review'
+    );
+  }
+
+  const [sourceColumn] = matchingColumns;
+
+  if (!isScorableDataType(sourceColumn.dataType)) {
+    throw new ValidationError(
+      'Final score source column must be a scorable Performance Review column'
+    );
+  }
+
+  return {
+    finalScoreEnabled: true,
+    finalScoreColumnId: sourceColumn.id,
+    finalScoreAggregation: input.finalScoreAggregation
+  };
+};
+
+const normalizePerformanceReviewScoreBands = (input: {
+  bands: Array<{
+    label: string;
+    lowerBound: number;
+    upperBound: number;
+    displayOrder: number;
+    color?: string | null;
+  }>;
+}) => {
+  if (!input.bands.length) {
+    throw new ValidationError('At least one score band is required');
+  }
+
+  const normalizedBands = input.bands
+    .map((band) => ({
+      label: band.label.trim(),
+      lowerBound: Number(band.lowerBound.toFixed(2)),
+      upperBound: Number(band.upperBound.toFixed(2)),
+      displayOrder: band.displayOrder,
+      color: band.color?.trim() ? band.color.trim() : null
+    }))
+    .sort((left, right) => left.displayOrder - right.displayOrder);
+
+  const displayOrderSet = new Set<number>();
+
+  for (const band of normalizedBands) {
+    if (!band.label) {
+      throw new ValidationError('Each score band requires a label');
+    }
+
+    if (band.displayOrder < 1) {
+      throw new ValidationError('Score band display order must be 1 or greater');
+    }
+
+    if (displayOrderSet.has(band.displayOrder)) {
+      throw new ValidationError('Score band display order must be unique within the tenant');
+    }
+
+    displayOrderSet.add(band.displayOrder);
+
+    if (!Number.isFinite(band.lowerBound) || !Number.isFinite(band.upperBound)) {
+      throw new ValidationError('Score band bounds must be valid numbers');
+    }
+
+    if (band.lowerBound > band.upperBound) {
+      throw new ValidationError(
+        'Each score band lower bound must be less than or equal to the upper bound'
+      );
+    }
+  }
+
+  for (let index = 1; index < normalizedBands.length; index += 1) {
+    const previousBand = normalizedBands[index - 1];
+    const currentBand = normalizedBands[index];
+    const expectedLowerBound = Number((previousBand.upperBound + 0.01).toFixed(2));
+
+    if (currentBand.lowerBound !== expectedLowerBound) {
+      throw new ValidationError(
+        'Score bands must be contiguous, ascending, and non-overlapping'
+      );
+    }
+  }
+
+  return normalizedBands;
 };
 
 const assertUniqueColumnShape = async (input: {
@@ -2030,10 +2452,19 @@ export const createPerformanceReviewDefinition = async (
     throw new ConflictError('Performance review definition name already exists');
   }
 
+  if (parsedInput.finalScoreEnabled) {
+    throw new ValidationError(
+      'Final score configuration can be enabled after Performance Review columns are defined'
+    );
+  }
+
   const definition = await performanceSettingsRepository.createPerformanceReviewDefinition({
     tenantId: parsedInput.tenantId,
     name: parsedInput.name,
-    ownedBy: parsedInput.ownedBy
+    ownedBy: parsedInput.ownedBy,
+    finalScoreEnabled: false,
+    finalScoreColumnId: null,
+    finalScoreAggregation: null
   });
 
   logAuditEvent('Performance review definition created', {
@@ -2059,6 +2490,19 @@ export const updatePerformanceReviewDefinition = async (
 
   const nextName = parsedInput.name?.trim() ?? definition.name;
   const nextOwnedBy = parsedInput.ownedBy ?? definition.ownedBy;
+  const nextFinalScoreConfig = await normalizePerformanceReviewFinalScoreConfig({
+    tenantId: parsedInput.tenantId,
+    performanceReviewDefinitionId: definition.id,
+    finalScoreEnabled: parsedInput.finalScoreEnabled ?? definition.finalScoreEnabled,
+    finalScoreColumnId:
+      parsedInput.finalScoreColumnId === undefined
+        ? definition.finalScoreColumnId
+        : parsedInput.finalScoreColumnId,
+    finalScoreAggregation:
+      parsedInput.finalScoreAggregation === undefined
+        ? definition.finalScoreAggregation
+        : parsedInput.finalScoreAggregation
+  });
 
   const duplicate =
     await performanceSettingsRepository.findPerformanceReviewDefinitionByName(
@@ -2074,7 +2518,8 @@ export const updatePerformanceReviewDefinition = async (
   const updatedDefinition =
     await performanceSettingsRepository.updatePerformanceReviewDefinition(definition.id, {
       name: nextName,
-      ownedBy: nextOwnedBy
+      ownedBy: nextOwnedBy,
+      ...nextFinalScoreConfig
     });
 
   logAuditEvent('Performance review definition updated', {
@@ -2119,7 +2564,8 @@ export const createPerformanceReviewColumn = async (
   await validateComputedSourceColumns({
     tenantId: parsedInput.tenantId,
     performanceReviewDefinitionId: parsedInput.performanceReviewDefinitionId,
-    sourceColumnIds: normalizedColumn.computedSourceColumnIds
+    sourceColumnIds: normalizedColumn.computedSourceColumnIds,
+    computedScope: normalizedColumn.computedScope
   });
   await assertUniqueColumnShape({
     tenantId: parsedInput.tenantId,
@@ -2199,7 +2645,8 @@ export const updatePerformanceReviewColumn = async (
     tenantId: parsedInput.tenantId,
     performanceReviewDefinitionId: nextPerformanceReviewDefinitionId,
     performanceReviewColumnId: column.id,
-    sourceColumnIds: normalizedColumn.computedSourceColumnIds
+    sourceColumnIds: normalizedColumn.computedSourceColumnIds,
+    computedScope: normalizedColumn.computedScope
   });
   await assertUniqueColumnShape({
     tenantId: parsedInput.tenantId,
@@ -2306,6 +2753,41 @@ export const updatePerformancePeriodSettings = async (
   });
 
   return formatPerformancePeriodSettings(settings);
+};
+
+export const listPerformanceReviewScoreBands = async (
+  tenantId: string,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(tenantId, ctx);
+  ensureTenantAdmin(ctx);
+  const bands = await ensureDefaultPerformanceReviewScoreBands(tenantId);
+
+  return bands.map(formatPerformanceReviewScoreBand);
+};
+
+export const replacePerformanceReviewScoreBands = async (
+  input: z.input<typeof performanceReviewScoreBandsSchema>,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  ensureTenantAdmin(ctx);
+  const parsedInput = performanceReviewScoreBandsSchema.parse(input);
+  const normalizedBands = normalizePerformanceReviewScoreBands({
+    bands: parsedInput.bands
+  });
+  const bands = await performanceSettingsRepository.replacePerformanceReviewScoreBands({
+    tenantId: parsedInput.tenantId,
+    bands: normalizedBands
+  });
+
+  logAuditEvent('Performance review score bands updated', {
+    actorUserId: ctx.userId,
+    tenantId: parsedInput.tenantId,
+    bandCount: bands.length
+  });
+
+  return bands.map(formatPerformanceReviewScoreBand);
 };
 
 export const listPerformanceReviewTemplates = async (
@@ -3285,7 +3767,8 @@ export const saveEssEmployeePerformanceReview = async (
         (column) =>
           column.columnType === PerformanceReviewColumnType.computed &&
           column.dataType === PerformanceReviewColumnDataType.computed &&
-          column.computedScope === PerformanceReviewComputedScope.per_row
+          (column.computedScope === PerformanceReviewComputedScope.per_row ||
+            column.computedScope === PerformanceReviewComputedScope.down_rows)
       )
       .map((column) => ({
         employeePerformanceReviewRowId: row.id,
@@ -3296,11 +3779,18 @@ export const saveEssEmployeePerformanceReview = async (
         valueDate: null
       }))
   );
+  const finalScoreSnapshot = await deriveEmployeePerformanceReviewFinalScore({
+    review,
+    overrideCells: [...persistedCells, ...computedPersistedCells]
+  });
 
   const savedReview = await performanceSettingsRepository.saveEmployeePerformanceReviewCells({
     tenantId: parsedInput.tenantId,
     employeePerformanceReviewId: review.id,
-    cells: [...persistedCells, ...computedPersistedCells]
+    cells: [...persistedCells, ...computedPersistedCells],
+    finalScore: finalScoreSnapshot.finalScore,
+    finalScoreBandId: finalScoreSnapshot.finalScoreBandId,
+    finalScoreComputedAt: finalScoreSnapshot.finalScoreComputedAt
   });
 
   logAuditEvent('Employee self performance review saved', {
@@ -3399,7 +3889,8 @@ export const saveEmployeePerformanceReview = async (
         (column) =>
           column.columnType === PerformanceReviewColumnType.computed &&
           column.dataType === PerformanceReviewColumnDataType.computed &&
-          column.computedScope === PerformanceReviewComputedScope.per_row
+          (column.computedScope === PerformanceReviewComputedScope.per_row ||
+            column.computedScope === PerformanceReviewComputedScope.down_rows)
       )
       .map((column) => ({
         employeePerformanceReviewRowId: row.id,
@@ -3410,11 +3901,18 @@ export const saveEmployeePerformanceReview = async (
         valueDate: null
       }))
   );
+  const finalScoreSnapshot = await deriveEmployeePerformanceReviewFinalScore({
+    review,
+    overrideCells: [...persistedCells, ...computedPersistedCells]
+  });
 
   const savedReview = await performanceSettingsRepository.saveEmployeePerformanceReviewCells({
     tenantId: parsedInput.tenantId,
     employeePerformanceReviewId: review.id,
-    cells: [...persistedCells, ...computedPersistedCells]
+    cells: [...persistedCells, ...computedPersistedCells],
+    finalScore: finalScoreSnapshot.finalScore,
+    finalScoreBandId: finalScoreSnapshot.finalScoreBandId,
+    finalScoreComputedAt: finalScoreSnapshot.finalScoreComputedAt
   });
 
   logAuditEvent('Employee performance review saved by owner', {
