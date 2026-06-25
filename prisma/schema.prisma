@@ -482,6 +482,55 @@ enum ScrumTaskLinkType {
   related_to
 }
 
+enum PerformanceReviewOwner {
+  hr
+  manager
+}
+
+enum PerformanceReviewColumnDataType {
+  text
+  rating
+  number
+  date
+  attachment
+  computed
+}
+
+enum PerformanceReviewColumnFilledBy {
+  owner
+  employee
+  manager
+  hr
+  system
+}
+
+enum PerformanceReviewColumnType {
+  fixed
+  variable
+  computed
+}
+
+enum PerformanceReviewComputedScope {
+  per_row
+  down_rows
+  across_sheets
+}
+
+enum PerformanceReviewTemplateCadence {
+  weekly
+  monthly
+  quarterly
+  half_yearly
+  yearly
+}
+
+enum PerformanceReviewTemplateStatus {
+  draft
+  ready
+  active
+  closed
+}
+
 model Tenant {
   id        String       @id @default(cuid())
   name      String
@@ -491,86 +540,98 @@ model Tenant {
   createdAt DateTime     @default(now()) @map("created_at")
   updatedAt DateTime     @updatedAt @map("updated_at")
 
-  memberships                 Membership[]
-  employees                   Employee[]
-  settings                    TenantSettings?
-  onboardingInvite            TenantOnboardingInvite?
-  departments                 Department[]
-  offices                     Office[]
-  jobTitles                   JobTitle[]
-  workSchedules               WorkSchedule[]
-  workScheduleAssignments     WorkScheduleAssignment[]
-  holidays                    Holiday[]
-  attendanceDays              AttendanceDay[]
-  attendanceCorrectionRequests AttendanceCorrectionRequest[]
-  leaveRequests               LeaveRequest[]
-  leavePolicySettings         LeavePolicySettings?
-  leaveTypes                  LeaveType[]
-  leaveBalanceSnapshots       LeaveBalanceSnapshot[]
-  leaveBalanceLedger          LeaveBalanceLedger[]
-  leaveRequestAllocations     LeaveRequestAllocation[]
-  leaveAccrualRuns            LeaveAccrualRun[]
-  emailTemplates              EmailTemplate[]
-  employeeStatutoryDetails    EmployeeStatutoryDetails[]
-  employeeBankDetails         EmployeeBankDetails[]
-  employeeExitDetails         EmployeeExitDetails[]
-  employeeDocumentCategories  EmployeeDocumentCategory[]
-  employeeDocuments           EmployeeDocument[]
-  employeeDocumentEvents      EmployeeDocumentEvent[]
-  employeePayslips            EmployeePayslip[]
-  payrollPeriods              PayrollPeriod[]
-  salaryComponents            SalaryComponent[]
-  salaryStructures            SalaryStructure[]
-  employeeSalaryAssignments   EmployeeSalaryAssignment[]
-  payrollRuns                 PayrollRun[]
-  payrollRunEmployees         PayrollRunEmployee[]
-  payrollInputs               PayrollInput[]
-  payslips                    Payslip[]
-  tenantDocuments             TenantDocument[]
-  vendors                     Vendor[]
-  assets                      Asset[]
-  inventoryItems              InventoryItem[]
-  inventoryTransactions       InventoryTransaction[]
-  assetCategories             AssetCategory[]
-  assetImages                 AssetImage[]
-  employeeAssetAllocations    EmployeeAssetAllocation[]
-  employeeAssetEvents         EmployeeAssetEvent[]
-  employeeAssetEventImages    EmployeeAssetEventImage[]
-  assetSpaces                 AssetSpace[]
-  assetSpaceAllocations       AssetSpaceAllocation[]
-  assetMaintenanceEvents      AssetMaintenanceEvent[]
-  assetMaintenanceEventImages AssetMaintenanceEventImage[]
-  assetRentalContracts        AssetRentalContract[]
-  assetAmcContracts           AssetAmcContract[]
-  assetDisposals              AssetDisposal[]
-  assetDisposalImages         AssetDisposalImage[]
-  notifications               Notification[]
-  notificationRecipients      NotificationRecipient[]
-  notificationPreferences     NotificationPreference[]
-  announcements               Announcement[]
-  announcementAttachments     AnnouncementAttachment[]
-  announcementAudiences       AnnouncementAudience[]
-  announcementReadStatuses    AnnouncementReadStatus[]
-  announcementActivities      AnnouncementActivity[]
-  helpdeskSettings            HelpdeskSettings?
-  helpdeskCategories          HelpdeskCategory[]
-  helpdeskTickets             HelpdeskTicket[]
-  helpdeskTicketReplies       HelpdeskTicketReply[]
-  helpdeskTicketAttachments   HelpdeskTicketAttachment[]
-  helpdeskTicketActivities    HelpdeskTicketActivity[]
-  scrumSettings               ScrumSettings?
-  scrumProjects               ScrumProject[]
-  scrumProjectMembers         ScrumProjectMember[]
-  scrumEpics                  ScrumEpic[]
-  scrumSprints                ScrumSprint[]
-  scrumStories                ScrumStory[]
-  scrumStoryAttachments       ScrumStoryAttachment[]
-  scrumTasks                  ScrumTask[]
-  scrumStoryComments          ScrumStoryComment[]
-  scrumTaskComments           ScrumTaskComment[]
-  scrumTaskLinks              ScrumTaskLink[]
-  scrumTimeLogs               ScrumTimeLog[]
-  scrumActivityEvents         ScrumActivityEvent[]
+  memberships                          Membership[]
+  employees                            Employee[]
+  settings                             TenantSettings?
+  onboardingInvite                     TenantOnboardingInvite?
+  departments                          Department[]
+  offices                              Office[]
+  jobTitles                            JobTitle[]
+  workSchedules                        WorkSchedule[]
+  workScheduleAssignments              WorkScheduleAssignment[]
+  holidays                             Holiday[]
+  attendanceDays                       AttendanceDay[]
+  attendanceCorrectionRequests         AttendanceCorrectionRequest[]
+  leaveRequests                        LeaveRequest[]
+  leavePolicySettings                  LeavePolicySettings?
+  leaveTypes                           LeaveType[]
+  leaveBalanceSnapshots                LeaveBalanceSnapshot[]
+  leaveBalanceLedger                   LeaveBalanceLedger[]
+  leaveRequestAllocations              LeaveRequestAllocation[]
+  leaveAccrualRuns                     LeaveAccrualRun[]
+  emailTemplates                       EmailTemplate[]
+  employeeStatutoryDetails             EmployeeStatutoryDetails[]
+  employeeBankDetails                  EmployeeBankDetails[]
+  employeeExitDetails                  EmployeeExitDetails[]
+  employeeDocumentCategories           EmployeeDocumentCategory[]
+  employeeDocuments                    EmployeeDocument[]
+  employeeDocumentAttachments          EmployeeDocumentAttachment[]
+  employeeDocumentEvents               EmployeeDocumentEvent[]
+  employeePayslips                     EmployeePayslip[]
+  payrollPeriods                       PayrollPeriod[]
+  salaryComponents                     SalaryComponent[]
+  salaryStructures                     SalaryStructure[]
+  employeeSalaryAssignments            EmployeeSalaryAssignment[]
+  payrollRuns                          PayrollRun[]
+  payrollRunEmployees                  PayrollRunEmployee[]
+  payrollInputs                        PayrollInput[]
+  payslips                             Payslip[]
+  tenantDocuments                      TenantDocument[]
+  tenantDocumentVersions               TenantDocumentVersion[]
+  vendors                              Vendor[]
+  assets                               Asset[]
+  inventoryItems                       InventoryItem[]
+  inventoryTransactions                InventoryTransaction[]
+  assetCategories                      AssetCategory[]
+  assetImages                          AssetImage[]
+  employeeAssetAllocations             EmployeeAssetAllocation[]
+  employeeAssetEvents                  EmployeeAssetEvent[]
+  employeeAssetEventImages             EmployeeAssetEventImage[]
+  assetSpaces                          AssetSpace[]
+  assetSpaceAllocations                AssetSpaceAllocation[]
+  assetMaintenanceEvents               AssetMaintenanceEvent[]
+  assetMaintenanceEventImages          AssetMaintenanceEventImage[]
+  assetRentalContracts                 AssetRentalContract[]
+  assetAmcContracts                    AssetAmcContract[]
+  assetDisposals                       AssetDisposal[]
+  assetDisposalImages                  AssetDisposalImage[]
+  notifications                        Notification[]
+  notificationRecipients               NotificationRecipient[]
+  notificationPreferences              NotificationPreference[]
+  announcements                        Announcement[]
+  announcementAttachments              AnnouncementAttachment[]
+  announcementAudiences                AnnouncementAudience[]
+  announcementReadStatuses             AnnouncementReadStatus[]
+  announcementActivities               AnnouncementActivity[]
+  helpdeskSettings                     HelpdeskSettings?
+  helpdeskCategories                   HelpdeskCategory[]
+  helpdeskTickets                      HelpdeskTicket[]
+  helpdeskTicketReplies                HelpdeskTicketReply[]
+  helpdeskTicketAttachments            HelpdeskTicketAttachment[]
+  helpdeskTicketActivities             HelpdeskTicketActivity[]
+  performanceReviewDefinitions         PerformanceReviewDefinition[]
+  performanceReviewDefinitionColumns   PerformanceReviewDefinitionColumn[]
+  performanceReviewColumnSources       PerformanceReviewColumnSource[]
+  performanceReviewTemplates           PerformanceReviewTemplate[]
+  performanceReviewTemplateRows        PerformanceReviewTemplateRow[]
+  performanceReviewTemplateCells       PerformanceReviewTemplateCell[]
+  performanceReviewTemplateAssignments PerformanceReviewTemplateAssignment[]
+  employeePerformanceReviews           EmployeePerformanceReview[]
+  employeePerformanceReviewRows        EmployeePerformanceReviewRow[]
+  employeePerformanceReviewCells       EmployeePerformanceReviewCell[]
+  scrumSettings                        ScrumSettings?
+  scrumProjects                        ScrumProject[]
+  scrumProjectMembers                  ScrumProjectMember[]
+  scrumEpics                           ScrumEpic[]
+  scrumSprints                         ScrumSprint[]
+  scrumStories                         ScrumStory[]
+  scrumStoryAttachments                ScrumStoryAttachment[]
+  scrumTasks                           ScrumTask[]
+  scrumStoryComments                   ScrumStoryComment[]
+  scrumTaskComments                    ScrumTaskComment[]
+  scrumTaskLinks                       ScrumTaskLink[]
+  scrumTimeLogs                        ScrumTimeLog[]
+  scrumActivityEvents                  ScrumActivityEvent[]
 
   @@map("tenants")
 }
@@ -904,6 +965,7 @@ model Membership {
   helpdeskTicketAttachments    HelpdeskTicketAttachment[]   @relation("HelpdeskTicketAttachmentUploadedByMembership")
   helpdeskTicketActivities     HelpdeskTicketActivity[]     @relation("HelpdeskTicketActivityActorMembership")
   createdTenantDocuments       TenantDocument[]             @relation("TenantDocumentCreatedByMembership")
+  createdTenantDocumentVersions TenantDocumentVersion[]      @relation("TenantDocumentVersionCreatedByMembership")
   assetAllocations             EmployeeAssetAllocation[]    @relation("EmployeeAssetAllocationAllocatedByMembership")
   assetSpaceAllocations        AssetSpaceAllocation[]       @relation("AssetSpaceAllocationAllocatedByMembership")
   assetEvents                  EmployeeAssetEvent[]         @relation("EmployeeAssetEventActorMembership")
@@ -996,6 +1058,7 @@ model Employee {
   bankDetails                          EmployeeBankDetails?
   exitDetails                          EmployeeExitDetails?
   documents                            EmployeeDocument[]
+  documentAttachments                  EmployeeDocumentAttachment[]
   payslips                             EmployeePayslip[]
   salaryAssignments                    EmployeeSalaryAssignment[]
   payrollRunEmployees                  PayrollRunEmployee[]
@@ -1794,6 +1857,7 @@ model EmployeeDocument {
   employee Employee                 @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   category EmployeeDocumentCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   events   EmployeeDocumentEvent[]
+  attachments EmployeeDocumentAttachment[]
 
   @@index([tenantId])
   @@index([employeeId])
@@ -1821,6 +1885,29 @@ model EmployeeDocumentEvent {
   @@index([tenantId, documentId, eventAt])
   @@index([actorMembershipId])
   @@map("employee_document_events")
+}
+
+model EmployeeDocumentAttachment {
+  id            String   @id @default(cuid())
+  tenantId      String   @map("tenant_id")
+  employeeId    String   @map("employee_id")
+  documentId    String   @map("document_id")
+  fileName      String?  @map("file_name")
+  fileUrl       String   @map("file_url")
+  storagePath   String?  @map("storage_path")
+  mimeType      String?  @map("mime_type")
+  fileSizeBytes Int?     @map("file_size_bytes")
+  sortOrder     Int      @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  document EmployeeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, documentId, sortOrder, createdAt])
+  @@index([employeeId])
+  @@map("employee_document_attachments")
 }
 
 model EmployeePayslip {
@@ -2064,11 +2151,37 @@ model TenantDocument {
 
   tenant              Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   createdByMembership Membership @relation("TenantDocumentCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
+  versions            TenantDocumentVersion[]
 
   @@index([tenantId, createdAt])
   @@index([tenantId, visibleToEmployee, archivedAt])
   @@index([createdByMembershipId])
   @@map("tenant_documents")
+}
+
+model TenantDocumentVersion {
+  id                    String   @id @default(cuid())
+  tenantId              String   @map("tenant_id")
+  tenantDocumentId      String   @map("tenant_document_id")
+  versionNumber         Int      @map("version_number")
+  title                 String
+  description           String?  @map("description")
+  fileName              String   @map("file_name")
+  fileUrl               String   @map("file_url")
+  storagePath           String   @map("storage_path")
+  mimeType              String?  @map("mime_type")
+  fileSizeBytes         Int      @map("file_size_bytes")
+  visibleToEmployee     Boolean  @map("visible_to_employee")
+  createdByMembershipId String   @map("created_by_membership_id")
+  createdAt             DateTime @default(now()) @map("created_at")
+
+  tenant              Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  document            TenantDocument @relation(fields: [tenantDocumentId], references: [id], onDelete: Cascade)
+  createdByMembership Membership     @relation("TenantDocumentVersionCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantDocumentId, versionNumber])
+  @@index([tenantId, tenantDocumentId, versionNumber])
+  @@map("tenant_document_versions")
 }
 
 model AssetCategory {
