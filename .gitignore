@@ -16,3 +16,6 @@ public/**
 public/sw.js
 next-env.d.ts
 /prisma/migrations
+tsconfig.tsbuildinfo
+tsconfig.tsbuildinfo
+tsconfig.tsbuildinfo

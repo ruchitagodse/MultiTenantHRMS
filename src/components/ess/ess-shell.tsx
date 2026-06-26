@@ -82,6 +82,24 @@ const formatBreakElapsed = (breakStartAt: string | null, now: Date) => {
   return `${String(minutes)}m`;
 };
 
+const getBreakCounterParts = (breakStartAt: string | null, now: Date) => {
+  if (!breakStartAt) {
+    return { hours: '00', minutes: '00', seconds: '00' };
+  }
+
+  const startAt = new Date(breakStartAt);
+  const elapsedSeconds = Math.max(0, Math.floor((now.getTime() - startAt.getTime()) / 1000));
+  const hours = Math.floor(elapsedSeconds / 3600);
+  const minutes = Math.floor((elapsedSeconds % 3600) / 60);
+  const seconds = elapsedSeconds % 60;
+
+  return {
+    hours: String(hours).padStart(2, '0'),
+    minutes: String(minutes).padStart(2, '0'),
+    seconds: String(seconds).padStart(2, '0')
+  };
+};
+
 const formatBreakTitle = (breakStartAt: string | null, now: Date, baseTitle: string) => {
   if (!breakStartAt) {
     return baseTitle;
@@ -201,31 +219,127 @@ function EssFloatingEndBreakButton() {
     return null;
   }
 
+  const breakStartAt = activeBreak.breakStartAt ? new Date(activeBreak.breakStartAt) : null;
+  const elapsedMinutes = breakStartAt
+    ? Math.max(0, Math.floor((currentTime.getTime() - breakStartAt.getTime()) / 60000))
+    : 0;
+  const isOverdue = elapsedMinutes >= 60;
+  const isLongBreak = elapsedMinutes >= 45;
+  const panelTone = isOverdue
+    ? 'border-red-300 bg-red-50 text-red-950 shadow-[0_30px_80px_rgba(127,29,29,0.28)]'
+    : isLongBreak
+      ? 'border-orange-300 bg-white text-slate-950 shadow-[0_30px_80px_rgba(154,52,18,0.22)]'
+      : 'border-teal-200 bg-white text-slate-950 shadow-[0_30px_80px_rgba(15,23,42,0.18)]';
+  const iconTone = isOverdue
+    ? 'bg-red-100 text-red-700 ring-8 ring-red-200/60'
+    : isLongBreak
+      ? 'bg-orange-100 text-orange-700 ring-8 ring-orange-200/50'
+      : 'bg-teal-50 text-teal-700 ring-8 ring-teal-100';
+  const eyebrowTone = isOverdue
+    ? 'text-red-700'
+    : isLongBreak
+      ? 'text-orange-700'
+      : 'text-teal-700';
+  const helperTone = isOverdue
+    ? 'text-red-800'
+    : isLongBreak
+      ? 'text-orange-800'
+      : 'text-slate-600';
+  const counterTone = isOverdue
+    ? 'border-red-200 bg-white text-red-950'
+    : isLongBreak
+      ? 'border-orange-200 bg-orange-50 text-orange-950'
+      : 'border-slate-200 bg-slate-50 text-slate-950';
+  const buttonTone = isOverdue
+    ? 'bg-red-700 text-white hover:bg-red-800'
+    : isLongBreak
+      ? 'bg-orange-700 text-white hover:bg-orange-800'
+      : 'bg-teal-700 text-white hover:bg-teal-800';
+  const counterParts = getBreakCounterParts(activeBreak.breakStartAt, currentTime);
+
   return (
-    <button
-      type="button"
-      onClick={endBreak}
-      disabled={pending}
-      className="fixed bottom-5 right-5 z-[60] inline-flex items-center gap-3 rounded-full border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-950 shadow-[0_16px_32px_rgba(15,23,42,0.16)] transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
-      aria-label="End break"
-      title="End break"
+    <div
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-sm"
+      role="dialog"
+      aria-live="assertive"
+      aria-label="Active break reminder"
     >
-      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-100 text-amber-700">
-        <svg viewBox="0 0 20 20" className="h-4 w-4" aria-hidden="true">
-          <path
-            d="M10 4.25a5.75 5.75 0 1 0 5.75 5.75A5.76 5.76 0 0 0 10 4.25Zm0 2.25a.75.75 0 0 1 .75.75v2.5l1.8 1.1a.75.75 0 1 1-.78 1.28l-2.17-1.33A.75.75 0 0 1 9.25 10V7.25A.75.75 0 0 1 10 6.5Z"
-            fill="currentColor"
-          />
-        </svg>
-      </span>
-      <span className="flex flex-col items-start leading-tight">
-        <span>{pending ? 'Ending...' : 'End Break'}</span>
-        <span className="text-xs font-medium text-amber-800/80">
-          {formatBreakElapsed(activeBreak.breakStartAt, currentTime)}
-        </span>
-      </span>
-      {error ? <span className="sr-only">{error}</span> : null}
-    </button>
+      <section
+        className={`relative w-full max-w-xl overflow-hidden rounded-[2rem] border p-6 transition md:p-8 ${panelTone} ${
+          isOverdue ? 'animate-pulse' : ''
+        }`}
+      >
+        <div className="absolute inset-x-0 top-0 h-1.5 bg-current opacity-30" />
+        <div className="flex flex-col items-center text-center">
+          <span
+            className={`flex h-20 w-20 items-center justify-center rounded-[1.75rem] ${iconTone}`}
+          >
+            {isOverdue ? (
+              <svg viewBox="0 0 24 24" className="h-10 w-10" aria-hidden="true">
+                <path
+                  d="M12 3.25 21.25 19a1.2 1.2 0 0 1-1.04 1.8H3.79A1.2 1.2 0 0 1 2.75 19L12 3.25Zm0 5.1a.9.9 0 0 0-.9.9v4.9a.9.9 0 1 0 1.8 0v-4.9a.9.9 0 0 0-.9-.9Zm0 9.7a1.1 1.1 0 1 0 0-2.2 1.1 1.1 0 0 0 0 2.2Z"
+                  fill="currentColor"
+                />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 20 20" className="h-10 w-10" aria-hidden="true">
+                <path
+                  d="M10 4.25a5.75 5.75 0 1 0 5.75 5.75A5.76 5.76 0 0 0 10 4.25Zm0 2.25a.75.75 0 0 1 .75.75v2.5l1.8 1.1a.75.75 0 1 1-.78 1.28l-2.17-1.33A.75.75 0 0 1 9.25 10V7.25A.75.75 0 0 1 10 6.5Z"
+                  fill="currentColor"
+                />
+              </svg>
+            )}
+          </span>
+          <p className={`mt-5 text-xs font-bold uppercase tracking-[0.2em] ${eyebrowTone}`}>
+            {isOverdue
+              ? 'Break exceeded 1 hour'
+              : isLongBreak
+                ? 'Long break in progress'
+                : 'You are on break'}
+          </p>
+          <div className="mt-5 flex w-full items-center justify-center gap-2 md:gap-3">
+            {[
+              ['Hours', counterParts.hours],
+              ['Minutes', counterParts.minutes],
+              ['Seconds', counterParts.seconds]
+            ].map(([label, value], index) => (
+              <div key={label} className="flex items-center gap-2 md:gap-3">
+                {index > 0 ? (
+                  <span className="pb-5 text-3xl font-bold text-slate-400 md:text-5xl">:</span>
+                ) : null}
+                <div
+                  className={`grid h-24 w-20 place-items-center rounded-2xl border font-mono shadow-inner md:h-28 md:w-24 ${counterTone}`}
+                >
+                  <span className="text-4xl font-bold leading-none tracking-normal md:text-5xl">
+                    {value}
+                  </span>
+                  <span className="mt-1 text-[0.62rem] font-bold uppercase tracking-[0.16em] text-current opacity-55">
+                    {label}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className={`mt-4 max-w-sm text-base font-medium leading-7 ${helperTone}`}>
+            {isOverdue
+              ? 'Please end the break now if you have resumed work.'
+              : 'End the break when you resume work so attendance stays accurate.'}
+          </p>
+          {error ? <p className="mt-3 text-sm font-semibold text-red-700">{error}</p> : null}
+
+          <div className="mt-7 w-full">
+            <button
+              type="button"
+              onClick={endBreak}
+              disabled={pending}
+              className={`inline-flex min-h-16 w-full items-center justify-center rounded-2xl px-6 text-lg font-bold shadow-sm transition disabled:cursor-not-allowed disabled:opacity-60 ${buttonTone}`}
+            >
+              {pending ? 'Ending break...' : isOverdue ? 'End Break Now' : 'End Break'}
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
   );
 }
 

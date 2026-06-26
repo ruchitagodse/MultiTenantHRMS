@@ -256,7 +256,15 @@ const policyDisplayValue = (value: unknown) => {
     return 'Not set';
   }
 
-  return String(value);
+  if (typeof value === 'string') {
+    return value;
+  }
+
+  if (typeof value === 'number' || typeof value === 'bigint' || typeof value === 'symbol') {
+    return value.toString();
+  }
+
+  return '';
 };
 
 const parseNullableDecimalInput = (value: string) => {

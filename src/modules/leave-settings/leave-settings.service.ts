@@ -406,7 +406,7 @@ const validateAccrualYearStart = (month: number, day: number) => {
   const maxDaysByMonth = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
   const maxDaysForMonth = maxDaysByMonth[month - 1];
 
-  if (maxDaysForMonth === undefined || day > maxDaysForMonth) {
+  if (day > maxDaysForMonth) {
     throw new ValidationError('Accrual year start day is not valid for the selected month');
   }
 };
