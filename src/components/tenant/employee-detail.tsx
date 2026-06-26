@@ -180,7 +180,10 @@ type GeneralTabData = {
 type PersonalTabData = {
   parentGuardianName: string | null;
   parentGuardianPhone: string | null;
+  secondParentGuardianName: string | null;
+  secondParentGuardianPhone: string | null;
   bloodGroup: string | null;
+  medicalContactPersonName: string | null;
   emergencyMedicalContactNumber: string | null;
   medicalConditions: string | null;
   allergies: string | null;
@@ -516,7 +519,10 @@ type EmploymentForm = {
 type PersonalForm = {
   parentGuardianName: string;
   parentGuardianPhone: InternationalPhoneInputValue;
+  secondParentGuardianName: string;
+  secondParentGuardianPhone: InternationalPhoneInputValue;
   bloodGroup: string;
+  medicalContactPersonName: string;
   emergencyMedicalContactNumber: InternationalPhoneInputValue;
   medicalConditions: string;
   allergies: string;
@@ -805,7 +811,10 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
   const [personalForm, setPersonalForm] = useState<PersonalForm>({
     parentGuardianName: '',
     parentGuardianPhone: createEmptyPhoneField(),
+    secondParentGuardianName: '',
+    secondParentGuardianPhone: createEmptyPhoneField(),
     bloodGroup: '',
+    medicalContactPersonName: '',
     emergencyMedicalContactNumber: createEmptyPhoneField(),
     medicalConditions: '',
     allergies: '',
@@ -1023,7 +1032,12 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
             setPersonalForm({
               parentGuardianName: response.personal.parentGuardianName ?? '',
               parentGuardianPhone: normalizePhoneField(response.personal.parentGuardianPhone),
+              secondParentGuardianName: response.personal.secondParentGuardianName ?? '',
+              secondParentGuardianPhone: normalizePhoneField(
+                response.personal.secondParentGuardianPhone
+              ),
               bloodGroup: response.personal.bloodGroup ?? '',
+              medicalContactPersonName: response.personal.medicalContactPersonName ?? '',
               emergencyMedicalContactNumber:
                 normalizePhoneField(response.personal.emergencyMedicalContactNumber),
               medicalConditions: response.personal.medicalConditions ?? '',
@@ -1712,6 +1726,9 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
               const parentGuardianPhone = normalizeInternationalPhoneInput(
                 personalForm.parentGuardianPhone
               );
+              const secondParentGuardianPhone = normalizeInternationalPhoneInput(
+                personalForm.secondParentGuardianPhone
+              );
               const emergencyMedicalContactNumber = normalizeInternationalPhoneInput(
                 personalForm.emergencyMedicalContactNumber
               );
@@ -1721,7 +1738,10 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                 {
                   parentGuardianName: personalForm.parentGuardianName || null,
                   parentGuardianPhone,
+                  secondParentGuardianName: personalForm.secondParentGuardianName || null,
+                  secondParentGuardianPhone,
                   bloodGroup: personalForm.bloodGroup || null,
+                  medicalContactPersonName: personalForm.medicalContactPersonName || null,
                   emergencyMedicalContactNumber,
                   medicalConditions: personalForm.medicalConditions || null,
                   allergies: personalForm.allergies || null,
@@ -2298,7 +2318,7 @@ function PersonalTab({ error, form, saving, onChange, onSave }: PersonalTabProps
         title="Parent info"
         description="Add the parent or guardian contact details."
       >
-        <div className="relative">
+          <div className="relative">
           {renderSavingOverlay(saving, 'Saving personal information...')}
           <div className={getSavingClass(saving)}>
             <div className="grid gap-4 md:grid-cols-2">
@@ -2317,6 +2337,24 @@ function PersonalTab({ error, form, saving, onChange, onSave }: PersonalTabProps
                 onChange={(nextValue) => { onChange({ parentGuardianPhone: nextValue }); }}
                 placeholder="Enter national number"
                 hint="Use the guardian's own country code if it differs from the employee."
+              />
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Second parent / guardian name
+                <input
+                  value={form.secondParentGuardianName}
+                  onChange={(event) =>
+                    { onChange({ secondParentGuardianName: event.target.value }); }
+                  }
+                  className="control-input"
+                  placeholder="e.g. Suresh Kumar"
+                />
+              </label>
+              <InternationalPhoneInput
+                label="Second parent / guardian phone number"
+                value={form.secondParentGuardianPhone}
+                onChange={(nextValue) => { onChange({ secondParentGuardianPhone: nextValue }); }}
+                placeholder="Enter national number"
+                hint="Add a second emergency family contact if needed."
               />
             </div>
           </div>
@@ -2338,6 +2376,17 @@ function PersonalTab({ error, form, saving, onChange, onSave }: PersonalTabProps
                   onChange={(event) => { onChange({ bloodGroup: event.target.value }); }}
                   className="control-input"
                   placeholder="e.g. O+"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Medical contact person name
+                <input
+                  value={form.medicalContactPersonName}
+                  onChange={(event) =>
+                    { onChange({ medicalContactPersonName: event.target.value }); }
+                  }
+                  className="control-input"
+                  placeholder="e.g. Anjali Sharma"
                 />
               </label>
               <InternationalPhoneInput

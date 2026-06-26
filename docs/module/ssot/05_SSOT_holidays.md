@@ -21,6 +21,7 @@ It does not own:
 
 ## 2. Locked v1 Rules
 - v1 supports both tenant-wide and department-specific holidays.
+- v1 also distinguishes holiday type with `compulsory` and `optional` records.
 - tenant-wide holiday setup is the default/base setup.
 - holiday business-date evaluation uses tenant default timezone.
 - holiday precedence is `department -> tenant -> none`.
@@ -35,6 +36,7 @@ Minimum fields:
 - `tenant_id`
 - `name`
 - `holiday_date`
+- `holiday_type`
 - `scope`
 - `department_id` nullable for tenant-wide holidays
 - `created_at`
@@ -43,6 +45,10 @@ Minimum fields:
 Supported scope values:
 - `tenant`
 - `department`
+
+Supported holiday type values:
+- `compulsory`
+- `optional`
 
 ## 4. Interface Contracts
 
@@ -68,6 +74,7 @@ Tenant admin UI surfaces implemented:
 ## 5. Business Rules
 - only tenant admin may manage holiday records in v1
 - tenant-wide holidays apply to all employees in tenant unless a department-specific rule applies for the employee
+- compulsory holidays represent enforced closures, while optional holidays remain visible in the calendar and may be treated differently by downstream flows
 - department-specific holiday requires a valid active department
 - holiday evaluation must use the tenant default timezone when converting timestamps to business dates
 - if multiple records conflict on same date and scope, validation should prevent ambiguous duplicates where practical
@@ -99,3 +106,4 @@ Holiday logic must implement precedence exactly as documented here. If precedenc
 - holiday management uses a settings-style page layout with KPI cards, right-aligned actions, and a drawer-based create/edit flow
 - duplicate holiday entries for the same tenant date and scope are rejected in the service layer
 - duplicate department-scoped entries for the same department and date are rejected in the service layer
+- existing tenant holiday records may be backfilled to explicitly store the holiday type during schema rollout, but the backfill must preserve the original records and avoid destructive cleanup

@@ -85,4 +85,4 @@ Implementation rule:
 ## Status
 - Project status: Core SSOT baseline active with implemented foundation, tenant/workspace, and ESS core slices
 - Code status: shared-platform, auth-session, tenant-resolution, platform-admin, tenant-settings, offices, departments, job-titles, work-schedules, memberships-users, employees, ess-portal foundation, holidays, attendance (ESS Slice 1), leave core flows, and inventory-management foundation are active
-- Current milestone: continue SSOT/code alignment for remaining draft or in-progress modules (subscription-billing, vendor-master, inventory-management UI/API, asset-management, reports), complete the asset-category-master live backfill rollout, and refresh advanced-module SSOT naming around employee documents and HR Policies
+- Current milestone: continue SSOT/code alignment for remaining draft or in-progress modules (subscription-billing, vendor-master, inventory-management UI/API, asset-management, reports), complete the asset-category-master live backfill rollout, and keep employee document attachments, HR Policies version history, and holiday type behavior aligned with code

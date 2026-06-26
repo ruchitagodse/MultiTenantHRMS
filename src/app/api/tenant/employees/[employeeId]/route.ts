@@ -43,7 +43,10 @@ type UpdateEmployeeBody = {
   timezone?: string | null;
   parentGuardianName?: string | null;
   parentGuardianPhone?: string | null;
+  secondParentGuardianName?: string | null;
+  secondParentGuardianPhone?: string | null;
   bloodGroup?: string | null;
+  medicalContactPersonName?: string | null;
   emergencyMedicalContactNumber?: string | null;
   medicalConditions?: string | null;
   allergies?: string | null;
@@ -191,7 +194,10 @@ export async function PATCH(
         timezone: body.timezone,
         parentGuardianName: body.parentGuardianName,
         parentGuardianPhone: body.parentGuardianPhone,
+        secondParentGuardianName: body.secondParentGuardianName,
+        secondParentGuardianPhone: body.secondParentGuardianPhone,
         bloodGroup: body.bloodGroup,
+        medicalContactPersonName: body.medicalContactPersonName,
         emergencyMedicalContactNumber: body.emergencyMedicalContactNumber,
         medicalConditions: body.medicalConditions,
         allergies: body.allergies,
