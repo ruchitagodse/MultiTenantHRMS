@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FormLabel,
   SectionCard,
@@ -9,9 +9,12 @@ import {
 
 type LeavePolicy = {
   tenantId: string;
+  accrualSlabs: AccrualSlab[];
   paidLeavesPerMonth: number;
   accrualEnabled: boolean;
   accrualStartsAfterProbation: boolean;
+  accrualYearStartMonth: number;
+  accrualYearStartDay: number;
   carryForwardEnabled: boolean;
   carryForwardLimit: number | null;
   yearlyBalanceCap: number | null;
@@ -37,6 +40,15 @@ type LeavePolicy = {
   finalApprovalAuthority: string;
 };
 
+type AccrualSlab = {
+  clientId?: string;
+  startDay: number;
+  endDay: number | null;
+  accrualAmount: number;
+  sortOrder: number;
+  isActive: boolean;
+};
+
 type LeaveType = {
   id: string;
   tenantId: string;
@@ -47,6 +59,10 @@ type LeaveType = {
   isPaid: boolean;
   countsTowardBalance: boolean;
   defaultColor: string | null;
+  yearlyAllocatedDays: number | null;
+  minDaysPerRequest: number | null;
+  maxDaysPerRequest: number | null;
+  minimumAdvanceNoticeDays: number | null;
   createdAt: string | null;
   updatedAt: string | null;
   isSeed?: boolean;
@@ -70,6 +86,10 @@ type LeaveTypeFormState = {
   isPaid: boolean;
   countsTowardBalance: boolean;
   defaultColor: string;
+  yearlyAllocatedDays: number | null;
+  minDaysPerRequest: number | null;
+  maxDaysPerRequest: number | null;
+  minimumAdvanceNoticeDays: number | null;
 };
 
 const DEFAULT_TYPE_FORM_STATE: LeaveTypeFormState = {
@@ -79,8 +99,244 @@ const DEFAULT_TYPE_FORM_STATE: LeaveTypeFormState = {
   status: 'active',
   isPaid: true,
   countsTowardBalance: true,
-  defaultColor: '#0b6e69'
+  defaultColor: '#0b6e69',
+  yearlyAllocatedDays: null,
+  minDaysPerRequest: null,
+  maxDaysPerRequest: null,
+  minimumAdvanceNoticeDays: null
 };
+
+const createAccrualSlabClientId = () =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `slab-${String(Date.now())}-${String(Math.random())}`;
+
+const sortLeaveTypes = (types: LeaveType[]) =>
+  [...types].sort((left, right) => {
+    if (left.status !== right.status) {
+      return left.status.localeCompare(right.status);
+    }
+
+    return left.name.localeCompare(right.name);
+  });
+
+const toLeaveTypeFormState = (leaveType: Pick<
+  LeaveType,
+  | 'name'
+  | 'code'
+  | 'description'
+  | 'status'
+  | 'isPaid'
+  | 'countsTowardBalance'
+  | 'defaultColor'
+  | 'yearlyAllocatedDays'
+  | 'minDaysPerRequest'
+  | 'maxDaysPerRequest'
+  | 'minimumAdvanceNoticeDays'
+>): LeaveTypeFormState => ({
+  name: leaveType.name,
+  code: leaveType.code,
+  description: leaveType.description ?? '',
+  status: leaveType.status,
+  isPaid: leaveType.isPaid,
+  countsTowardBalance: leaveType.countsTowardBalance,
+  defaultColor: leaveType.defaultColor ?? '#0b6e69',
+  yearlyAllocatedDays: leaveType.yearlyAllocatedDays ?? null,
+  minDaysPerRequest: leaveType.minDaysPerRequest ?? null,
+  maxDaysPerRequest: leaveType.maxDaysPerRequest ?? null,
+  minimumAdvanceNoticeDays: leaveType.minimumAdvanceNoticeDays ?? null
+});
+
+const areLeaveTypeFormsEqual = (left: LeaveTypeFormState, right: LeaveTypeFormState) =>
+  left.name === right.name &&
+  left.code === right.code &&
+  left.description === right.description &&
+  left.status === right.status &&
+  left.isPaid === right.isPaid &&
+  left.countsTowardBalance === right.countsTowardBalance &&
+  left.defaultColor === right.defaultColor &&
+  left.yearlyAllocatedDays === right.yearlyAllocatedDays &&
+  left.minDaysPerRequest === right.minDaysPerRequest &&
+  left.maxDaysPerRequest === right.maxDaysPerRequest &&
+  left.minimumAdvanceNoticeDays === right.minimumAdvanceNoticeDays;
+
+const normalizeAccrualSlabs = (slabs: AccrualSlab[]) =>
+  [...slabs]
+    .map((slab, index) => ({
+      ...slab,
+      clientId: slab.clientId ?? createAccrualSlabClientId(),
+      sortOrder: index
+    }))
+    .sort((left, right) => left.sortOrder - right.sortOrder || left.startDay - right.startDay);
+
+const areAccrualSlabsEqual = (left: AccrualSlab[], right: AccrualSlab[]) => {
+  const normalizedLeft = normalizeAccrualSlabs(left);
+  const normalizedRight = normalizeAccrualSlabs(right);
+
+  if (normalizedLeft.length !== normalizedRight.length) {
+    return false;
+  }
+
+  return normalizedLeft.every((slab, index) => {
+    const comparison = normalizedRight[index];
+
+    return (
+      slab.startDay === comparison.startDay &&
+      slab.endDay === comparison.endDay &&
+      slab.accrualAmount === comparison.accrualAmount &&
+      slab.sortOrder === comparison.sortOrder &&
+      slab.isActive === comparison.isActive
+    );
+  });
+};
+
+const formatAccrualSlabRange = (slab: Pick<AccrualSlab, 'startDay' | 'endDay'>) =>
+  slab.endDay === null
+    ? `${String(slab.startDay)}-month end`
+    : `${String(slab.startDay)}-${String(slab.endDay)}`;
+
+const formatAccrualSlabSummary = (slabs: AccrualSlab[]) => {
+  if (slabs.length === 0) {
+    return 'Not set';
+  }
+
+  return normalizeAccrualSlabs(slabs)
+    .map(
+      (slab) =>
+        `${formatAccrualSlabRange(slab)} = ${String(slab.accrualAmount)}${slab.isActive ? '' : ' (inactive)'}`
+    )
+    .join(', ');
+};
+
+const createAccrualSlab = (slabs: AccrualSlab[]): AccrualSlab => {
+  const orderedSlabs = normalizeAccrualSlabs(slabs);
+  const previousSlab = orderedSlabs.at(-1);
+  const nextStartDay = previousSlab ? Math.min((previousSlab.endDay ?? 31) + 1, 31) : 1;
+
+  return {
+    clientId: createAccrualSlabClientId(),
+    startDay: nextStartDay,
+    endDay: null,
+    accrualAmount: 0,
+    sortOrder: orderedSlabs.length,
+    isActive: true
+  };
+};
+
+const normalizeLeavePolicy = (policy: LeavePolicy): LeavePolicy => ({
+  ...policy,
+  accrualSlabs: normalizeAccrualSlabs(policy.accrualSlabs)
+});
+
+const accrualYearMonthOptions = [
+  { value: 1, label: 'January' },
+  { value: 2, label: 'February' },
+  { value: 3, label: 'March' },
+  { value: 4, label: 'April' },
+  { value: 5, label: 'May' },
+  { value: 6, label: 'June' },
+  { value: 7, label: 'July' },
+  { value: 8, label: 'August' },
+  { value: 9, label: 'September' },
+  { value: 10, label: 'October' },
+  { value: 11, label: 'November' },
+  { value: 12, label: 'December' }
+];
+
+const policyDisplayValue = (value: unknown) => {
+  if (typeof value === 'boolean') {
+    return value ? 'Enabled' : 'Disabled';
+  }
+
+  if (typeof value === 'object' && value !== null) {
+    return JSON.stringify(value);
+  }
+
+  if (value === null || value === undefined || value === '') {
+    return 'Not set';
+  }
+
+  return String(value);
+};
+
+const parseNullableDecimalInput = (value: string) => {
+  const trimmed = value.trim();
+
+  if (trimmed === '') {
+    return null;
+  }
+
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+const parseNullableIntegerInput = (value: string) => {
+  const trimmed = value.trim();
+
+  if (trimmed === '') {
+    return null;
+  }
+
+  const parsed = Number(trimmed);
+  return Number.isInteger(parsed) ? parsed : null;
+};
+
+const policyFieldLabels: Array<{ key: keyof LeavePolicy; label: string }> = [
+  { key: 'paidLeavesPerMonth', label: 'Paid leaves per month' },
+  { key: 'accrualEnabled', label: 'Enable monthly accrual' },
+  { key: 'accrualStartsAfterProbation', label: 'Start accrual after probation' },
+  { key: 'accrualYearStartMonth', label: 'Accrual year start month' },
+  { key: 'accrualYearStartDay', label: 'Accrual year start day' },
+  { key: 'carryForwardEnabled', label: 'Allow carry forward' },
+  { key: 'carryForwardLimit', label: 'Carry forward limit' },
+  { key: 'yearlyBalanceCap', label: 'Yearly balance cap' },
+  { key: 'probationLeaveAllowed', label: 'Allow leave during probation' },
+  { key: 'paidLeaveDuringProbation', label: 'Allow paid leave during probation' },
+  { key: 'minimumServiceDaysBeforeLeave', label: 'Minimum service days before leave' },
+  { key: 'allowLossOfPay', label: 'Allow Loss of Pay fallback' },
+  { key: 'warnWhenLopApplies', label: 'Warn when LOP applies' },
+  { key: 'blockRequestWhenBalanceZero', label: 'Block request when balance is zero' },
+  { key: 'excludeWeekends', label: 'Exclude weekends from standard count' },
+  { key: 'excludeHolidays', label: 'Exclude holidays from standard count' },
+  { key: 'autoCalculateDays', label: 'Auto-calculate leave days' },
+  { key: 'sandwichRuleEnabled', label: 'Enable sandwich rule' },
+  { key: 'sandwichAppliesToWeekends', label: 'Apply sandwich rule to weekends' },
+  { key: 'sandwichAppliesToHolidays', label: 'Apply sandwich rule to holidays' },
+  { key: 'sandwichAdvanceNoticeExemptionDays', label: 'Exemption days when applied in advance' },
+  { key: 'sandwichMode', label: 'Sandwich mode' },
+  { key: 'approvalMode', label: 'Approval mode' },
+  { key: 'finalApprovalAuthority', label: 'Final approval authority' }
+];
+
+const areLeavePoliciesEqual = (left: LeavePolicy, right: LeavePolicy) =>
+  policyFieldLabels.every(({ key }) => left[key] === right[key]) &&
+  areAccrualSlabsEqual(left.accrualSlabs, right.accrualSlabs);
+
+const getLeavePolicyChangeList = (before: LeavePolicy, after: LeavePolicy) =>
+  [
+    ...policyFieldLabels
+      .map(({ key, label }) => {
+        if (before[key] === after[key]) {
+          return null;
+        }
+
+        return {
+          label,
+          before: policyDisplayValue(before[key]),
+          after: policyDisplayValue(after[key])
+        };
+      })
+      .filter((item): item is { label: string; before: string; after: string } => item !== null),
+    ...(areAccrualSlabsEqual(before.accrualSlabs, after.accrualSlabs)
+      ? []
+      : [
+          {
+            label: 'First eligible month accrual slabs',
+            before: formatAccrualSlabSummary(before.accrualSlabs),
+            after: formatAccrualSlabSummary(after.accrualSlabs)
+          }
+        ])
+  ];
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
@@ -339,19 +595,26 @@ function PolicyHelpButton({
 function PolicyToggleRow({
   config,
   checked,
+  disabled,
   onChange,
   onOpenHelp
 }: {
   config: PolicyToggleConfig;
   checked: boolean;
+  disabled?: boolean;
   onChange: (checked: boolean) => void;
   onOpenHelp: (config: PolicyHelpConfig) => void;
 }) {
   return (
-    <label className="flex items-start gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-4 text-left">
+    <label
+      className={`flex items-start gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-4 text-left ${
+        disabled ? 'cursor-not-allowed opacity-70' : ''
+      }`}
+    >
       <input
         type="checkbox"
         checked={checked}
+        disabled={disabled}
         onChange={(event) => {
           onChange(event.target.checked);
         }}
@@ -369,37 +632,58 @@ function PolicyToggleRow({
 }
 
 export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps) {
-  const [policyForm, setPolicyForm] = useState<LeavePolicy | null>(initialData?.policy ?? null);
-  const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>(initialData?.leaveTypes ?? []);
-  const [seedLeaveTypes, setSeedLeaveTypes] = useState<LeaveType[]>(initialData?.seedLeaveTypes ?? []);
+  const [policyForm, setPolicyForm] = useState<LeavePolicy | null>(
+    initialData?.policy ? normalizeLeavePolicy(initialData.policy) : null
+  );
+  const [initialPolicyForm, setInitialPolicyForm] = useState<LeavePolicy | null>(
+    initialData?.policy ? normalizeLeavePolicy(initialData.policy) : null
+  );
+  const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>(
+    sortLeaveTypes(initialData?.leaveTypes ?? [])
+  );
+  const [seedLeaveTypes, setSeedLeaveTypes] = useState<LeaveType[]>(
+    initialData?.seedLeaveTypes ?? []
+  );
   const [editingTypeId, setEditingTypeId] = useState<string | null>(null);
+  const [isTypeDrawerOpen, setIsTypeDrawerOpen] = useState(false);
   const [typeForm, setTypeForm] = useState<LeaveTypeFormState>(DEFAULT_TYPE_FORM_STATE);
+  const [initialTypeForm, setInitialTypeForm] = useState<LeaveTypeFormState | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const [drawerError, setDrawerError] = useState<string | null>(null);
   const [activeHelp, setActiveHelp] = useState<PolicyHelpConfig | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [isLoadingSettings, setIsLoadingSettings] = useState(!initialData);
+  const [isPolicyEditing, setIsPolicyEditing] = useState(false);
+  const [isPolicyConfirmOpen, setIsPolicyConfirmOpen] = useState(false);
+  const [isSavingPolicy, setIsSavingPolicy] = useState(false);
+  const [isSavingLeaveType, setIsSavingLeaveType] = useState(false);
 
-  const loadSettings = () => {
-    startTransition(async () => {
-      setError(null);
-      try {
-        const response = await requestJson<LeaveSettingsResponse>('/api/tenant/leave-settings');
-        setPolicyForm(response.policy);
-        setLeaveTypes(response.leaveTypes);
-        setSeedLeaveTypes(response.seedLeaveTypes);
-      } catch (loadError) {
-        setError(
-          loadError instanceof Error ? loadError.message : 'Unable to load leave settings'
-        );
-      }
-    });
-  };
+  const loadSettings = useCallback(async () => {
+    setIsLoadingSettings(true);
+    setPageError(null);
+
+    try {
+      const response = await requestJson<LeaveSettingsResponse>('/api/tenant/leave-settings');
+      const normalizedPolicy = normalizeLeavePolicy(response.policy);
+      setPolicyForm(normalizedPolicy);
+      setInitialPolicyForm(normalizedPolicy);
+      setIsPolicyEditing(false);
+      setIsPolicyConfirmOpen(false);
+      setLeaveTypes(sortLeaveTypes(response.leaveTypes));
+      setSeedLeaveTypes(response.seedLeaveTypes);
+    } catch (loadError) {
+      setPageError(loadError instanceof Error ? loadError.message : 'Unable to load leave settings');
+      setPolicyForm(null);
+    } finally {
+      setIsLoadingSettings(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (!initialData) {
-      loadSettings();
+      void loadSettings();
     }
-  }, [initialData]);
+  }, [initialData, loadSettings]);
 
   const stats = useMemo(() => {
     const activeTypes = leaveTypes.filter((leaveType) => leaveType.status === 'active').length;
@@ -411,97 +695,194 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
     };
   }, [leaveTypes]);
 
-  const resetTypeForm = () => {
+  const policyIsDirty = useMemo(() => {
+    if (!policyForm || !initialPolicyForm) {
+      return false;
+    }
+
+    return !areLeavePoliciesEqual(policyForm, initialPolicyForm);
+  }, [initialPolicyForm, policyForm]);
+
+  const policyChangeList = useMemo(() => {
+    if (!policyForm || !initialPolicyForm) {
+      return [];
+    }
+
+    return getLeavePolicyChangeList(initialPolicyForm, policyForm);
+  }, [initialPolicyForm, policyForm]);
+
+  const closeTypeDrawer = () => {
+    setIsTypeDrawerOpen(false);
     setEditingTypeId(null);
     setTypeForm(DEFAULT_TYPE_FORM_STATE);
+    setInitialTypeForm(null);
+    setDrawerError(null);
+  };
+
+  const openCreateTypeDrawer = () => {
+    setStatusMessage(null);
+    setPageError(null);
+    setDrawerError(null);
+    setEditingTypeId(null);
+    setTypeForm(DEFAULT_TYPE_FORM_STATE);
+    setInitialTypeForm(null);
+    setIsTypeDrawerOpen(true);
   };
 
   const startEditType = (leaveType: LeaveType) => {
+    setStatusMessage(null);
+    setPageError(null);
+    setDrawerError(null);
     setEditingTypeId(leaveType.id);
-    setTypeForm({
-      name: leaveType.name,
-      code: leaveType.code,
-      description: leaveType.description ?? '',
-      status: leaveType.status,
-      isPaid: leaveType.isPaid,
-      countsTowardBalance: leaveType.countsTowardBalance,
-      defaultColor: leaveType.defaultColor ?? '#0b6e69'
-    });
+    const nextForm = toLeaveTypeFormState(leaveType);
+    setTypeForm(nextForm);
+    setInitialTypeForm(nextForm);
+    setIsTypeDrawerOpen(true);
   };
 
   const applySeedType = (seedType: LeaveType) => {
+    setStatusMessage(null);
+    setPageError(null);
+    setDrawerError(null);
     setEditingTypeId(null);
-    setTypeForm({
-      name: seedType.name,
-      code: seedType.code,
-      description: seedType.description ?? '',
-      status: seedType.status,
-      isPaid: seedType.isPaid,
-      countsTowardBalance: seedType.countsTowardBalance,
-      defaultColor: seedType.defaultColor ?? '#0b6e69'
-    });
+    const nextForm = toLeaveTypeFormState(seedType);
+    setTypeForm(nextForm);
+    setInitialTypeForm(null);
+    setIsTypeDrawerOpen(true);
   };
 
-  const savePolicy = () => {
+  const savePolicy = async () => {
     if (!policyForm) {
-      return;
+      return false;
     }
 
     setStatusMessage(null);
-    setError(null);
+    setPageError(null);
+    setIsSavingPolicy(true);
 
-    startTransition(async () => {
-      try {
-        const response = await requestJson<{ policy: LeavePolicy }>(
-          '/api/tenant/leave-settings/policy',
-          {
-            method: 'PUT',
-            body: JSON.stringify(policyForm)
-          }
-        );
+    try {
+      const response = await requestJson<{ policy: LeavePolicy }>(
+        '/api/tenant/leave-settings/policy',
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            ...policyForm,
+            accrualSlabs: normalizeAccrualSlabs(policyForm.accrualSlabs)
+          })
+        }
+      );
 
-        setPolicyForm(response.policy);
-        setStatusMessage('Leave policy saved.');
-      } catch (saveError) {
-        setError(saveError instanceof Error ? saveError.message : 'Unable to save leave policy');
+      const normalizedPolicy = normalizeLeavePolicy(response.policy);
+      setPolicyForm(normalizedPolicy);
+      setInitialPolicyForm(normalizedPolicy);
+      setStatusMessage('Leave policy saved.');
+      return true;
+    } catch (saveError) {
+      setPageError(saveError instanceof Error ? saveError.message : 'Unable to save leave policy');
+      return false;
+    } finally {
+      setIsSavingPolicy(false);
+    }
+  };
+
+  const openPolicyEditMode = () => {
+    setStatusMessage(null);
+    setPageError(null);
+    setIsPolicyEditing(true);
+  };
+
+  const cancelPolicyEditMode = () => {
+    if (initialPolicyForm) {
+      setPolicyForm(initialPolicyForm);
+    }
+    setIsPolicyEditing(false);
+    setIsPolicyConfirmOpen(false);
+    setStatusMessage(null);
+    setPageError(null);
+  };
+
+  const openPolicySaveReview = () => {
+    if (!policyForm || !initialPolicyForm || !policyIsDirty) {
+      return;
+    }
+
+    setPageError(null);
+    setIsPolicyConfirmOpen(true);
+  };
+
+  const confirmPolicySave = () => {
+    setIsPolicyConfirmOpen(false);
+    void (async () => {
+      const saved = await savePolicy();
+      if (saved) {
+        setIsPolicyEditing(false);
       }
-    });
+    })();
   };
 
   const saveLeaveType = () => {
     setStatusMessage(null);
-    setError(null);
+    setDrawerError(null);
 
-    startTransition(async () => {
+    if (editingTypeId && initialTypeForm && areLeaveTypeFormsEqual(typeForm, initialTypeForm)) {
+      closeTypeDrawer();
+      setStatusMessage('No changes to save.');
+      return;
+    }
+
+    if (
+      typeForm.minDaysPerRequest !== null &&
+      typeForm.maxDaysPerRequest !== null &&
+      typeForm.maxDaysPerRequest < typeForm.minDaysPerRequest
+    ) {
+      setDrawerError('Maximum days per request must be greater than or equal to minimum days per request.');
+      return;
+    }
+
+    setIsSavingLeaveType(true);
+
+    void (async () => {
       try {
-        if (editingTypeId) {
-          await requestJson(`/api/tenant/leave-settings/types/${editingTypeId}`, {
-            method: 'PATCH',
-            body: JSON.stringify({
-              ...typeForm,
-              description: typeForm.description || null,
-              defaultColor: typeForm.defaultColor || null
-            })
-          });
-          setStatusMessage('Leave type updated.');
-        } else {
-          await requestJson('/api/tenant/leave-settings/types', {
-            method: 'POST',
-            body: JSON.stringify({
-              ...typeForm,
-              description: typeForm.description || null,
-              defaultColor: typeForm.defaultColor || null
-            })
-          });
-          setStatusMessage('Leave type created.');
-        }
+        const isEditingType = Boolean(editingTypeId);
+        const payload = {
+          ...typeForm,
+          description: typeForm.description || null,
+          defaultColor: typeForm.defaultColor || null
+        };
 
-        resetTypeForm();
-        loadSettings();
+        const response = isEditingType
+          ? await requestJson<{ leaveType: LeaveType }>(
+              `/api/tenant/leave-settings/types/${String(editingTypeId)}`,
+              {
+                method: 'PATCH',
+                body: JSON.stringify(payload)
+              }
+          )
+          : await requestJson<{ leaveType: LeaveType }>('/api/tenant/leave-settings/types', {
+              method: 'POST',
+              body: JSON.stringify(payload)
+            });
+
+        setLeaveTypes((current) =>
+          sortLeaveTypes(
+            editingTypeId
+              ? current.map((leaveType) =>
+                  leaveType.id === response.leaveType.id ? response.leaveType : leaveType
+                )
+              : [...current, response.leaveType]
+          )
+        );
+        setSeedLeaveTypes([]);
+        closeTypeDrawer();
+        setStatusMessage(isEditingType ? 'Leave type updated.' : 'Leave type created.');
       } catch (saveError) {
-        setError(saveError instanceof Error ? saveError.message : 'Unable to save leave type');
+        setDrawerError(
+          saveError instanceof Error ? saveError.message : 'Unable to save leave type'
+        );
+      } finally {
+        setIsSavingLeaveType(false);
       }
-    });
+    })();
   };
 
   if (!policyForm) {
@@ -510,7 +891,16 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
         title="Leave settings"
         description="The leave policy workspace is loading the current tenant rules."
       >
-        <p className="text-sm text-[color:var(--text-muted)]">Loading leave settings...</p>
+        {isLoadingSettings ? (
+          <p className="text-sm text-[color:var(--text-muted)]">Loading leave settings...</p>
+        ) : (
+          <div className="space-y-3">
+            <p className="feedback-error">{pageError ?? 'Unable to load leave settings'}</p>
+            <button type="button" onClick={() => void loadSettings()} className="btn-primary">
+              Retry
+            </button>
+          </div>
+        )}
       </SectionCard>
     );
   }
@@ -539,21 +929,331 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
       </div>
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
-      {error ? <p className="feedback-error">{error}</p> : null}
+      {pageError ? <p className="feedback-error">{pageError}</p> : null}
 
       <SectionCard
         label="Policy Rules"
         title="Leave policy"
         description="These rules define how accrual, probation, LOP, sandwich logic, and approvals should behave for this tenant."
         actions={
-          <button type="button" onClick={savePolicy} disabled={pending} className="btn-primary">
-            {pending ? 'Saving...' : 'Save Policy'}
-          </button>
+          isPolicyEditing ? (
+            <>
+              <button
+                type="button"
+                onClick={cancelPolicyEditMode}
+                disabled={isSavingPolicy}
+                className="btn-secondary"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={openPolicySaveReview}
+                disabled={!policyIsDirty || isSavingPolicy}
+                className="btn-primary"
+              >
+                {isSavingPolicy ? 'Saving...' : 'Review Changes'}
+              </button>
+            </>
+          ) : (
+            <button type="button" onClick={openPolicyEditMode} className="btn-primary">
+              Edit Policy
+            </button>
+          )
         }
       >
-        <div className="space-y-6">
+        <div
+          className={`space-y-6 ${isPolicyEditing ? '' : 'cursor-not-allowed opacity-75'}`}
+        >
+          {!isPolicyEditing ? (
+            <div className="rounded-3xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] px-4 py-3 text-sm text-[color:var(--text-muted)]">
+              Policy values are in view mode. Select <strong>Edit Policy</strong> to make changes.
+            </div>
+          ) : null}
+
+          <SectionCard
+            title="First Eligible Month Accrual"
+            description="Configure one-time accrual amounts for the confirmation month based on the confirmation date. Later months continue using the standard monthly accrual rate."
+          >
+            <div className="space-y-4">
+              <div className="rounded-3xl border border-dashed border-[color:var(--border)] bg-[color:var(--surface-muted)] px-4 py-3 text-sm leading-6 text-[color:var(--text-muted)]">
+                Example: <strong>1-7 = 2</strong>, <strong>8-14 = 1</strong>, <strong>15-22 = 0.5</strong>, <strong>23-month end = 0</strong>.
+                The rows should stay continuous from day 1 to month end, and the server will validate the final range before saving.
+              </div>
+
+              <div className="overflow-hidden rounded-[2rem] border border-[color:var(--border)] bg-white">
+                <div className="overflow-x-auto">
+                  <table className="min-w-full border-collapse">
+                    <thead className="bg-[color:var(--surface-muted)]">
+                      <tr className="text-left text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                        <th className="px-5 py-4">Start day</th>
+                        <th className="px-5 py-4">End day</th>
+                        <th className="px-5 py-4">Accrual amount</th>
+                        <th className="px-5 py-4">Status</th>
+                        <th className="px-5 py-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {policyForm.accrualSlabs.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={5}
+                            className="px-5 py-8 text-sm text-[color:var(--text-muted)]"
+                          >
+                            No first-month slabs configured yet. Add rows only if your organization wants confirmation-month accrual to differ by confirmation date.
+                          </td>
+                        </tr>
+                      ) : (
+                        normalizeAccrualSlabs(policyForm.accrualSlabs).map((slab, index) => (
+                          <tr
+                            key={slab.clientId}
+                            className="border-t border-[color:var(--border)]"
+                          >
+                            <td className="px-5 py-4 align-top">
+                              <input
+                                type="number"
+                                min="1"
+                                max="31"
+                                value={slab.startDay}
+                                disabled={!isPolicyEditing || isSavingPolicy}
+                                onChange={(event) => {
+                                  const nextValue = Number(event.target.value);
+                                  setPolicyForm((current) =>
+                                    current
+                                      ? {
+                                          ...current,
+                                          accrualSlabs: normalizeAccrualSlabs(
+                                            current.accrualSlabs.map((currentSlab, currentIndex) =>
+                                              currentIndex === index
+                                                ? {
+                                                    ...currentSlab,
+                                                    startDay: nextValue
+                                                  }
+                                                : currentSlab
+                                            )
+                                          )
+                                        }
+                                      : current
+                                  );
+                                }}
+                                className={`control-input ${isPolicyEditing ? '' : 'cursor-not-allowed'}`}
+                              />
+                            </td>
+                            <td className="px-5 py-4 align-top">
+                              <input
+                                type="number"
+                                min="1"
+                                max="31"
+                                value={slab.endDay ?? ''}
+                                placeholder="Month end"
+                                disabled={!isPolicyEditing || isSavingPolicy}
+                                onChange={(event) => {
+                                  const nextValue = event.target.value ? Number(event.target.value) : null;
+                                  setPolicyForm((current) =>
+                                    current
+                                      ? {
+                                          ...current,
+                                          accrualSlabs: normalizeAccrualSlabs(
+                                            current.accrualSlabs.map((currentSlab, currentIndex) =>
+                                              currentIndex === index
+                                                ? {
+                                                    ...currentSlab,
+                                                    endDay: nextValue
+                                                  }
+                                                : currentSlab
+                                            )
+                                          )
+                                        }
+                                      : current
+                                  );
+                                }}
+                                className={`control-input ${isPolicyEditing ? '' : 'cursor-not-allowed'}`}
+                              />
+                            </td>
+                            <td className="px-5 py-4 align-top">
+                              <input
+                                type="number"
+                                min="0"
+                                max="31"
+                                step="0.5"
+                                value={slab.accrualAmount}
+                                disabled={!isPolicyEditing || isSavingPolicy}
+                                onChange={(event) => {
+                                  const nextValue = Number(event.target.value);
+                                  setPolicyForm((current) =>
+                                    current
+                                      ? {
+                                          ...current,
+                                          accrualSlabs: normalizeAccrualSlabs(
+                                            current.accrualSlabs.map((currentSlab, currentIndex) =>
+                                              currentIndex === index
+                                                ? {
+                                                    ...currentSlab,
+                                                    accrualAmount: nextValue
+                                                  }
+                                                : currentSlab
+                                            )
+                                          )
+                                        }
+                                      : current
+                                  );
+                                }}
+                                className={`control-input ${isPolicyEditing ? '' : 'cursor-not-allowed'}`}
+                              />
+                            </td>
+                            <td className="px-5 py-4 align-top">
+                              <label
+                                className={`inline-flex items-center gap-3 text-sm font-medium text-slate-900 ${
+                                  isPolicyEditing ? '' : 'cursor-not-allowed'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={slab.isActive}
+                                  disabled={!isPolicyEditing || isSavingPolicy}
+                                  onChange={(event) => {
+                                    const nextValue = event.target.checked;
+                                    setPolicyForm((current) =>
+                                      current
+                                        ? {
+                                            ...current,
+                                            accrualSlabs: normalizeAccrualSlabs(
+                                              current.accrualSlabs.map((currentSlab, currentIndex) =>
+                                                currentIndex === index
+                                                  ? {
+                                                      ...currentSlab,
+                                                      isActive: nextValue
+                                                    }
+                                                  : currentSlab
+                                              )
+                                            )
+                                          }
+                                        : current
+                                    );
+                                  }}
+                                  className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                                />
+                                Active
+                              </label>
+                            </td>
+                            <td className="px-5 py-4 text-right align-top">
+                              <button
+                                type="button"
+                                disabled={!isPolicyEditing || isSavingPolicy}
+                                onClick={() => {
+                                  setPolicyForm((current) =>
+                                    current
+                                      ? {
+                                          ...current,
+                                          accrualSlabs: normalizeAccrualSlabs(
+                                            current.accrualSlabs.filter(
+                                              (_currentSlab, currentIndex) => currentIndex !== index
+                                            )
+                                          )
+                                        }
+                                      : current
+                                  );
+                                }}
+                                className={`btn-secondary !rounded-full !px-4 !py-2 ${isPolicyEditing ? '' : 'cursor-not-allowed'}`}
+                              >
+                                Remove
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm text-[color:var(--text-muted)]">
+                  These slabs affect only the first eligible accrual month. All later months still use the paid-leaves-per-month value.
+                </p>
+                <button
+                  type="button"
+                  disabled={!isPolicyEditing || isSavingPolicy}
+                  onClick={() => {
+                    setPolicyForm((current) =>
+                      current
+                        ? {
+                            ...current,
+                            accrualSlabs: normalizeAccrualSlabs([
+                              ...current.accrualSlabs,
+                              createAccrualSlab(current.accrualSlabs)
+                            ])
+                          }
+                        : current
+                    );
+                  }}
+                  className={`btn-secondary ${isPolicyEditing ? '' : 'cursor-not-allowed'}`}
+                >
+                  Add slab row
+                </button>
+              </div>
+            </div>
+          </SectionCard>
+
           <div className="grid gap-4 md:grid-cols-3">
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+            <label
+              className={`grid gap-2 text-sm text-[color:var(--text-muted)] ${
+                isPolicyEditing ? '' : 'cursor-not-allowed'
+              }`}
+            >
+              <FormLabel required>Accrual year start month</FormLabel>
+              <select
+                value={policyForm.accrualYearStartMonth}
+                disabled={!isPolicyEditing || isSavingPolicy}
+                onChange={(event) => {
+                  setPolicyForm((current) =>
+                    current
+                      ? {
+                          ...current,
+                          accrualYearStartMonth: Number(event.target.value)
+                        }
+                      : current
+                  );
+                }}
+                className={`control-input ${isPolicyEditing ? '' : 'cursor-not-allowed'}`}
+              >
+                {accrualYearMonthOptions.map((monthOption) => (
+                  <option key={monthOption.value} value={monthOption.value}>
+                    {monthOption.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label
+              className={`grid gap-2 text-sm text-[color:var(--text-muted)] ${
+                isPolicyEditing ? '' : 'cursor-not-allowed'
+              }`}
+            >
+              <FormLabel required>Accrual year start day</FormLabel>
+              <input
+                type="number"
+                min="1"
+                max="31"
+                value={policyForm.accrualYearStartDay}
+                disabled={!isPolicyEditing || isSavingPolicy}
+                onChange={(event) => {
+                  setPolicyForm((current) =>
+                    current
+                      ? {
+                          ...current,
+                          accrualYearStartDay: Number(event.target.value)
+                        }
+                      : current
+                  );
+                }}
+                className={`control-input ${isPolicyEditing ? '' : 'cursor-not-allowed'}`}
+              />
+            </label>
+            <label
+              className={`grid gap-2 text-sm text-[color:var(--text-muted)] ${
+                isPolicyEditing ? '' : 'cursor-not-allowed'
+              }`}
+            >
               <span className="flex items-center justify-between gap-3">
                 <FormLabel required>Paid leaves per month</FormLabel>
                 <PolicyHelpButton
@@ -566,6 +1266,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                 min="0"
                 step="0.5"
                 value={policyForm.paidLeavesPerMonth}
+                disabled={!isPolicyEditing || isSavingPolicy}
                 onChange={(event) => {
                   setPolicyForm((current) =>
                     current
@@ -576,10 +1277,14 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                       : current
                   );
                 }}
-                className="control-input"
+                className={`control-input ${isPolicyEditing ? '' : 'cursor-not-allowed'}`}
               />
             </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+            <label
+              className={`grid gap-2 text-sm text-[color:var(--text-muted)] ${
+                isPolicyEditing ? '' : 'cursor-not-allowed'
+              }`}
+            >
               <span className="flex items-center justify-between gap-3">
                 <span>Carry forward limit</span>
                 <PolicyHelpButton
@@ -592,23 +1297,25 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                 min="0"
                 step="0.5"
                 value={policyForm.carryForwardLimit ?? ''}
+                disabled={!isPolicyEditing || isSavingPolicy || !policyForm.carryForwardEnabled}
                 onChange={(event) => {
                   setPolicyForm((current) =>
                     current
                       ? {
                           ...current,
-                          carryForwardLimit: event.target.value
-                            ? Number(event.target.value)
-                            : null
+                          carryForwardLimit: event.target.value ? Number(event.target.value) : null
                         }
                       : current
                   );
                 }}
-                className="control-input"
-                disabled={!policyForm.carryForwardEnabled}
+                className={`control-input ${isPolicyEditing ? '' : 'cursor-not-allowed'}`}
               />
             </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+            <label
+              className={`grid gap-2 text-sm text-[color:var(--text-muted)] ${
+                isPolicyEditing ? '' : 'cursor-not-allowed'
+              }`}
+            >
               <span className="flex items-center justify-between gap-3">
                 <span>Yearly balance cap</span>
                 <PolicyHelpButton
@@ -621,19 +1328,18 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                 min="0"
                 step="0.5"
                 value={policyForm.yearlyBalanceCap ?? ''}
+                disabled={!isPolicyEditing || isSavingPolicy}
                 onChange={(event) => {
                   setPolicyForm((current) =>
                     current
                       ? {
                           ...current,
-                          yearlyBalanceCap: event.target.value
-                            ? Number(event.target.value)
-                            : null
+                          yearlyBalanceCap: event.target.value ? Number(event.target.value) : null
                         }
                       : current
                   );
                 }}
-                className="control-input"
+                className={`control-input ${isPolicyEditing ? '' : 'cursor-not-allowed'}`}
               />
             </label>
           </div>
@@ -646,6 +1352,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                     key={config.key}
                     config={config}
                     checked={policyForm[config.key]}
+                    disabled={!isPolicyEditing || isSavingPolicy}
                     onChange={(checked) => {
                       setPolicyForm((current) =>
                         current
@@ -669,6 +1376,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                     key={config.key}
                     config={config}
                     checked={policyForm[config.key]}
+                    disabled={!isPolicyEditing || isSavingPolicy}
                     onChange={(checked) => {
                       setPolicyForm((current) =>
                         current
@@ -682,12 +1390,17 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                     onOpenHelp={setActiveHelp}
                   />
                 ))}
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                <label
+                  className={`grid gap-2 text-sm text-[color:var(--text-muted)] ${
+                    isPolicyEditing ? '' : 'cursor-not-allowed'
+                  }`}
+                >
                   Minimum service days before leave
                   <input
                     type="number"
                     min="0"
                     value={policyForm.minimumServiceDaysBeforeLeave}
+                    disabled={!isPolicyEditing || isSavingPolicy}
                     onChange={(event) => {
                       setPolicyForm((current) =>
                         current
@@ -698,7 +1411,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                           : current
                       );
                     }}
-                    className="control-input"
+                    className={`control-input ${isPolicyEditing ? '' : 'cursor-not-allowed'}`}
                   />
                 </label>
               </div>
@@ -713,6 +1426,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                     key={config.key}
                     config={config}
                     checked={policyForm[config.key]}
+                    disabled={!isPolicyEditing || isSavingPolicy}
                     onChange={(checked) => {
                       setPolicyForm((current) =>
                         current
@@ -736,6 +1450,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                     key={config.key}
                     config={config}
                     checked={policyForm[config.key]}
+                    disabled={!isPolicyEditing || isSavingPolicy}
                     onChange={(checked) => {
                       setPolicyForm((current) =>
                         current
@@ -761,6 +1476,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                     key={config.key}
                     config={config}
                     checked={policyForm[config.key]}
+                    disabled={!isPolicyEditing || isSavingPolicy}
                     onChange={(checked) => {
                       setPolicyForm((current) =>
                         current
@@ -774,12 +1490,17 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                     onOpenHelp={setActiveHelp}
                   />
                 ))}
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                <label
+                  className={`grid gap-2 text-sm text-[color:var(--text-muted)] ${
+                    isPolicyEditing ? '' : 'cursor-not-allowed'
+                  }`}
+                >
                   Exemption days when applied in advance
                   <input
                     type="number"
                     min="0"
                     value={policyForm.sandwichAdvanceNoticeExemptionDays}
+                    disabled={!isPolicyEditing || isSavingPolicy}
                     onChange={(event) => {
                       setPolicyForm((current) =>
                         current
@@ -790,13 +1511,18 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                           : current
                       );
                     }}
-                    className="control-input"
-                  />
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                className={`control-input ${isPolicyEditing ? '' : 'cursor-not-allowed'}`}
+              />
+            </label>
+                <label
+                  className={`grid gap-2 text-sm text-[color:var(--text-muted)] ${
+                    isPolicyEditing ? '' : 'cursor-not-allowed'
+                  }`}
+                >
                   Sandwich mode
                   <select
                     value={policyForm.sandwichMode}
+                    disabled={!isPolicyEditing || isSavingPolicy}
                     onChange={(event) => {
                       setPolicyForm((current) =>
                         current
@@ -807,7 +1533,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                           : current
                       );
                     }}
-                    className="control-input"
+                    className={`control-input ${isPolicyEditing ? '' : 'cursor-not-allowed'}`}
                   >
                     <option value="warning_only">Warning only</option>
                     <option value="count_as_leave">Count as leave</option>
@@ -818,10 +1544,15 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
 
             <SectionCard title="Approval Flow">
               <div className="grid gap-3">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                <label
+                  className={`grid gap-2 text-sm text-[color:var(--text-muted)] ${
+                    isPolicyEditing ? '' : 'cursor-not-allowed'
+                  }`}
+                >
                   Approval mode
                   <select
                     value={policyForm.approvalMode}
+                    disabled={!isPolicyEditing || isSavingPolicy}
                     onChange={(event) => {
                       setPolicyForm((current) =>
                         current
@@ -832,7 +1563,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                           : current
                       );
                     }}
-                    className="control-input"
+                    className={`control-input ${isPolicyEditing ? '' : 'cursor-not-allowed'}`}
                   >
                     <option value="manager_only">Manager only</option>
                     <option value="hr_only">HR only</option>
@@ -844,6 +1575,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                   Final approval authority
                   <select
                     value={policyForm.finalApprovalAuthority}
+                    disabled={!isPolicyEditing || isSavingPolicy}
                     onChange={(event) => {
                       setPolicyForm((current) =>
                         current
@@ -867,10 +1599,107 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
         </div>
       </SectionCard>
 
+      {isPolicyConfirmOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-sm">
+          <div className="relative w-full max-w-3xl overflow-hidden rounded-[2rem] border border-white/60 bg-[linear-gradient(160deg,rgba(255,255,255,0.98),rgba(240,247,246,0.98))] shadow-[0_32px_80px_rgba(15,23,42,0.18)]">
+            <div className="absolute inset-x-0 top-0 h-1.5 bg-[linear-gradient(90deg,var(--brand),#14b8a6)]" />
+            <div className="p-7 sm:p-8">
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="section-label">Review policy changes</p>
+                  <h3 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
+                    Confirm leave policy updates
+                  </h3>
+                  <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                    Review the fields that changed before we save them.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close policy review"
+                  onClick={() => {
+                    setIsPolicyConfirmOpen(false);
+                  }}
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-slate-500 transition hover:border-[color:var(--brand)] hover:text-[color:var(--brand-deep)]"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 stroke-current">
+                    <path d="M5 5l10 10M15 5L5 15" strokeWidth="1.75" strokeLinecap="round" />
+                  </svg>
+                </button>
+              </div>
+
+              <div className="mt-6 max-h-[50vh] space-y-3 overflow-y-auto pr-1">
+                {policyChangeList.length === 0 ? (
+                  <div className="rounded-3xl border border-[color:var(--border)] bg-white p-5 text-sm text-[color:var(--text-muted)]">
+                    No changes detected.
+                  </div>
+                ) : (
+                  policyChangeList.map((change) => (
+                    <div
+                      key={change.label}
+                      className="rounded-3xl border border-[color:var(--border)] bg-white p-5"
+                    >
+                      <p className="text-sm font-semibold text-slate-900">{change.label}</p>
+                      <div className="mt-3 grid gap-3 md:grid-cols-[1fr_auto_1fr] md:items-center">
+                        <div className="rounded-2xl bg-[color:var(--surface-muted)] px-4 py-3">
+                          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                            Before
+                          </p>
+                          <p className="mt-2 text-sm font-medium text-slate-900">{change.before}</p>
+                        </div>
+                        <div className="text-center text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                          →
+                        </div>
+                        <div className="rounded-2xl bg-[color:var(--brand-soft)] px-4 py-3">
+                          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--brand-deep)]">
+                            After
+                          </p>
+                          <p className="mt-2 text-sm font-medium text-slate-900">{change.after}</p>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[color:var(--border)] pt-5">
+                <p className="text-sm text-[color:var(--text-muted)]">
+                  Saving will apply exactly the changes listed above.
+                </p>
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPolicyConfirmOpen(false);
+                    }}
+                    className="btn-secondary"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    onClick={confirmPolicySave}
+                    disabled={isSavingPolicy}
+                    className="btn-primary"
+                  >
+                    {isSavingPolicy ? 'Saving...' : 'Confirm Save'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <SectionCard
         label="Leave Types"
         title="Manage leave types"
         description="Leave types define the categories future leave requests can use, including whether a type is paid and whether it consumes leave balance."
+        actions={
+          <button type="button" onClick={openCreateTypeDrawer} className="btn-primary">
+            Add leave type
+          </button>
+        }
       >
         <div className="space-y-6">
           {seedLeaveTypes.length > 0 ? (
@@ -896,21 +1725,45 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
             </div>
           ) : null}
 
-          <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
-            <div className="grid gap-4">
-              {leaveTypes.length === 0 ? (
-                <div className="surface-muted px-5 py-10 text-sm text-[color:var(--text-muted)]">
-                  No leave types have been created yet.
-                </div>
-              ) : (
-                leaveTypes.map((leaveType) => (
-                  <article key={leaveType.id} className="surface-card p-5">
-                    <div className="flex flex-wrap items-start justify-between gap-4">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-3">
-                          <h3 className="text-lg font-semibold text-slate-900">
-                            {leaveType.name}
-                          </h3>
+          <div className="overflow-hidden rounded-[2rem] border border-[color:var(--border)] bg-white">
+            {leaveTypes.length === 0 ? (
+              <div className="px-6 py-12 text-sm text-[color:var(--text-muted)]">
+                No leave types have been created yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="min-w-[72rem] w-full border-collapse">
+                  <thead className="bg-[color:var(--surface-muted)]">
+                    <tr className="text-left text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                      <th className="px-6 py-4">Name</th>
+                      <th className="px-6 py-4">Code</th>
+                      <th className="px-6 py-4">Status</th>
+                      <th className="px-6 py-4">Paid</th>
+                      <th className="px-6 py-4">Balance</th>
+                      <th className="px-6 py-4">Color</th>
+                      <th className="px-6 py-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {leaveTypes.map((leaveType) => (
+                      <tr
+                        key={leaveType.id}
+                        className="border-t border-[color:var(--border)] transition hover:bg-[color:var(--surface-muted)]/60"
+                      >
+                        <td className="px-6 py-5 align-top">
+                          <div className="space-y-1">
+                            <p className="text-sm font-semibold text-slate-900">{leaveType.name}</p>
+                            <p className="text-sm leading-6 text-[color:var(--text-muted)]">
+                              {leaveType.description || 'No description provided'}
+                            </p>
+                          </div>
+                        </td>
+                        <td className="px-6 py-5 align-top">
+                          <span className="inline-flex rounded-full bg-[color:var(--surface-muted)] px-3 py-1 text-sm font-semibold tracking-[0.08em] text-[color:var(--brand-deep)]">
+                            {leaveType.code}
+                          </span>
+                        </td>
+                        <td className="px-6 py-5 align-top">
                           <span
                             className={
                               leaveType.status === 'active'
@@ -920,143 +1773,289 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                           >
                             {leaveType.status}
                           </span>
-                        </div>
-                        <p className="mt-2 text-sm text-[color:var(--text-muted)]">
-                          Code: {leaveType.code} | {leaveType.isPaid ? 'Paid' : 'Unpaid'} |{' '}
-                          {leaveType.countsTowardBalance
-                            ? 'Consumes balance'
-                            : 'Does not consume balance'}
-                        </p>
-                        <p className="mt-2 text-sm text-[color:var(--text-muted)]">
-                          {leaveType.description || 'No description provided'}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          startEditType(leaveType);
-                        }}
-                        className="btn-secondary !rounded-full !px-4 !py-2"
-                      >
-                        Edit
-                      </button>
-                    </div>
-                  </article>
-                ))
-              )}
+                        </td>
+                        <td className="px-6 py-5 align-top">
+                          <span className="text-sm font-medium text-slate-900">
+                            {leaveType.isPaid ? 'Paid' : 'Unpaid'}
+                          </span>
+                        </td>
+                        <td className="px-6 py-5 align-top">
+                          <span className="text-sm text-slate-700">
+                            {leaveType.countsTowardBalance
+                              ? 'Consumes balance'
+                              : 'Does not consume balance'}
+                          </span>
+                        </td>
+                        <td className="px-6 py-5 align-top">
+                          <div className="flex items-center gap-3">
+                            <span
+                              className="h-4 w-4 rounded-full border border-[color:var(--border)]"
+                              style={{
+                                backgroundColor: leaveType.defaultColor ?? '#0b6e69'
+                              }}
+                            />
+                            <span className="text-sm font-medium text-[color:var(--text-muted)]">
+                              {leaveType.defaultColor ?? '—'}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-6 py-5 text-right align-top">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              startEditType(leaveType);
+                            }}
+                            className="btn-secondary !rounded-full !px-4 !py-2"
+                          >
+                            Edit
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      </SectionCard>
+
+      {isTypeDrawerOpen ? (
+        <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/40 backdrop-blur-sm">
+          <button
+            type="button"
+            aria-label="Close leave type drawer"
+            onClick={closeTypeDrawer}
+            className="absolute inset-0 z-0 cursor-default"
+          />
+          <aside
+            role="dialog"
+            aria-modal="true"
+            className="relative z-10 flex h-full w-full max-w-2xl flex-col overflow-hidden border-l border-[color:var(--border)] bg-[linear-gradient(180deg,rgba(255,255,255,0.99),rgba(244,247,250,0.98))] shadow-[0_24px_80px_rgba(15,23,42,0.22)]"
+          >
+            <div className="border-b border-[color:var(--border)] px-6 py-5 sm:px-8">
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="section-label">Leave Types</p>
+                  <h3 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
+                    {editingTypeId ? 'Edit leave type' : 'Create leave type'}
+                  </h3>
+                  <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                    Update the selected leave type here. The list will refresh only after the server
+                    confirms the save.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close leave type drawer"
+                  onClick={closeTypeDrawer}
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-slate-500 transition hover:border-[color:var(--brand)] hover:text-[color:var(--brand-deep)]"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 stroke-current">
+                    <path d="M5 5l10 10M15 5L5 15" strokeWidth="1.75" strokeLinecap="round" />
+                  </svg>
+                </button>
+              </div>
             </div>
 
-            <div className="surface-panel p-5">
-              <p className="section-label">Type editor</p>
-              <h3 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
-                {editingTypeId ? 'Update leave type' : 'Create leave type'}
-              </h3>
-              <div className="mt-6 grid gap-4">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  <FormLabel required>Name</FormLabel>
-                  <input
-                    value={typeForm.name}
-                    onChange={(event) => {
-                      setTypeForm((current) => ({ ...current, name: event.target.value }));
-                    }}
-                    className="control-input"
-                  />
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  <FormLabel required>Code</FormLabel>
-                  <input
-                    value={typeForm.code}
-                    onChange={(event) => {
-                      setTypeForm((current) => ({ ...current, code: event.target.value }));
-                    }}
-                    className="control-input"
-                  />
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Description
-                  <textarea
-                    value={typeForm.description}
-                    onChange={(event) => {
-                      setTypeForm((current) => ({
-                        ...current,
-                        description: event.target.value
-                      }));
-                    }}
-                    className="control-textarea"
-                  />
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Status
-                  <select
-                    value={typeForm.status}
-                    onChange={(event) => {
-                      setTypeForm((current) => ({
-                        ...current,
-                        status: event.target.value as LeaveTypeFormState['status']
-                      }));
-                    }}
-                    className="control-input"
-                  >
-                    <option value="active">Active</option>
-                    <option value="archived">Archived</option>
-                  </select>
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Default color
-                  <input
-                    type="color"
-                    value={typeForm.defaultColor}
-                    onChange={(event) => {
-                      setTypeForm((current) => ({
-                        ...current,
-                        defaultColor: event.target.value
-                      }));
-                    }}
-                    className="h-11 w-full rounded-2xl border border-[color:var(--border)] bg-white px-3"
-                  />
-                </label>
-                <div className="grid gap-3">
-                  {[
-                    ['isPaid', 'Paid leave type'],
-                    ['countsTowardBalance', 'Counts toward leave balance']
-                  ].map(([key, label]) => (
-                    <label
-                      key={key}
-                      className="flex items-center gap-3 text-sm font-medium text-slate-900"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={typeForm[key as keyof LeaveTypeFormState] as boolean}
+            <div className="flex-1 overflow-y-auto px-6 py-6 sm:px-8">
+              <div className="space-y-5">
+                {drawerError ? <p className="feedback-error">{drawerError}</p> : null}
+
+                <div className="grid gap-4">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <FormLabel required>Name</FormLabel>
+                    <input
+                      value={typeForm.name}
+                      onChange={(event) => {
+                        setTypeForm((current) => ({ ...current, name: event.target.value }));
+                      }}
+                      className="control-input"
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <FormLabel required>Code</FormLabel>
+                    <input
+                      value={typeForm.code}
+                      onChange={(event) => {
+                        setTypeForm((current) => ({ ...current, code: event.target.value }));
+                      }}
+                      className="control-input"
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Description
+                    <textarea
+                      value={typeForm.description}
+                      onChange={(event) => {
+                        setTypeForm((current) => ({
+                          ...current,
+                          description: event.target.value
+                        }));
+                      }}
+                      className="control-textarea min-h-28"
+                    />
+                  </label>
+
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Status
+                      <select
+                        value={typeForm.status}
                         onChange={(event) => {
                           setTypeForm((current) => ({
                             ...current,
-                            [key]: event.target.checked
+                            status: event.target.value as LeaveTypeFormState['status']
                           }));
                         }}
-                        className="h-4 w-4 rounded border-[color:var(--border-strong)]"
-                      />
-                      {label}
+                        className="control-input"
+                      >
+                        <option value="active">Active</option>
+                        <option value="archived">Archived</option>
+                      </select>
                     </label>
-                  ))}
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Default color
+                      <input
+                        type="color"
+                        value={typeForm.defaultColor}
+                        onChange={(event) => {
+                          setTypeForm((current) => ({
+                            ...current,
+                            defaultColor: event.target.value
+                          }));
+                        }}
+                        className="h-11 w-full rounded-2xl border border-[color:var(--border)] bg-white px-3"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Yearly allocated days
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        value={typeForm.yearlyAllocatedDays ?? ''}
+                        onChange={(event) => {
+                          setTypeForm((current) => ({
+                            ...current,
+                            yearlyAllocatedDays: parseNullableDecimalInput(event.target.value)
+                          }));
+                        }}
+                        className="control-input"
+                        placeholder="Example: 12"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Minimum days per request
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        value={typeForm.minDaysPerRequest ?? ''}
+                        onChange={(event) => {
+                          setTypeForm((current) => ({
+                            ...current,
+                            minDaysPerRequest: parseNullableDecimalInput(event.target.value)
+                          }));
+                        }}
+                        className="control-input"
+                        placeholder="Example: 1"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Maximum days per request
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        value={typeForm.maxDaysPerRequest ?? ''}
+                        onChange={(event) => {
+                          setTypeForm((current) => ({
+                            ...current,
+                            maxDaysPerRequest: parseNullableDecimalInput(event.target.value)
+                          }));
+                        }}
+                        className="control-input"
+                        placeholder="Example: 3"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Minimum advance notice days
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={typeForm.minimumAdvanceNoticeDays ?? ''}
+                        onChange={(event) => {
+                          setTypeForm((current) => ({
+                            ...current,
+                            minimumAdvanceNoticeDays: parseNullableIntegerInput(event.target.value)
+                          }));
+                        }}
+                        className="control-input"
+                        placeholder="Example: 3"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="grid gap-3 rounded-3xl border border-[color:var(--border)] bg-white p-4">
+                    {[
+                      ['isPaid', 'Paid leave type'],
+                      ['countsTowardBalance', 'Counts toward leave balance']
+                    ].map(([key, label]) => (
+                      <label
+                        key={key}
+                        className="flex items-center gap-3 text-sm font-medium text-slate-900"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={typeForm[key as keyof LeaveTypeFormState] as boolean}
+                          onChange={(event) => {
+                            setTypeForm((current) => ({
+                              ...current,
+                              [key]: event.target.checked
+                            }));
+                          }}
+                          className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                        />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
                 </div>
+              </div>
+            </div>
+
+            <div className="border-t border-[color:var(--border)] bg-white px-6 py-5 sm:px-8">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm text-[color:var(--text-muted)]">
+                  Changes apply only after the server accepts the update.
+                </p>
                 <div className="flex flex-wrap gap-3">
+                  <button type="button" onClick={closeTypeDrawer} className="btn-secondary">
+                    Cancel
+                  </button>
                   <button
                     type="button"
                     onClick={saveLeaveType}
-                    disabled={pending}
+                    disabled={isSavingLeaveType}
                     className="btn-primary"
                   >
-                    {pending ? 'Saving...' : editingTypeId ? 'Update type' : 'Create type'}
-                  </button>
-                  <button type="button" onClick={resetTypeForm} className="btn-secondary">
-                    Reset
+                    {isSavingLeaveType
+                      ? 'Saving...'
+                      : editingTypeId
+                        ? 'Update type'
+                        : 'Create type'}
                   </button>
                 </div>
               </div>
             </div>
-          </div>
+          </aside>
         </div>
-      </SectionCard>
+      ) : null}
 
       {activeHelp ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-sm">

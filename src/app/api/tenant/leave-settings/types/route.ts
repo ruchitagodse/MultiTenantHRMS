@@ -19,6 +19,10 @@ type LeaveTypeBody = {
   isPaid?: boolean;
   countsTowardBalance?: boolean;
   defaultColor?: string | null;
+  yearlyAllocatedDays?: number | null;
+  minDaysPerRequest?: number | null;
+  maxDaysPerRequest?: number | null;
+  minimumAdvanceNoticeDays?: number | null;
 };
 
 export async function GET(request: NextRequest) {
@@ -61,7 +65,11 @@ export async function POST(request: NextRequest) {
         status: body.status ?? 'active',
         isPaid: body.isPaid ?? true,
         countsTowardBalance: body.countsTowardBalance ?? true,
-        defaultColor: body.defaultColor ?? null
+        defaultColor: body.defaultColor ?? null,
+        yearlyAllocatedDays: body.yearlyAllocatedDays ?? null,
+        minDaysPerRequest: body.minDaysPerRequest ?? null,
+        maxDaysPerRequest: body.maxDaysPerRequest ?? null,
+        minimumAdvanceNoticeDays: body.minimumAdvanceNoticeDays ?? null
       },
       session
     );

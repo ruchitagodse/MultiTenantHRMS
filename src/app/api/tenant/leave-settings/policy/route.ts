@@ -9,9 +9,18 @@ import { ValidationError } from '@/shared/errors';
 import { toErrorResponse } from '@/shared/http/error-response';
 
 type LeavePolicyBody = {
+  accrualSlabs?: Array<{
+    startDay?: number;
+    endDay?: number | null;
+    accrualAmount?: number;
+    sortOrder?: number;
+    isActive?: boolean;
+  }>;
   paidLeavesPerMonth?: number;
   accrualEnabled?: boolean;
   accrualStartsAfterProbation?: boolean;
+  accrualYearStartMonth?: number;
+  accrualYearStartDay?: number;
   carryForwardEnabled?: boolean;
   carryForwardLimit?: number | null;
   yearlyBalanceCap?: number | null;
@@ -51,6 +60,8 @@ export async function PUT(request: NextRequest) {
         paidLeavesPerMonth: body.paidLeavesPerMonth ?? 2,
         accrualEnabled: body.accrualEnabled ?? true,
         accrualStartsAfterProbation: body.accrualStartsAfterProbation ?? true,
+        accrualYearStartMonth: body.accrualYearStartMonth ?? 1,
+        accrualYearStartDay: body.accrualYearStartDay ?? 1,
         carryForwardEnabled: body.carryForwardEnabled ?? false,
         carryForwardLimit: body.carryForwardLimit ?? null,
         yearlyBalanceCap: body.yearlyBalanceCap ?? null,
@@ -70,7 +81,15 @@ export async function PUT(request: NextRequest) {
           body.sandwichAdvanceNoticeExemptionDays ?? 15,
         sandwichMode: body.sandwichMode ?? 'warning_only',
         approvalMode: body.approvalMode ?? 'manager_then_hr',
-        finalApprovalAuthority: body.finalApprovalAuthority ?? 'hr'
+        finalApprovalAuthority: body.finalApprovalAuthority ?? 'hr',
+        accrualSlabs:
+          body.accrualSlabs?.map((slab, index) => ({
+            startDay: slab.startDay ?? 1,
+            endDay: slab.endDay ?? null,
+            accrualAmount: slab.accrualAmount ?? 0,
+            sortOrder: slab.sortOrder ?? index,
+            isActive: slab.isActive ?? true
+          })) ?? []
       },
       session
     );

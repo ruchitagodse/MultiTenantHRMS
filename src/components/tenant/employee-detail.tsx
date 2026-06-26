@@ -1611,6 +1611,32 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     });
   }, [employeeId, leaveOpeningBalanceForm, loadTab, updateTabState]);
 
+  const runLeaveAccrual = useCallback(() => {
+    updateTabState('leave', { error: null });
+    setStatusMessage(null);
+    setSavingSection('leave');
+
+    startTransition(async () => {
+      try {
+        await requestJson('/api/tenant/leave-balance', {
+          method: 'POST',
+          body: JSON.stringify({
+            employeeId
+          })
+        });
+
+        setStatusMessage('Accrual run completed.');
+        await loadTab('leave', true);
+      } catch (error) {
+        updateTabState('leave', {
+          error: error instanceof Error ? error.message : 'Unable to run accrual'
+        });
+      } finally {
+        setSavingSection(null);
+      }
+    });
+  }, [employeeId, loadTab, updateTabState]);
+
   if (!employeeShell) {
     return (
       <div className="space-y-6">
@@ -1874,6 +1900,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
             setLeaveOpeningBalanceForm((current) => ({ ...current, ...patch }));
           }}
           onSaveOpeningBalance={saveLeaveOpeningBalance}
+          onRunAccrual={runLeaveAccrual}
           onImportCompleted={async () => {
             setStatusMessage('Leave import completed.');
             await loadTab('leave', true);
@@ -2879,6 +2906,7 @@ type LeaveTabProps = {
   saving: boolean;
   onChangeOpeningBalance: (patch: Partial<LeaveOpeningBalanceForm>) => void;
   onSaveOpeningBalance: () => void;
+  onRunAccrual: () => void;
   onImportCompleted: () => Promise<void> | void;
 };
 
@@ -3003,6 +3031,7 @@ function LeaveTab({
   saving,
   onChangeOpeningBalance,
   onSaveOpeningBalance,
+  onRunAccrual,
   onImportCompleted
 }: LeaveTabProps) {
   const groupedLedgerEntries = useMemo(() => {
@@ -3051,6 +3080,16 @@ function LeaveTab({
     <SectionCard
       title="Leave ledger"
       description="This section shows the employee balance snapshot and the underlying leave ledger rows."
+      actions={
+        <button
+          type="button"
+          onClick={onRunAccrual}
+          disabled={saving}
+          className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {saving ? 'Running...' : 'Run accrual'}
+        </button>
+      }
     >
       {renderTabFeedback(error)}
       {!data ? (

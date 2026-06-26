@@ -69,6 +69,10 @@ export type LeaveTypeOption = {
   isPaid: boolean;
   countsTowardBalance: boolean;
   defaultColor: string | null;
+  yearlyAllocatedDays: number | null;
+  minDaysPerRequest: number | null;
+  maxDaysPerRequest: number | null;
+  minimumAdvanceNoticeDays: number | null;
 };
 
 export type LeaveBalanceSummary = {
@@ -890,6 +894,32 @@ function LeaveRequestForm({
               ? 'Consumes leave balance'
               : 'Does not consume leave balance'}
           </p>
+          <div className="mt-3 grid gap-2 text-sm text-[color:var(--text-muted)] sm:grid-cols-2">
+            <p>
+              Yearly allocation:{' '}
+              <strong className="text-slate-900">
+                {selectedLeaveType.yearlyAllocatedDays ?? 'Not set'}
+              </strong>
+            </p>
+            <p>
+              Minimum per request:{' '}
+              <strong className="text-slate-900">
+                {selectedLeaveType.minDaysPerRequest ?? 'Not set'}
+              </strong>
+            </p>
+            <p>
+              Maximum per request:{' '}
+              <strong className="text-slate-900">
+                {selectedLeaveType.maxDaysPerRequest ?? 'Not set'}
+              </strong>
+            </p>
+            <p>
+              Advance notice:{' '}
+              <strong className="text-slate-900">
+                {selectedLeaveType.minimumAdvanceNoticeDays ?? 'Not set'} day(s)
+              </strong>
+            </p>
+          </div>
         </div>
       ) : null}
 

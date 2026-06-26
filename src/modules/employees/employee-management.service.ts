@@ -12,7 +12,7 @@ import type {
 import { getFirebaseAdminStorage } from '@/modules/auth-session/firebase-admin';
 import { getEffectiveLeavePolicy } from '@/modules/leave-settings/leave-settings.service';
 import {
-  getEmployeeLeaveLedgerView,
+  getStoredEmployeeLeaveLedgerView,
   type LeaveLedgerView
 } from '@/modules/leave-balance/leave-balance.service';
 import { disableMembership, provisionTenantAccess } from '@/modules/memberships-users';
@@ -1960,7 +1960,7 @@ export const getEmployeeTabDataById = async (
     );
     const policy = await getEffectiveLeavePolicy(tenantId);
     const ledgerView = await prisma.$transaction((tx) =>
-      getEmployeeLeaveLedgerView(tx, tenantId, employeeId, new Date(), policy)
+      getStoredEmployeeLeaveLedgerView(tx, tenantId, employeeId, new Date(), policy)
     );
 
     return {

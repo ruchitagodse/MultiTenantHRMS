@@ -3,6 +3,7 @@ import {
   EmailTemplateVariant,
   LeaveCancellationSource,
   LeaveApprovalStageStatus,
+  LeaveRequestAllocationStatus,
   LeaveRequestStatus,
   LeaveTypeStatus
 } from '@prisma/client';
@@ -14,6 +15,7 @@ import type {
 import { resolveHolidayForDepartment } from '@/modules/holidays';
 import {
   buildLeaveAccountingPlan,
+  getPolicyLeaveYear,
   createLeaveRequestAccounting,
   type LeaveBalanceSummary,
   markLeaveRequestAccountingConsumed,
@@ -41,9 +43,18 @@ import { logger } from '@/shared/logging/logger';
 
 type LeaveContext = TenantScopedSession | PlatformAdminSession;
 type LeavePolicySummary = {
+  accrualSlabs: Array<{
+    startDay: number;
+    endDay: number | null;
+    accrualAmount: number;
+    sortOrder: number;
+    isActive: boolean;
+  }>;
   paidLeavesPerMonth: number;
   accrualEnabled: boolean;
   accrualStartsAfterProbation: boolean;
+  accrualYearStartMonth: number;
+  accrualYearStartDay: number;
   carryForwardEnabled: boolean;
   carryForwardLimit: number | null;
   yearlyBalanceCap: number | null;
@@ -72,6 +83,10 @@ type ActiveLeaveType = {
   isPaid: boolean;
   countsTowardBalance: boolean;
   defaultColor: string | null;
+  yearlyAllocatedDays: number | null;
+  minDaysPerRequest: number | null;
+  maxDaysPerRequest: number | null;
+  minimumAdvanceNoticeDays: number | null;
 };
 type EmployeeLeaveWorkspace = {
   policy: LeavePolicySummary;
@@ -565,6 +580,8 @@ const formatLeavePolicySummary = (
         paidLeavesPerMonth: { toNumber(): number };
         accrualEnabled: boolean;
         accrualStartsAfterProbation: boolean;
+        accrualYearStartMonth: number;
+        accrualYearStartDay: number;
         carryForwardEnabled: boolean;
         carryForwardLimit: { toNumber(): number } | null;
         yearlyBalanceCap: { toNumber(): number } | null;
@@ -587,12 +604,17 @@ const formatLeavePolicySummary = (
       }
     | null
 ): LeavePolicySummary => ({
+  accrualSlabs: [],
   paidLeavesPerMonth:
     policy?.paidLeavesPerMonth.toNumber() ?? leaveSettingsUtils.leavePolicyDefaults.paidLeavesPerMonth,
   accrualEnabled: policy?.accrualEnabled ?? leaveSettingsUtils.leavePolicyDefaults.accrualEnabled,
   accrualStartsAfterProbation:
     policy?.accrualStartsAfterProbation ??
     leaveSettingsUtils.leavePolicyDefaults.accrualStartsAfterProbation,
+  accrualYearStartMonth:
+    policy?.accrualYearStartMonth ?? leaveSettingsUtils.leavePolicyDefaults.accrualYearStartMonth,
+  accrualYearStartDay:
+    policy?.accrualYearStartDay ?? leaveSettingsUtils.leavePolicyDefaults.accrualYearStartDay,
   carryForwardEnabled:
     policy?.carryForwardEnabled ?? leaveSettingsUtils.leavePolicyDefaults.carryForwardEnabled,
   carryForwardLimit:
@@ -646,6 +668,10 @@ const formatActiveLeaveType = (leaveType: {
   isPaid: boolean;
   countsTowardBalance: boolean;
   defaultColor: string | null;
+  yearlyAllocatedDays: { toNumber(): number } | null;
+  minDaysPerRequest: { toNumber(): number } | null;
+  maxDaysPerRequest: { toNumber(): number } | null;
+  minimumAdvanceNoticeDays: number | null;
 }): ActiveLeaveType => ({
   id: leaveType.id,
   code: leaveType.code,
@@ -653,17 +679,41 @@ const formatActiveLeaveType = (leaveType: {
   description: leaveType.description,
   isPaid: leaveType.isPaid,
   countsTowardBalance: leaveType.countsTowardBalance,
-  defaultColor: leaveType.defaultColor
+  defaultColor: leaveType.defaultColor,
+  yearlyAllocatedDays: leaveType.yearlyAllocatedDays?.toNumber() ?? null,
+  minDaysPerRequest: leaveType.minDaysPerRequest?.toNumber() ?? null,
+  maxDaysPerRequest: leaveType.maxDaysPerRequest?.toNumber() ?? null,
+  minimumAdvanceNoticeDays: leaveType.minimumAdvanceNoticeDays
 });
 
 const getEffectiveLeavePolicy = async (tenantId: string) =>
-  formatLeavePolicySummary(
-    await prisma.leavePolicySettings.findUnique({
-      where: {
-        tenantId
-      }
-    })
-  );
+  {
+    const [policy, accrualSlabs] = await Promise.all([
+      prisma.leavePolicySettings.findUnique({
+        where: {
+          tenantId
+        }
+      }),
+      prisma.leavePolicyAccrualSlab.findMany({
+        where: {
+          tenantId,
+          isActive: true
+        },
+        orderBy: [{ sortOrder: 'asc' }, { startDay: 'asc' }]
+      })
+    ]);
+
+    return {
+      ...formatLeavePolicySummary(policy),
+      accrualSlabs: accrualSlabs.map((slab) => ({
+        startDay: slab.startDay,
+        endDay: slab.endDay,
+        accrualAmount: slab.accrualAmount.toNumber(),
+        sortOrder: slab.sortOrder,
+        isActive: slab.isActive
+      }))
+    };
+  };
 
 const getActiveLeaveTypes = async (tenantId: string) =>
   (
@@ -674,7 +724,9 @@ const getActiveLeaveTypes = async (tenantId: string) =>
       },
       orderBy: [{ name: 'asc' }]
     })
-  ).map(formatActiveLeaveType);
+  ).map((leaveType) =>
+    formatActiveLeaveType(leaveType as unknown as Parameters<typeof formatActiveLeaveType>[0])
+  );
 
 const getApprovalFlowLabel = (policy: LeavePolicySummary) => {
   switch (policy.approvalMode) {
@@ -964,6 +1016,62 @@ const findMatchingLeaveType = (
     leaveTypes.find((leaveType) => leaveType.code.toLowerCase() === normalized) ??
     leaveTypes.find((leaveType) => leaveType.name.toLowerCase() === normalized)
   );
+};
+
+const formatLeaveDayCount = (value: number) => {
+  const rounded = Math.round(value * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded).replace(/\.0+$/, '');
+};
+
+const getYearlyLeaveTypeUsage = async (
+  tenantId: string,
+  employeeId: string,
+  leaveTypeValues: string[],
+  leaveYears: number[]
+) => {
+  if (leaveYears.length === 0) {
+    return new Map<number, number>();
+  }
+
+  const requestedLeaveTypeValues = [...new Set(leaveTypeValues.map((value) => value.trim()).filter(Boolean))];
+
+  const allocations = await prisma.leaveRequestAllocation.findMany({
+    where: {
+      tenantId,
+      employeeId,
+      leaveYear: {
+        in: leaveYears
+      },
+      status: {
+        in: [LeaveRequestAllocationStatus.reserved, LeaveRequestAllocationStatus.consumed]
+      },
+      request:
+        requestedLeaveTypeValues.length === 0
+          ? undefined
+          : {
+              is: {
+                OR: requestedLeaveTypeValues.map((value) => ({
+                  leaveType: {
+                    equals: value,
+                    mode: 'insensitive' as const
+                  }
+                }))
+              }
+            }
+    },
+    select: {
+      leaveYear: true,
+      totalDays: true
+    }
+  });
+
+  return allocations.reduce((usage, allocation) => {
+    usage.set(
+      allocation.leaveYear,
+      (usage.get(allocation.leaveYear) ?? 0) + toAccountingNumber(allocation.totalDays)
+    );
+    return usage;
+  }, new Map<number, number>());
 };
 
 const buildEmployeeLeaveWorkspace = async (
@@ -1289,7 +1397,7 @@ const evaluateLeaveRequest = async (
 
       return {
         dateKey: entry.key,
-        leaveYear: new Date(`${entry.key}T00:00:00.000Z`).getUTCFullYear(),
+        leaveYear: getPolicyLeaveYear(new Date(`${entry.key}T00:00:00.000Z`), policy),
         counted: isCountedStandard || isSandwichCounted,
         weight: 1
       };
@@ -1307,8 +1415,50 @@ const evaluateLeaveRequest = async (
   const accountingPlan = buildLeaveAccountingPlan(
     accountingDays,
     balanceAvailableForType,
-    canUseLossOfPay
+    canUseLossOfPay,
+    policy
   );
+  const requestedLeaveYears = [...new Set(accountingPlan.segments.map((segment) => segment.leaveYear))];
+  const yearlyUsageByLeaveYear = await getYearlyLeaveTypeUsage(
+    parsedInput.tenantId,
+    employee.id,
+    [leaveType.name, leaveType.code],
+    requestedLeaveYears
+  );
+
+  if (
+    leaveType.minimumAdvanceNoticeDays !== null &&
+    requestLeadDays < leaveType.minimumAdvanceNoticeDays
+  ) {
+    blocks.push(
+      `${leaveType.code} requests must be submitted at least ${String(leaveType.minimumAdvanceNoticeDays)} day${leaveType.minimumAdvanceNoticeDays === 1 ? '' : 's'} in advance.`
+    );
+  }
+
+  if (leaveType.minDaysPerRequest !== null && countedLeaveDays < leaveType.minDaysPerRequest) {
+    blocks.push(
+      `${leaveType.code} requests must be at least ${formatLeaveDayCount(leaveType.minDaysPerRequest)} day${leaveType.minDaysPerRequest === 1 ? '' : 's'}.`
+    );
+  }
+
+  if (leaveType.maxDaysPerRequest !== null && countedLeaveDays > leaveType.maxDaysPerRequest) {
+    blocks.push(
+      `${leaveType.code} requests cannot exceed ${formatLeaveDayCount(leaveType.maxDaysPerRequest)} day${leaveType.maxDaysPerRequest === 1 ? '' : 's'}.`
+    );
+  }
+
+  if (leaveType.yearlyAllocatedDays !== null) {
+    for (const segment of accountingPlan.segments) {
+      const usedDays = yearlyUsageByLeaveYear.get(segment.leaveYear) ?? 0;
+
+      if (usedDays + segment.totalDays > leaveType.yearlyAllocatedDays + 0.0001) {
+        blocks.push(
+          `${leaveType.code} has a yearly allocation of ${formatLeaveDayCount(leaveType.yearlyAllocatedDays)} day${leaveType.yearlyAllocatedDays === 1 ? '' : 's'} for leave year ${String(segment.leaveYear)}. You have already used ${formatLeaveDayCount(usedDays)} day${usedDays === 1 ? '' : 's'}, so this request would exceed the limit.`
+        );
+        break;
+      }
+    }
+  }
 
   if (
     policy.blockRequestWhenBalanceZero &&
