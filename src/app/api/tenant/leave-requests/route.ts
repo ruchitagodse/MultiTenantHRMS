@@ -14,10 +14,13 @@ import { ValidationError } from '@/shared/errors';
 import { toErrorResponse } from '@/shared/http/error-response';
 
 type CreateLeaveRequestBody = {
+  employeeId?: string;
   leaveType?: string;
   startDate?: string;
   endDate?: string;
   halfDayPlacement?: 'none' | 'start' | 'end';
+  isBackdated?: boolean;
+  approveNow?: boolean;
   reason?: string | null;
 };
 
@@ -77,17 +80,20 @@ export async function POST(request: NextRequest) {
     const startDate = new Date(body.startDate);
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    if (startDate < today) {
+    if (startDate < today && session.role === 'employee') {
       throw new ValidationError('Start date cannot be in the past');
     }
 
     const leaveRequest = await submitLeaveRequest(
       {
         tenantId: tenant.tenantId,
+        employeeId: body.employeeId ?? undefined,
         leaveType: body.leaveType ?? '',
         startDate: body.startDate ?? '',
         endDate: body.endDate ?? '',
         halfDayPlacement: body.halfDayPlacement ?? 'none',
+        isBackdated: body.isBackdated ?? false,
+        approveNow: body.approveNow ?? true,
         reason: body.reason ?? null
       },
       session

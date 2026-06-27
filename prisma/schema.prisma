@@ -1048,6 +1048,7 @@ model Membership {
   submittedAttendanceCorrections AttendanceCorrectionRequest[] @relation("AttendanceCorrectionSubmittedByMembership")
   approvedAttendanceCorrections  AttendanceCorrectionRequest[] @relation("AttendanceCorrectionApprovedByMembership")
   rejectedAttendanceCorrections  AttendanceCorrectionRequest[] @relation("AttendanceCorrectionRejectedByMembership")
+  createdLeaveRequests           LeaveRequest[]                @relation("LeaveRequestCreatedByMembership")
 
   @@unique([tenantId, userId])
   @@index([tenantId])
@@ -2759,6 +2760,8 @@ model LeaveRequest {
   endDate                       DateTime                  @map("end_date")
   halfDayPlacement              LeaveDayFractionPlacement @default(none) @map("half_day_placement")
   reason                        String?                   @map("reason")
+  createdByMembershipId         String?                   @map("created_by_membership_id")
+  isBackdated                   Boolean                   @default(false) @map("is_backdated")
   status                        LeaveRequestStatus        @default(pending)
   managerApprovalStatus         LeaveApprovalStageStatus  @default(not_required) @map("manager_approval_status")
   managerReviewReason           String?                   @map("manager_review_reason")
@@ -2780,6 +2783,7 @@ model LeaveRequest {
 
   tenant                      Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   employee                    Employee                 @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  createdByMembership         Membership?              @relation("LeaveRequestCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: SetNull)
   managerReviewedByMembership Membership?              @relation("LeaveRequestManagerReviewedByMembership", fields: [managerReviewedByMembershipId], references: [id], onDelete: SetNull)
   hrReviewedByMembership      Membership?              @relation("LeaveRequestHrReviewedByMembership", fields: [hrReviewedByMembershipId], references: [id], onDelete: SetNull)
   reviewedByMembership        Membership?              @relation("LeaveRequestReviewedByMembership", fields: [reviewedByMembershipId], references: [id], onDelete: SetNull)
@@ -2791,6 +2795,7 @@ model LeaveRequest {
   @@index([employeeId])
   @@index([tenantId, status])
   @@index([tenantId, employeeId, status, startDate, endDate], map: "leave_requests_attendance_month_idx")
+  @@index([createdByMembershipId])
   @@index([managerReviewedByMembershipId])
   @@index([hrReviewedByMembershipId])
   @@index([reviewedByMembershipId])
