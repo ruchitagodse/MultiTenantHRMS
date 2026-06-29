@@ -77,6 +77,7 @@ const employmentStatusSchema = z.enum([
   'terminated',
   'absconding'
 ]);
+const coreEmployeeStatusValues = ['active', 'onboarding', 'probation'] as const;
 const membershipRoleSchema = z.enum(['tenant_admin', 'employee']);
 const exitEmployeeStatusValues = new Set<z.infer<typeof employmentStatusSchema>>([
   'inactive',
@@ -363,7 +364,8 @@ const listEmployeesFiltersSchema = z.object({
   search: z.string().trim().optional(),
   office: z.string().trim().optional(),
   jobTitle: z.string().trim().optional(),
-  employeeStatus: employeeStatusSchema.optional()
+  employeeStatus: employeeStatusSchema.optional(),
+  includeOtherStatuses: z.boolean().optional().default(false)
 });
 
 const ensureTenantScope = (tenantId: string, ctx: EmployeeContext) => {
@@ -1907,7 +1909,13 @@ export const listEmployees = async (
         ? {
             employeeStatus: parsedInput.employeeStatus as never
           }
-        : {})
+        : parsedInput.includeOtherStatuses
+          ? {}
+          : {
+              employeeStatus: {
+                in: [...coreEmployeeStatusValues] as never
+              }
+            })
     },
     select: employeeSummarySelect,
     orderBy: [{ employeeStatus: 'asc' }, { displayName: 'asc' }]

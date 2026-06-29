@@ -145,6 +145,8 @@ const DEFAULT_FILTERS = {
   employeeStatus: ''
 };
 
+const CORE_EMPLOYEE_STATUS_VALUES = ['active', 'onboarding', 'probation'] as const;
+
 const DEFAULT_FORM_STATE: EmployeeFormState = {
   firstName: '',
   lastName: '',
@@ -227,6 +229,7 @@ const buildQueryString = (filters: {
   office: string;
   jobTitle: string;
   employeeStatus: string;
+  includeOtherStatuses: boolean;
 }) => {
   const params = new URLSearchParams();
 
@@ -244,6 +247,10 @@ const buildQueryString = (filters: {
 
   if (filters.employeeStatus) {
     params.set('employeeStatus', filters.employeeStatus);
+  }
+
+  if (filters.includeOtherStatuses) {
+    params.set('includeOtherStatuses', 'true');
   }
 
   const value = params.toString();
@@ -282,8 +289,13 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
   const [drawerButtonLoading, setDrawerButtonLoading] = useState<'close' | 'cancel' | 'create' | null>(null);
   const [tableLoading, setTableLoading] = useState(false);
   const [includeArchivedOffices, setIncludeArchivedOffices] = useState(false);
+  const [includeOtherStatuses, setIncludeOtherStatuses] = useState(false);
 
-  const loadEmployees = (nextFilters = filters, source?: 'apply' | 'reset') => {
+  const loadEmployees = (
+    nextFilters = filters,
+    source?: 'apply' | 'reset',
+    nextIncludeOtherStatuses = includeOtherStatuses
+  ) => {
     if (source) {
       setFilterLoading(source);
     }
@@ -292,7 +304,10 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
       setError(null);
       try {
         const employeeResponse = await requestJson<EmployeesResponse>(
-          `/api/tenant/employees${buildQueryString(nextFilters)}`
+          `/api/tenant/employees${buildQueryString({
+            ...nextFilters,
+            includeOtherStatuses: nextIncludeOtherStatuses
+          })}`
         );
 
         setEmployees(employeeResponse.employees);
@@ -326,7 +341,10 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
       setError(null);
       try {
         const employeeResponse = await requestJson<EmployeesResponse>(
-          `/api/tenant/employees${buildQueryString(DEFAULT_FILTERS)}`
+          `/api/tenant/employees${buildQueryString({
+            ...DEFAULT_FILTERS,
+            includeOtherStatuses
+          })}`
         );
 
         setEmployees(employeeResponse.employees);
@@ -346,6 +364,24 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
       }
     });
   }, [initialData]);
+
+  useEffect(() => {
+    if (includeOtherStatuses) {
+      return;
+    }
+
+    if (
+      filters.employeeStatus &&
+      !CORE_EMPLOYEE_STATUS_VALUES.includes(
+        filters.employeeStatus as (typeof CORE_EMPLOYEE_STATUS_VALUES)[number]
+      )
+    ) {
+      setFilters((current) => ({
+        ...current,
+        employeeStatus: ''
+      }));
+    }
+  }, [filters.employeeStatus, includeOtherStatuses]);
 
   const stats = useMemo(() => {
     const activeCount = employees.filter((employee) => employee.employeeStatus === 'active').length;
@@ -386,6 +422,18 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
         };
       });
   }, [filterOptions.offices, filters.office, includeArchivedOffices, offices]);
+
+  const employeeStatusFilterOptions = useMemo(() => {
+    return filterOptions.employeeStatuses.filter((status) => {
+      if (includeOtherStatuses) {
+        return true;
+      }
+
+      return CORE_EMPLOYEE_STATUS_VALUES.includes(
+        status.value as (typeof CORE_EMPLOYEE_STATUS_VALUES)[number]
+      );
+    });
+  }, [filterOptions.employeeStatuses, includeOtherStatuses]);
 
   const activeOfficeNameSet = useMemo(
     () =>
@@ -679,12 +727,24 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
               className="control-input"
             >
               <option value="">All statuses</option>
-              {filterOptions.employeeStatuses.map((status) => (
+              {employeeStatusFilterOptions.map((status) => (
                 <option key={status.value} value={status.value}>
                   {status.label}
                 </option>
               ))}
             </select>
+            <label className="inline-flex items-center gap-2 rounded-xl border border-[color:var(--border)] px-3">
+              <input
+                type="checkbox"
+                checked={includeOtherStatuses}
+                onChange={(event) => {
+                  setIncludeOtherStatuses(event.target.checked);
+                }}
+              />
+              <span className="text-sm text-slate-700">
+                Include resigned, terminated, inactive, absconding, and on leave
+              </span>
+            </label>
           </div>
 
           <div className="flex flex-wrap gap-3">
@@ -705,7 +765,8 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                   ...DEFAULT_FILTERS
                 };
                 setFilters(cleared);
-                loadEmployees(cleared, 'reset');
+                setIncludeOtherStatuses(false);
+                loadEmployees(cleared, 'reset', false);
               }}
               className="btn-secondary"
               disabled={filterLoading !== null}
