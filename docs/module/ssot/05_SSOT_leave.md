@@ -13,6 +13,7 @@ It owns:
 - tenant-managed leave types
 - leave request submission
 - leave request review
+- tenant-admin leave creation on behalf of an employee
 - leave request status changes
 - leave-history retrieval
 - ESS employee and manager leave entry surfaces
@@ -29,7 +30,8 @@ It does not own:
 - leave date logic uses tenant default timezone
 - holiday interactions use precedence `department -> tenant -> none`
 - overlapping leave requests for the same employee are not allowed when an existing request is `pending` or `approved`
-- leave balance accounting is year-scoped: each leave year starts from the previous year's remaining balance via carry-forward, then adds only the current year's accrual and current-year movements
+- leave balance accounting is policy-year-scoped: each leave year starts from the configured recurring accrual-year boundary, carries forward the previous policy year's remaining balance, then adds only the current policy year's accrual and current-year movements
+- the default accrual-year boundary is `January 1`, so existing tenants remain aligned with calendar-year behavior until they choose a different start date
 - carry-forward means the previous year's remaining leave balance imported into the new leave year
 - opening balance is a separate admin/import entry used for go-live or historical migration, and it is not the same as accrued leave
 - current-year accrued leave is credited only from monthly leave accrual history for that leave year
@@ -37,6 +39,9 @@ It does not own:
 - pending reserved leave is counted separately from leave taken
 - cancelled approved leave must be rolled back through the balance ledger
 - if `accrual_starts_after_probation` is enabled, monthly accrual must not begin until the employee has an `actualConfirmationDate`
+- if first-eligible-month accrual slabs are configured, they apply only to the employee's first eligible accrual month and all later months use the standard monthly accrual rate
+- tenant-admin leave balance views must not auto-run accrual as a side effect of opening the page
+- tenant admin can run accrual manually for a specific employee from that employee's leave ledger view
 - leave request duration can be fractional in half-day increments when the employee chooses a half-day option during request submission
 - a single-day request can be marked as full day or half day
 - a multi-day request can be marked as all full days, first-day half-day, or last-day half-day
@@ -44,6 +49,13 @@ It does not own:
 - if no half-day option is chosen, the request is treated as all full days
 - half-day leave is represented as `0.5` and the accounting ledger must preserve decimal leave amounts
 - the tenant employee leave import flow is current-year only and assumes opening balance or carry-forward has already been set separately
+- leave-type yearly allocation, minimum days per request, maximum days per request, and minimum advance notice are hard request-time rules
+- yearly allocated leave is enforced per leave type within the policy year and is not informational only
+- minimum and maximum days per request apply to the total counted leave days, including fractional half-day requests
+- minimum advance notice applies to employee/self-service submissions; tenant-admin backdated entries may bypass this check only when explicitly marked as backdated
+- tenant-admin leave creation on behalf of an employee can be approved on creation when the tenant flow checkbox is enabled
+- tenant-admin leave creation on behalf of an employee may use backdated dates when explicitly marked as a backdated entry
+- ESS users must still be blocked from submitting backdated leave
 
 ## 3. Data Ownership
 
@@ -57,6 +69,8 @@ Minimum `leave_policy_settings` fields:
 - `paid_leaves_per_month`
 - `accrual_enabled`
 - `accrual_starts_after_probation`
+- `accrual_year_start_month`
+- `accrual_year_start_day`
 - `carry_forward_enabled`
 - `carry_forward_limit`
 - `yearly_balance_cap`
@@ -87,6 +101,10 @@ Minimum `leave_types` fields:
 - `is_paid`
 - `counts_toward_balance`
 - `default_color`
+- `yearly_allocated_days`
+- `min_days_per_request`
+- `max_days_per_request`
+- `minimum_advance_notice_days`
 - `created_at`
 - `updated_at`
 
@@ -98,7 +116,11 @@ Minimum `leave_requests` fields:
 - `start_date`
 - `end_date`
 - `reason`
+- `created_by_membership_id`
+- `is_backdated`
 - `status`
+- `manager_approval_status`
+- `hr_approval_status`
 - `review_reason`
 - `reviewed_by_membership_id`
 - `reviewed_at`
@@ -115,12 +137,14 @@ Minimum leave accounting tables:
 - `leave_balance_ledger`
 - `leave_request_allocations`
 - `leave_accrual_runs`
+- `leave_policy_accrual_slabs`
 
 Minimum leave accounting fields:
 - snapshot must store opening balance, carry-forward, accrued, reserved, consumed, released, corrections, and available paid balance
 - ledger must store append-only balance movements with entry types such as `opening_balance`, `carry_forward`, `accrual`, `reserve`, `consume`, `release`, and `correction`
 - request allocation must split a leave request into paid leave and loss-of-pay days when needed
 - accrual run history must store one record per employee per month to ensure idempotent monthly crediting
+- accrual slab settings must store continuous day ranges for the first eligible accrual month together with the amount to credit for that range
 
 ## 4. Interface Contracts
 
@@ -139,6 +163,7 @@ Required behaviors:
 - `getLeaveRequestById(requestId, ctx)`
 - `setEmployeeOpeningBalance(input, ctx)`
 - `getEmployeeLeaveLedgerView(employeeId, ctx)`
+- `runEmployeeAccrual(employeeId, ctx)`
 
 Settings surfaces implemented:
 - `/app/settings/leave`
@@ -147,16 +172,35 @@ Settings surfaces implemented:
 - `GET /api/tenant/leave-settings/types`
 - `POST /api/tenant/leave-settings/types`
 - `PATCH /api/tenant/leave-settings/types/[typeId]`
+- leave types settings use a tabular list with side-drawer create/edit; successful save closes the drawer and unsuccessful save keeps the drawer open with the error shown inline
+- leave policy settings use view mode by default, explicit edit mode, and a review-changes confirmation before save
+- unchanged leave-type edits must not send an update request
 
 Expected ESS surfaces:
 - `/ess/leave`
 - manager approval entry point in ESS when reporting-manager capability is present
+
+Tenant leave creation surfaces implemented:
+- `/app/leave`
+- `GET /api/tenant/leave-requests`
+- `POST /api/tenant/leave-requests`
+- `POST /api/tenant/leave-requests/preview`
+- tenant leave creation uses a searchable employee picker instead of a plain dropdown
+- tenant leave creation exposes a backdated-entry toggle and an approve-on-creation toggle
+
+Implemented tenant-admin leave ledger surfaces:
+- `/app/employees/[employeeId]` leave tab
+- `GET /api/tenant/employees/[employeeId]?tab=leave`
+- `GET /api/tenant/employees/[employeeId]/leave-balance`
+- `PATCH /api/tenant/employees/[employeeId]/leave-balance`
+- `POST /api/tenant/leave-balance`
 
 ## 5. Business Rules
 - leave policy defaults must resolve even when no tenant-specific policy row exists yet
 - leave types are tenant-scoped and admin-managed; archived leave types stay in history but should not be offered for new requests
 - leave request calculation must eventually consume leave policy settings rather than hardcoded tenant rules
 - employees may submit leave only for themselves in standard flows
+- tenant admins may submit leave on behalf of an employee from `/app/leave`
 - tenant admin may review leave only within their tenant
 - leave dates are business dates in tenant default timezone
 - start date must be on or before end date
@@ -171,15 +215,22 @@ Expected ESS surfaces:
 - opening balance may be entered manually by tenant admin on the employee leave ledger view for go-live or migration scenarios
 - when opening balance is set or adjusted, the system must write an auditable ledger entry rather than overwriting derived balance values directly
 - leave year totals must be derived from the ledger and snapshot, not from request rows alone
-- current-year balance calculation must treat carry-forward as the previous year's remaining balance and then apply only the current year's accrual, taken, pending reserved, released, and corrections
+- current-year balance calculation must treat carry-forward as the previous policy year's remaining balance and then apply only the current policy year's accrual, taken, pending reserved, released, and corrections
 - monthly accrual is idempotent per employee and month
 - monthly accrual must not start until `actualConfirmationDate` exists when probation gating is enabled
 - if `actualConfirmationDate` is blank, the system must not fall back to `plannedConfirmationDate` or `joinDate` for automatic accrual
+- the recurring accrual-year boundary is configured by month/day on leave policy settings and defaults to `January 1`
+- first-eligible-month accrual slabs, when present, must validate as continuous from day `1` through month end without gaps
+- first-eligible-month accrual slabs affect only the first eligible accrual month; they must not replace the standard monthly accrual amount for later months
+- manual accrual from the tenant-admin employee leave tab runs for that particular employee only
+- tenant-admin employee leave ledger reads must use stored balance state and must not auto-recalculate accrual on page load
 - request submission and preview must accept a half-day placement selector and translate it into numeric accounting without forcing users to type decimal values manually
 - leave request preview must return the computed accounting split so ESS can warn when the request will spill into Loss of Pay
 - when preview indicates any LOP days, the ESS submit flow must surface a confirmation step before the request is committed
 - the confirmation dialog is a UI presentation of preview data and is not stored as separate database state
 - final submission must re-evaluate the request on the server and must not rely only on the client-side confirmation state
+- tenant-admin leave creation may commit immediately as approved when the approve-on-creation toggle is enabled
+- tenant-admin backdated submissions must still respect leave-type min/max, yearly allocation, overlap, and balance rules
 - leave import rows must be rejected when they belong to a past year
 - leave import preview must warn that opening balance/carry-forward should already be present before import
 - tenant leave import must require an explicit tenant-selected Loss of Pay leave code mapping before preview or commit
@@ -214,6 +265,8 @@ Audit events required for:
 - current-year accrual is created only from monthly accrual history
 - actual confirmation date is required before accrual begins when probation gating is enabled
 - missing actual confirmation date prevents automatic accrual
+- first-eligible-month accrual slab configuration validates continuous ranges and month-end coverage
+- manual employee accrual run recalculates only the selected employee and updates stored ledger/snapshot state
 - cancelled approved leave rolls back the taken amount
 - half-day leave can be submitted as a numeric half-day selection and is stored as a fractional leave amount
 - multi-day fractional leave uses first-day half-day or last-day half-day placement

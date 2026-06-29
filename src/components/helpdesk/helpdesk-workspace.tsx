@@ -25,6 +25,13 @@ type HelpdeskWorkspaceProps = {
 
 type HelpdeskAction = 'refresh' | 'create' | 'reply' | 'status' | 'priority' | 'close';
 
+type HelpdeskTicketFilters = {
+  search: string;
+  status: string;
+  priority: string;
+  categoryId: string;
+};
+
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
   headers.set('Content-Type', 'application/json');
@@ -69,7 +76,7 @@ export function HelpdeskWorkspace({
   const [loadingTicketId, setLoadingTicketId] = useState<string | null>(null);
   const [ticketsLoading, setTicketsLoading] = useState(false);
 
-  const [filters, setFilters] = useState({
+  const [filters, setFilters] = useState<HelpdeskTicketFilters>({
     search: '',
     status: '',
     priority: '',
@@ -118,32 +125,29 @@ export function HelpdeskWorkspace({
     setCreateFiles(files);
   }, []);
 
-  const buildTicketsUrl = useCallback(() => {
+  const buildTicketsUrl = useCallback((nextFilters: HelpdeskTicketFilters = appliedFilters) => {
     const searchParams = new URLSearchParams();
     searchParams.set('view', defaultView);
-    if (appliedFilters.search.trim()) {
-      searchParams.set('search', appliedFilters.search.trim());
+    if (nextFilters.search.trim()) {
+      searchParams.set('search', nextFilters.search.trim());
     }
-    if (appliedFilters.status) {
-      searchParams.set('status', appliedFilters.status);
+    if (nextFilters.status) {
+      searchParams.set('status', nextFilters.status);
     }
-    if (appliedFilters.priority) {
-      searchParams.set('priority', appliedFilters.priority);
+    if (nextFilters.priority) {
+      searchParams.set('priority', nextFilters.priority);
     }
-    if (appliedFilters.categoryId) {
-      searchParams.set('categoryId', appliedFilters.categoryId);
+    if (nextFilters.categoryId) {
+      searchParams.set('categoryId', nextFilters.categoryId);
     }
     return `/api/tenant/helpdesk/tickets?${searchParams.toString()}`;
   }, [
-    appliedFilters.categoryId,
-    appliedFilters.priority,
-    appliedFilters.search,
-    appliedFilters.status,
+    appliedFilters,
     defaultView
   ]);
 
   const loadTickets = useCallback(
-    (action?: HelpdeskAction) => {
+    (action?: HelpdeskAction, nextFilters?: HelpdeskTicketFilters) => {
       setTicketsLoading(true);
       if (action) {
         setActiveAction(action);
@@ -154,7 +158,7 @@ export function HelpdeskWorkspace({
           setError(null);
           try {
             const response = await requestJson<{ tickets: HelpdeskTicketSummary[] }>(
-              buildTicketsUrl()
+              buildTicketsUrl(nextFilters)
             );
             setTickets(response.tickets);
 
@@ -574,23 +578,25 @@ export function HelpdeskWorkspace({
         ticketsLoading={ticketsLoading}
         detailPending={detailPending}
         loadingTicketId={loadingTicketId}
-      onRefresh={() => {
-        loadTickets('refresh');
-      }}
-      onFiltersChange={setFilters}
-      onApplyFilters={() => {
-        setAppliedFilters(filters);
-      }}
-      onResetFilters={() => {
-        const next = {
-          search: '',
+        onRefresh={() => {
+          loadTickets('refresh');
+        }}
+        onFiltersChange={setFilters}
+        onApplyFilters={() => {
+          setAppliedFilters(filters);
+          loadTickets('refresh', filters);
+        }}
+        onResetFilters={() => {
+          const next: HelpdeskTicketFilters = {
+            search: '',
             status: '',
             priority: '',
             categoryId: ''
           };
           setFilters(next);
-        setAppliedFilters(next);
-      }}
+          setAppliedFilters(next);
+          loadTickets('refresh', next);
+        }}
         onOpenTicketDetail={openTicketDetail}
       />
 

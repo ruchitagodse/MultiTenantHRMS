@@ -12,7 +12,7 @@ import type {
 import { getFirebaseAdminStorage } from '@/modules/auth-session/firebase-admin';
 import { getEffectiveLeavePolicy } from '@/modules/leave-settings/leave-settings.service';
 import {
-  getEmployeeLeaveLedgerView,
+  getStoredEmployeeLeaveLedgerView,
   type LeaveLedgerView
 } from '@/modules/leave-balance/leave-balance.service';
 import { disableMembership, provisionTenantAccess } from '@/modules/memberships-users';
@@ -31,7 +31,10 @@ type EmployeeContext = TenantScopedSession | PlatformAdminSession;
 type EmployeePersonalFields = {
   parentGuardianName: string | null;
   parentGuardianPhone: string | null;
+  secondParentGuardianName: string | null;
+  secondParentGuardianPhone: string | null;
   bloodGroup: string | null;
+  medicalContactPersonName: string | null;
   emergencyMedicalContactNumber: string | null;
   medicalConditions: string | null;
   allergies: string | null;
@@ -150,7 +153,10 @@ const createEmployeeSchema = z.object({
   commuteAddressSameAsCurrent: z.boolean().default(true),
   parentGuardianName: z.string().trim().max(120).optional().nullable(),
   parentGuardianPhone: z.string().trim().max(32).optional().nullable(),
+  secondParentGuardianName: z.string().trim().max(120).optional().nullable(),
+  secondParentGuardianPhone: z.string().trim().max(32).optional().nullable(),
   bloodGroup: z.string().trim().max(12).optional().nullable(),
+  medicalContactPersonName: z.string().trim().max(120).optional().nullable(),
   emergencyMedicalContactNumber: z.string().trim().max(32).optional().nullable(),
   medicalConditions: z.string().trim().max(500).optional().nullable(),
   allergies: z.string().trim().max(500).optional().nullable(),
@@ -271,7 +277,10 @@ const updateEmployeeSchema = z.object({
   commuteAddressSameAsCurrent: z.boolean().optional(),
   parentGuardianName: z.string().trim().max(120).optional().nullable(),
   parentGuardianPhone: z.string().trim().max(32).optional().nullable(),
+  secondParentGuardianName: z.string().trim().max(120).optional().nullable(),
+  secondParentGuardianPhone: z.string().trim().max(32).optional().nullable(),
   bloodGroup: z.string().trim().max(12).optional().nullable(),
+  medicalContactPersonName: z.string().trim().max(120).optional().nullable(),
   emergencyMedicalContactNumber: z.string().trim().max(32).optional().nullable(),
   medicalConditions: z.string().trim().max(500).optional().nullable(),
   allergies: z.string().trim().max(500).optional().nullable(),
@@ -775,7 +784,10 @@ const employeePersonalSelect = {
   displayName: true,
   parentGuardianName: true,
   parentGuardianPhone: true,
+  secondParentGuardianName: true,
+  secondParentGuardianPhone: true,
   bloodGroup: true,
+  medicalContactPersonName: true,
   emergencyMedicalContactNumber: true,
   medicalConditions: true,
   allergies: true,
@@ -1042,7 +1054,10 @@ const formatEmployeeGeneral = (employee: EmployeeGeneralRecord) => ({
 const formatEmployeePersonal = (employee: EmployeePersonalRecord) => ({
   parentGuardianName: employee.parentGuardianName,
   parentGuardianPhone: employee.parentGuardianPhone,
+  secondParentGuardianName: employee.secondParentGuardianName,
+  secondParentGuardianPhone: employee.secondParentGuardianPhone,
   bloodGroup: employee.bloodGroup,
+  medicalContactPersonName: employee.medicalContactPersonName,
   emergencyMedicalContactNumber: employee.emergencyMedicalContactNumber,
   medicalConditions: employee.medicalConditions,
   allergies: employee.allergies,
@@ -1945,7 +1960,7 @@ export const getEmployeeTabDataById = async (
     );
     const policy = await getEffectiveLeavePolicy(tenantId);
     const ledgerView = await prisma.$transaction((tx) =>
-      getEmployeeLeaveLedgerView(tx, tenantId, employeeId, new Date(), policy)
+      getStoredEmployeeLeaveLedgerView(tx, tenantId, employeeId, new Date(), policy)
     );
 
     return {
@@ -2028,7 +2043,16 @@ export const createEmployee = async (
   const commuteAddressSameAsCurrent = parsedInput.commuteAddressSameAsCurrent;
   const normalizedParentGuardianName = normalizeValue(parsedInput.parentGuardianName);
   const normalizedParentGuardianPhone = normalizePhoneValue(parsedInput.parentGuardianPhone);
+  const normalizedSecondParentGuardianName = normalizeValue(
+    parsedInput.secondParentGuardianName
+  );
+  const normalizedSecondParentGuardianPhone = normalizePhoneValue(
+    parsedInput.secondParentGuardianPhone
+  );
   const normalizedBloodGroup = normalizeValue(parsedInput.bloodGroup);
+  const normalizedMedicalContactPersonName = normalizeValue(
+    parsedInput.medicalContactPersonName
+  );
   const normalizedEmergencyMedicalContactNumber = normalizePhoneValue(
     parsedInput.emergencyMedicalContactNumber
   );
@@ -2141,7 +2165,10 @@ export const createEmployee = async (
       commuteAddressSameAsCurrent,
       parentGuardianName: normalizedParentGuardianName,
       parentGuardianPhone: normalizedParentGuardianPhone,
+      secondParentGuardianName: normalizedSecondParentGuardianName,
+      secondParentGuardianPhone: normalizedSecondParentGuardianPhone,
       bloodGroup: normalizedBloodGroup,
+      medicalContactPersonName: normalizedMedicalContactPersonName,
       emergencyMedicalContactNumber: normalizedEmergencyMedicalContactNumber,
       medicalConditions: normalizedMedicalConditions,
       allergies: normalizedAllergies,
@@ -2424,10 +2451,22 @@ export const updateEmployee = async (
     parsedInput.parentGuardianPhone === undefined
       ? employeeWithPersonal.parentGuardianPhone ?? null
       : normalizePhoneValue(parsedInput.parentGuardianPhone);
+  const nextSecondParentGuardianName =
+    parsedInput.secondParentGuardianName === undefined
+      ? employeeWithPersonal.secondParentGuardianName ?? null
+      : normalizeValue(parsedInput.secondParentGuardianName);
+  const nextSecondParentGuardianPhone =
+    parsedInput.secondParentGuardianPhone === undefined
+      ? employeeWithPersonal.secondParentGuardianPhone ?? null
+      : normalizePhoneValue(parsedInput.secondParentGuardianPhone);
   const nextBloodGroup =
     parsedInput.bloodGroup === undefined
       ? employeeWithPersonal.bloodGroup ?? null
       : normalizeValue(parsedInput.bloodGroup);
+  const nextMedicalContactPersonName =
+    parsedInput.medicalContactPersonName === undefined
+      ? employeeWithPersonal.medicalContactPersonName ?? null
+      : normalizeValue(parsedInput.medicalContactPersonName);
   const nextEmergencyMedicalContactNumber =
     parsedInput.emergencyMedicalContactNumber === undefined
       ? employeeWithPersonal.emergencyMedicalContactNumber ?? null
@@ -2639,7 +2678,10 @@ export const updateEmployee = async (
       commuteAddressSameAsCurrent: nextCommuteAddressSameAsCurrent,
       parentGuardianName: nextParentGuardianName,
       parentGuardianPhone: nextParentGuardianPhone,
+      secondParentGuardianName: nextSecondParentGuardianName,
+      secondParentGuardianPhone: nextSecondParentGuardianPhone,
       bloodGroup: nextBloodGroup,
+      medicalContactPersonName: nextMedicalContactPersonName,
       emergencyMedicalContactNumber: nextEmergencyMedicalContactNumber,
       medicalConditions: nextMedicalConditions,
       allergies: nextAllergies,

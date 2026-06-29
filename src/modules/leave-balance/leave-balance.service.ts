@@ -4,9 +4,18 @@ import { prisma } from '@/shared/db/prisma';
 import { NotFoundError, ValidationError } from '@/shared/errors';
 
 export type LeaveBalancePolicy = {
+  accrualSlabs: Array<{
+    startDay: number;
+    endDay: number | null;
+    accrualAmount: number;
+    sortOrder: number;
+    isActive: boolean;
+  }>;
   paidLeavesPerMonth: number;
   accrualEnabled: boolean;
   accrualStartsAfterProbation: boolean;
+  accrualYearStartMonth: number;
+  accrualYearStartDay: number;
   carryForwardEnabled: boolean;
   carryForwardLimit: number | null;
   yearlyBalanceCap: number | null;
@@ -95,6 +104,7 @@ export type SetEmployeeOpeningBalanceInput = {
   openingBalance: number;
   reason?: string | null;
   asOfDate?: Date;
+  leaveYear?: number;
 };
 
 type YearBalanceContext = {
@@ -136,13 +146,36 @@ const getMonthKey = (date: Date) =>
 
 const getYear = (date: Date) => date.getUTCFullYear();
 
-const getYearStart = (year: number) => new Date(Date.UTC(year, 0, 1));
+export const getPolicyLeaveYear = (
+  date: Date,
+  policy: Pick<LeaveBalancePolicy, 'accrualYearStartMonth' | 'accrualYearStartDay'>
+) => {
+  const currentYearStart = new Date(
+    Date.UTC(
+      date.getUTCFullYear(),
+      policy.accrualYearStartMonth - 1,
+      policy.accrualYearStartDay
+    )
+  );
 
-const getYearEnd = (year: number) => new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999));
+  return date >= currentYearStart ? date.getUTCFullYear() : date.getUTCFullYear() - 1;
+};
+
+export const getPolicyYearStart = (
+  year: number,
+  policy: Pick<LeaveBalancePolicy, 'accrualYearStartMonth' | 'accrualYearStartDay'>
+) =>
+  new Date(Date.UTC(year, policy.accrualYearStartMonth - 1, policy.accrualYearStartDay));
+
+const getPolicyYearEnd = (
+  year: number,
+  policy: Pick<LeaveBalancePolicy, 'accrualYearStartMonth' | 'accrualYearStartDay'>
+) => new Date(getPolicyYearStart(year + 1, policy).getTime() - 1);
 
 const buildDateKeysBetween = (
   startDate: Date,
   endDate: Date,
+  policy: Pick<LeaveBalancePolicy, 'accrualYearStartMonth' | 'accrualYearStartDay'>,
   fractionPlacement: LeaveDayFractionPlacement = 'none'
 ) => {
   const keys: LeaveAccountingDay[] = [];
@@ -152,7 +185,7 @@ const buildDateKeysBetween = (
   while (toDateKey(cursor) <= endKey) {
     keys.push({
       dateKey: toDateKey(cursor),
-      leaveYear: getYear(cursor),
+      leaveYear: getPolicyLeaveYear(cursor, policy),
       counted: true,
       weight: 1
     });
@@ -170,7 +203,10 @@ const buildDateKeysBetween = (
   return keys;
 };
 
-const groupDaysByYear = (days: LeaveAccountingDay[]) => {
+const groupDaysByYear = (
+  days: LeaveAccountingDay[],
+  policy: Pick<LeaveBalancePolicy, 'accrualYearStartMonth' | 'accrualYearStartDay'>
+) => {
   const orderedYears = Array.from(
     new Set(days.map((day) => day.leaveYear))
   ).sort((left, right) => left - right);
@@ -180,10 +216,10 @@ const groupDaysByYear = (days: LeaveAccountingDay[]) => {
     return {
       leaveYear: year,
       totalDays: yearDays.reduce((total, day) => total + day.weight, 0),
-      startDate: yearDays[0] ? parseDateKey(yearDays[0].dateKey) : getYearStart(year),
+      startDate: yearDays[0] ? parseDateKey(yearDays[0].dateKey) : getPolicyYearStart(year, policy),
       endDate: yearDays[yearDays.length - 1]
         ? parseDateKey(yearDays[yearDays.length - 1].dateKey)
-        : getYearEnd(year)
+        : getPolicyYearEnd(year, policy)
     };
   });
 };
@@ -243,6 +279,25 @@ const getAccrualStartDate = (
 
   const monthStart = getMonthStart(anchor);
   return anchor.getUTCDate() === 1 ? monthStart : addMonths(monthStart, 1);
+};
+
+const getActiveAccrualSlabs = (policy: LeaveBalancePolicy) =>
+  [...policy.accrualSlabs]
+    .filter((slab) => slab.isActive)
+    .sort((left, right) => left.sortOrder - right.sortOrder || left.startDay - right.startDay);
+
+const getFirstEligibleMonthAccrualAmount = (
+  slabs: LeaveBalancePolicy['accrualSlabs'],
+  anchorDate: Date
+) => {
+  const dayOfMonth = anchorDate.getUTCDate();
+  const matchingSlab = slabs.find(
+    (slab) =>
+      dayOfMonth >= slab.startDay &&
+      dayOfMonth <= (slab.endDay ?? 31)
+  );
+
+  return matchingSlab?.accrualAmount ?? null;
 };
 
 const getPolicyPaidBalanceCap = (
@@ -362,18 +417,28 @@ const ensureMonthlyAccruals = async (
     return;
   }
 
-  const accrualStartDate = getAccrualStartDate(employee, policy);
-  if (!accrualStartDate) {
+  const accrualAnchor = getConfirmationAnchor(employee);
+  if (!accrualAnchor || accrualAnchor > asOfDate) {
     return;
   }
 
-  const yearStart = getYearStart(context.year);
+  const yearStart = getPolicyYearStart(context.year, policy);
   const asOfMonthStart = getMonthStart(asOfDate);
-  let cursor;
+  const firstEligibleMonthStart = getMonthStart(accrualAnchor);
+  const activeAccrualSlabs = getActiveAccrualSlabs(policy);
+  const shouldApplyFirstMonthSlab = activeAccrualSlabs.length > 0;
+  let cursor: Date;
 
-  if (accrualStartDate < yearStart) {
+  if (firstEligibleMonthStart < yearStart) {
     cursor = yearStart;
+  } else if (shouldApplyFirstMonthSlab) {
+    cursor = firstEligibleMonthStart;
   } else {
+    const accrualStartDate = getAccrualStartDate(employee, policy);
+    if (!accrualStartDate) {
+      return;
+    }
+
     cursor =
       accrualStartDate.getUTCDate() === 1
         ? getMonthStart(accrualStartDate)
@@ -382,7 +447,7 @@ const ensureMonthlyAccruals = async (
 
   while (cursor <= asOfMonthStart) {
     const accrualMonthKey = getMonthKey(cursor);
-    const accrualYear = getYear(cursor);
+    const accrualYear = getPolicyLeaveYear(cursor, policy);
 
     const existingRun = await tx.leaveAccrualRun.findUnique({
       where: {
@@ -404,10 +469,18 @@ const ensureMonthlyAccruals = async (
       });
       const currentAvailable = aggregateDecimal(currentLedger, (row) => row.amount);
       const remainingCap = getPolicyPaidBalanceCap(policy, currentAvailable);
+      const isFirstEligibleMonth =
+        cursor.getUTCFullYear() === firstEligibleMonthStart.getUTCFullYear() &&
+        cursor.getUTCMonth() === firstEligibleMonthStart.getUTCMonth();
+      const scheduledAccrualAmount =
+        isFirstEligibleMonth && shouldApplyFirstMonthSlab
+          ? getFirstEligibleMonthAccrualAmount(activeAccrualSlabs, accrualAnchor) ??
+            policy.paidLeavesPerMonth
+          : policy.paidLeavesPerMonth;
       const accrualAmount =
         remainingCap === null
-          ? policy.paidLeavesPerMonth
-          : Math.min(policy.paidLeavesPerMonth, remainingCap);
+          ? scheduledAccrualAmount
+          : Math.min(scheduledAccrualAmount, remainingCap);
 
       await tx.leaveAccrualRun.create({
         data: {
@@ -430,7 +503,10 @@ const ensureMonthlyAccruals = async (
             amount: accrualAmount,
             paidDays: accrualAmount,
             lopDays: 0,
-            reason: `Monthly accrual for ${accrualMonthKey}`
+            reason:
+              isFirstEligibleMonth && shouldApplyFirstMonthSlab
+                ? `First eligible month accrual for ${accrualMonthKey}`
+                : `Monthly accrual for ${accrualMonthKey}`
           }
         });
       }
@@ -448,7 +524,7 @@ export const refreshEmployeeLeaveBalanceSnapshot = async (
   policy: LeaveBalancePolicy
 ) => {
   const employee = await getEmployeeForAccounting(tx, tenantId, employeeId);
-  const leaveYear = getYear(asOfDate);
+  const leaveYear = getPolicyLeaveYear(asOfDate, policy);
 
   await ensureCarryForwardLedgerEntry(
     tx,
@@ -574,7 +650,7 @@ export const setEmployeeOpeningBalance = async (
   tx: Prisma.TransactionClient,
   input: SetEmployeeOpeningBalanceInput
 ) => {
-  const leaveYear = getYear(input.asOfDate ?? new Date());
+  const leaveYear = input.leaveYear ?? getYear(input.asOfDate ?? new Date());
   const normalizedOpeningBalance = Math.max(0, input.openingBalance);
   const existingOpeningBalance = await tx.leaveBalanceLedger.findFirst({
     where: {
@@ -670,6 +746,111 @@ export const getEmployeeLeaveBalanceSnapshot = async (
   asOfDate: Date,
   policy: LeaveBalancePolicy
 ) => refreshEmployeeLeaveBalanceSnapshot(tx, tenantId, employeeId, asOfDate, policy);
+
+export const getStoredEmployeeLeaveBalanceSnapshot = async (
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  employeeId: string,
+  asOfDate: Date,
+  policy: Pick<LeaveBalancePolicy, 'accrualYearStartMonth' | 'accrualYearStartDay'>
+) => {
+  const leaveYear = getPolicyLeaveYear(asOfDate, policy);
+  const [snapshot, ledgerEntries, allocations] = await Promise.all([
+    tx.leaveBalanceSnapshot.findUnique({
+      where: {
+        tenantId_employeeId_leaveYear: {
+          tenantId,
+          employeeId,
+          leaveYear
+        }
+      }
+    }),
+    tx.leaveBalanceLedger.findMany({
+      where: {
+        tenantId,
+        employeeId,
+        leaveYear
+      }
+    }),
+    tx.leaveRequestAllocation.findMany({
+      where: {
+        tenantId,
+        employeeId,
+        leaveYear
+      }
+    })
+  ]);
+
+  const pendingReserved = aggregateDecimal(
+    allocations.filter((allocation) => allocation.status === LeaveRequestAllocationStatus.reserved),
+    (allocation) => allocation.paidDays
+  );
+  const approvedConsumed = aggregateDecimal(
+    allocations.filter((allocation) => allocation.status === LeaveRequestAllocationStatus.consumed),
+    (allocation) => allocation.paidDays
+  );
+  const loPDays = aggregateDecimal(allocations, (allocation) => allocation.lopDays);
+
+  if (snapshot) {
+    return formatSnapshot(snapshot, {
+      pendingReserved,
+      approvedConsumed,
+      loPDays
+    });
+  }
+
+  const openingBalance = aggregateDecimal(
+    ledgerEntries.filter((entry) => entry.entryType === LeaveAccountingEntryType.opening_balance),
+    (entry) => entry.amount
+  );
+  const carryForward = aggregateDecimal(
+    ledgerEntries.filter((entry) => entry.entryType === LeaveAccountingEntryType.carry_forward),
+    (entry) => entry.amount
+  );
+  const accrued = aggregateDecimal(
+    ledgerEntries.filter((entry) => entry.entryType === LeaveAccountingEntryType.accrual),
+    (entry) => entry.amount
+  );
+  const reserved = aggregateDecimal(
+    ledgerEntries.filter((entry) => entry.entryType === LeaveAccountingEntryType.reserve),
+    (entry) => Math.abs(toNumber(entry.amount))
+  );
+  const consumed = approvedConsumed;
+  const released = aggregateDecimal(
+    ledgerEntries.filter((entry) => entry.entryType === LeaveAccountingEntryType.release),
+    (entry) => entry.amount
+  );
+  const correction = aggregateDecimal(
+    ledgerEntries.filter((entry) => entry.entryType === LeaveAccountingEntryType.correction),
+    (entry) => entry.amount
+  );
+  const availablePaid = Math.max(
+    0,
+    openingBalance + carryForward + accrued + released + correction - reserved
+  );
+
+  return formatSnapshot(
+    {
+      tenantId,
+      employeeId,
+      leaveYear,
+      openingBalance,
+      carryForward,
+      accrued,
+      reserved,
+      consumed,
+      released,
+      correction,
+      availablePaid,
+      calculatedAt: asOfDate
+    },
+    {
+      pendingReserved,
+      approvedConsumed,
+      loPDays
+    }
+  );
+};
 
 export const getEmployeeLeaveLedgerView = async (
   tx: Prisma.TransactionClient,
@@ -777,12 +958,125 @@ export const getEmployeeLeaveLedgerView = async (
   } satisfies LeaveLedgerView;
 };
 
+export const getStoredEmployeeLeaveLedgerView = async (
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  employeeId: string,
+  asOfDate: Date,
+  policy: Pick<LeaveBalancePolicy, 'accrualYearStartMonth' | 'accrualYearStartDay'>
+) => {
+  const snapshot = await getStoredEmployeeLeaveBalanceSnapshot(
+    tx,
+    tenantId,
+    employeeId,
+    asOfDate,
+    policy
+  );
+  const leaveYear = snapshot.leaveYear;
+
+  const [ledgerEntries, accrualRuns] = await Promise.all([
+    tx.leaveBalanceLedger.findMany({
+      where: {
+        tenantId,
+        employeeId,
+        leaveYear
+      },
+      orderBy: [
+        {
+          createdAt: 'asc'
+        }
+      ]
+    }),
+    tx.leaveAccrualRun.findMany({
+      where: {
+        tenantId,
+        employeeId,
+        leaveYear
+      },
+      orderBy: [
+        {
+          accrualMonthKey: 'asc'
+        }
+      ]
+    })
+  ]);
+
+  const requestIds = ledgerEntries
+    .map((entry) => entry.requestId)
+    .filter((requestId): requestId is string => Boolean(requestId));
+
+  const leaveRequests = requestIds.length
+    ? await tx.leaveRequest.findMany({
+        where: {
+          tenantId,
+          employeeId,
+          id: {
+            in: requestIds
+          }
+        },
+        select: {
+          id: true,
+          leaveType: true,
+          startDate: true,
+          endDate: true,
+          halfDayPlacement: true
+        }
+      })
+    : [];
+
+  const requestById = new Map(
+    leaveRequests.map((request) => [
+      request.id,
+      {
+        leaveType: request.leaveType,
+        startDate: request.startDate.toISOString(),
+        endDate: request.endDate.toISOString(),
+        halfDayPlacement: request.halfDayPlacement
+      }
+    ])
+  );
+
+  return {
+    snapshot,
+    ledgerEntries: ledgerEntries.map((entry) => ({
+      id: entry.id,
+      tenantId: entry.tenantId,
+      employeeId: entry.employeeId,
+      leaveYear: entry.leaveYear,
+      entryType: entry.entryType,
+      amount: toNumber(entry.amount),
+      paidDays: toNumber(entry.paidDays),
+      lopDays: toNumber(entry.lopDays),
+      requestId: entry.requestId,
+      requestLeaveType: entry.requestId ? requestById.get(entry.requestId)?.leaveType ?? null : null,
+      requestStartDate: entry.requestId ? requestById.get(entry.requestId)?.startDate ?? null : null,
+      requestEndDate: entry.requestId ? requestById.get(entry.requestId)?.endDate ?? null : null,
+      requestHalfDayPlacement: entry.requestId
+        ? requestById.get(entry.requestId)?.halfDayPlacement ?? null
+        : null,
+      reason: entry.reason,
+      createdAt: entry.createdAt.toISOString()
+    })),
+    accrualRuns: accrualRuns.map((run) => ({
+      id: run.id,
+      tenantId: run.tenantId,
+      employeeId: run.employeeId,
+      leaveYear: run.leaveYear,
+      accrualMonthKey: run.accrualMonthKey,
+      amount: toNumber(run.amount),
+      status: run.status,
+      createdAt: run.createdAt.toISOString()
+    }))
+  } satisfies LeaveLedgerView;
+};
+
 export const buildLeaveAccountingPlan = (
   days: LeaveAccountingDay[],
   availablePaidBalance: number,
-  canUseLop: boolean
+  canUseLop: boolean,
+  policy: Pick<LeaveBalancePolicy, 'accrualYearStartMonth' | 'accrualYearStartDay'>
 ) => {
-  const segments = groupDaysByYear(days);
+  const segments = groupDaysByYear(days, policy);
   let remainingPaid = availablePaidBalance;
 
   const plannedSegments = segments.map((segment) => {
@@ -959,11 +1253,13 @@ export const releaseLeaveRequestAccounting = async (
 export const getLeaveRequestDateDays = (
   startDate: Date,
   endDate: Date,
+  policy: Pick<LeaveBalancePolicy, 'accrualYearStartMonth' | 'accrualYearStartDay'>,
   fractionPlacement: LeaveDayFractionPlacement = 'none'
-) => buildDateKeysBetween(startDate, endDate, fractionPlacement);
+) => buildDateKeysBetween(startDate, endDate, policy, fractionPlacement);
 
 export const getLeaveAccountingPlanForDates = (
   days: LeaveAccountingDay[],
   availablePaidBalance: number,
-  canUseLop: boolean
-) => buildLeaveAccountingPlan(days, availablePaidBalance, canUseLop);
+  canUseLop: boolean,
+  policy: Pick<LeaveBalancePolicy, 'accrualYearStartMonth' | 'accrualYearStartDay'>
+) => buildLeaveAccountingPlan(days, availablePaidBalance, canUseLop, policy);

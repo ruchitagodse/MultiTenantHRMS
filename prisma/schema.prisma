@@ -569,6 +569,7 @@ model Tenant {
   attendanceCorrectionRequests         AttendanceCorrectionRequest[]
   leaveRequests                        LeaveRequest[]
   leavePolicySettings                  LeavePolicySettings?
+  leavePolicyAccrualSlabs              LeavePolicyAccrualSlab[]
   leaveTypes                           LeaveType[]
   leaveBalanceSnapshots                LeaveBalanceSnapshot[]
   leaveBalanceLedger                   LeaveBalanceLedger[]
@@ -1047,6 +1048,7 @@ model Membership {
   submittedAttendanceCorrections AttendanceCorrectionRequest[] @relation("AttendanceCorrectionSubmittedByMembership")
   approvedAttendanceCorrections  AttendanceCorrectionRequest[] @relation("AttendanceCorrectionApprovedByMembership")
   rejectedAttendanceCorrections  AttendanceCorrectionRequest[] @relation("AttendanceCorrectionRejectedByMembership")
+  createdLeaveRequests           LeaveRequest[]                @relation("LeaveRequestCreatedByMembership")
 
   @@unique([tenantId, userId])
   @@index([tenantId])
@@ -1113,7 +1115,10 @@ model Employee {
   commuteAddressSameAsCurrent   Boolean               @default(true) @map("commute_address_same_as_current")
   parentGuardianName            String?               @map("parent_guardian_name")
   parentGuardianPhone           String?               @map("parent_guardian_phone")
+  secondParentGuardianName      String?               @map("second_parent_guardian_name")
+  secondParentGuardianPhone     String?               @map("second_parent_guardian_phone")
   bloodGroup                    String?               @map("blood_group")
+  medicalContactPersonName      String?               @map("medical_contact_person_name")
   emergencyMedicalContactNumber String?               @map("emergency_medical_contact_number")
   medicalConditions             String?               @map("medical_conditions")
   allergies                     String?               @map("allergies")
@@ -2755,6 +2760,8 @@ model LeaveRequest {
   endDate                       DateTime                  @map("end_date")
   halfDayPlacement              LeaveDayFractionPlacement @default(none) @map("half_day_placement")
   reason                        String?                   @map("reason")
+  createdByMembershipId         String?                   @map("created_by_membership_id")
+  isBackdated                   Boolean                   @default(false) @map("is_backdated")
   status                        LeaveRequestStatus        @default(pending)
   managerApprovalStatus         LeaveApprovalStageStatus  @default(not_required) @map("manager_approval_status")
   managerReviewReason           String?                   @map("manager_review_reason")
@@ -2776,6 +2783,7 @@ model LeaveRequest {
 
   tenant                      Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   employee                    Employee                 @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  createdByMembership         Membership?              @relation("LeaveRequestCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: SetNull)
   managerReviewedByMembership Membership?              @relation("LeaveRequestManagerReviewedByMembership", fields: [managerReviewedByMembershipId], references: [id], onDelete: SetNull)
   hrReviewedByMembership      Membership?              @relation("LeaveRequestHrReviewedByMembership", fields: [hrReviewedByMembershipId], references: [id], onDelete: SetNull)
   reviewedByMembership        Membership?              @relation("LeaveRequestReviewedByMembership", fields: [reviewedByMembershipId], references: [id], onDelete: SetNull)
@@ -2787,6 +2795,7 @@ model LeaveRequest {
   @@index([employeeId])
   @@index([tenantId, status])
   @@index([tenantId, employeeId, status, startDate, endDate], map: "leave_requests_attendance_month_idx")
+  @@index([createdByMembershipId])
   @@index([managerReviewedByMembershipId])
   @@index([hrReviewedByMembershipId])
   @@index([reviewedByMembershipId])
@@ -2891,6 +2900,8 @@ model LeavePolicySettings {
   paidLeavesPerMonth                 Decimal           @default(2) @map("paid_leaves_per_month") @db.Decimal(6, 2)
   accrualEnabled                     Boolean           @default(true) @map("accrual_enabled")
   accrualStartsAfterProbation        Boolean           @default(true) @map("accrual_starts_after_probation")
+  accrualYearStartMonth              Int               @default(1) @map("accrual_year_start_month")
+  accrualYearStartDay                Int               @default(1) @map("accrual_year_start_day")
   carryForwardEnabled                Boolean           @default(false) @map("carry_forward_enabled")
   carryForwardLimit                  Decimal?          @map("carry_forward_limit") @db.Decimal(6, 2)
   yearlyBalanceCap                   Decimal?          @map("yearly_balance_cap") @db.Decimal(6, 2)
@@ -2919,6 +2930,24 @@ model LeavePolicySettings {
   @@map("leave_policy_settings")
 }
 
+model LeavePolicyAccrualSlab {
+  id              String   @id @default(cuid())
+  tenantId        String   @map("tenant_id")
+  startDay        Int      @map("start_day")
+  endDay          Int?     @map("end_day")
+  accrualAmount   Decimal  @map("accrual_amount") @db.Decimal(6, 2)
+  sortOrder       Int      @default(0) @map("sort_order")
+  isActive        Boolean  @default(true) @map("is_active")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, isActive, sortOrder])
+  @@unique([tenantId, startDay, endDay])
+  @@map("leave_policy_accrual_slabs")
+}
+
 model LeaveType {
   id                  String          @id @default(cuid())
   tenantId            String          @map("tenant_id")
@@ -2929,6 +2958,10 @@ model LeaveType {
   isPaid              Boolean         @default(true) @map("is_paid")
   countsTowardBalance Boolean         @default(true) @map("counts_toward_balance")
   defaultColor        String?         @map("default_color")
+  yearlyAllocatedDays Decimal?        @map("yearly_allocated_days") @db.Decimal(8, 2)
+  minDaysPerRequest   Decimal?        @map("min_days_per_request") @db.Decimal(8, 2)
+  maxDaysPerRequest   Decimal?        @map("max_days_per_request") @db.Decimal(8, 2)
+  minimumAdvanceNoticeDays Int?       @map("minimum_advance_notice_days")
   createdAt           DateTime        @default(now()) @map("created_at")
   updatedAt           DateTime        @updatedAt @map("updated_at")
 

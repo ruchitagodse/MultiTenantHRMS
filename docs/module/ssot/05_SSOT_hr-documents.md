@@ -1,5 +1,5 @@
 # SSOT - hr-documents Module
-## Status: Implemented (Core CRUD + ESS Listing)
+## Status: Implemented (Core CRUD + ESS Listing + Version History)
 
 **Module:** `hr-documents`  
 **Project:** SaaSHRMS  
@@ -13,6 +13,7 @@ It owns:
 - tenant-scoped HR Policies listing and retrieval
 - employee-facing HR Policies visibility in ESS
 - policy files as a subtype of HR Policies where needed
+- HR Policies version history and latest-version presentation
 
 It does not own:
 - low-level object storage infrastructure
@@ -28,6 +29,7 @@ Tenant side behavior:
 - HR can list HR Policies
 - HR can update HR Policies metadata
 - HR can remove/archive HR Policies
+- HR can view version history for a selected policy and the latest version is the default active view
 
 ESS side behavior:
 - employees can list HR Policies visible to employees
@@ -86,6 +88,7 @@ Required UI surfaces:
 - employees may only list/view HR Policies for their own tenant
 - employee-specific documents remain separate and owned by employee-domain flows
 - archived HR Policies are excluded from active tenant and ESS listings
+- updates to a policy must preserve prior versions for history views
 - cross-tenant HR Policies access must return not found
 
 ## 6. Failure Cases
@@ -105,6 +108,7 @@ Audit events required for:
 - tenant admin can list HR Policies in tenant scope only
 - tenant admin can update HR Policies metadata
 - tenant admin can archive/remove HR Policies
+- tenant admin can view HR Policies version history and latest-version data
 - employee can list only own-tenant HR Policies marked visible
 - cross-tenant HR Policies access is rejected
 - archived HR Policies are not returned in active listings
