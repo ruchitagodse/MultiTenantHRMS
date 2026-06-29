@@ -38,6 +38,18 @@ type EmployeePersonalFields = {
   emergencyMedicalContactNumber: string | null;
   medicalConditions: string | null;
   allergies: string | null;
+  currentMedicationsOrSupplements: string | null;
+  pastSurgeriesOrProcedures: string | null;
+  mentalHealthHistory: string | null;
+  immunizationStatus: string | null;
+  tobaccoUse: string | null;
+  tobaccoFrequencyType: string | null;
+  alcoholUse: string | null;
+  alcoholFrequencyQuantity: string | null;
+  exerciseFrequency: string | null;
+  exerciseRoutineDetails: string | null;
+  wakeUpTime: string | null;
+  sleepTime: string | null;
   medicalNotes: string | null;
 };
 
@@ -72,6 +84,7 @@ const employmentStatusSchema = z.enum([
   'terminated',
   'absconding'
 ]);
+const coreEmployeeStatusValues = ['active', 'onboarding', 'probation'] as const;
 const membershipRoleSchema = z.enum(['tenant_admin', 'employee']);
 const exitEmployeeStatusValues = new Set<z.infer<typeof employmentStatusSchema>>([
   'inactive',
@@ -148,12 +161,14 @@ const createEmployeeSchema = z.object({
   currentAddressStreetName: z.string().trim().max(120).optional().nullable(),
   currentAddressLandmark: z.string().trim().max(120).optional().nullable(),
   currentAddressCity: z.string().trim().max(120).optional().nullable(),
+  currentAddressDistrict: z.string().trim().max(120).optional().nullable(),
   currentAddressState: z.string().trim().max(120).optional().nullable(),
   currentAddressPostalCode: z.string().trim().max(32).optional().nullable(),
   currentAddressCountry: z.string().trim().max(120).optional().nullable(),
   commuteAddressStreetName: z.string().trim().max(120).optional().nullable(),
   commuteAddressLandmark: z.string().trim().max(120).optional().nullable(),
   commuteAddressCity: z.string().trim().max(120).optional().nullable(),
+  commuteAddressDistrict: z.string().trim().max(120).optional().nullable(),
   commuteAddressState: z.string().trim().max(120).optional().nullable(),
   commuteAddressPostalCode: z.string().trim().max(32).optional().nullable(),
   commuteAddressCountry: z.string().trim().max(120).optional().nullable(),
@@ -167,6 +182,18 @@ const createEmployeeSchema = z.object({
   emergencyMedicalContactNumber: z.string().trim().max(32).optional().nullable(),
   medicalConditions: z.string().trim().max(500).optional().nullable(),
   allergies: z.string().trim().max(500).optional().nullable(),
+  currentMedicationsOrSupplements: z.string().trim().max(1000).optional().nullable(),
+  pastSurgeriesOrProcedures: z.string().trim().max(1000).optional().nullable(),
+  mentalHealthHistory: z.string().trim().max(1000).optional().nullable(),
+  immunizationStatus: z.string().trim().max(1000).optional().nullable(),
+  tobaccoUse: z.string().trim().max(32).optional().nullable(),
+  tobaccoFrequencyType: z.string().trim().max(120).optional().nullable(),
+  alcoholUse: z.string().trim().max(32).optional().nullable(),
+  alcoholFrequencyQuantity: z.string().trim().max(120).optional().nullable(),
+  exerciseFrequency: z.string().trim().max(64).optional().nullable(),
+  exerciseRoutineDetails: z.string().trim().max(1000).optional().nullable(),
+  wakeUpTime: z.string().trim().max(16).optional().nullable(),
+  sleepTime: z.string().trim().max(16).optional().nullable(),
   medicalNotes: z.string().trim().max(1000).optional().nullable(),
   panNumber: z.string().trim().max(32).optional().nullable(),
   aadhaarNumber: z.string().trim().max(32).optional().nullable(),
@@ -272,12 +299,14 @@ const updateEmployeeSchema = z.object({
   currentAddressStreetName: z.string().trim().max(120).optional().nullable(),
   currentAddressLandmark: z.string().trim().max(120).optional().nullable(),
   currentAddressCity: z.string().trim().max(120).optional().nullable(),
+  currentAddressDistrict: z.string().trim().max(120).optional().nullable(),
   currentAddressState: z.string().trim().max(120).optional().nullable(),
   currentAddressPostalCode: z.string().trim().max(32).optional().nullable(),
   currentAddressCountry: z.string().trim().max(120).optional().nullable(),
   commuteAddressStreetName: z.string().trim().max(120).optional().nullable(),
   commuteAddressLandmark: z.string().trim().max(120).optional().nullable(),
   commuteAddressCity: z.string().trim().max(120).optional().nullable(),
+  commuteAddressDistrict: z.string().trim().max(120).optional().nullable(),
   commuteAddressState: z.string().trim().max(120).optional().nullable(),
   commuteAddressPostalCode: z.string().trim().max(32).optional().nullable(),
   commuteAddressCountry: z.string().trim().max(120).optional().nullable(),
@@ -291,6 +320,18 @@ const updateEmployeeSchema = z.object({
   emergencyMedicalContactNumber: z.string().trim().max(32).optional().nullable(),
   medicalConditions: z.string().trim().max(500).optional().nullable(),
   allergies: z.string().trim().max(500).optional().nullable(),
+  currentMedicationsOrSupplements: z.string().trim().max(1000).optional().nullable(),
+  pastSurgeriesOrProcedures: z.string().trim().max(1000).optional().nullable(),
+  mentalHealthHistory: z.string().trim().max(1000).optional().nullable(),
+  immunizationStatus: z.string().trim().max(1000).optional().nullable(),
+  tobaccoUse: z.string().trim().max(32).optional().nullable(),
+  tobaccoFrequencyType: z.string().trim().max(120).optional().nullable(),
+  alcoholUse: z.string().trim().max(32).optional().nullable(),
+  alcoholFrequencyQuantity: z.string().trim().max(120).optional().nullable(),
+  exerciseFrequency: z.string().trim().max(64).optional().nullable(),
+  exerciseRoutineDetails: z.string().trim().max(1000).optional().nullable(),
+  wakeUpTime: z.string().trim().max(16).optional().nullable(),
+  sleepTime: z.string().trim().max(16).optional().nullable(),
   medicalNotes: z.string().trim().max(1000).optional().nullable(),
   panNumber: z.string().trim().max(32).optional().nullable(),
   aadhaarNumber: z.string().trim().max(32).optional().nullable(),
@@ -330,7 +371,8 @@ const listEmployeesFiltersSchema = z.object({
   search: z.string().trim().optional(),
   office: z.string().trim().optional(),
   jobTitle: z.string().trim().optional(),
-  employeeStatus: employeeStatusSchema.optional()
+  employeeStatus: employeeStatusSchema.optional(),
+  includeOtherStatuses: z.boolean().optional().default(false)
 });
 
 const ensureTenantScope = (tenantId: string, ctx: EmployeeContext) => {
@@ -627,6 +669,7 @@ const formatAddressSection = (
     streetName: string | null;
     landmark: string | null;
     city: string | null;
+    district: string | null;
     state: string | null;
     postalCode: string | null;
     country: string | null;
@@ -635,6 +678,7 @@ const formatAddressSection = (
   streetName: fields.streetName,
   landmark: fields.landmark,
   city: fields.city,
+  district: fields.district,
   state: fields.state,
   postalCode: fields.postalCode,
   country: fields.country
@@ -675,12 +719,14 @@ const employeeDetailSelect = {
   currentAddressStreetName: true,
   currentAddressLandmark: true,
   currentAddressCity: true,
+  currentAddressDistrict: true,
   currentAddressState: true,
   currentAddressPostalCode: true,
   currentAddressCountry: true,
   commuteAddressStreetName: true,
   commuteAddressLandmark: true,
   commuteAddressCity: true,
+  commuteAddressDistrict: true,
   commuteAddressState: true,
   commuteAddressPostalCode: true,
   commuteAddressCountry: true,
@@ -789,12 +835,14 @@ const employeeGeneralSelect = {
   currentAddressStreetName: true,
   currentAddressLandmark: true,
   currentAddressCity: true,
+  currentAddressDistrict: true,
   currentAddressState: true,
   currentAddressPostalCode: true,
   currentAddressCountry: true,
   commuteAddressStreetName: true,
   commuteAddressLandmark: true,
   commuteAddressCity: true,
+  commuteAddressDistrict: true,
   commuteAddressState: true,
   commuteAddressPostalCode: true,
   commuteAddressCountry: true,
@@ -816,6 +864,18 @@ const employeePersonalSelect = {
   emergencyMedicalContactNumber: true,
   medicalConditions: true,
   allergies: true,
+  currentMedicationsOrSupplements: true,
+  pastSurgeriesOrProcedures: true,
+  mentalHealthHistory: true,
+  immunizationStatus: true,
+  tobaccoUse: true,
+  tobaccoFrequencyType: true,
+  alcoholUse: true,
+  alcoholFrequencyQuantity: true,
+  exerciseFrequency: true,
+  exerciseRoutineDetails: true,
+  wakeUpTime: true,
+  sleepTime: true,
   medicalNotes: true
 } as const;
 
@@ -1066,21 +1126,23 @@ const formatEmployeeGeneral = (employee: EmployeeGeneralRecord) => ({
   dateOfBirth: formatDate(employee.dateOfBirth),
   gender: employee.gender,
   timezone: employee.timezone,
-  currentAddress: formatAddressSection({
-    streetName: employee.currentAddressStreetName,
-    landmark: employee.currentAddressLandmark,
-    city: employee.currentAddressCity,
-    state: employee.currentAddressState,
-    postalCode: employee.currentAddressPostalCode,
-    country: employee.currentAddressCountry
-  }),
-  commuteAddress: formatAddressSection({
-    streetName: employee.commuteAddressStreetName,
-    landmark: employee.commuteAddressLandmark,
-    city: employee.commuteAddressCity,
-    state: employee.commuteAddressState,
-    postalCode: employee.commuteAddressPostalCode,
-    country: employee.commuteAddressCountry
+      currentAddress: formatAddressSection({
+        streetName: employee.currentAddressStreetName,
+        landmark: employee.currentAddressLandmark,
+        city: employee.currentAddressCity,
+        district: employee.currentAddressDistrict,
+        state: employee.currentAddressState,
+        postalCode: employee.currentAddressPostalCode,
+        country: employee.currentAddressCountry
+      }),
+      commuteAddress: formatAddressSection({
+        streetName: employee.commuteAddressStreetName,
+        landmark: employee.commuteAddressLandmark,
+        city: employee.commuteAddressCity,
+        district: employee.commuteAddressDistrict,
+        state: employee.commuteAddressState,
+        postalCode: employee.commuteAddressPostalCode,
+        country: employee.commuteAddressCountry
   }),
   commuteSameAsCurrent: employee.commuteAddressSameAsCurrent
 });
@@ -1095,6 +1157,18 @@ const formatEmployeePersonal = (employee: EmployeePersonalRecord) => ({
   emergencyMedicalContactNumber: employee.emergencyMedicalContactNumber,
   medicalConditions: employee.medicalConditions,
   allergies: employee.allergies,
+  currentMedicationsOrSupplements: employee.currentMedicationsOrSupplements,
+  pastSurgeriesOrProcedures: employee.pastSurgeriesOrProcedures,
+  mentalHealthHistory: employee.mentalHealthHistory,
+  immunizationStatus: employee.immunizationStatus,
+  tobaccoUse: employee.tobaccoUse,
+  tobaccoFrequencyType: employee.tobaccoFrequencyType,
+  alcoholUse: employee.alcoholUse,
+  alcoholFrequencyQuantity: employee.alcoholFrequencyQuantity,
+  exerciseFrequency: employee.exerciseFrequency,
+  exerciseRoutineDetails: employee.exerciseRoutineDetails,
+  wakeUpTime: employee.wakeUpTime,
+  sleepTime: employee.sleepTime,
   medicalNotes: employee.medicalNotes
 });
 
@@ -1869,7 +1943,13 @@ export const listEmployees = async (
         ? {
             employeeStatus: parsedInput.employeeStatus as never
           }
-        : {})
+        : parsedInput.includeOtherStatuses
+          ? {}
+          : {
+              employeeStatus: {
+                in: [...coreEmployeeStatusValues] as never
+              }
+            })
     },
     select: employeeSummarySelect,
     orderBy: [{ employeeStatus: 'asc' }, { displayName: 'asc' }]
@@ -2059,6 +2139,7 @@ export const createEmployee = async (
   );
   const normalizedCurrentAddressLandmark = normalizeValue(parsedInput.currentAddressLandmark);
   const normalizedCurrentAddressCity = normalizeValue(parsedInput.currentAddressCity);
+  const normalizedCurrentAddressDistrict = normalizeValue(parsedInput.currentAddressDistrict);
   const normalizedCurrentAddressState = normalizeValue(parsedInput.currentAddressState);
   const normalizedCurrentAddressPostalCode = normalizeValue(
     parsedInput.currentAddressPostalCode
@@ -2069,6 +2150,7 @@ export const createEmployee = async (
   );
   const normalizedCommuteAddressLandmark = normalizeValue(parsedInput.commuteAddressLandmark);
   const normalizedCommuteAddressCity = normalizeValue(parsedInput.commuteAddressCity);
+  const normalizedCommuteAddressDistrict = normalizeValue(parsedInput.commuteAddressDistrict);
   const normalizedCommuteAddressState = normalizeValue(parsedInput.commuteAddressState);
   const normalizedCommuteAddressPostalCode = normalizeValue(
     parsedInput.commuteAddressPostalCode
@@ -2092,6 +2174,26 @@ export const createEmployee = async (
   );
   const normalizedMedicalConditions = normalizeValue(parsedInput.medicalConditions);
   const normalizedAllergies = normalizeValue(parsedInput.allergies);
+  const normalizedCurrentMedicationsOrSupplements = normalizeValue(
+    parsedInput.currentMedicationsOrSupplements
+  );
+  const normalizedPastSurgeriesOrProcedures = normalizeValue(
+    parsedInput.pastSurgeriesOrProcedures
+  );
+  const normalizedMentalHealthHistory = normalizeValue(parsedInput.mentalHealthHistory);
+  const normalizedImmunizationStatus = normalizeValue(parsedInput.immunizationStatus);
+  const normalizedTobaccoUse = normalizeValue(parsedInput.tobaccoUse);
+  const normalizedTobaccoFrequencyType = normalizeValue(parsedInput.tobaccoFrequencyType);
+  const normalizedAlcoholUse = normalizeValue(parsedInput.alcoholUse);
+  const normalizedAlcoholFrequencyQuantity = normalizeValue(
+    parsedInput.alcoholFrequencyQuantity
+  );
+  const normalizedExerciseFrequency = normalizeValue(parsedInput.exerciseFrequency);
+  const normalizedExerciseRoutineDetails = normalizeValue(
+    parsedInput.exerciseRoutineDetails
+  );
+  const normalizedWakeUpTime = normalizeValue(parsedInput.wakeUpTime);
+  const normalizedSleepTime = normalizeValue(parsedInput.sleepTime);
   const normalizedMedicalNotes = normalizeValue(parsedInput.medicalNotes);
   const normalizedJoiningCompanyName = normalizeValue(parsedInput.joiningCompanyName);
   const normalizedPanNumber = normalizePanNumber(parsedInput.panNumber);
@@ -2179,6 +2281,7 @@ export const createEmployee = async (
       currentAddressStreetName: normalizedCurrentAddressStreetName,
       currentAddressLandmark: normalizedCurrentAddressLandmark,
       currentAddressCity: normalizedCurrentAddressCity,
+      currentAddressDistrict: normalizedCurrentAddressDistrict,
       currentAddressState: normalizedCurrentAddressState,
       currentAddressPostalCode: normalizedCurrentAddressPostalCode,
       currentAddressCountry: normalizedCurrentAddressCountry,
@@ -2188,6 +2291,10 @@ export const createEmployee = async (
         commuteAddressSameAsCurrent ? normalizedCurrentAddressLandmark : normalizedCommuteAddressLandmark,
       commuteAddressCity:
         commuteAddressSameAsCurrent ? normalizedCurrentAddressCity : normalizedCommuteAddressCity,
+      commuteAddressDistrict:
+        commuteAddressSameAsCurrent
+          ? normalizedCurrentAddressDistrict
+          : normalizedCommuteAddressDistrict,
       commuteAddressState:
         commuteAddressSameAsCurrent ? normalizedCurrentAddressState : normalizedCommuteAddressState,
       commuteAddressPostalCode:
@@ -2206,6 +2313,18 @@ export const createEmployee = async (
       emergencyMedicalContactNumber: normalizedEmergencyMedicalContactNumber,
       medicalConditions: normalizedMedicalConditions,
       allergies: normalizedAllergies,
+      currentMedicationsOrSupplements: normalizedCurrentMedicationsOrSupplements,
+      pastSurgeriesOrProcedures: normalizedPastSurgeriesOrProcedures,
+      mentalHealthHistory: normalizedMentalHealthHistory,
+      immunizationStatus: normalizedImmunizationStatus,
+      tobaccoUse: normalizedTobaccoUse,
+      tobaccoFrequencyType: normalizedTobaccoFrequencyType,
+      alcoholUse: normalizedAlcoholUse,
+      alcoholFrequencyQuantity: normalizedAlcoholFrequencyQuantity,
+      exerciseFrequency: normalizedExerciseFrequency,
+      exerciseRoutineDetails: normalizedExerciseRoutineDetails,
+      wakeUpTime: normalizedWakeUpTime,
+      sleepTime: normalizedSleepTime,
       medicalNotes: normalizedMedicalNotes,
       joinDate: toNullableDate(parsedInput.joinDate),
       employeeStatus: parsedInput.employeeStatus,
@@ -2437,6 +2556,10 @@ export const updateEmployee = async (
     parsedInput.currentAddressCity === undefined
       ? existingEmployee.currentAddressCity
       : normalizeValue(parsedInput.currentAddressCity);
+  const nextCurrentAddressDistrict =
+    parsedInput.currentAddressDistrict === undefined
+      ? existingEmployee.currentAddressDistrict
+      : normalizeValue(parsedInput.currentAddressDistrict);
   const nextCurrentAddressState =
     parsedInput.currentAddressState === undefined
       ? existingEmployee.currentAddressState
@@ -2465,6 +2588,10 @@ export const updateEmployee = async (
     parsedInput.commuteAddressCity === undefined
       ? existingEmployee.commuteAddressCity
       : normalizeValue(parsedInput.commuteAddressCity);
+  const nextCommuteAddressDistrict =
+    parsedInput.commuteAddressDistrict === undefined
+      ? existingEmployee.commuteAddressDistrict
+      : normalizeValue(parsedInput.commuteAddressDistrict);
   const nextCommuteAddressState =
     parsedInput.commuteAddressState === undefined
       ? existingEmployee.commuteAddressState
@@ -2513,6 +2640,54 @@ export const updateEmployee = async (
     parsedInput.allergies === undefined
       ? employeeWithPersonal.allergies ?? null
       : normalizeValue(parsedInput.allergies);
+  const nextCurrentMedicationsOrSupplements =
+    parsedInput.currentMedicationsOrSupplements === undefined
+      ? employeeWithPersonal.currentMedicationsOrSupplements ?? null
+      : normalizeValue(parsedInput.currentMedicationsOrSupplements);
+  const nextPastSurgeriesOrProcedures =
+    parsedInput.pastSurgeriesOrProcedures === undefined
+      ? employeeWithPersonal.pastSurgeriesOrProcedures ?? null
+      : normalizeValue(parsedInput.pastSurgeriesOrProcedures);
+  const nextMentalHealthHistory =
+    parsedInput.mentalHealthHistory === undefined
+      ? employeeWithPersonal.mentalHealthHistory ?? null
+      : normalizeValue(parsedInput.mentalHealthHistory);
+  const nextImmunizationStatus =
+    parsedInput.immunizationStatus === undefined
+      ? employeeWithPersonal.immunizationStatus ?? null
+      : normalizeValue(parsedInput.immunizationStatus);
+  const nextTobaccoUse =
+    parsedInput.tobaccoUse === undefined
+      ? employeeWithPersonal.tobaccoUse ?? null
+      : normalizeValue(parsedInput.tobaccoUse);
+  const nextTobaccoFrequencyType =
+    parsedInput.tobaccoFrequencyType === undefined
+      ? employeeWithPersonal.tobaccoFrequencyType ?? null
+      : normalizeValue(parsedInput.tobaccoFrequencyType);
+  const nextAlcoholUse =
+    parsedInput.alcoholUse === undefined
+      ? employeeWithPersonal.alcoholUse ?? null
+      : normalizeValue(parsedInput.alcoholUse);
+  const nextAlcoholFrequencyQuantity =
+    parsedInput.alcoholFrequencyQuantity === undefined
+      ? employeeWithPersonal.alcoholFrequencyQuantity ?? null
+      : normalizeValue(parsedInput.alcoholFrequencyQuantity);
+  const nextExerciseFrequency =
+    parsedInput.exerciseFrequency === undefined
+      ? employeeWithPersonal.exerciseFrequency ?? null
+      : normalizeValue(parsedInput.exerciseFrequency);
+  const nextExerciseRoutineDetails =
+    parsedInput.exerciseRoutineDetails === undefined
+      ? employeeWithPersonal.exerciseRoutineDetails ?? null
+      : normalizeValue(parsedInput.exerciseRoutineDetails);
+  const nextWakeUpTime =
+    parsedInput.wakeUpTime === undefined
+      ? employeeWithPersonal.wakeUpTime ?? null
+      : normalizeValue(parsedInput.wakeUpTime);
+  const nextSleepTime =
+    parsedInput.sleepTime === undefined
+      ? employeeWithPersonal.sleepTime ?? null
+      : normalizeValue(parsedInput.sleepTime);
   const nextMedicalNotes =
     parsedInput.medicalNotes === undefined
       ? employeeWithPersonal.medicalNotes ?? null
@@ -2688,6 +2863,7 @@ export const updateEmployee = async (
       currentAddressStreetName: nextCurrentAddressStreetName,
       currentAddressLandmark: nextCurrentAddressLandmark,
       currentAddressCity: nextCurrentAddressCity,
+      currentAddressDistrict: nextCurrentAddressDistrict,
       currentAddressState: nextCurrentAddressState,
       currentAddressPostalCode: nextCurrentAddressPostalCode,
       currentAddressCountry: nextCurrentAddressCountry,
@@ -2700,6 +2876,9 @@ export const updateEmployee = async (
       commuteAddressCity: nextCommuteAddressSameAsCurrent
         ? nextCurrentAddressCity
         : nextCommuteAddressCity,
+      commuteAddressDistrict: nextCommuteAddressSameAsCurrent
+        ? nextCurrentAddressDistrict
+        : nextCommuteAddressDistrict,
       commuteAddressState: nextCommuteAddressSameAsCurrent
         ? nextCurrentAddressState
         : nextCommuteAddressState,
@@ -2719,6 +2898,18 @@ export const updateEmployee = async (
       emergencyMedicalContactNumber: nextEmergencyMedicalContactNumber,
       medicalConditions: nextMedicalConditions,
       allergies: nextAllergies,
+      currentMedicationsOrSupplements: nextCurrentMedicationsOrSupplements,
+      pastSurgeriesOrProcedures: nextPastSurgeriesOrProcedures,
+      mentalHealthHistory: nextMentalHealthHistory,
+      immunizationStatus: nextImmunizationStatus,
+      tobaccoUse: nextTobaccoUse,
+      tobaccoFrequencyType: nextTobaccoFrequencyType,
+      alcoholUse: nextAlcoholUse,
+      alcoholFrequencyQuantity: nextAlcoholFrequencyQuantity,
+      exerciseFrequency: nextExerciseFrequency,
+      exerciseRoutineDetails: nextExerciseRoutineDetails,
+      wakeUpTime: nextWakeUpTime,
+      sleepTime: nextSleepTime,
       medicalNotes: nextMedicalNotes,
       joinDate: nextJoinDate,
       employeeStatus:

@@ -293,7 +293,7 @@ export function TenantDocumentsManager() {
         <StatCard
           label="Visible on ESS"
           value={employeeVisibleCount}
-          hint="HR Policies that employees can view from /ess/documents."
+          hint="HR Policies that employees can view from /ess/hr-policies."
           tone="success"
         />
         <StatCard
@@ -477,7 +477,7 @@ export function TenantDocumentsManager() {
                     setVisibleToEmployee(event.target.checked);
                   }}
                 />
-                Visible on ESS documents
+                Visible on ESS HR Policies
               </label>
 
               <div className="flex flex-wrap gap-3">

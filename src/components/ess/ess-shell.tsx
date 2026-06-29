@@ -364,7 +364,7 @@ export function EssShell({ user, initialAttendance, children }: EssShellProps) {
                     ? [{ label: 'Projects', href: '/ess/projects', icon: 'layers' as const }]
                     : []),
                   { label: 'Profile', href: '/ess/profile', icon: 'users' as const },
-                  { label: 'Documents', href: '/ess/documents', icon: 'folder' as const },
+                  { label: 'HR Policies', href: '/ess/hr-policies', icon: 'folder' as const },
                   { label: 'Investments', badge: 'Soon', icon: 'grid' as const },
                   { label: 'Helpdesk', href: '/ess/helpdesk', icon: 'message' as const }
                 ]

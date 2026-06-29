@@ -380,6 +380,9 @@ export function ProfileOverviewTab({
   profile,
   phone,
   address,
+  currentAddress,
+  commuteAddress,
+  commuteSameAsCurrent,
   pending,
   onPhoneChange,
   onAddressChange,
@@ -390,6 +393,9 @@ export function ProfileOverviewTab({
   profile: EssProfileData['profile'];
   phone: InternationalPhoneInputValue;
   address: string;
+  currentAddress: EssProfileData['profile']['currentAddress'];
+  commuteAddress: EssProfileData['profile']['commuteAddress'];
+  commuteSameAsCurrent: boolean;
   pending: boolean;
   onPhoneChange: (value: InternationalPhoneInputValue) => void;
   onAddressChange: (value: string) => void;
@@ -402,7 +408,7 @@ export function ProfileOverviewTab({
       main={
         <SectionCard
           title="Personal details"
-          description="Keep your contact information up to date."
+          description="View your employee profile and address details."
         >
           <div className="grid gap-4 md:grid-cols-2">
             <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -468,6 +474,42 @@ export function ProfileOverviewTab({
             </label>
           </div>
 
+          <div className="mt-6 grid gap-4 lg:grid-cols-2">
+            <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-white p-4">
+              <p className="section-label">Current address</p>
+              <div className="mt-3 grid gap-3">
+                {renderRows([
+                  { label: 'Street / house / apartment', value: currentAddress.streetName },
+                  { label: 'Landmark', value: currentAddress.landmark },
+                  { label: 'City', value: currentAddress.city },
+                  { label: 'District', value: currentAddress.district },
+                  { label: 'State / province / region', value: currentAddress.state },
+                  { label: 'Postal code', value: currentAddress.postalCode },
+                  { label: 'Country', value: currentAddress.country }
+                ])}
+              </div>
+            </div>
+            <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-white p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="section-label">Commute address</p>
+                {commuteSameAsCurrent ? (
+                  <span className="status-pill-neutral">Same as current</span>
+                ) : null}
+              </div>
+              <div className="mt-3 grid gap-3">
+                {renderRows([
+                  { label: 'Street / house / apartment', value: commuteAddress.streetName },
+                  { label: 'Landmark', value: commuteAddress.landmark },
+                  { label: 'City', value: commuteAddress.city },
+                  { label: 'District', value: commuteAddress.district },
+                  { label: 'State / province / region', value: commuteAddress.state },
+                  { label: 'Postal code', value: commuteAddress.postalCode },
+                  { label: 'Country', value: commuteAddress.country }
+                ])}
+              </div>
+            </div>
+          </div>
+
           <div className="mt-4 flex flex-wrap gap-3">
             <button type="button" onClick={onSave} disabled={pending} className="btn-primary">
               {pending ? 'Saving...' : 'Save profile'}
@@ -492,6 +534,7 @@ export function ProfileOverviewTab({
               </div>
               {renderRows([
                 { label: 'Work email', value: profile.email },
+                { label: 'Phone', value: profile.phone },
                 { label: 'Department', value: profile.departmentName },
                 { label: 'Office', value: profile.office },
                 { label: 'Line manager', value: profile.lineManagerName },
@@ -502,8 +545,8 @@ export function ProfileOverviewTab({
           </SectionCard>
 
           <InfoCard label="Editable in profile">
-            You can update your phone number and address here. Contact HR for changes to name,
-            email, job details, or work schedule.
+            You can update your phone number, address, and profile photo here. Contact HR for
+            changes to name, email, job details, or work schedule.
           </InfoCard>
         </div>
       }

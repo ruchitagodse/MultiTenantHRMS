@@ -309,10 +309,13 @@ export function EssProfileManager({ initialData, initialTab = 'profile' }: EssPr
       </div>
 
       {activeTab === 'profile' ? (
-          <ProfileOverviewTab
-            profile={profile}
-            phone={phone}
+        <ProfileOverviewTab
+          profile={profile}
+          phone={phone}
           address={address}
+          currentAddress={profile.currentAddress}
+          commuteAddress={profile.commuteAddress}
+          commuteSameAsCurrent={profile.commuteSameAsCurrent}
           pending={pending}
           onPhoneChange={setPhone}
           onAddressChange={setAddress}
