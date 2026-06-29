@@ -57,6 +57,12 @@ type CreateEmployeeBody = {
   loginPassword?: string;
 };
 
+const parseBooleanFlag = (value: string | null) =>
+  value === '1' ||
+  value === 'true' ||
+  value === 'yes' ||
+  value === 'on';
+
 export async function GET(request: NextRequest) {
   try {
     const session = assertTenantSession(
@@ -75,6 +81,9 @@ export async function GET(request: NextRequest) {
         search: searchParams.get('search') ?? undefined,
         office: searchParams.get('office') ?? undefined,
         jobTitle: searchParams.get('jobTitle') ?? undefined,
+        includeOtherStatuses: parseBooleanFlag(
+          searchParams.get('includeOtherStatuses')
+        ),
         employeeStatus:
           (searchParams.get('employeeStatus') as
             | 'active'

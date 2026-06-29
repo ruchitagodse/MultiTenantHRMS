@@ -50,6 +50,8 @@ Employee module supports:
 - employee-profile document upload/list flows for employee-specific files
 - employee-profile document multi-attachment edit, remove-attachment, archive, and history-log flows as an additive extension to the existing upload/list experience
 - employee personal tab stores primary and secondary guardian contacts plus medical contact person name for emergency reachability
+- employee personal tab also stores structured medical-history fields for chronic conditions, medications, procedures, mental health, immunizations, tobacco, alcohol, exercise, wake-up time, sleep time, allergies, and medical notes
+- employee general address fields include structured current and commute addresses with street, landmark, city, district, state, postal code, and country
 
 Future-ready but deferred:
 - bulk CSV import final design

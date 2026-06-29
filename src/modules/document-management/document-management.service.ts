@@ -54,6 +54,7 @@ const formatTenantDocument = (document: {
   createdAt: Date;
   updatedAt: Date;
   archivedAt: Date | null;
+  versionNumber?: number;
 }) => ({
   id: document.id,
   title: document.title,
@@ -66,8 +67,39 @@ const formatTenantDocument = (document: {
   visibleToEmployee: document.visibleToEmployee,
   createdAt: document.createdAt.toISOString(),
   updatedAt: document.updatedAt.toISOString(),
-  archivedAt: document.archivedAt?.toISOString() ?? null
+  archivedAt: document.archivedAt?.toISOString() ?? null,
+  versionNumber: document.versionNumber
 });
+
+const loadLatestVersionNumbers = async (
+  documentIds: string[],
+  tenantId: string
+) => {
+  if (documentIds.length === 0) {
+    return new Map<string, number>();
+  }
+
+  const latestVersions = await prisma.tenantDocumentVersion.groupBy({
+    by: ['tenantDocumentId'],
+    where: {
+      tenantId,
+      tenantDocumentId: {
+        in: documentIds
+      }
+    },
+    _max: {
+      versionNumber: true
+    }
+  });
+
+  return new Map(
+    latestVersions.flatMap((entry) =>
+      entry._max.versionNumber
+        ? [[entry.tenantDocumentId, entry._max.versionNumber]]
+        : []
+    )
+  );
+};
 
 type TenantDocumentVersionInput = {
   id: string;
@@ -537,5 +569,15 @@ export const listEssTenantDocuments = async (session: TenantScopedSession) => {
     )
   );
 
-  return documents.map(formatTenantDocument);
+  const latestVersionNumbers = await loadLatestVersionNumbers(
+    documents.map((document) => document.id),
+    session.tenantId
+  );
+
+  return documents.map((document) =>
+    formatTenantDocument({
+      ...document,
+      versionNumber: latestVersionNumbers.get(document.id)
+    })
+  );
 };

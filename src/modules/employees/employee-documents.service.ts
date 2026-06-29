@@ -470,7 +470,7 @@ const syncDocumentPrimaryAttachment = async (
   });
 
   if (attachments.length === 0) {
-    throw new ConflictError('Employee documents must keep at least one uploaded file');
+    return null;
   }
 
   const primaryAttachment = attachments[0];
@@ -858,11 +858,15 @@ export const updateEmployeeDocument = async (
     parsed.visibleToEmployee ?? existingDocument.visibleToEmployee;
   const attachmentsToAdd = (parsed.attachmentsToAdd ?? []).map(normalizeAttachmentInput);
   const attachmentIdsToRemove = new Set(parsed.attachmentIdsToRemove ?? []);
+  const hasPersistedAttachments = existingDocument.attachments.length > 0;
   const remainingAttachmentRows = existingDocument.attachments.filter(
     (attachment) => !attachmentIdsToRemove.has(attachment.id)
   );
 
-  if (remainingAttachmentRows.length + attachmentsToAdd.length === 0) {
+  if (
+    hasPersistedAttachments &&
+    remainingAttachmentRows.length + attachmentsToAdd.length === 0
+  ) {
     throw new ConflictError('Employee documents must keep at least one uploaded file');
   }
 

@@ -1,6 +1,6 @@
 import { HolidayScope, HolidayType } from '@prisma/client';
-import { prisma } from '@/shared/db/prisma';
 import { parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js';
+import { prisma } from '@/shared/db/prisma';
 import { ForbiddenError, NotFoundError } from '@/shared/errors';
 import type { TenantScopedSession } from '@/modules/auth-session/types';
 import { listEssAnnouncements } from '@/modules/announcements';
@@ -14,6 +14,7 @@ import {
   listEssEmployeeDocuments,
   listEssEmployeePayslips
 } from '@/modules/employees';
+import { getEssBirthdaySummary, type BirthdaySummary } from '@/modules/birthdays';
 
 export type EssPortalContext = {
   employeeId: string;
@@ -47,6 +48,7 @@ export type EssDashboardData = {
     pendingRequests: number;
     label: string;
   };
+  birthdays: BirthdaySummary;
   team: Awaited<ReturnType<typeof getManagerTeamAttendanceSummary>>;
 };
 
@@ -83,7 +85,25 @@ export type EssProfileData = {
     lastName: string | null;
     email: string;
     phone: string | null;
-    address: string | null;
+    currentAddress: {
+      streetName: string | null;
+      landmark: string | null;
+      city: string | null;
+      district: string | null;
+      state: string | null;
+      postalCode: string | null;
+      country: string | null;
+    };
+    commuteAddress: {
+      streetName: string | null;
+      landmark: string | null;
+      city: string | null;
+      district: string | null;
+      state: string | null;
+      postalCode: string | null;
+      country: string | null;
+    };
+    commuteSameAsCurrent: boolean;
     dateOfBirth: string | null;
     gender: string | null;
     timezone: string | null;
@@ -156,6 +176,26 @@ const calculateTenure = (joinDate: Date | null) => {
 
 const DEFAULT_PHONE_COUNTRY: CountryCode = 'IN';
 
+const emptyBirthdaySummary: BirthdaySummary = {
+  settings: {
+    enabled: false,
+    employeeVisibility: 'hidden',
+    hrVisibilityEnabled: false,
+    upcomingDays: 30,
+    inAppNotificationsEnabled: false,
+    emailGreetingsEnabled: false,
+    timezone: 'Asia/Calcutta'
+  },
+  today: [],
+  upcoming: [],
+  anniversariesToday: [],
+  anniversariesUpcoming: [],
+  currentEmployeeBirthday: null,
+  currentEmployeeAnniversary: null,
+  receivedWishes: [],
+  receivedAnniversaryWishes: []
+};
+
 const normalizePhoneValue = (value: string | null | undefined) => {
   const trimmed = value?.trim();
   if (!trimmed) {
@@ -189,25 +229,23 @@ const parseAddressText = (value: string | null | undefined) => {
   };
 };
 
-const formatAddressText = (fields: {
+const formatAddressParts  = (fields: {
   streetName: string | null;
   landmark: string | null;
   city: string | null;
+  district: string | null;
   state: string | null;
   postalCode: string | null;
   country: string | null;
-}) =>
-  [
-    fields.streetName,
-    fields.landmark,
-    fields.city,
-    fields.state,
-    fields.postalCode,
-    fields.country
-  ]
-    .map((part) => part?.trim())
-    .filter((part): part is string => Boolean(part))
-    .join(', ');
+}) => ({
+  streetName: fields.streetName,
+  landmark: fields.landmark,
+  city: fields.city,
+  district: fields.district,
+  state: fields.state,
+  postalCode: fields.postalCode,
+  country: fields.country
+});
 
 const getEssEmployeeRecord = async (session: TenantScopedSession) => {
   const employee = await prisma.employee.findFirst({
@@ -273,7 +311,7 @@ export const getEssDashboardData = async (
   session: TenantScopedSession
 ): Promise<EssDashboardData> => {
   const employee = await getEssPortalContext(session);
-  const [schedule, attendance, pendingRequests, team, announcements] = await Promise.all([
+  const [schedule, attendance, pendingRequests, team, announcements, birthdays] = await Promise.all([
     resolveWorkScheduleForEmployee(employee.employeeId, new Date(), session).catch(() => null),
     getTodayAttendance(session),
     getEmployeePendingLeaveCount(session.tenantId, session.membershipId),
@@ -288,7 +326,8 @@ export const getEssDashboardData = async (
     ).catch(() => ({
       announcements: [],
       unreadCount: 0
-    }))
+    })),
+    getEssBirthdaySummary(session.tenantId, session).catch(() => emptyBirthdaySummary)
   ]);
 
   return {
@@ -313,6 +352,7 @@ export const getEssDashboardData = async (
           ? 'Pending leave requests are waiting for review.'
           : 'No pending leave requests right now.'
     },
+    birthdays,
     team
   };
 };
@@ -402,14 +442,25 @@ export const getEssProfileData = async (
       lastName: employee.lastName,
       email: employee.email,
       phone: employee.phone,
-      address: formatAddressText({
+      currentAddress: formatAddressParts({
         streetName: employee.currentAddressStreetName,
         landmark: employee.currentAddressLandmark,
         city: employee.currentAddressCity,
+        district: employee.currentAddressDistrict,
         state: employee.currentAddressState,
         postalCode: employee.currentAddressPostalCode,
         country: employee.currentAddressCountry
       }),
+      commuteAddress: formatAddressParts({
+        streetName: employee.commuteAddressStreetName,
+        landmark: employee.commuteAddressLandmark,
+        city: employee.commuteAddressCity,
+        district: employee.commuteAddressDistrict,
+        state: employee.commuteAddressState,
+        postalCode: employee.commuteAddressPostalCode,
+        country: employee.commuteAddressCountry
+      }),
+      commuteSameAsCurrent: employee.commuteAddressSameAsCurrent,
       dateOfBirth: formatDate(employee.dateOfBirth),
       gender: employee.gender ? toSentenceCase(employee.gender) : null,
       timezone: employee.timezone,
@@ -450,41 +501,3 @@ export const getEssProfileData = async (
   };
 };
 
-export const updateEssProfile = async (
-  input: {
-    phone?: string | null;
-    address?: string | null;
-  },
-  session: TenantScopedSession
-): Promise<EssProfileData> => {
-  const employee = await getEssEmployeeRecord(session);
-
-  await prisma.employee.update({
-    where: {
-      id: employee.id
-    },
-    data: {
-      phone: normalizePhoneValue(input.phone),
-      ...(() => {
-        const parsedAddress = parseAddressText(input.address);
-        return {
-          currentAddressStreetName: parsedAddress.streetName,
-          currentAddressLandmark: parsedAddress.landmark,
-          currentAddressCity: parsedAddress.city,
-          currentAddressState: parsedAddress.state,
-          currentAddressPostalCode: parsedAddress.postalCode,
-          currentAddressCountry: parsedAddress.country,
-          commuteAddressStreetName: parsedAddress.streetName,
-          commuteAddressLandmark: parsedAddress.landmark,
-          commuteAddressCity: parsedAddress.city,
-          commuteAddressState: parsedAddress.state,
-          commuteAddressPostalCode: parsedAddress.postalCode,
-          commuteAddressCountry: parsedAddress.country,
-          commuteAddressSameAsCurrent: true
-        };
-      })()
-    }
-  });
-
-  return getEssProfileData(session);
-};
