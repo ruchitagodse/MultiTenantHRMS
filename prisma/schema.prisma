@@ -122,8 +122,13 @@ enum EmployeeProfileStatus {
 enum EmployeeGender {
   male
   female
-  other
+  transgender
   prefer_not_to_say
+}
+
+enum EmployeeNamePrefix {
+  mr
+  mrs
 }
 
 enum EmployeeWorkMode {
@@ -1096,6 +1101,7 @@ model Employee {
   allowPasswordLogin            Boolean               @default(false) @map("allow_password_login")
   allowGoogleLogin              Boolean               @default(false) @map("allow_google_login")
   allowMicrosoftLogin           Boolean               @default(false) @map("allow_microsoft_login")
+  namePrefix                    EmployeeNamePrefix?   @map("name_prefix")
   firstName                     String?               @map("first_name")
   lastName                      String?               @map("last_name")
   employeeCode                  String?               @map("employee_code")
@@ -1915,6 +1921,7 @@ model EmployeeStatutoryDetails {
   panNumber        String?  @map("pan_number")
   aadhaarNumber    String?  @map("aadhaar_number")
   uanNumber        String?  @map("uan_number")
+  esicNumber       String?  @map("esic_number")
   epsAccountNumber String?  @map("eps_account_number")
   createdAt        DateTime @default(now()) @map("created_at")
   updatedAt        DateTime @updatedAt @map("updated_at")

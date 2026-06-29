@@ -2,6 +2,7 @@
 
 import { AnnouncementStatus, AnnouncementType } from '@prisma/client';
 import { useEffect, useMemo, useState, useTransition } from 'react';
+import { AnnouncementRichTextEditor } from '@/components/tenant/announcement-rich-text-editor';
 import { SectionCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDateTime } from '@/shared/config/date-display';
 
@@ -116,6 +117,8 @@ type EmployeeOption = {
   office?: string | null;
 };
 
+type AudienceMode = 'all' | 'targeted';
+
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
   const isFormDataBody = init?.body instanceof FormData;
@@ -194,7 +197,7 @@ const defaultForm = {
   publishAt: '',
   expiresAt: '',
   isActive: true,
-  audienceAllEmployees: true,
+  audienceMode: 'all' as AudienceMode,
   selectedDepartmentIds: [] as string[],
   selectedJobTitleIds: [] as string[],
   selectedManagerEmployeeIds: [] as string[],
@@ -203,10 +206,11 @@ const defaultForm = {
 };
 
 const buildAudiences = (form: typeof defaultForm): Audience[] => {
-  const audiences: Audience[] = [];
-  if (form.audienceAllEmployees) {
-    audiences.push({ audienceType: 'all_employees' });
+  if (form.audienceMode === 'all') {
+    return [{ audienceType: 'all_employees' }];
   }
+
+  const audiences: Audience[] = [];
   form.selectedDepartmentIds.forEach((departmentId) => {
     audiences.push({ audienceType: 'department', departmentId });
   });
@@ -706,11 +710,11 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
       location: [] as string[],
       selected_employee: [] as string[]
     };
-    let audienceAllEmployees = false;
+    let audienceMode: AudienceMode = 'targeted';
 
     item.audiences.forEach((audience) => {
       if (audience.audienceType === 'all_employees') {
-        audienceAllEmployees = true;
+        audienceMode = 'all';
       } else if (audience.audienceType === 'department' && audience.departmentId) {
         audienceByType.department.push(audience.departmentId);
       } else if (audience.audienceType === 'designation' && audience.jobTitleId) {
@@ -734,7 +738,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
       publishAt: toLocalDateTimeInput(item.publishAt),
       expiresAt: toLocalDateTimeInput(item.expiresAt),
       isActive: item.isActive,
-      audienceAllEmployees,
+      audienceMode,
       selectedDepartmentIds: audienceByType.department,
       selectedJobTitleIds: audienceByType.designation,
       selectedManagerEmployeeIds: audienceByType.team,
@@ -868,6 +872,72 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
   const selectedEmployeeOptionRows = availableEmployeeOptions.filter((employee) =>
     form.selectedEmployeeIds.includes(employee.id)
   );
+  const audienceSpecificEmployeePreview = useMemo(() => {
+    const preview = new Map<string, EmployeeOption>();
+    const selectedDepartmentIdSet = new Set(form.selectedDepartmentIds);
+    const selectedJobTitleLabelSet = new Set(
+      form.selectedJobTitleIds
+        .map((jobTitleId) => availableJobTitleOptions.find((jobTitle) => jobTitle.id === jobTitleId)?.title)
+        .filter((value): value is string => Boolean(value))
+    );
+    const selectedManagerIdSet = new Set(form.selectedManagerEmployeeIds);
+    const selectedOfficeIdSet = new Set(form.selectedOfficeIds);
+    const selectedEmployeeIdSet = new Set(form.selectedEmployeeIds);
+
+    employeeOptions.forEach((employee) => {
+      const matchesDepartment =
+        selectedDepartmentIdSet.size > 0 &&
+        Boolean(employee.departmentId) &&
+        selectedDepartmentIdSet.has(employee.departmentId ?? '');
+      const matchesJobTitle =
+        selectedJobTitleLabelSet.size > 0 &&
+        Boolean(employee.designation?.trim()) &&
+        selectedJobTitleLabelSet.has(employee.designation?.trim() ?? '');
+      const matchesManager =
+        selectedManagerIdSet.size > 0 && Boolean(employee.id) && selectedManagerIdSet.has(employee.id);
+      const matchesOffice =
+        selectedOfficeIdSet.size > 0 &&
+        Boolean(employee.office?.trim()) &&
+        availableOfficeOptions.some(
+          (office) => selectedOfficeIdSet.has(office.id) && office.name === employee.office?.trim()
+        );
+      const matchesSelectedEmployee = selectedEmployeeIdSet.has(employee.id);
+
+      if (
+        matchesDepartment ||
+        matchesJobTitle ||
+        matchesManager ||
+        matchesOffice ||
+        matchesSelectedEmployee
+      ) {
+        preview.set(employee.id, employee);
+      }
+    });
+
+    return Array.from(preview.values());
+  }, [
+    availableJobTitleOptions,
+    availableOfficeOptions,
+    employeeOptions,
+    form.selectedDepartmentIds,
+    form.selectedEmployeeIds,
+    form.selectedJobTitleIds,
+    form.selectedManagerEmployeeIds,
+    form.selectedOfficeIds
+  ]);
+  const selectedAudienceCounts = {
+    departments: form.selectedDepartmentIds.length,
+    jobTitles: form.selectedJobTitleIds.length,
+    managers: form.selectedManagerEmployeeIds.length,
+    offices: form.selectedOfficeIds.length,
+    employees: form.selectedEmployeeIds.length
+  };
+  const estimatedAudienceLabel =
+    form.audienceMode === 'all'
+      ? `${String(employeeOptions.length)} employee${employeeOptions.length === 1 ? '' : 's'}`
+      : `${String(audienceSpecificEmployeePreview.length)} employee${
+          audienceSpecificEmployeePreview.length === 1 ? '' : 's'
+        }`;
   const fieldClass = (baseClassName: string, hasError: boolean) =>
     hasError ? `${baseClassName} !border-red-500 !ring-1 !ring-red-200` : baseClassName;
   const pressableButtonClass = 'active:scale-[0.98] active:brightness-95 transition-transform';
@@ -1196,18 +1266,16 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
             }}
           />
           {formErrors.subject ? <p className="text-xs text-red-600">{formErrors.subject}</p> : null}
-          <textarea
-            className={fieldClass('control-textarea', Boolean(formErrors.contentHtml))}
-            placeholder="Rich text HTML content (stored as HTML)"
+          <AnnouncementRichTextEditor
+            label="Body"
             value={form.contentHtml}
-            required
-            onChange={(event) => {
-              setForm((current) => ({ ...current, contentHtml: event.target.value }));
+            placeholder="Write the announcement body here."
+            helperText="Use bold, italic, and size controls to format the body."
+            errorText={formErrors.contentHtml ?? null}
+            onChange={(nextValue) => {
+              setForm((current) => ({ ...current, contentHtml: nextValue }));
             }}
           />
-          {formErrors.contentHtml ? (
-            <p className="text-xs text-red-600">{formErrors.contentHtml}</p>
-          ) : null}
           <div className="grid gap-3 md:grid-cols-3">
             <select
               className={fieldClass('control-input', Boolean(formErrors.announcementType))}
@@ -1300,379 +1368,465 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
             </label>
           </div>
 
-            <div className={fieldClass('rounded-2xl border border-[color:var(--border)] p-3', Boolean(formErrors.audience))}>
-              <p className="text-sm font-semibold text-slate-900">Audience Targets</p>
-              <label className="mt-2 inline-flex items-center gap-2 text-sm text-slate-700">
-              <input
-                type="checkbox"
-                checked={form.audienceAllEmployees}
-                onChange={(event) => {
-                  setForm((current) => ({
-                    ...current,
-                    audienceAllEmployees: event.target.checked
-                  }));
-                }}
-              />
-              All employees/users
-              </label>
-              {formErrors.audience ? <p className="mt-2 text-xs text-red-600">{formErrors.audience}</p> : null}
-              <div className="mt-3 grid gap-3">
-                <div className="space-y-2">
-                  <label className="text-sm text-[color:var(--text-muted)]">
-                    Departments
-                  </label>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      className="control-input"
-                      value={departmentPickerValue}
-                      onChange={(event) => {
-                        const nextId = event.target.value;
-                        setDepartmentPickerValue(nextId);
-                        if (!nextId) {
-                          return;
-                        }
-                        setForm((current) => {
-                          if (current.selectedDepartmentIds.includes(nextId)) {
-                            return current;
+            <div className={fieldClass('rounded-2xl border border-[color:var(--border)] p-4', Boolean(formErrors.audience))}>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">Audience Targets</p>
+                  <p className="mt-1 text-xs text-[color:var(--text-soft)]">
+                    Pick one audience mode first. The recipient preview below shows who will actually receive it.
+                  </p>
+                </div>
+                {formErrors.audience ? <p className="text-xs text-red-600">{formErrors.audience}</p> : null}
+              </div>
+
+              <div className="mt-4 grid gap-3 md:grid-cols-2">
+                <label className={`flex cursor-pointer items-center gap-3 rounded-2xl border px-4 py-3 text-sm transition ${form.audienceMode === 'all' ? 'border-[color:var(--brand)] bg-[color:var(--brand-soft)]' : 'border-[color:var(--border)] bg-white'}`}>
+                  <input
+                    type="radio"
+                    name="audience-mode"
+                    checked={form.audienceMode === 'all'}
+                    onChange={() => {
+                      setForm((current) => ({ ...current, audienceMode: 'all' }));
+                    }}
+                  />
+                  <span className="text-slate-800">All employees</span>
+                </label>
+                <label className={`flex cursor-pointer items-center gap-3 rounded-2xl border px-4 py-3 text-sm transition ${form.audienceMode === 'targeted' ? 'border-[color:var(--brand)] bg-[color:var(--brand-soft)]' : 'border-[color:var(--border)] bg-white'}`}>
+                  <input
+                    type="radio"
+                    name="audience-mode"
+                    checked={form.audienceMode === 'targeted'}
+                    onChange={() => {
+                      setForm((current) => ({ ...current, audienceMode: 'targeted' }));
+                    }}
+                  />
+                  <span className="text-slate-800">Specific groups or employees</span>
+                </label>
+              </div>
+              <p className="mt-3 text-xs text-[color:var(--text-soft)]">
+                {form.audienceMode === 'all'
+                  ? 'This announcement will be sent to every active employee. Targeted selections are paused while this mode is active.'
+                  : 'Use the selectors below to build the recipient list. The preview will show the matched employees at the end.'}
+              </p>
+
+              <fieldset disabled={form.audienceMode === 'all'} className={form.audienceMode === 'all' ? 'mt-4 opacity-60' : 'mt-4'}>
+                <div className="grid gap-3">
+                  <div className="space-y-2">
+                    <label className="text-sm text-[color:var(--text-muted)]">
+                      Departments
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        className="control-input"
+                        value={departmentPickerValue}
+                        onChange={(event) => {
+                          const nextId = event.target.value;
+                          setDepartmentPickerValue(nextId);
+                          if (!nextId) {
+                            return;
                           }
-                          return {
-                            ...current,
-                            selectedDepartmentIds: [...current.selectedDepartmentIds, nextId]
-                          };
-                        });
-                        setDepartmentPickerValue('');
-                      }}
-                    >
-                      <option value="">Select department</option>
-                      {departmentOptions.map((department) => (
-                        <option key={department.id} value={department.id}>
-                          {department.name}
-                          {department.code ? ` (${department.code})` : ''}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      className="btn-secondary !px-3 !py-2"
-                      onClick={() => {
-                        setForm((current) => ({
-                          ...current,
-                          selectedDepartmentIds: []
-                        }));
-                      }}
-                    >
-                      Clear
-                    </button>
-                  </div>
-                  {selectedDepartmentOptions.length > 0 ? (
-                    <div className="flex flex-wrap gap-2">
-                      {selectedDepartmentOptions.map((department) => (
-                        <button
-                          key={department.id}
-                          type="button"
-                          className="status-pill-brand"
-                          onClick={() => {
-                            setForm((current) => ({
+                          setForm((current) => {
+                            if (current.audienceMode === 'all') {
+                              return { ...current, audienceMode: 'targeted', selectedDepartmentIds: [...current.selectedDepartmentIds, nextId] };
+                            }
+                            if (current.selectedDepartmentIds.includes(nextId)) {
+                              return current;
+                            }
+                            return {
                               ...current,
-                              selectedDepartmentIds: current.selectedDepartmentIds.filter(
-                                (id) => id !== department.id
-                              )
-                            }));
-                          }}
-                          aria-label={`Remove ${department.name}`}
-                        >
-                          {department.name} x
-                        </button>
-                      ))}
+                              audienceMode: 'targeted',
+                              selectedDepartmentIds: [...current.selectedDepartmentIds, nextId]
+                            };
+                          });
+                          setDepartmentPickerValue('');
+                        }}
+                      >
+                        <option value="">Select department</option>
+                        {departmentOptions.map((department) => (
+                          <option key={department.id} value={department.id}>
+                            {department.name}
+                            {department.code ? ` (${department.code})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="btn-secondary !px-3 !py-2"
+                        onClick={() => {
+                          setForm((current) => ({
+                            ...current,
+                            selectedDepartmentIds: []
+                          }));
+                        }}
+                      >
+                        Clear
+                      </button>
                     </div>
-                  ) : (
-                    <p className="text-xs text-[color:var(--text-soft)]">
-                      No departments selected.
+                    {selectedDepartmentOptions.length > 0 ? (
+                      <div className="flex flex-wrap gap-2">
+                        {selectedDepartmentOptions.map((department) => (
+                          <button
+                            key={department.id}
+                            type="button"
+                            className="status-pill-brand"
+                            onClick={() => {
+                              setForm((current) => ({
+                                ...current,
+                                selectedDepartmentIds: current.selectedDepartmentIds.filter(
+                                  (id) => id !== department.id
+                                )
+                              }));
+                            }}
+                            aria-label={`Remove ${department.name}`}
+                          >
+                            {department.name} x
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-[color:var(--text-soft)]">
+                        No departments selected.
+                      </p>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-sm text-[color:var(--text-muted)]">Designation (Job Titles)</label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        className="control-input"
+                        value={jobTitlePickerValue}
+                        onChange={(event) => {
+                          const nextId = event.target.value;
+                          setJobTitlePickerValue(nextId);
+                          if (!nextId) {
+                            return;
+                          }
+                          setForm((current) => {
+                            if (current.selectedJobTitleIds.includes(nextId)) {
+                              return current;
+                            }
+                            return {
+                              ...current,
+                              audienceMode: 'targeted',
+                              selectedJobTitleIds: [...current.selectedJobTitleIds, nextId]
+                            };
+                          });
+                          setJobTitlePickerValue('');
+                        }}
+                      >
+                        <option value="">Select job title</option>
+                        {availableJobTitleOptions.map((jobTitle) => (
+                          <option key={jobTitle.id} value={jobTitle.id}>
+                            {jobTitle.title}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="btn-secondary !px-3 !py-2"
+                        onClick={() => {
+                          setForm((current) => ({
+                            ...current,
+                            selectedJobTitleIds: []
+                          }));
+                        }}
+                      >
+                        Clear
+                      </button>
+                    </div>
+                    {selectedJobTitleOptions.length > 0 ? (
+                      <div className="flex flex-wrap gap-2">
+                        {selectedJobTitleOptions.map((jobTitle) => (
+                          <button
+                            key={jobTitle.id}
+                            type="button"
+                            className="status-pill-brand"
+                            onClick={() => {
+                              setForm((current) => ({
+                                ...current,
+                                selectedJobTitleIds: current.selectedJobTitleIds.filter(
+                                  (id) => id !== jobTitle.id
+                                )
+                              }));
+                            }}
+                            aria-label={`Remove ${jobTitle.title}`}
+                          >
+                            {jobTitle.title} x
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-[color:var(--text-soft)]">No job titles selected.</p>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-sm text-[color:var(--text-muted)]">Team Managers</label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        className="control-input"
+                        value={managerPickerValue}
+                        onChange={(event) => {
+                          const nextId = event.target.value;
+                          setManagerPickerValue(nextId);
+                          if (!nextId) {
+                            return;
+                          }
+                          setForm((current) => {
+                            if (current.selectedManagerEmployeeIds.includes(nextId)) {
+                              return current;
+                            }
+                            return {
+                              ...current,
+                              audienceMode: 'targeted',
+                              selectedManagerEmployeeIds: [
+                                ...current.selectedManagerEmployeeIds,
+                                nextId
+                              ]
+                            };
+                          });
+                          setManagerPickerValue('');
+                        }}
+                      >
+                        <option value="">Select manager</option>
+                        {availableManagerOptions.map((manager) => (
+                          <option key={manager.id} value={manager.id}>
+                            {manager.displayName} ({manager.email})
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="btn-secondary !px-3 !py-2"
+                        onClick={() => {
+                          setForm((current) => ({
+                            ...current,
+                            selectedManagerEmployeeIds: []
+                          }));
+                        }}
+                      >
+                        Clear
+                      </button>
+                    </div>
+                    {selectedManagerOptions.length > 0 ? (
+                      <div className="flex flex-wrap gap-2">
+                        {selectedManagerOptions.map((manager) => (
+                          <button
+                            key={manager.id}
+                            type="button"
+                            className="status-pill-brand"
+                            onClick={() => {
+                              setForm((current) => ({
+                                ...current,
+                                selectedManagerEmployeeIds: current.selectedManagerEmployeeIds.filter(
+                                  (id) => id !== manager.id
+                                )
+                              }));
+                            }}
+                            aria-label={`Remove ${manager.displayName}`}
+                          >
+                            {manager.displayName} x
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-[color:var(--text-soft)]">No managers selected.</p>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-sm text-[color:var(--text-muted)]">Locations (Offices)</label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        className="control-input"
+                        value={officePickerValue}
+                        onChange={(event) => {
+                          const nextId = event.target.value;
+                          setOfficePickerValue(nextId);
+                          if (!nextId) {
+                            return;
+                          }
+                          setForm((current) => {
+                            if (current.selectedOfficeIds.includes(nextId)) {
+                              return current;
+                            }
+                            return {
+                              ...current,
+                              audienceMode: 'targeted',
+                              selectedOfficeIds: [...current.selectedOfficeIds, nextId]
+                            };
+                          });
+                          setOfficePickerValue('');
+                        }}
+                      >
+                        <option value="">Select office</option>
+                        {availableOfficeOptions.map((office) => (
+                          <option key={office.id} value={office.id}>
+                            {office.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="btn-secondary !px-3 !py-2"
+                        onClick={() => {
+                          setForm((current) => ({
+                            ...current,
+                            selectedOfficeIds: []
+                          }));
+                        }}
+                      >
+                        Clear
+                      </button>
+                    </div>
+                    {selectedOfficeOptions.length > 0 ? (
+                      <div className="flex flex-wrap gap-2">
+                        {selectedOfficeOptions.map((office) => (
+                          <button
+                            key={office.id}
+                            type="button"
+                            className="status-pill-brand"
+                            onClick={() => {
+                              setForm((current) => ({
+                                ...current,
+                                selectedOfficeIds: current.selectedOfficeIds.filter(
+                                  (id) => id !== office.id
+                                )
+                              }));
+                            }}
+                            aria-label={`Remove ${office.name}`}
+                          >
+                            {office.name} x
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-[color:var(--text-soft)]">No offices selected.</p>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-sm text-[color:var(--text-muted)]">Selected Employees</label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        className="control-input"
+                        value={employeePickerValue}
+                        onChange={(event) => {
+                          const nextId = event.target.value;
+                          setEmployeePickerValue(nextId);
+                          if (!nextId) {
+                            return;
+                          }
+                          setForm((current) => {
+                            if (current.selectedEmployeeIds.includes(nextId)) {
+                              return current;
+                            }
+                            return {
+                              ...current,
+                              audienceMode: 'targeted',
+                              selectedEmployeeIds: [...current.selectedEmployeeIds, nextId]
+                            };
+                          });
+                          setEmployeePickerValue('');
+                        }}
+                      >
+                        <option value="">Select employee</option>
+                        {availableEmployeeOptions.map((employee) => (
+                          <option key={employee.id} value={employee.id}>
+                            {employee.displayName} ({employee.email})
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="btn-secondary !px-3 !py-2"
+                        onClick={() => {
+                          setForm((current) => ({
+                            ...current,
+                            selectedEmployeeIds: []
+                          }));
+                        }}
+                      >
+                        Clear
+                      </button>
+                    </div>
+                    {selectedEmployeeOptionRows.length > 0 ? (
+                      <div className="flex flex-wrap gap-2">
+                        {selectedEmployeeOptionRows.map((employee) => (
+                          <button
+                            key={employee.id}
+                            type="button"
+                            className="status-pill-brand"
+                            onClick={() => {
+                              setForm((current) => ({
+                                ...current,
+                                selectedEmployeeIds: current.selectedEmployeeIds.filter(
+                                  (id) => id !== employee.id
+                                )
+                              }));
+                            }}
+                            aria-label={`Remove ${employee.displayName}`}
+                          >
+                            {employee.displayName} x
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-[color:var(--text-soft)]">No employees selected.</p>
+                    )}
+                  </div>
+                </div>
+              </fieldset>
+
+              <div className="mt-4 rounded-2xl border border-[color:var(--border)] bg-slate-50 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">Affected employees</p>
+                    <p className="mt-1 text-xs text-[color:var(--text-soft)]">
+                      {form.audienceMode === 'all'
+                        ? 'All active employees are included.'
+                        : 'This preview uses the current employee directory and selected audience chips.'}
                     </p>
-                  )}
-                </div>
-                <div className="space-y-2">
-                  <label className="text-sm text-[color:var(--text-muted)]">Designation (Job Titles)</label>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      className="control-input"
-                      value={jobTitlePickerValue}
-                      onChange={(event) => {
-                        const nextId = event.target.value;
-                        setJobTitlePickerValue(nextId);
-                        if (!nextId) {
-                          return;
-                        }
-                        setForm((current) => {
-                          if (current.selectedJobTitleIds.includes(nextId)) {
-                            return current;
-                          }
-                          return {
-                            ...current,
-                            selectedJobTitleIds: [...current.selectedJobTitleIds, nextId]
-                          };
-                        });
-                        setJobTitlePickerValue('');
-                      }}
-                    >
-                      <option value="">Select job title</option>
-                      {availableJobTitleOptions.map((jobTitle) => (
-                        <option key={jobTitle.id} value={jobTitle.id}>
-                          {jobTitle.title}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      className="btn-secondary !px-3 !py-2"
-                      onClick={() => {
-                        setForm((current) => ({
-                          ...current,
-                          selectedJobTitleIds: []
-                        }));
-                      }}
-                    >
-                      Clear
-                    </button>
                   </div>
-                  {selectedJobTitleOptions.length > 0 ? (
-                    <div className="flex flex-wrap gap-2">
-                      {selectedJobTitleOptions.map((jobTitle) => (
-                        <button
-                          key={jobTitle.id}
-                          type="button"
-                          className="status-pill-brand"
-                          onClick={() => {
-                            setForm((current) => ({
-                              ...current,
-                              selectedJobTitleIds: current.selectedJobTitleIds.filter(
-                                (id) => id !== jobTitle.id
-                              )
-                            }));
-                          }}
-                          aria-label={`Remove ${jobTitle.title}`}
-                        >
-                          {jobTitle.title} x
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-[color:var(--text-soft)]">No job titles selected.</p>
-                  )}
+                  <span className="status-pill-brand">Estimated {estimatedAudienceLabel}</span>
                 </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm text-[color:var(--text-muted)]">Team Managers</label>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      className="control-input"
-                      value={managerPickerValue}
-                      onChange={(event) => {
-                        const nextId = event.target.value;
-                        setManagerPickerValue(nextId);
-                        if (!nextId) {
-                          return;
-                        }
-                        setForm((current) => {
-                          if (current.selectedManagerEmployeeIds.includes(nextId)) {
-                            return current;
-                          }
-                          return {
-                            ...current,
-                            selectedManagerEmployeeIds: [
-                              ...current.selectedManagerEmployeeIds,
-                              nextId
-                            ]
-                          };
-                        });
-                        setManagerPickerValue('');
-                      }}
-                    >
-                      <option value="">Select manager</option>
-                      {availableManagerOptions.map((manager) => (
-                        <option key={manager.id} value={manager.id}>
-                          {manager.displayName} ({manager.email})
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      className="btn-secondary !px-3 !py-2"
-                      onClick={() => {
-                        setForm((current) => ({
-                          ...current,
-                          selectedManagerEmployeeIds: []
-                        }));
-                      }}
-                    >
-                      Clear
-                    </button>
+                {form.audienceMode === 'all' ? (
+                  <div className="mt-3 space-y-2 text-sm text-slate-700">
+                    <p>Mode: All employees</p>
+                    <p className="text-[color:var(--text-muted)]">
+                      Specific selections are not applied while this mode is active.
+                    </p>
                   </div>
-                  {selectedManagerOptions.length > 0 ? (
-                    <div className="flex flex-wrap gap-2">
-                      {selectedManagerOptions.map((manager) => (
-                        <button
-                          key={manager.id}
-                          type="button"
-                          className="status-pill-brand"
-                          onClick={() => {
-                            setForm((current) => ({
-                              ...current,
-                              selectedManagerEmployeeIds: current.selectedManagerEmployeeIds.filter(
-                                (id) => id !== manager.id
-                              )
-                            }));
-                          }}
-                          aria-label={`Remove ${manager.displayName}`}
-                        >
-                          {manager.displayName} x
-                        </button>
-                      ))}
+                ) : (
+                  <div className="mt-3 space-y-3 text-sm text-slate-700">
+                    <div className="grid gap-2 md:grid-cols-2">
+                      <p>Departments selected: {String(selectedAudienceCounts.departments)}</p>
+                      <p>Job titles selected: {String(selectedAudienceCounts.jobTitles)}</p>
+                      <p>Managers selected: {String(selectedAudienceCounts.managers)}</p>
+                      <p>Offices selected: {String(selectedAudienceCounts.offices)}</p>
                     </div>
-                  ) : (
-                    <p className="text-xs text-[color:var(--text-soft)]">No managers selected.</p>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm text-[color:var(--text-muted)]">Locations (Offices)</label>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      className="control-input"
-                      value={officePickerValue}
-                      onChange={(event) => {
-                        const nextId = event.target.value;
-                        setOfficePickerValue(nextId);
-                        if (!nextId) {
-                          return;
-                        }
-                        setForm((current) => {
-                          if (current.selectedOfficeIds.includes(nextId)) {
-                            return current;
-                          }
-                          return {
-                            ...current,
-                            selectedOfficeIds: [...current.selectedOfficeIds, nextId]
-                          };
-                        });
-                        setOfficePickerValue('');
-                      }}
-                    >
-                      <option value="">Select office</option>
-                      {availableOfficeOptions.map((office) => (
-                        <option key={office.id} value={office.id}>
-                          {office.name}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      className="btn-secondary !px-3 !py-2"
-                      onClick={() => {
-                        setForm((current) => ({
-                          ...current,
-                          selectedOfficeIds: []
-                        }));
-                      }}
-                    >
-                      Clear
-                    </button>
+                    <p>Selected employees: {String(selectedAudienceCounts.employees)}</p>
+                    {audienceSpecificEmployeePreview.length > 0 ? (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {audienceSpecificEmployeePreview.slice(0, 6).map((employee) => (
+                          <span key={employee.id} className="status-pill-neutral">
+                            {employee.displayName}
+                          </span>
+                        ))}
+                        {audienceSpecificEmployeePreview.length > 6 ? (
+                          <span className="status-pill-neutral">
+                            +{String(audienceSpecificEmployeePreview.length - 6)} more
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-[color:var(--text-soft)]">
+                        No employees are matched by the current selections yet.
+                      </p>
+                    )}
                   </div>
-                  {selectedOfficeOptions.length > 0 ? (
-                    <div className="flex flex-wrap gap-2">
-                      {selectedOfficeOptions.map((office) => (
-                        <button
-                          key={office.id}
-                          type="button"
-                          className="status-pill-brand"
-                          onClick={() => {
-                            setForm((current) => ({
-                              ...current,
-                              selectedOfficeIds: current.selectedOfficeIds.filter(
-                                (id) => id !== office.id
-                              )
-                            }));
-                          }}
-                          aria-label={`Remove ${office.name}`}
-                        >
-                          {office.name} x
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-[color:var(--text-soft)]">No offices selected.</p>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm text-[color:var(--text-muted)]">Selected Employees</label>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      className="control-input"
-                      value={employeePickerValue}
-                      onChange={(event) => {
-                        const nextId = event.target.value;
-                        setEmployeePickerValue(nextId);
-                        if (!nextId) {
-                          return;
-                        }
-                        setForm((current) => {
-                          if (current.selectedEmployeeIds.includes(nextId)) {
-                            return current;
-                          }
-                          return {
-                            ...current,
-                            selectedEmployeeIds: [...current.selectedEmployeeIds, nextId]
-                          };
-                        });
-                        setEmployeePickerValue('');
-                      }}
-                    >
-                      <option value="">Select employee</option>
-                      {availableEmployeeOptions.map((employee) => (
-                        <option key={employee.id} value={employee.id}>
-                          {employee.displayName} ({employee.email})
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      className="btn-secondary !px-3 !py-2"
-                      onClick={() => {
-                        setForm((current) => ({
-                          ...current,
-                          selectedEmployeeIds: []
-                        }));
-                      }}
-                    >
-                      Clear
-                    </button>
-                  </div>
-                  {selectedEmployeeOptionRows.length > 0 ? (
-                    <div className="flex flex-wrap gap-2">
-                      {selectedEmployeeOptionRows.map((employee) => (
-                        <button
-                          key={employee.id}
-                          type="button"
-                          className="status-pill-brand"
-                          onClick={() => {
-                            setForm((current) => ({
-                              ...current,
-                              selectedEmployeeIds: current.selectedEmployeeIds.filter(
-                                (id) => id !== employee.id
-                              )
-                            }));
-                          }}
-                          aria-label={`Remove ${employee.displayName}`}
-                        >
-                          {employee.displayName} x
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-[color:var(--text-soft)]">No employees selected.</p>
-                  )}
-                </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -1711,7 +1865,6 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
             />
             Replace existing attachments on update
           </label>
-            </div>
           </aside>
         </>
       ) : null}

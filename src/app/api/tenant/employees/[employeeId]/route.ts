@@ -20,10 +20,11 @@ type RouteParams = {
 };
 
 type UpdateEmployeeBody = {
+  namePrefix?: 'mr' | 'mrs' | null;
   firstName?: string;
   lastName?: string;
   dateOfBirth?: string | null;
-  gender?: 'male' | 'female' | 'other' | 'prefer_not_to_say' | null;
+  gender?: 'male' | 'female' | 'transgender' | 'prefer_not_to_say' | null;
   joinDate?: string | null;
   joiningCompanyName?: string | null;
   departmentId?: string | null;
@@ -66,6 +67,7 @@ type UpdateEmployeeBody = {
   panNumber?: string | null;
   aadhaarNumber?: string | null;
   uanNumber?: string | null;
+  esicNumber?: string | null;
   epsAccountNumber?: string | null;
   bankName?: string | null;
   bankIfscCode?: string | null;
@@ -187,6 +189,7 @@ export async function PATCH(
         tenantId: tenant.tenantId,
         firstName: body.firstName,
         lastName: body.lastName,
+        namePrefix: body.namePrefix,
         dateOfBirth: body.dateOfBirth,
         gender: body.gender,
         joinDate: body.joinDate,
@@ -231,6 +234,7 @@ export async function PATCH(
         panNumber: body.panNumber,
         aadhaarNumber: body.aadhaarNumber,
         uanNumber: body.uanNumber,
+        esicNumber: body.esicNumber,
         epsAccountNumber: body.epsAccountNumber,
         bankName: body.bankName,
         bankIfscCode: body.bankIfscCode,

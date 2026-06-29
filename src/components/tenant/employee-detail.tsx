@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { EmployeeAssetsTab } from '@/components/tenant/employee-assets-tab';
 import { InternationalPhoneInput } from '@/components/shared/international-phone-input';
 import { LeaveImportPanel } from '@/components/tenant/leave-import-panel';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
 import {
   getInitialTimezoneOptions,
@@ -161,9 +162,11 @@ type EmployeeStatus =
   | 'resigned'
   | 'terminated'
   | 'absconding';
-type EmployeeGender = 'male' | 'female' | 'other' | 'prefer_not_to_say' | null;
+type EmployeeGender = 'male' | 'female' | 'transgender' | 'prefer_not_to_say' | null;
+type EmployeeNamePrefix = 'mr' | 'mrs' | null;
 
 type GeneralTabData = {
+  namePrefix: EmployeeNamePrefix;
   firstName: string | null;
   lastName: string | null;
   displayName: string;
@@ -293,6 +296,7 @@ type ComplianceTabData = {
   panNumber: string | null;
   aadhaarNumber: string | null;
   uanNumber: string | null;
+  esicNumber: string | null;
   epsAccountNumber: string | null;
 };
 
@@ -502,6 +506,7 @@ const normalizePhoneField = (value: string | null | undefined): InternationalPho
 type AddressSectionForm = StructuredAddressParts;
 
 type GeneralForm = {
+  namePrefix: '' | Exclude<EmployeeNamePrefix, null>;
   firstName: string;
   lastName: string;
   email: string;
@@ -560,6 +565,7 @@ type ComplianceForm = {
   panNumber: string;
   aadhaarNumber: string;
   uanNumber: string;
+  esicNumber: string;
   epsAccountNumber: string;
 };
 
@@ -755,6 +761,14 @@ type EmployeeDetailProps = {
   initialData?: EmployeeDetailInitialData | null;
 };
 
+type PendingConfirmation = {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  confirmButtonClassName?: string;
+  onConfirm: () => void;
+};
+
 const renderSavingOverlay = (saving: boolean, label: string) =>
   saving ? (
     <div className="absolute inset-0 z-10 flex items-center justify-center rounded-[1.25rem] bg-white/60 backdrop-blur-[1px]">
@@ -874,6 +888,9 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
   const [editingTabs, setEditingTabs] = useState<Record<EditControlledTab, boolean>>(
     createInitialEditState
   );
+  const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(
+    null
+  );
   const [tabState, setTabState] = useState<Record<EmployeeTab, TabState>>({
     general: {
       loaded: Boolean(initialGeneral),
@@ -894,6 +911,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
   });
 
   const [generalForm, setGeneralForm] = useState<GeneralForm>({
+    namePrefix: (initialGeneral?.namePrefix ?? ''),
     firstName: initialGeneral?.firstName ?? '',
     lastName: initialGeneral?.lastName ?? '',
     email: initialGeneral?.workEmail ?? '',
@@ -949,6 +967,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     panNumber: '',
     aadhaarNumber: '',
     uanNumber: '',
+    esicNumber: '',
     epsAccountNumber: ''
   });
   const [bankingForm, setBankingForm] = useState<BankingForm>({
@@ -1124,6 +1143,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
 
           if (tab === 'general' && response.general) {
             setGeneralForm({
+              namePrefix: (response.general.namePrefix ?? ''),
               firstName: response.general.firstName ?? '',
               lastName: response.general.lastName ?? '',
               email: response.general.workEmail,
@@ -1208,6 +1228,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
               panNumber: normalizePanNumberInput(response.compliance.panNumber ?? ''),
               aadhaarNumber: formatAadhaarNumberInput(response.compliance.aadhaarNumber ?? ''),
               uanNumber: response.compliance.uanNumber ?? '',
+              esicNumber: response.compliance.esicNumber ?? '',
               epsAccountNumber: response.compliance.epsAccountNumber ?? ''
             });
           }
@@ -1327,13 +1348,40 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     [finishEditingTab, loadTab, updateTabState]
   );
 
-  const confirmSave = useCallback((message: string, onConfirm: () => void) => {
-    if (!window.confirm(message)) {
+  const confirmAction = useCallback(
+    ({
+      title = 'Confirm changes',
+      message,
+      confirmLabel = 'Confirm',
+      confirmButtonClassName = 'btn-primary',
+      onConfirm
+    }: {
+      title?: string;
+      message: string;
+      confirmLabel?: string;
+      confirmButtonClassName?: string;
+      onConfirm: () => void;
+    }) => {
+      setPendingConfirmation({
+        title,
+        message,
+        confirmLabel,
+        confirmButtonClassName,
+        onConfirm
+      });
+    },
+    []
+  );
+
+  const handleConfirmAction = useCallback(() => {
+    if (!pendingConfirmation) {
       return;
     }
 
-    onConfirm();
-  }, []);
+    const action = pendingConfirmation.onConfirm;
+    setPendingConfirmation(null);
+    action();
+  }, [pendingConfirmation]);
 
   const saveSection = useCallback(
     (
@@ -1723,34 +1771,33 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     (assignment: PayrollAssignment) => {
       updateTabState('payroll', { error: null });
       setStatusMessage(null);
+      confirmAction({
+        title: 'Delete payroll assignment',
+        message: `Delete the salary assignment "${assignment.salaryStructure?.name ?? 'Unknown structure'}" starting ${assignment.effectiveFrom}? Historical payroll runs and payslips that were already generated will remain available.`,
+        confirmLabel: 'Delete assignment',
+        confirmButtonClassName: 'btn-danger',
+        onConfirm: () => {
+          setSavingSection('payroll');
 
-      const confirmed = window.confirm(
-        `Delete the salary assignment "${assignment.salaryStructure?.name ?? 'Unknown structure'}" starting ${assignment.effectiveFrom}? Historical payroll runs and payslips that were already generated will remain available.`
-      );
-
-      if (!confirmed) {
-        return;
-      }
-
-      setSavingSection('payroll');
-
-      startTransition(async () => {
-        try {
-          await requestJson(`/api/tenant/payroll/salary-assignments/${assignment.id}`, {
-            method: 'DELETE'
+          startTransition(async () => {
+            try {
+              await requestJson(`/api/tenant/payroll/salary-assignments/${assignment.id}`, {
+                method: 'DELETE'
+              });
+              setStatusMessage('Payroll assignment deleted.');
+              await loadTab('payroll', true);
+            } catch (error) {
+              updateTabState('payroll', {
+                error: error instanceof Error ? error.message : 'Unable to delete payroll assignment'
+              });
+            } finally {
+              setSavingSection(null);
+            }
           });
-          setStatusMessage('Payroll assignment deleted.');
-          await loadTab('payroll', true);
-        } catch (error) {
-          updateTabState('payroll', {
-            error: error instanceof Error ? error.message : 'Unable to delete payroll assignment'
-          });
-        } finally {
-          setSavingSection(null);
         }
       });
     },
-    [loadTab, updateTabState]
+    [confirmAction, loadTab, updateTabState]
   );
 
   const saveLeaveOpeningBalance = useCallback(() => {
@@ -1871,10 +1918,15 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           onSave={() => {
             try {
               const normalizedPhone = normalizeInternationalPhoneInput(generalForm.phone);
-              confirmSave('Save changes to General details?', () => {
+              confirmAction({
+                title: 'Save general details',
+                message: 'Save changes to General details?',
+                confirmLabel: 'Save changes',
+                onConfirm: () => {
                 saveSection(
                   'general',
                   {
+                    namePrefix: generalForm.namePrefix || null,
                     firstName: generalForm.firstName,
                     lastName: generalForm.lastName,
                     email: generalForm.email,
@@ -1913,6 +1965,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                   },
                   'General details updated.'
                 );
+                }
               });
             } catch (error) {
               updateTabState('general', {
@@ -1944,7 +1997,11 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                 personalForm.emergencyMedicalContactNumber
               );
 
-              confirmSave('Save changes to Personal information?', () => {
+              confirmAction({
+                title: 'Save personal information',
+                message: 'Save changes to Personal information?',
+                confirmLabel: 'Save changes',
+                onConfirm: () => {
                 saveSection(
                   'personal',
                   {
@@ -1974,6 +2031,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                   },
                   'Personal information updated.'
                 );
+                }
               });
             } catch (error) {
               updateTabState('personal', {
@@ -1996,7 +2054,11 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           onCancelEdit={() => { void cancelEditingTab('employment'); }}
           onSave={() =>
             {
-              confirmSave('Save changes to Employment details?', () => {
+              confirmAction({
+                title: 'Save employment details',
+                message: 'Save changes to Employment details?',
+                confirmLabel: 'Save changes',
+                onConfirm: () => {
                 saveSection(
                   'employment',
                   {
@@ -2021,6 +2083,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                   },
                   'Employment details updated.'
                 );
+                }
               });
             }
           }
@@ -2071,17 +2134,23 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                 return;
               }
 
-              confirmSave('Save changes to Compliance details?', () => {
+              confirmAction({
+                title: 'Save compliance details',
+                message: 'Save changes to Compliance details?',
+                confirmLabel: 'Save changes',
+                onConfirm: () => {
                 saveSection(
                   'compliance',
                   {
                     panNumber: normalizedPanNumber || null,
                     aadhaarNumber: formattedAadhaarNumber || null,
                     uanNumber: complianceForm.uanNumber || null,
+                    esicNumber: complianceForm.esicNumber || null,
                     epsAccountNumber: complianceForm.epsAccountNumber || null
                   },
                   'Compliance details updated.'
                 );
+                }
               });
             }
           }
@@ -2100,7 +2169,14 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           onCancelledChequeFileChange={setCancelledChequeFile}
           onStartEdit={() => { startEditingTab('banking'); }}
           onCancelEdit={() => { void cancelEditingTab('banking'); }}
-          onSave={() => { confirmSave('Save changes to Banking details?', saveBankingSection); }}
+          onSave={() => {
+            confirmAction({
+              title: 'Save banking details',
+              message: 'Save changes to Banking details?',
+              confirmLabel: 'Save changes',
+              onConfirm: saveBankingSection
+            });
+          }}
         />
       ) : null}
 
@@ -2118,7 +2194,12 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           onStartEdit={() => { startEditingTab('leave'); }}
           onCancelEdit={() => { void cancelEditingTab('leave'); }}
           onSaveOpeningBalance={() => {
-            confirmSave('Save the Leave opening balance changes?', saveLeaveOpeningBalance);
+            confirmAction({
+              title: 'Save leave opening balance',
+              message: 'Save the Leave opening balance changes?',
+              confirmLabel: 'Save changes',
+              onConfirm: saveLeaveOpeningBalance
+            });
           }}
           onRunAccrual={runLeaveAccrual}
           onImportCompleted={async () => {
@@ -2177,7 +2258,12 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           onStartEdit={() => { startEditingTab('payroll'); }}
           onCancelEdit={() => { void cancelEditingTab('payroll'); }}
           onSave={() => {
-            confirmSave('Save the Payroll assignment changes?', savePayrollAssignment);
+            confirmAction({
+              title: 'Save payroll assignment',
+              message: 'Save the Payroll assignment changes?',
+              confirmLabel: 'Save changes',
+              onConfirm: savePayrollAssignment
+            });
           }}
           onDeleteAssignment={deletePayrollAssignment}
           expandedGeneratedPayslipId={expandedGeneratedPayslipId}
@@ -2198,7 +2284,11 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           onCancelEdit={() => { void cancelEditingTab('exit'); }}
           onSave={() =>
             {
-              confirmSave('Save changes to Exit details?', () => {
+              confirmAction({
+                title: 'Save exit details',
+                message: 'Save changes to Exit details?',
+                confirmLabel: 'Save changes',
+                onConfirm: () => {
                 saveSection(
                   'exit',
                   {
@@ -2213,6 +2303,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                   },
                   'Exit details updated.'
                 );
+                }
               });
             }
           }
@@ -2232,7 +2323,11 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           onCancelEdit={() => { void cancelEditingTab('settings'); }}
           onSave={() =>
             {
-              confirmSave('Save changes to Settings?', () => {
+              confirmAction({
+                title: 'Save settings',
+                message: 'Save changes to Settings?',
+                confirmLabel: 'Save changes',
+                onConfirm: () => {
                 saveSection(
                   'settings',
                   {
@@ -2256,6 +2351,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                   },
                   'Settings updated.'
                 );
+                }
               });
             }
           }
@@ -2274,13 +2370,23 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           onStartEdit={() => { startEditingTab('scheduleOverride'); }}
           onCancelEdit={() => { void cancelEditingTab('scheduleOverride'); }}
           onEndOverride={() => {
-            confirmSave('End the current schedule override?', () => {
-              saveEmployeeScheduleOverride(true);
+            confirmAction({
+              title: 'End schedule override',
+              message: 'End the current schedule override?',
+              confirmLabel: 'End override',
+              onConfirm: () => {
+                saveEmployeeScheduleOverride(true);
+              }
             });
           }}
           onSave={() => {
-            confirmSave('Save the schedule override changes?', () => {
-              saveEmployeeScheduleOverride(false);
+            confirmAction({
+              title: 'Save schedule override',
+              message: 'Save the schedule override changes?',
+              confirmLabel: 'Save changes',
+              onConfirm: () => {
+                saveEmployeeScheduleOverride(false);
+              }
             });
           }}
         />
@@ -2291,6 +2397,25 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
       ) : null}
 
       {pending ? <p className="text-sm text-[color:var(--text-muted)]">Saving changes...</p> : null}
+
+      {pendingConfirmation ? (
+        <ConfirmModal
+          open={Boolean(pendingConfirmation)}
+          title={pendingConfirmation.title}
+          message={pendingConfirmation.message}
+          confirmLabel={pendingConfirmation.confirmLabel}
+          confirmButtonClassName={pendingConfirmation.confirmButtonClassName}
+          pending={Boolean(savingSection)}
+          onConfirm={handleConfirmAction}
+          onCancel={() => {
+            if (savingSection) {
+              return;
+            }
+
+            setPendingConfirmation(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -2348,6 +2473,20 @@ function GeneralTab({
           <fieldset disabled={!isEditing || saving} className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Prefix
+              <select
+                value={form.namePrefix}
+                onChange={(event) =>
+                  { onChange({ namePrefix: event.target.value as GeneralForm['namePrefix'] }); }
+                }
+                className="control-input"
+              >
+                <option value="">Not set</option>
+                <option value="mr">Mr</option>
+                <option value="mrs">Mrs</option>
+              </select>
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               First name
               <input
                 value={form.firstName}
@@ -2402,7 +2541,7 @@ function GeneralTab({
                 <option value="">Not set</option>
                 <option value="male">Male</option>
                 <option value="female">Female</option>
-                <option value="other">Other</option>
+                <option value="transgender">Transgender</option>
                 <option value="prefer_not_to_say">Prefer not to say</option>
               </select>
             </label>
@@ -3185,6 +3324,15 @@ function ComplianceTab({
                 onChange={(event) => { onChange({ uanNumber: event.target.value }); }}
                 className="control-input"
                 placeholder="e.g. 100912345678"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              ESIC number
+              <input
+                value={form.esicNumber}
+                onChange={(event) => { onChange({ esicNumber: event.target.value }); }}
+                className="control-input"
+                placeholder="e.g. 31-00-123456-000-0001"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">

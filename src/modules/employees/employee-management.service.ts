@@ -66,9 +66,10 @@ const employeeStatusSchema = z.enum([
 const employeeGenderSchema = z.enum([
   'male',
   'female',
-  'other',
+  'transgender',
   'prefer_not_to_say'
 ]);
+const employeeNamePrefixSchema = z.enum(['mr', 'mrs']);
 const employeeWorkModeSchema = z.enum(['wfo', 'wfh', 'hybrid']);
 const employmentStatusSchema = z.enum([
   'active',
@@ -88,6 +89,7 @@ const exitEmployeeStatusValues = new Set<z.infer<typeof employmentStatusSchema>>
 
 const createEmployeeSchema = z.object({
   tenantId: z.string().min(1),
+  namePrefix: employeeNamePrefixSchema.optional().nullable(),
   firstName: z
     .string()
     .trim()
@@ -191,6 +193,7 @@ const createEmployeeSchema = z.object({
   panNumber: z.string().trim().max(32).optional().nullable(),
   aadhaarNumber: z.string().trim().max(32).optional().nullable(),
   uanNumber: z.string().trim().max(32).optional().nullable(),
+  esicNumber: z.string().trim().max(32).optional().nullable(),
   epsAccountNumber: z.string().trim().max(32).optional().nullable(),
   bankName: z.string().trim().max(120).optional().nullable(),
   bankIfscCode: z.string().trim().max(32).optional().nullable(),
@@ -224,6 +227,7 @@ const createEmployeeSchema = z.object({
 const updateEmployeeSchema = z.object({
   employeeId: z.string().min(1),
   tenantId: z.string().min(1),
+  namePrefix: employeeNamePrefixSchema.optional().nullable(),
   firstName: z
     .string()
     .trim()
@@ -329,6 +333,7 @@ const updateEmployeeSchema = z.object({
   panNumber: z.string().trim().max(32).optional().nullable(),
   aadhaarNumber: z.string().trim().max(32).optional().nullable(),
   uanNumber: z.string().trim().max(32).optional().nullable(),
+  esicNumber: z.string().trim().max(32).optional().nullable(),
   epsAccountNumber: z.string().trim().max(32).optional().nullable(),
   bankName: z.string().trim().max(120).optional().nullable(),
   bankIfscCode: z.string().trim().max(32).optional().nullable(),
@@ -670,6 +675,7 @@ const employeeDetailSelect = {
   membershipId: true,
   departmentId: true,
   employeeCode: true,
+  namePrefix: true,
   firstName: true,
   lastName: true,
   displayName: true,
@@ -806,6 +812,7 @@ const employeeGeneralSelect = {
   email: true,
   phone: true,
   dateOfBirth: true,
+  namePrefix: true,
   gender: true,
   timezone: true,
   currentAddressStreetName: true,
@@ -904,6 +911,7 @@ const employeeComplianceSelect = {
       panNumber: true,
       aadhaarNumber: true,
       uanNumber: true,
+      esicNumber: true,
       epsAccountNumber: true
     }
   }
@@ -1084,6 +1092,7 @@ const formatEmployeeShell = (employee: EmployeeShellRecord) => ({
 });
 
 const formatEmployeeGeneral = (employee: EmployeeGeneralRecord) => ({
+  namePrefix: employee.namePrefix,
   firstName: employee.firstName,
   lastName: employee.lastName,
   displayName: employee.displayName,
@@ -1188,6 +1197,7 @@ const formatEmployeeCompliance = (employee: EmployeeComplianceRecord) => ({
   panNumber: normalizePanNumber(employee.statutoryDetails?.panNumber) ?? null,
   aadhaarNumber: normalizeAadhaarNumber(employee.statutoryDetails?.aadhaarNumber),
   uanNumber: employee.statutoryDetails?.uanNumber ?? null,
+  esicNumber: employee.statutoryDetails?.esicNumber ?? null,
   epsAccountNumber: employee.statutoryDetails?.epsAccountNumber ?? null
 });
 
@@ -1489,6 +1499,7 @@ const formatEmployeeDetail = async (
       panNumber: employee.statutoryDetails?.panNumber ?? null,
       aadhaarNumber: employee.statutoryDetails?.aadhaarNumber ?? null,
       uanNumber: employee.statutoryDetails?.uanNumber ?? null,
+      esicNumber: employee.statutoryDetails?.esicNumber ?? null,
       epsAccountNumber: employee.statutoryDetails?.epsAccountNumber ?? null
     },
     banking: {
@@ -2165,6 +2176,7 @@ export const createEmployee = async (
   const normalizedPanNumber = normalizePanNumber(parsedInput.panNumber);
   const normalizedAadhaarNumber = normalizeAadhaarNumber(parsedInput.aadhaarNumber);
   const normalizedUanNumber = normalizeValue(parsedInput.uanNumber);
+  const normalizedEsicNumber = normalizeValue(parsedInput.esicNumber);
   const normalizedEpsAccountNumber = normalizeValue(parsedInput.epsAccountNumber);
   const normalizedBankName = normalizeValue(parsedInput.bankName);
   const normalizedBankIfscCode = normalizeValue(parsedInput.bankIfscCode);
@@ -2225,6 +2237,7 @@ export const createEmployee = async (
       allowGoogleLogin: allowedLoginMethods.allowGoogleLogin,
       allowMicrosoftLogin: allowedLoginMethods.allowMicrosoftLogin,
       employeeCode: normalizedEmployeeCode,
+      namePrefix: parsedInput.namePrefix ?? null,
       firstName: normalizedFirstName,
       lastName: normalizedLastName,
       displayName,
@@ -2305,6 +2318,7 @@ export const createEmployee = async (
     normalizedPanNumber ||
     normalizedAadhaarNumber ||
     normalizedUanNumber ||
+    normalizedEsicNumber ||
     normalizedEpsAccountNumber
       ? prisma.employeeStatutoryDetails.upsert({
           where: {
@@ -2314,6 +2328,7 @@ export const createEmployee = async (
             panNumber: normalizedPanNumber,
             aadhaarNumber: normalizedAadhaarNumber,
             uanNumber: normalizedUanNumber,
+            esicNumber: normalizedEsicNumber,
             epsAccountNumber: normalizedEpsAccountNumber
           },
           create: {
@@ -2322,6 +2337,7 @@ export const createEmployee = async (
             panNumber: normalizedPanNumber,
             aadhaarNumber: normalizedAadhaarNumber,
             uanNumber: normalizedUanNumber,
+            esicNumber: normalizedEsicNumber,
             epsAccountNumber: normalizedEpsAccountNumber
           }
         })
@@ -2452,6 +2468,8 @@ export const updateEmployee = async (
       : toNullableDate(parsedInput.dateOfBirth);
   const nextGender =
     parsedInput.gender === undefined ? existingEmployee.gender : parsedInput.gender;
+  const nextNamePrefix =
+    parsedInput.namePrefix === undefined ? existingEmployee.namePrefix : parsedInput.namePrefix;
   const nextEmployeeCode =
     parsedInput.employeeCode === undefined
       ? existingEmployee.employeeCode
@@ -2674,6 +2692,10 @@ export const updateEmployee = async (
     parsedInput.uanNumber === undefined
       ? existingEmployee.statutoryDetails?.uanNumber ?? null
       : normalizeValue(parsedInput.uanNumber);
+  const nextEsicNumber =
+    parsedInput.esicNumber === undefined
+      ? existingEmployee.statutoryDetails?.esicNumber ?? null
+      : normalizeValue(parsedInput.esicNumber);
   const nextEpsAccountNumber =
     parsedInput.epsAccountNumber === undefined
       ? existingEmployee.statutoryDetails?.epsAccountNumber ?? null
@@ -2807,6 +2829,7 @@ export const updateEmployee = async (
       allowGoogleLogin: allowedLoginMethods.allowGoogleLogin,
       allowMicrosoftLogin: allowedLoginMethods.allowMicrosoftLogin,
       employeeCode: nextEmployeeCode,
+      namePrefix: nextNamePrefix,
       firstName: nextFirstName,
       lastName: nextLastName,
       displayName,
@@ -2888,7 +2911,7 @@ export const updateEmployee = async (
   });
 
   await Promise.all([
-    nextPanNumber || nextAadhaarNumber || nextUanNumber || nextEpsAccountNumber
+    nextPanNumber || nextAadhaarNumber || nextUanNumber || nextEsicNumber || nextEpsAccountNumber
       ? prisma.employeeStatutoryDetails.upsert({
           where: {
             employeeId: existingEmployee.id
@@ -2897,6 +2920,7 @@ export const updateEmployee = async (
             panNumber: nextPanNumber,
             aadhaarNumber: nextAadhaarNumber,
             uanNumber: nextUanNumber,
+            esicNumber: nextEsicNumber,
             epsAccountNumber: nextEpsAccountNumber
           },
           create: {
@@ -2905,6 +2929,7 @@ export const updateEmployee = async (
             panNumber: nextPanNumber,
             aadhaarNumber: nextAadhaarNumber,
             uanNumber: nextUanNumber,
+            esicNumber: nextEsicNumber,
             epsAccountNumber: nextEpsAccountNumber
           }
         })
