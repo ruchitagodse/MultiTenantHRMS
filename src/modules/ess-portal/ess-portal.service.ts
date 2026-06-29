@@ -14,6 +14,7 @@ import {
   listEssEmployeeDocuments,
   listEssEmployeePayslips
 } from '@/modules/employees';
+import { getEssBirthdaySummary, type BirthdaySummary } from '@/modules/birthdays';
 
 export type EssPortalContext = {
   employeeId: string;
@@ -47,6 +48,7 @@ export type EssDashboardData = {
     pendingRequests: number;
     label: string;
   };
+  birthdays: BirthdaySummary;
   team: Awaited<ReturnType<typeof getManagerTeamAttendanceSummary>>;
 };
 
@@ -155,6 +157,26 @@ const calculateTenure = (joinDate: Date | null) => {
 };
 
 const DEFAULT_PHONE_COUNTRY: CountryCode = 'IN';
+
+const emptyBirthdaySummary: BirthdaySummary = {
+  settings: {
+    enabled: false,
+    employeeVisibility: 'hidden',
+    hrVisibilityEnabled: false,
+    upcomingDays: 30,
+    inAppNotificationsEnabled: false,
+    emailGreetingsEnabled: false,
+    timezone: 'Asia/Calcutta'
+  },
+  today: [],
+  upcoming: [],
+  anniversariesToday: [],
+  anniversariesUpcoming: [],
+  currentEmployeeBirthday: null,
+  currentEmployeeAnniversary: null,
+  receivedWishes: [],
+  receivedAnniversaryWishes: []
+};
 
 const normalizePhoneValue = (value: string | null | undefined) => {
   const trimmed = value?.trim();
@@ -273,7 +295,7 @@ export const getEssDashboardData = async (
   session: TenantScopedSession
 ): Promise<EssDashboardData> => {
   const employee = await getEssPortalContext(session);
-  const [schedule, attendance, pendingRequests, team, announcements] = await Promise.all([
+  const [schedule, attendance, pendingRequests, team, announcements, birthdays] = await Promise.all([
     resolveWorkScheduleForEmployee(employee.employeeId, new Date(), session).catch(() => null),
     getTodayAttendance(session),
     getEmployeePendingLeaveCount(session.tenantId, session.membershipId),
@@ -288,7 +310,8 @@ export const getEssDashboardData = async (
     ).catch(() => ({
       announcements: [],
       unreadCount: 0
-    }))
+    })),
+    getEssBirthdaySummary(session.tenantId, session).catch(() => emptyBirthdaySummary)
   ]);
 
   return {
@@ -313,6 +336,7 @@ export const getEssDashboardData = async (
           ? 'Pending leave requests are waiting for review.'
           : 'No pending leave requests right now.'
     },
+    birthdays,
     team
   };
 };

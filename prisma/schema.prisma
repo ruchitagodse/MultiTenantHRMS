@@ -546,6 +546,17 @@ enum PerformanceReviewFinalScoreAggregation {
   average
 }
 
+enum BirthdayVisibilityMode {
+  hidden
+  name_day_month
+  name_day_month_department_office
+}
+
+enum CelebrationType {
+  birthday
+  work_anniversary
+}
+
 model Tenant {
   id        String       @id @default(cuid())
   name      String
@@ -614,6 +625,7 @@ model Tenant {
   notifications                        Notification[]
   notificationRecipients               NotificationRecipient[]
   notificationPreferences              NotificationPreference[]
+  birthdayWishes                       BirthdayWish[]
   announcements                        Announcement[]
   announcementAttachments              AnnouncementAttachment[]
   announcementAudiences                AnnouncementAudience[]
@@ -654,38 +666,44 @@ model Tenant {
 }
 
 model TenantSettings {
-  id                              String   @id @default(cuid())
-  tenantId                        String   @unique @map("tenant_id")
-  legalCompanyName                String?  @map("legal_company_name")
-  industryType                    String?  @map("industry_type")
-  companySize                     String?  @map("company_size")
-  registeredAddress               String?  @map("registered_address")
-  officeAddressStreetName         String?  @map("office_address_street_name")
-  officeAddressLandmark           String?  @map("office_address_landmark")
-  officeAddressCity               String?  @map("office_address_city")
-  officeAddressState              String?  @map("office_address_state")
-  officeAddressPostalCode         String?  @map("office_address_postal_code")
-  officeAddressCountry            String?  @map("office_address_country")
-  commuteAddressStreetName        String?  @map("commute_address_street_name")
-  commuteAddressLandmark          String?  @map("commute_address_landmark")
-  commuteAddressCity              String?  @map("commute_address_city")
-  commuteAddressState             String?  @map("commute_address_state")
-  commuteAddressPostalCode        String?  @map("commute_address_postal_code")
-  commuteAddressCountry           String?  @map("commute_address_country")
-  commuteAddressSameAsOffice      Boolean  @default(true) @map("commute_address_same_as_office")
-  adminMobileNumber               String?  @map("admin_mobile_number")
-  brandingName                    String?  @map("branding_name")
-  logoUrl                         String?  @map("logo_url")
-  primaryColor                    String?  @map("primary_color")
-  secondaryColor                  String?  @map("secondary_color")
-  panNumber                       String?  @map("pan_number")
-  gstNumber                       String?  @map("gst_number")
-  defaultTimezone                 String   @default("Asia/Calcutta") @map("default_timezone")
-  performanceWeekStartsOn         Weekday  @default(monday) @map("performance_week_starts_on")
-  performanceFiscalYearStartMonth Int      @default(4) @map("performance_fiscal_year_start_month")
-  onboardingCompleted             Boolean  @default(false) @map("onboarding_completed")
-  createdAt                       DateTime @default(now()) @map("created_at")
-  updatedAt                       DateTime @updatedAt @map("updated_at")
+  id                                String                 @id @default(cuid())
+  tenantId                          String                 @unique @map("tenant_id")
+  legalCompanyName                  String?                @map("legal_company_name")
+  industryType                      String?                @map("industry_type")
+  companySize                       String?                @map("company_size")
+  registeredAddress                 String?                @map("registered_address")
+  officeAddressStreetName           String?                @map("office_address_street_name")
+  officeAddressLandmark             String?                @map("office_address_landmark")
+  officeAddressCity                 String?                @map("office_address_city")
+  officeAddressState                String?                @map("office_address_state")
+  officeAddressPostalCode           String?                @map("office_address_postal_code")
+  officeAddressCountry              String?                @map("office_address_country")
+  commuteAddressStreetName          String?                @map("commute_address_street_name")
+  commuteAddressLandmark            String?                @map("commute_address_landmark")
+  commuteAddressCity                String?                @map("commute_address_city")
+  commuteAddressState               String?                @map("commute_address_state")
+  commuteAddressPostalCode          String?                @map("commute_address_postal_code")
+  commuteAddressCountry             String?                @map("commute_address_country")
+  commuteAddressSameAsOffice        Boolean                @default(true) @map("commute_address_same_as_office")
+  adminMobileNumber                 String?                @map("admin_mobile_number")
+  brandingName                      String?                @map("branding_name")
+  logoUrl                           String?                @map("logo_url")
+  primaryColor                      String?                @map("primary_color")
+  secondaryColor                    String?                @map("secondary_color")
+  panNumber                         String?                @map("pan_number")
+  gstNumber                         String?                @map("gst_number")
+  defaultTimezone                   String                 @default("Asia/Calcutta") @map("default_timezone")
+  performanceWeekStartsOn           Weekday                @default(monday) @map("performance_week_starts_on")
+  performanceFiscalYearStartMonth   Int                    @default(4) @map("performance_fiscal_year_start_month")
+  birthdayFeatureEnabled            Boolean                @default(true) @map("birthday_feature_enabled")
+  birthdayEmployeeVisibility        BirthdayVisibilityMode @default(name_day_month_department_office) @map("birthday_employee_visibility")
+  birthdayHrVisibilityEnabled       Boolean                @default(true) @map("birthday_hr_visibility_enabled")
+  birthdayUpcomingDays              Int                    @default(30) @map("birthday_upcoming_days")
+  birthdayInAppNotificationsEnabled Boolean                @default(false) @map("birthday_in_app_notifications_enabled")
+  birthdayEmailGreetingsEnabled     Boolean                @default(false) @map("birthday_email_greetings_enabled")
+  onboardingCompleted               Boolean                @default(false) @map("onboarding_completed")
+  createdAt                         DateTime               @default(now()) @map("created_at")
+  updatedAt                         DateTime               @updatedAt @map("updated_at")
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
@@ -1010,6 +1028,7 @@ model Membership {
   cancelledLeaveRequests         LeaveRequest[]                @relation("LeaveRequestCancelledByMembership")
   updatedEmailTemplates          EmailTemplate[]
   notificationRecipients         NotificationRecipient[]
+  birthdayWishesSent             BirthdayWish[]
   createdAnnouncements           Announcement[]                @relation("AnnouncementCreatedByMembership")
   updatedAnnouncements           Announcement[]                @relation("AnnouncementUpdatedByMembership")
   announcementAttachments        AnnouncementAttachment[]      @relation("AnnouncementAttachmentUploadedByMembership")
@@ -1153,6 +1172,8 @@ model Employee {
   assetAllocations                     EmployeeAssetAllocation[]
   assetEvents                          EmployeeAssetEvent[]
   employeeDocumentEvents               EmployeeDocumentEvent[]
+  birthdayWishesReceived               BirthdayWish[]                        @relation("BirthdayWishRecipient")
+  birthdayWishesSent                   BirthdayWish[]                        @relation("BirthdayWishSender")
   notificationRecipients               NotificationRecipient[]
   announcementAudienceEmployees        AnnouncementAudience[]                @relation("AnnouncementAudienceEmployee")
   announcementAudienceManagers         AnnouncementAudience[]                @relation("AnnouncementAudienceManager")
@@ -1167,6 +1188,7 @@ model Employee {
   @@unique([tenantId, email])
   @@unique([tenantId, employeeCode])
   @@index([tenantId])
+  @@index([tenantId, employmentStatus, employeeStatus, dateOfBirth])
   @@index([departmentId])
   @@index([managerEmployeeId])
   @@map("employees")
@@ -1228,6 +1250,29 @@ model NotificationPreference {
   @@unique([tenantId, category])
   @@index([tenantId])
   @@map("notification_preferences")
+}
+
+model BirthdayWish {
+  id                  String          @id @default(cuid())
+  tenantId            String          @map("tenant_id")
+  celebrationType     CelebrationType @default(birthday) @map("celebration_type")
+  recipientEmployeeId String          @map("recipient_employee_id")
+  senderEmployeeId    String          @map("sender_employee_id")
+  senderMembershipId  String          @map("sender_membership_id")
+  message             String
+  celebrationDate     DateTime        @map("celebration_date")
+  createdAt           DateTime        @default(now()) @map("created_at")
+  updatedAt           DateTime        @updatedAt @map("updated_at")
+
+  tenant            Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  recipientEmployee Employee   @relation("BirthdayWishRecipient", fields: [recipientEmployeeId], references: [id], onDelete: Cascade)
+  senderEmployee    Employee   @relation("BirthdayWishSender", fields: [senderEmployeeId], references: [id], onDelete: Cascade)
+  senderMembership  Membership @relation(fields: [senderMembershipId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, celebrationType, recipientEmployeeId, senderMembershipId, celebrationDate])
+  @@index([tenantId, celebrationType, recipientEmployeeId, celebrationDate])
+  @@index([tenantId, celebrationType, senderEmployeeId, celebrationDate])
+  @@map("birthday_wishes")
 }
 
 model Announcement {
@@ -2926,39 +2971,39 @@ model LeavePolicySettings {
 }
 
 model LeavePolicyAccrualSlab {
-  id              String   @id @default(cuid())
-  tenantId        String   @map("tenant_id")
-  startDay        Int      @map("start_day")
-  endDay          Int?     @map("end_day")
-  accrualAmount   Decimal  @map("accrual_amount") @db.Decimal(6, 2)
-  sortOrder       Int      @default(0) @map("sort_order")
-  isActive        Boolean  @default(true) @map("is_active")
-  createdAt       DateTime @default(now()) @map("created_at")
-  updatedAt       DateTime @updatedAt @map("updated_at")
+  id            String   @id @default(cuid())
+  tenantId      String   @map("tenant_id")
+  startDay      Int      @map("start_day")
+  endDay        Int?     @map("end_day")
+  accrualAmount Decimal  @map("accrual_amount") @db.Decimal(6, 2)
+  sortOrder     Int      @default(0) @map("sort_order")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
-  @@index([tenantId, isActive, sortOrder])
   @@unique([tenantId, startDay, endDay])
+  @@index([tenantId, isActive, sortOrder])
   @@map("leave_policy_accrual_slabs")
 }
 
 model LeaveType {
-  id                  String          @id @default(cuid())
-  tenantId            String          @map("tenant_id")
-  name                String
-  code                String
-  description         String?         @map("description")
-  status              LeaveTypeStatus @default(active)
-  isPaid              Boolean         @default(true) @map("is_paid")
-  countsTowardBalance Boolean         @default(true) @map("counts_toward_balance")
-  defaultColor        String?         @map("default_color")
-  yearlyAllocatedDays Decimal?        @map("yearly_allocated_days") @db.Decimal(8, 2)
-  minDaysPerRequest   Decimal?        @map("min_days_per_request") @db.Decimal(8, 2)
-  maxDaysPerRequest   Decimal?        @map("max_days_per_request") @db.Decimal(8, 2)
-  minimumAdvanceNoticeDays Int?       @map("minimum_advance_notice_days")
-  createdAt           DateTime        @default(now()) @map("created_at")
-  updatedAt           DateTime        @updatedAt @map("updated_at")
+  id                       String          @id @default(cuid())
+  tenantId                 String          @map("tenant_id")
+  name                     String
+  code                     String
+  description              String?         @map("description")
+  status                   LeaveTypeStatus @default(active)
+  isPaid                   Boolean         @default(true) @map("is_paid")
+  countsTowardBalance      Boolean         @default(true) @map("counts_toward_balance")
+  defaultColor             String?         @map("default_color")
+  yearlyAllocatedDays      Decimal?        @map("yearly_allocated_days") @db.Decimal(8, 2)
+  minDaysPerRequest        Decimal?        @map("min_days_per_request") @db.Decimal(8, 2)
+  maxDaysPerRequest        Decimal?        @map("max_days_per_request") @db.Decimal(8, 2)
+  minimumAdvanceNoticeDays Int?            @map("minimum_advance_notice_days")
+  createdAt                DateTime        @default(now()) @map("created_at")
+  updatedAt                DateTime        @updatedAt @map("updated_at")
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 

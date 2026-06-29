@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { EssAttendanceActionHero } from '@/components/ess/ess-attendance-action-hero';
+import { EssBirthdayCelebrations } from '@/components/ess/ess-birthday-celebrations';
 import {
   InfoCard,
   SplitPanel
@@ -13,10 +14,18 @@ type EssDashboardProps = {
 };
 
 export function EssDashboard({ data, initialNowIso }: EssDashboardProps) {
-  const { employee, schedule, attendance, team, announcements } = data;
+  const { employee, schedule, attendance, team, announcements, birthdays } = data;
+  const celebrationGreeting = birthdays.currentEmployeeBirthday
+    ? { type: 'birthday' as const }
+    : birthdays.currentEmployeeAnniversary
+      ? {
+          type: 'work_anniversary' as const,
+          yearsCompleted: birthdays.currentEmployeeAnniversary.yearsCompleted ?? null
+        }
+      : null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <section className="surface-card overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[color:var(--border)] px-4 py-3 md:px-5 md:py-4">
           <div className="flex items-center gap-2">
@@ -35,9 +44,9 @@ export function EssDashboard({ data, initialNowIso }: EssDashboardProps) {
             View all
           </Link>
         </div>
-        <div className="p-2 md:p-3">
+        <div className="p-2">
           {announcements.items.length === 0 ? (
-            <p className="px-2 py-4 text-xs text-[color:var(--text-muted)] md:text-sm">
+            <p className="px-2 py-2 text-xs text-[color:var(--text-muted)] md:text-sm">
               No announcements yet.
             </p>
           ) : (
@@ -73,10 +82,16 @@ export function EssDashboard({ data, initialNowIso }: EssDashboardProps) {
         </div>
       </section>
 
+      <EssBirthdayCelebrations
+        birthdays={birthdays}
+        currentEmployeeId={employee.employeeId}
+      />
+
       <EssAttendanceActionHero
         initialToday={attendance}
         initialNowIso={initialNowIso}
         employeeDisplayName={employee.displayName}
+        celebrationGreeting={celebrationGreeting}
       />
 
       <SplitPanel
