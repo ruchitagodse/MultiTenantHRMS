@@ -14,4 +14,10 @@ db-sync
 tsconfig.tsbuildinfo
 next-env.d.ts
 /prisma/migrations
+*.dump
+tmp_*.py
+.agents/
+.codex-recovery/
+test-results/
 public/sw.js
+public/workbox-*.js

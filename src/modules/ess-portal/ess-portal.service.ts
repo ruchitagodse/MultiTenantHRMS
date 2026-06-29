@@ -1,4 +1,5 @@
 import { HolidayScope, HolidayType } from '@prisma/client';
+import { parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js';
 import { prisma } from '@/shared/db/prisma';
 import { ForbiddenError, NotFoundError } from '@/shared/errors';
 import type { TenantScopedSession } from '@/modules/auth-session/types';
@@ -228,7 +229,7 @@ const parseAddressText = (value: string | null | undefined) => {
   };
 };
 
-const formatAddressText = (fields: {
+const formatAddressParts  = (fields: {
   streetName: string | null;
   landmark: string | null;
   city: string | null;
