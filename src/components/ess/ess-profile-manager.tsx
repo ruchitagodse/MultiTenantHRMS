@@ -4,11 +4,6 @@ import { useEffect, useMemo, useState, useTransition } from 'react';
 import { PageHeader } from '@/components/ui/workspace-primitives';
 import type { EssProfileData } from '@/modules/ess-portal';
 import {
-  normalizeInternationalPhoneInput,
-  parseStoredPhoneNumber,
-  type InternationalPhoneInputValue
-} from '@/shared/phone-number';
-import {
   AssetImageViewer,
   AssetsTab,
   DocumentsTab,
@@ -118,10 +113,6 @@ const filterAssetAllocations = (
 export function EssProfileManager({ initialData, initialTab = 'profile' }: EssProfileManagerProps) {
   const [profileData, setProfileData] = useState(initialData);
   const [activeTab, setActiveTab] = useState<EssProfileTab>(initialTab);
-  const [phone, setPhone] = useState<InternationalPhoneInputValue>(
-    parseStoredPhoneNumber(initialData.profile.phone)
-  );
-  const [address, setAddress] = useState(initialData.profile.address ?? '');
   const [assets, setAssets] = useState<EssAssetAllocation[]>([]);
   const [assetHistory, setAssetHistory] = useState<EssAssetAllocation[]>([]);
   const [assetsLoaded, setAssetsLoaded] = useState(false);
@@ -142,30 +133,6 @@ export function EssProfileManager({ initialData, initialTab = 'profile' }: EssPr
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-
-  const saveProfile = () => {
-    setStatusMessage(null);
-    setError(null);
-
-    startTransition(async () => {
-      try {
-        const response = await requestJson<EssProfileData>('/api/ess/profile', {
-          method: 'PATCH',
-          body: JSON.stringify({
-            phone: normalizeInternationalPhoneInput(phone),
-            address
-          })
-        });
-
-        setProfileData(response);
-        setPhone(parseStoredPhoneNumber(response.profile.phone));
-        setAddress(response.profile.address ?? '');
-        setStatusMessage('Profile details updated.');
-      } catch (saveError) {
-        setError(saveError instanceof Error ? saveError.message : 'Unable to update profile');
-      }
-    });
-  };
 
   const uploadProfilePhoto = (file: File) => {
     setStatusMessage(null);
@@ -311,15 +278,10 @@ export function EssProfileManager({ initialData, initialTab = 'profile' }: EssPr
       {activeTab === 'profile' ? (
         <ProfileOverviewTab
           profile={profile}
-          phone={phone}
-          address={address}
           currentAddress={profile.currentAddress}
           commuteAddress={profile.commuteAddress}
           commuteSameAsCurrent={profile.commuteSameAsCurrent}
           pending={pending}
-          onPhoneChange={setPhone}
-          onAddressChange={setAddress}
-          onSave={saveProfile}
           onPhotoUpload={uploadProfilePhoto}
           onPhotoRemove={removeProfilePhoto}
         />

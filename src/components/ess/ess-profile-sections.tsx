@@ -9,9 +9,7 @@ import {
 } from '@/components/ui/workspace-primitives';
 import type { EssProfileData } from '@/modules/ess-portal';
 import { formatDisplayDate } from '@/shared/config/date-display';
-import { InternationalPhoneInput } from '@/components/shared/international-phone-input';
 import { EmployeePhotoUploader } from '@/components/shared/employee-photo-uploader';
-import type { InternationalPhoneInputValue } from '@/shared/phone-number';
 
 export type EssAssetAllocation = {
   id: string;
@@ -378,28 +376,18 @@ const renderAllocationAcknowledgements = ({
 
 export function ProfileOverviewTab({
   profile,
-  phone,
-  address,
   currentAddress,
   commuteAddress,
   commuteSameAsCurrent,
   pending,
-  onPhoneChange,
-  onAddressChange,
-  onSave,
   onPhotoUpload,
   onPhotoRemove
 }: {
   profile: EssProfileData['profile'];
-  phone: InternationalPhoneInputValue;
-  address: string;
   currentAddress: EssProfileData['profile']['currentAddress'];
   commuteAddress: EssProfileData['profile']['commuteAddress'];
   commuteSameAsCurrent: boolean;
   pending: boolean;
-  onPhoneChange: (value: InternationalPhoneInputValue) => void;
-  onAddressChange: (value: string) => void;
-  onSave: () => void;
   onPhotoUpload: (file: File) => void;
   onPhotoRemove: () => void;
 }) {
@@ -433,13 +421,12 @@ export function ProfileOverviewTab({
                 {profile.email}
               </div>
             </div>
-            <InternationalPhoneInput
-              label="Phone"
-              value={phone}
-              onChange={onPhoneChange}
-              placeholder="Enter national number"
-              hint="This is saved in international format."
-            />
+            <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              <span>Phone</span>
+              <div className="surface-muted px-4 py-3 text-slate-800">
+                {valueOrFallback(profile.phone)}
+              </div>
+            </div>
             <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               <span>Date of birth</span>
               <div className="surface-muted px-4 py-3 text-slate-800">
@@ -458,20 +445,6 @@ export function ProfileOverviewTab({
                 {valueOrFallback(profile.timezone)}
               </div>
             </div>
-          </div>
-
-          <div className="mt-4">
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Address
-              <textarea
-                value={address}
-                onChange={(event) => {
-                  onAddressChange(event.target.value);
-                }}
-                className="control-input min-h-28"
-                placeholder="Address"
-              />
-            </label>
           </div>
 
           <div className="mt-6 grid gap-4 lg:grid-cols-2">
@@ -509,12 +482,6 @@ export function ProfileOverviewTab({
               </div>
             </div>
           </div>
-
-          <div className="mt-4 flex flex-wrap gap-3">
-            <button type="button" onClick={onSave} disabled={pending} className="btn-primary">
-              {pending ? 'Saving...' : 'Save profile'}
-            </button>
-          </div>
         </SectionCard>
       }
       aside={
@@ -545,8 +512,8 @@ export function ProfileOverviewTab({
           </SectionCard>
 
           <InfoCard label="Editable in profile">
-            You can update your phone number, address, and profile photo here. Contact HR for
-            changes to name, email, job details, or work schedule.
+            You can update your profile photo here. Contact HR for changes to phone, address,
+            name, email, job details, or work schedule.
           </InfoCard>
         </div>
       }
