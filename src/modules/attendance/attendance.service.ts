@@ -41,6 +41,10 @@ type AttendanceResolutionSnapshot = {
     timezone: string;
     standardHoursPerDayMinutes: number;
     standardHoursPerDayLabel: string;
+    fullDayMinimumMinutes: number;
+    fullDayMinimumLabel: string;
+    halfDayMinimumMinutes: number;
+    halfDayMinimumLabel: string;
     scheduleType: 'duration_based' | 'clock_based';
     isDefault: boolean;
     status: 'active' | 'archived';
@@ -169,8 +173,12 @@ type AttendanceCorrectionRequestRecord = {
 };
 
 type AttendanceState = 'not_marked' | 'active_session' | 'on_break' | 'completed';
+type AttendanceDayResult = 'not_marked' | 'full_day' | 'half_day' | 'short_day';
 
 type TenantAttendanceStatusKey =
+  | 'full_day'
+  | 'half_day'
+  | 'short_day'
   | 'present'
   | 'logged_in'
   | 'on_leave'
@@ -1248,6 +1256,98 @@ const buildAttendanceState = (
   };
 };
 
+const scaleThresholdForScheduleDay = ({
+  thresholdMinutes,
+  standardMinutes,
+  scheduledMinutes
+}: {
+  thresholdMinutes: number;
+  standardMinutes: number;
+  scheduledMinutes: number;
+}) => {
+  if (standardMinutes <= 0 || scheduledMinutes <= 0) {
+    return thresholdMinutes;
+  }
+
+  return Math.max(1, Math.round((thresholdMinutes / standardMinutes) * scheduledMinutes));
+};
+
+const classifyAttendanceDayResult = ({
+  totalWorkedMinutes,
+  scheduleDay,
+  workSchedule
+}: {
+  totalWorkedMinutes: number;
+  scheduleDay: AttendanceContext['scheduleDay'];
+  workSchedule: AttendanceResolutionSnapshot['workSchedule'];
+}): {
+  dayResult: AttendanceDayResult;
+  dayResultLabel: string;
+  fullDayMinimumMinutes: number;
+  fullDayMinimumLabel: string;
+  halfDayMinimumMinutes: number;
+  halfDayMinimumLabel: string;
+} => {
+  const scheduledMinutes = scheduleDay.enabled
+    ? scheduleDay.dailyMinutes || workSchedule.standardHoursPerDayMinutes
+    : workSchedule.standardHoursPerDayMinutes;
+  const fullDayMinimumMinutes = scaleThresholdForScheduleDay({
+    thresholdMinutes: workSchedule.fullDayMinimumMinutes,
+    standardMinutes: workSchedule.standardHoursPerDayMinutes,
+    scheduledMinutes
+  });
+  const halfDayMinimumMinutes = Math.min(
+    fullDayMinimumMinutes - 1,
+    scaleThresholdForScheduleDay({
+      thresholdMinutes: workSchedule.halfDayMinimumMinutes,
+      standardMinutes: workSchedule.standardHoursPerDayMinutes,
+      scheduledMinutes
+    })
+  );
+
+  if (totalWorkedMinutes >= fullDayMinimumMinutes) {
+    return {
+      dayResult: 'full_day',
+      dayResultLabel: 'Full day',
+      fullDayMinimumMinutes,
+      fullDayMinimumLabel: formatMinutesAsHours(fullDayMinimumMinutes),
+      halfDayMinimumMinutes,
+      halfDayMinimumLabel: formatMinutesAsHours(halfDayMinimumMinutes)
+    };
+  }
+
+  if (totalWorkedMinutes >= halfDayMinimumMinutes) {
+    return {
+      dayResult: 'half_day',
+      dayResultLabel: 'Half day',
+      fullDayMinimumMinutes,
+      fullDayMinimumLabel: formatMinutesAsHours(fullDayMinimumMinutes),
+      halfDayMinimumMinutes,
+      halfDayMinimumLabel: formatMinutesAsHours(halfDayMinimumMinutes)
+    };
+  }
+
+  if (totalWorkedMinutes > 0) {
+    return {
+      dayResult: 'short_day',
+      dayResultLabel: 'Short day',
+      fullDayMinimumMinutes,
+      fullDayMinimumLabel: formatMinutesAsHours(fullDayMinimumMinutes),
+      halfDayMinimumMinutes,
+      halfDayMinimumLabel: formatMinutesAsHours(halfDayMinimumMinutes)
+    };
+  }
+
+  return {
+    dayResult: 'not_marked',
+    dayResultLabel: 'Not marked',
+    fullDayMinimumMinutes,
+    fullDayMinimumLabel: formatMinutesAsHours(fullDayMinimumMinutes),
+    halfDayMinimumMinutes,
+    halfDayMinimumLabel: formatMinutesAsHours(halfDayMinimumMinutes)
+  };
+};
+
 const formatAttendanceDay = (
   day: AttendanceDayRecord | null,
   resolution: AttendanceResolutionSnapshot,
@@ -1257,6 +1357,11 @@ const formatAttendanceDay = (
   businessDateKeyOverride?: string
 ) => {
   const state = buildAttendanceState(day, referenceNow);
+  const classification = classifyAttendanceDayResult({
+    totalWorkedMinutes: state.totalWorkedMinutes,
+    scheduleDay,
+    workSchedule: resolution.workSchedule
+  });
   const sessions =
     day?.sessions.map((session) => {
       const workedMinutes = calculateSessionWorkedMinutes(session, referenceNow);
@@ -1326,6 +1431,12 @@ const formatAttendanceDay = (
     totalWorkedLabel: formatMinutesAsHours(state.totalWorkedMinutes),
     totalBreakMinutes: state.totalBreakMinutes,
     totalBreakLabel: formatMinutesAsHours(state.totalBreakMinutes),
+    dayResult: classification.dayResult,
+    dayResultLabel: classification.dayResultLabel,
+    fullDayMinimumMinutes: classification.fullDayMinimumMinutes,
+    fullDayMinimumLabel: classification.fullDayMinimumLabel,
+    halfDayMinimumMinutes: classification.halfDayMinimumMinutes,
+    halfDayMinimumLabel: classification.halfDayMinimumLabel,
     sessions
   };
 };
@@ -1347,6 +1458,10 @@ const buildAttendanceResolutionSnapshotFromDay = (
     timezone: day.timezone,
     standardHoursPerDayMinutes: 0,
     standardHoursPerDayLabel: '0h 00m',
+    fullDayMinimumMinutes: 0,
+    fullDayMinimumLabel: '0h 00m',
+    halfDayMinimumMinutes: 0,
+    halfDayMinimumLabel: '0h 00m',
     scheduleType: 'duration_based',
     isDefault: false,
     status: 'active',
@@ -2751,7 +2866,12 @@ export const getManagerTeamAttendanceSummary = async (
 };
 
 const mapTenantAttendanceStateToLegacyManagerState = (state: TenantAttendanceStatusKey) => {
-  if (state === 'present') {
+  if (
+    state === 'present' ||
+    state === 'full_day' ||
+    state === 'half_day' ||
+    state === 'short_day'
+  ) {
     return 'completed';
   }
 
@@ -2880,6 +3000,7 @@ const normalizeTenantAttendanceDateRange = (filters?: {
 const resolveTenantAttendanceStatus = ({
   hasAttendance,
   hasActiveSession,
+  dayResult,
   hasApprovedLeave,
   hasHoliday,
   isOffDay,
@@ -2888,6 +3009,7 @@ const resolveTenantAttendanceStatus = ({
 }: {
   hasAttendance: boolean;
   hasActiveSession: boolean;
+  dayResult: AttendanceDayResult | null;
   hasApprovedLeave: boolean;
   hasHoliday: boolean;
   isOffDay: boolean;
@@ -2902,6 +3024,27 @@ const resolveTenantAttendanceStatus = ({
       return {
         state: 'logged_in',
         label: 'Loggedin'
+      };
+    }
+
+    if (dayResult === 'full_day') {
+      return {
+        state: 'full_day',
+        label: 'Full day'
+      };
+    }
+
+    if (dayResult === 'half_day') {
+      return {
+        state: 'half_day',
+        label: 'Half day'
+      };
+    }
+
+    if (dayResult === 'short_day') {
+      return {
+        state: 'short_day',
+        label: 'Short day'
       };
     }
 
@@ -3213,6 +3356,14 @@ export const getTenantAttendanceWorkspaceData = async (
               : toBusinessDateEnd(businessDateKey)
           )
         : null;
+      const dayResult =
+        dayState && scheduleContext
+          ? classifyAttendanceDayResult({
+              totalWorkedMinutes: dayState.totalWorkedMinutes,
+              scheduleDay: scheduleContext.scheduleDay,
+              workSchedule: scheduleContext.resolution.workSchedule
+            }).dayResult
+          : null;
       const hasActiveSession = dayState?.state === 'active_session' || dayState?.state === 'on_break';
       const hasAttendance = day !== null && day.sessions.length > 0;
       const leaveKey = `${employee.id}:${businessDateKey}`;
@@ -3223,6 +3374,7 @@ export const getTenantAttendanceWorkspaceData = async (
       const status = resolveTenantAttendanceStatus({
         hasAttendance,
         hasActiveSession,
+        dayResult,
         hasApprovedLeave: leave !== null,
         hasHoliday: holiday !== null,
         isOffDay: scheduleContext ? !scheduleContext.scheduleDay.enabled : false,
@@ -3314,6 +3466,9 @@ export const getTenantAttendanceWorkspaceData = async (
       .filter(
         (report) =>
           report.attendanceState === 'present' ||
+          report.attendanceState === 'full_day' ||
+          report.attendanceState === 'half_day' ||
+          report.attendanceState === 'short_day' ||
           report.attendanceState === 'logged_in'
       )
       .map((report) => report.employeeId)
@@ -3326,6 +3481,9 @@ export const getTenantAttendanceWorkspaceData = async (
             (report) =>
               report.employeeId === employee.id &&
               (report.attendanceState === 'present' ||
+                report.attendanceState === 'full_day' ||
+                report.attendanceState === 'half_day' ||
+                report.attendanceState === 'short_day' ||
                 report.attendanceState === 'logged_in')
           )
       )
@@ -4445,5 +4603,6 @@ export const attendanceUtils = {
   calculateSessionWorkedMinutes,
   getAutoLogoutScheduledBreaks,
   buildAttendanceState,
+  classifyAttendanceDayResult,
   formatMinutesAsHours
 };

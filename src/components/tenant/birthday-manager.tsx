@@ -7,6 +7,7 @@ import {
   StatCard
 } from '@/components/ui/workspace-primitives';
 import type { BirthdaySummary } from '@/modules/birthdays';
+import { EmployeeAvatar } from '@/components/shared/employee-photo-uploader';
 
 type BirthdaySettings = BirthdaySummary['settings'];
 type BirthdayRecord = BirthdaySummary['today'][number];
@@ -88,10 +89,19 @@ const BirthdayRows = ({ rows }: { rows: BirthdayRecord[] }) => {
           {rows.map((row) => (
             <tr key={row.employeeId}>
               <td className="px-4 py-3">
-                <p className="font-semibold text-slate-900">{row.displayName}</p>
-                {row.employeeCode ? (
-                  <p className="text-xs text-[color:var(--text-muted)]">{row.employeeCode}</p>
-                ) : null}
+                <div className="flex items-center gap-3">
+                  <EmployeeAvatar
+                    displayName={row.displayName}
+                    profilePhotoUrl={row.profilePhotoUrl}
+                    className="h-10 w-10 text-xs"
+                  />
+                  <div>
+                    <p className="font-semibold text-slate-900">{row.displayName}</p>
+                    {row.employeeCode ? (
+                      <p className="text-xs text-[color:var(--text-muted)]">{row.employeeCode}</p>
+                    ) : null}
+                  </div>
+                </div>
               </td>
               <td className="px-4 py-3">
                 <p className="font-semibold text-slate-900">{row.birthdayLabel}</p>

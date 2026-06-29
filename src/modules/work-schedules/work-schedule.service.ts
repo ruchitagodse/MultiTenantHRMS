@@ -82,6 +82,8 @@ const createWorkScheduleSchema = z.object({
     .int()
     .min(30, 'Standard hours per day must be at least 30 minutes')
     .max(1440, 'Standard hours per day cannot exceed 24 hours'),
+  fullDayMinimumMinutes: z.number().int().min(1).max(1440).optional(),
+  halfDayMinimumMinutes: z.number().int().min(1).max(1440).optional(),
   scheduleType: scheduleTypeSchema,
   isDefault: z.boolean().optional(),
   days: z
@@ -156,6 +158,34 @@ const formatMinutesAsHours = (minutes: number | null | undefined) => {
   const hours = Math.floor(minutes / 60);
   const remainingMinutes = minutes % 60;
   return `${String(hours)}h ${String(remainingMinutes).padStart(2, '0')}m`;
+};
+
+const normalizeAttendanceThresholds = ({
+  standardHoursPerDayMinutes,
+  fullDayMinimumMinutes,
+  halfDayMinimumMinutes
+}: {
+  standardHoursPerDayMinutes: number;
+  fullDayMinimumMinutes?: number | null;
+  halfDayMinimumMinutes?: number | null;
+}) => {
+  const normalizedFullDayMinimumMinutes =
+    fullDayMinimumMinutes ?? Math.max(30, standardHoursPerDayMinutes - 60);
+  const normalizedHalfDayMinimumMinutes =
+    halfDayMinimumMinutes ?? Math.max(1, Math.round(standardHoursPerDayMinutes / 2));
+
+  if (normalizedFullDayMinimumMinutes > standardHoursPerDayMinutes) {
+    throw new ValidationError('Full-day minimum cannot exceed standard hours per day');
+  }
+
+  if (normalizedHalfDayMinimumMinutes >= normalizedFullDayMinimumMinutes) {
+    throw new ValidationError('Half-day minimum must be less than full-day minimum');
+  }
+
+  return {
+    fullDayMinimumMinutes: normalizedFullDayMinimumMinutes,
+    halfDayMinimumMinutes: normalizedHalfDayMinimumMinutes
+  };
 };
 
 const normalizeOccurrenceRules = (
@@ -479,6 +509,8 @@ export const formatWorkSchedule = (
     effectiveFrom: Date;
     timezone: string;
     standardHoursPerDayMinutes: number;
+    fullDayMinimumMinutes: number;
+    halfDayMinimumMinutes: number;
     scheduleType: WorkScheduleType;
     isDefault: boolean;
     status: WorkScheduleStatus;
@@ -539,6 +571,10 @@ export const formatWorkSchedule = (
     timezone: normalizeTimezone(schedule.timezone),
     standardHoursPerDayMinutes: schedule.standardHoursPerDayMinutes,
     standardHoursPerDayLabel: formatMinutesAsHours(schedule.standardHoursPerDayMinutes),
+    fullDayMinimumMinutes: schedule.fullDayMinimumMinutes,
+    fullDayMinimumLabel: formatMinutesAsHours(schedule.fullDayMinimumMinutes),
+    halfDayMinimumMinutes: schedule.halfDayMinimumMinutes,
+    halfDayMinimumLabel: formatMinutesAsHours(schedule.halfDayMinimumMinutes),
     scheduleType: schedule.scheduleType,
     isDefault: schedule.isDefault,
     status: schedule.status,
@@ -662,6 +698,11 @@ export const createWorkSchedule = async (
   });
   const normalizedTimezone = normalizeTimezone(parsedInput.timezone);
   assertValidTimezone(normalizedTimezone);
+  const normalizedThresholds = normalizeAttendanceThresholds({
+    standardHoursPerDayMinutes: parsedInput.standardHoursPerDayMinutes,
+    fullDayMinimumMinutes: parsedInput.fullDayMinimumMinutes,
+    halfDayMinimumMinutes: parsedInput.halfDayMinimumMinutes
+  });
   await ensureUniqueScheduleName(parsedInput.tenantId, normalizedName);
 
   const schedule = await prisma.$transaction(async (transaction) => {
@@ -684,6 +725,8 @@ export const createWorkSchedule = async (
         effectiveFrom: parseDate(parsedInput.effectiveFrom),
         timezone: normalizedTimezone,
         standardHoursPerDayMinutes: parsedInput.standardHoursPerDayMinutes,
+        fullDayMinimumMinutes: normalizedThresholds.fullDayMinimumMinutes,
+        halfDayMinimumMinutes: normalizedThresholds.halfDayMinimumMinutes,
         scheduleType: parsedInput.scheduleType,
         isDefault: parsedInput.isDefault ?? false,
         days: createScheduleDaysPayload({
@@ -749,6 +792,13 @@ export const updateWorkSchedule = async (
   const nextName =
     parsedInput.name === undefined ? existing.name : normalizeName(parsedInput.name);
   const nextScheduleType = parsedInput.scheduleType ?? existing.scheduleType;
+  const nextStandardHoursPerDayMinutes =
+    parsedInput.standardHoursPerDayMinutes ?? existing.standardHoursPerDayMinutes;
+  const normalizedThresholds = normalizeAttendanceThresholds({
+    standardHoursPerDayMinutes: nextStandardHoursPerDayMinutes,
+    fullDayMinimumMinutes: parsedInput.fullDayMinimumMinutes ?? existing.fullDayMinimumMinutes,
+    halfDayMinimumMinutes: parsedInput.halfDayMinimumMinutes ?? existing.halfDayMinimumMinutes
+  });
   const normalizedDays =
     parsedInput.days === undefined
       ? normalizeDays(
@@ -828,8 +878,9 @@ export const updateWorkSchedule = async (
             ? existing.effectiveFrom
             : parseDate(parsedInput.effectiveFrom),
         timezone: nextTimezone,
-        standardHoursPerDayMinutes:
-          parsedInput.standardHoursPerDayMinutes ?? existing.standardHoursPerDayMinutes,
+        standardHoursPerDayMinutes: nextStandardHoursPerDayMinutes,
+        fullDayMinimumMinutes: normalizedThresholds.fullDayMinimumMinutes,
+        halfDayMinimumMinutes: normalizedThresholds.halfDayMinimumMinutes,
         scheduleType: nextScheduleType,
         isDefault: nextIsDefault,
         days: createScheduleDaysPayload({

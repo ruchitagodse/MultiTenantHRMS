@@ -43,6 +43,10 @@ type WorkSchedule = {
   timezone: string;
   standardHoursPerDayMinutes: number;
   standardHoursPerDayLabel: string;
+  fullDayMinimumMinutes: number;
+  fullDayMinimumLabel: string;
+  halfDayMinimumMinutes: number;
+  halfDayMinimumLabel: string;
   scheduleType: 'duration_based' | 'clock_based';
   isDefault: boolean;
   status: 'active' | 'archived';
@@ -95,6 +99,8 @@ type WorkScheduleFormState = {
   effectiveFrom: string;
   timezone: string;
   standardHoursPerDayMinutes: number;
+  fullDayMinimumMinutes: number;
+  halfDayMinimumMinutes: number;
   scheduleType: 'duration_based' | 'clock_based';
   isDefault: boolean;
   saturdayPattern:
@@ -132,6 +138,8 @@ const DEFAULT_FORM_STATE: WorkScheduleFormState = {
   effectiveFrom: new Date().toISOString().slice(0, 10),
   timezone: DEFAULT_TIMEZONE,
   standardHoursPerDayMinutes: 480,
+  fullDayMinimumMinutes: 420,
+  halfDayMinimumMinutes: 240,
   scheduleType: 'duration_based',
   isDefault: false,
   saturdayPattern: 'all_off',
@@ -435,10 +443,12 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
     setEditingScheduleId(schedule.id);
     setFormState({
       name: schedule.name,
-      effectiveFrom: schedule.effectiveFrom.slice(0, 10),
-      timezone: normalizeTimezone(schedule.timezone),
-      standardHoursPerDayMinutes: schedule.standardHoursPerDayMinutes,
-      scheduleType: schedule.scheduleType,
+        effectiveFrom: schedule.effectiveFrom.slice(0, 10),
+        timezone: normalizeTimezone(schedule.timezone),
+        standardHoursPerDayMinutes: schedule.standardHoursPerDayMinutes,
+        fullDayMinimumMinutes: schedule.fullDayMinimumMinutes,
+        halfDayMinimumMinutes: schedule.halfDayMinimumMinutes,
+        scheduleType: schedule.scheduleType,
       isDefault: schedule.isDefault,
       saturdayPattern: deriveSaturdayPatternFromSchedule(schedule),
       days: schedule.days.map((day) => ({
@@ -535,6 +545,8 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
           effectiveFrom: formState.effectiveFrom,
           timezone: formState.timezone,
           standardHoursPerDayMinutes: formState.standardHoursPerDayMinutes,
+          fullDayMinimumMinutes: formState.fullDayMinimumMinutes,
+          halfDayMinimumMinutes: formState.halfDayMinimumMinutes,
           scheduleType: formState.scheduleType,
           isDefault: formState.isDefault,
           occurrenceRules: buildOccurrenceRules(formState.saturdayPattern),
@@ -858,6 +870,14 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                     </div>
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                        Day count rules
+                      </p>
+                      <p className="mt-2 text-sm text-slate-900">
+                        Full {schedule.fullDayMinimumLabel} / Half {schedule.halfDayMinimumLabel}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
                         Weekly total
                       </p>
                       <p className="mt-2 text-sm text-slate-900">{schedule.totalWeeklyHoursLabel}</p>
@@ -1060,22 +1080,62 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                     </label>
                   </div>
 
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:max-w-xs">
-                    <FormLabel required>Standard hours/day</FormLabel>
-                    <input
-                      type="number"
-                      min={30}
-                      step={30}
-                      value={formState.standardHoursPerDayMinutes}
-                      onChange={(event) => {
-                        setFormState((current) => ({
-                          ...current,
-                          standardHoursPerDayMinutes: Number(event.target.value || 0)
-                        }));
-                      }}
-                      className="control-input"
-                    />
-                  </label>
+                  <div className="grid gap-4 md:grid-cols-3">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Standard hours/day</FormLabel>
+                      <input
+                        type="number"
+                        min={30}
+                        step={30}
+                        value={formState.standardHoursPerDayMinutes}
+                        onChange={(event) => {
+                          setFormState((current) => ({
+                            ...current,
+                            standardHoursPerDayMinutes: Number(event.target.value || 0)
+                          }));
+                        }}
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Full day if worked at least</FormLabel>
+                      <input
+                        type="number"
+                        min={1}
+                        step={30}
+                        value={formState.fullDayMinimumMinutes}
+                        onChange={(event) => {
+                          setFormState((current) => ({
+                            ...current,
+                            fullDayMinimumMinutes: Number(event.target.value || 0)
+                          }));
+                        }}
+                        className="control-input"
+                      />
+                      <span className="text-xs text-[color:var(--text-soft)]">
+                        Example: 420 minutes means 7h counts as full day.
+                      </span>
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Half day if worked at least</FormLabel>
+                      <input
+                        type="number"
+                        min={1}
+                        step={30}
+                        value={formState.halfDayMinimumMinutes}
+                        onChange={(event) => {
+                          setFormState((current) => ({
+                            ...current,
+                            halfDayMinimumMinutes: Number(event.target.value || 0)
+                          }));
+                        }}
+                        className="control-input"
+                      />
+                      <span className="text-xs text-[color:var(--text-soft)]">
+                        Below this becomes short day when some work is recorded.
+                      </span>
+                    </label>
+                  </div>
                 </div>
               </section>
 

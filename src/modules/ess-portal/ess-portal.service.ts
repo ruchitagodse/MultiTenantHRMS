@@ -19,6 +19,7 @@ import { getEssBirthdaySummary, type BirthdaySummary } from '@/modules/birthdays
 export type EssPortalContext = {
   employeeId: string;
   displayName: string;
+  profilePhotoUrl: string | null;
   email: string;
   employeeStatus: string;
   designation: string | null;
@@ -81,6 +82,7 @@ export type EssProfileData = {
   profile: {
     employeeId: string;
     displayName: string;
+    profilePhotoUrl: string | null;
     firstName: string | null;
     lastName: string | null;
     email: string;
@@ -280,6 +282,7 @@ export const getEssPortalContext = async (
   return {
     employeeId: employee.id,
     displayName: employee.displayName,
+    profilePhotoUrl: employee.profilePhotoUrl,
     email: employee.email,
     employeeStatus: employee.employeeStatus,
     designation: employee.designation,
@@ -422,6 +425,7 @@ export const getEssProfileData = async (
     profile: {
       employeeId: employee.id,
       displayName: employee.displayName,
+      profilePhotoUrl: employee.profilePhotoUrl,
       firstName: employee.firstName,
       lastName: employee.lastName,
       email: employee.email,

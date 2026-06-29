@@ -10,6 +10,7 @@ import {
 import type { EssProfileData } from '@/modules/ess-portal';
 import { formatDisplayDate } from '@/shared/config/date-display';
 import { InternationalPhoneInput } from '@/components/shared/international-phone-input';
+import { EmployeePhotoUploader } from '@/components/shared/employee-photo-uploader';
 import type { InternationalPhoneInputValue } from '@/shared/phone-number';
 
 export type EssAssetAllocation = {
@@ -382,7 +383,9 @@ export function ProfileOverviewTab({
   pending,
   onPhoneChange,
   onAddressChange,
-  onSave
+  onSave,
+  onPhotoUpload,
+  onPhotoRemove
 }: {
   profile: EssProfileData['profile'];
   phone: InternationalPhoneInputValue;
@@ -391,6 +394,8 @@ export function ProfileOverviewTab({
   onPhoneChange: (value: InternationalPhoneInputValue) => void;
   onAddressChange: (value: string) => void;
   onSave: () => void;
+  onPhotoUpload: (file: File) => void;
+  onPhotoRemove: () => void;
 }) {
   return (
     <SplitPanel
@@ -474,6 +479,13 @@ export function ProfileOverviewTab({
         <div className="space-y-6">
           <SectionCard title={profile.displayName} description={valueOrFallback(profile.designation)}>
             <div className="space-y-4">
+              <EmployeePhotoUploader
+                displayName={profile.displayName}
+                profilePhotoUrl={profile.profilePhotoUrl}
+                pending={pending}
+                onFileSelected={onPhotoUpload}
+                onRemove={onPhotoRemove}
+              />
               <div className="flex flex-wrap items-center gap-3">
                 <span className="status-pill-success">{profile.employeeStatus}</span>
                 <span className="status-pill-neutral">{profile.employmentStatus}</span>

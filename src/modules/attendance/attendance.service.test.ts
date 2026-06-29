@@ -43,6 +43,10 @@ const createResolution = (input: {
     timezone: input.timezone ?? 'Asia/Kolkata',
     standardHoursPerDayMinutes: 480,
     standardHoursPerDayLabel: '8h 00m',
+    fullDayMinimumMinutes: 420,
+    fullDayMinimumLabel: '7h 00m',
+    halfDayMinimumMinutes: 240,
+    halfDayMinimumLabel: '4h 00m',
     scheduleType: 'duration_based' as const,
     isDefault: input.source === 'tenant',
     status: 'active' as const,
@@ -174,6 +178,10 @@ describe('attendanceUtils', () => {
           timezone: 'Asia/Kolkata',
           standardHoursPerDayMinutes: 480,
           standardHoursPerDayLabel: '8h 00m',
+          fullDayMinimumMinutes: 420,
+          fullDayMinimumLabel: '7h 00m',
+          halfDayMinimumMinutes: 240,
+          halfDayMinimumLabel: '4h 00m',
           scheduleType: 'duration_based',
           isDefault: true,
           status: 'active',
@@ -513,6 +521,35 @@ describe('attendanceUtils', () => {
   it('formats minute totals into hour labels consistently', () => {
     expect(attendanceUtils.formatMinutesAsHours(0)).toBe('0h 00m');
     expect(attendanceUtils.formatMinutesAsHours(67)).toBe('1h 07m');
+  });
+
+  it('classifies worked minutes as full day, half day, or short day', () => {
+    const resolution = createResolution({
+      effectiveFrom: '2026-01-01T00:00:00.000Z'
+    });
+    const scheduleDay = attendanceUtils.getScheduleDaySnapshot(resolution, '2026-04-20');
+
+    expect(
+      attendanceUtils.classifyAttendanceDayResult({
+        totalWorkedMinutes: 420,
+        scheduleDay,
+        workSchedule: resolution.workSchedule
+      }).dayResult
+    ).toBe('full_day');
+    expect(
+      attendanceUtils.classifyAttendanceDayResult({
+        totalWorkedMinutes: 240,
+        scheduleDay,
+        workSchedule: resolution.workSchedule
+      }).dayResult
+    ).toBe('half_day');
+    expect(
+      attendanceUtils.classifyAttendanceDayResult({
+        totalWorkedMinutes: 120,
+        scheduleDay,
+        workSchedule: resolution.workSchedule
+      }).dayResult
+    ).toBe('short_day');
   });
 
   it('prefers the highest-precedence applicable schedule assignment for a day', () => {

@@ -1101,6 +1101,9 @@ model Employee {
   employeeCode                  String?               @map("employee_code")
   displayName                   String                @map("display_name")
   email                         String
+  profilePhotoUrl               String?               @map("profile_photo_url")
+  profilePhotoStoragePath       String?               @map("profile_photo_storage_path")
+  profilePhotoUpdatedAt         DateTime?             @map("profile_photo_updated_at")
   dateOfBirth                   DateTime?             @map("date_of_birth")
   gender                        EmployeeGender?       @map("gender")
   joiningCompanyName            String?               @map("joining_company_name")
@@ -3105,6 +3108,8 @@ model WorkSchedule {
   effectiveFrom              DateTime           @map("effective_from")
   timezone                   String             @default("Asia/Kolkata")
   standardHoursPerDayMinutes Int                @map("standard_hours_per_day_minutes")
+  fullDayMinimumMinutes      Int                @default(420) @map("full_day_minimum_minutes")
+  halfDayMinimumMinutes      Int                @default(240) @map("half_day_minimum_minutes")
   scheduleType               WorkScheduleType   @map("schedule_type")
   isDefault                  Boolean            @default(false) @map("is_default")
   status                     WorkScheduleStatus @default(active)

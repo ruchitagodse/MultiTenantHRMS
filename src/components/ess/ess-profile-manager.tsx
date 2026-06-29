@@ -70,6 +70,21 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
+const requestForm = async <T,>(input: RequestInfo, formData: FormData): Promise<T> => {
+  const response = await fetch(input, {
+    method: 'POST',
+    body: formData,
+    credentials: 'include'
+  });
+  const data: unknown = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    throw new Error(getErrorMessage(data));
+  }
+
+  return data as T;
+};
+
 const filterAssetAllocations = (
   allocations: EssAssetAllocation[],
   filters: EssAssetFilterState,
@@ -148,6 +163,62 @@ export function EssProfileManager({ initialData, initialTab = 'profile' }: EssPr
         setStatusMessage('Profile details updated.');
       } catch (saveError) {
         setError(saveError instanceof Error ? saveError.message : 'Unable to update profile');
+      }
+    });
+  };
+
+  const uploadProfilePhoto = (file: File) => {
+    setStatusMessage(null);
+    setError(null);
+
+    startTransition(async () => {
+      try {
+        const formData = new FormData();
+        formData.set('file', file);
+        const response = await requestForm<{
+          employee: {
+            profilePhotoUrl: string | null;
+          };
+        }>('/api/ess/profile/photo', formData);
+
+        setProfileData((current) => ({
+          ...current,
+          profile: {
+            ...current.profile,
+            profilePhotoUrl: response.employee.profilePhotoUrl
+          }
+        }));
+        setStatusMessage('Profile photo updated.');
+      } catch (uploadError) {
+        setError(uploadError instanceof Error ? uploadError.message : 'Unable to upload profile photo');
+      }
+    });
+  };
+
+  const removeProfilePhoto = () => {
+    setStatusMessage(null);
+    setError(null);
+
+    startTransition(async () => {
+      try {
+        const response = await requestJson<{
+          employee: {
+            profilePhotoUrl: string | null;
+          };
+        }>('/api/ess/profile/photo', {
+          method: 'DELETE'
+        });
+
+        setProfileData((current) => ({
+          ...current,
+          profile: {
+            ...current.profile,
+            profilePhotoUrl: response.employee.profilePhotoUrl
+          }
+        }));
+        setStatusMessage('Profile photo removed.');
+      } catch (removeError) {
+        setError(removeError instanceof Error ? removeError.message : 'Unable to remove profile photo');
       }
     });
   };
@@ -246,6 +317,8 @@ export function EssProfileManager({ initialData, initialTab = 'profile' }: EssPr
           onPhoneChange={setPhone}
           onAddressChange={setAddress}
           onSave={saveProfile}
+          onPhotoUpload={uploadProfilePhoto}
+          onPhotoRemove={removeProfilePhoto}
         />
       ) : null}
 
