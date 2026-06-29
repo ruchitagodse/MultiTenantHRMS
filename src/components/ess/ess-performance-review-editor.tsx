@@ -23,6 +23,10 @@ type ReviewRowCell = {
   source: 'template' | 'employee_review' | 'empty';
 };
 
+type CompletionStatus = 'na' | 'pending' | 'complete';
+type WorkflowStatus = 'in_progress' | 'finalized';
+type WorkflowRole = 'employee' | 'manager' | 'hr';
+
 type ReviewDetailPayload = {
   review: {
     id: string;
@@ -39,10 +43,21 @@ type ReviewDetailPayload = {
       designation: string | null;
     };
     completion: {
-      filledByEmployee: boolean | 'na';
-      filledByManager: boolean | 'na';
-      filledByHr: boolean | 'na';
+      filledByEmployee: CompletionStatus;
+      filledByManager: CompletionStatus;
+      filledByHr: CompletionStatus;
     };
+    workflowStatus: WorkflowStatus;
+    currentStageRole: WorkflowRole | null;
+    stages: Array<{
+      id: string;
+      role: WorkflowRole;
+      sequence: number;
+      status: 'pending' | 'submitted';
+      submittedByMembershipId: string | null;
+      submittedAt: string | null;
+    }>;
+    versionToken: string;
     finalScore: number | null;
     finalScoreBand: {
       id: string;
@@ -126,6 +141,9 @@ const getCellPlaceholder = (column: ReviewColumn) => {
   }
 };
 
+const getWorkflowLabel = (value: WorkflowStatus) =>
+  value === 'finalized' ? 'Finalized' : 'In progress';
+
 const renderEditableInput = (input: {
   column: ReviewColumn;
   value: string;
@@ -187,6 +205,9 @@ export function EssPerformanceReviewEditor({
   const [requestError, setRequestError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const canSubmit =
+    detail.review.workflowStatus !== 'finalized' &&
+    detail.review.currentStageRole === detail.review.currentActor;
 
   const updateCellValue = (
     rowOrder: number,
@@ -232,6 +253,7 @@ export function EssPerformanceReviewEditor({
           {
             method: 'PATCH',
             body: JSON.stringify({
+              versionToken: detail.review.versionToken,
               cells: editableCells
             })
           }
@@ -245,6 +267,34 @@ export function EssPerformanceReviewEditor({
           saveError instanceof Error
             ? saveError.message
             : 'Unable to save your Performance Review'
+        );
+      }
+    });
+  };
+
+  const submitReview = () => {
+    startTransition(async () => {
+      try {
+        setRequestError(null);
+        setStatusMessage(null);
+        const response = await requestJson<{ review: ReviewDetailPayload }>(
+          `/api/ess/performance-reviews/${detail.review.id}/submit`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              versionToken: detail.review.versionToken
+            })
+          }
+        );
+
+        setDetail(response.review);
+        setRows(response.review.rows);
+        setStatusMessage('Performance Review submitted.');
+      } catch (submitError) {
+        setRequestError(
+          submitError instanceof Error
+            ? submitError.message
+            : 'Unable to submit your Performance Review'
         );
       }
     });
@@ -273,22 +323,18 @@ export function EssPerformanceReviewEditor({
         <StatCard
           label="Your role"
           value="EMPLOYEE"
-          hint="Only employee-owned variable columns are editable here."
+          hint={
+            detail.review.workflowStatus === 'finalized'
+              ? 'This Performance Review is finalized.'
+              : `Current turn: ${detail.review.currentStageRole ?? 'none'}.`
+          }
           tone="warning"
         />
         <StatCard
-          label="Final score"
-          value={
-            detail.review.finalScoreBand
-              ? (detail.review.finalScore?.toFixed(2) ?? 'NA')
-              : 'NA'
-          }
-          hint={
-            detail.review.finalScoreBand
-              ? `Band: ${detail.review.finalScoreBand.label}`
-              : 'No final score is configured yet for this Performance Review.'
-          }
-          tone={detail.review.finalScoreBand ? 'success' : 'neutral'}
+          label="Workflow"
+          value={getWorkflowLabel(detail.review.workflowStatus)}
+          hint="Submit advances the Performance Review to the next participating role."
+          tone={detail.review.workflowStatus === 'finalized' ? 'success' : 'brand'}
         />
       </section>
 
@@ -296,9 +342,21 @@ export function EssPerformanceReviewEditor({
         title="Performance Review form"
         description={`Employee: ${detail.review.employee.displayName}. Performance Review: ${detail.performanceReview.name}.`}
         actions={
-          <button type="button" onClick={saveReview} className="btn-primary" disabled={pending}>
-            {pending ? 'Saving...' : 'Save my input'}
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={saveReview} className="btn-primary" disabled={pending}>
+              {pending ? 'Saving...' : 'Save my input'}
+            </button>
+            {canSubmit ? (
+              <button
+                type="button"
+                onClick={submitReview}
+                className="btn-secondary"
+                disabled={pending}
+              >
+                Submit
+              </button>
+            ) : null}
+          </div>
         }
       >
         {requestError ? <p className="feedback-error mb-4">{requestError}</p> : null}

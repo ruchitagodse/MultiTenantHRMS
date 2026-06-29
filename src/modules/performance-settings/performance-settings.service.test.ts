@@ -277,7 +277,8 @@ describe('performanceSettingsUtils', () => {
         settings: {
           tenantId: 'tenant_1',
           weekStartsOn: Weekday.monday,
-          fiscalYearStartMonth: 4
+          fiscalYearStartMonth: 4,
+          defaultTimezone: 'Asia/Calcutta'
         }
       })
     ).toEqual({
@@ -292,7 +293,8 @@ describe('performanceSettingsUtils', () => {
         settings: {
           tenantId: 'tenant_1',
           weekStartsOn: Weekday.sunday,
-          fiscalYearStartMonth: 4
+          fiscalYearStartMonth: 4,
+          defaultTimezone: 'Asia/Calcutta'
         }
       })
     ).toEqual({
@@ -309,7 +311,8 @@ describe('performanceSettingsUtils', () => {
         settings: {
           tenantId: 'tenant_1',
           weekStartsOn: Weekday.monday,
-          fiscalYearStartMonth: 4
+          fiscalYearStartMonth: 4,
+          defaultTimezone: 'Asia/Calcutta'
         }
       })
     ).toEqual({
@@ -324,7 +327,8 @@ describe('performanceSettingsUtils', () => {
         settings: {
           tenantId: 'tenant_1',
           weekStartsOn: Weekday.monday,
-          fiscalYearStartMonth: 4
+          fiscalYearStartMonth: 4,
+          defaultTimezone: 'Asia/Calcutta'
         }
       })
     ).toEqual({
@@ -341,7 +345,8 @@ describe('performanceSettingsUtils', () => {
         settings: {
           tenantId: 'tenant_1',
           weekStartsOn: Weekday.monday,
-          fiscalYearStartMonth: 4
+          fiscalYearStartMonth: 4,
+          defaultTimezone: 'Asia/Calcutta'
         }
       })
     ).toEqual({
@@ -356,7 +361,8 @@ describe('performanceSettingsUtils', () => {
         settings: {
           tenantId: 'tenant_1',
           weekStartsOn: Weekday.monday,
-          fiscalYearStartMonth: 4
+          fiscalYearStartMonth: 4,
+          defaultTimezone: 'Asia/Calcutta'
         }
       })
     ).toEqual({
@@ -371,7 +377,8 @@ describe('performanceSettingsUtils', () => {
         settings: {
           tenantId: 'tenant_1',
           weekStartsOn: Weekday.monday,
-          fiscalYearStartMonth: 4
+          fiscalYearStartMonth: 4,
+          defaultTimezone: 'Asia/Calcutta'
         }
       })
     ).toEqual({
@@ -388,7 +395,8 @@ describe('performanceSettingsUtils', () => {
         settings: {
           tenantId: 'tenant_1',
           weekStartsOn: Weekday.monday,
-          fiscalYearStartMonth: 1
+          fiscalYearStartMonth: 1,
+          defaultTimezone: 'Asia/Calcutta'
         }
       })
     ).toEqual({
@@ -406,7 +414,8 @@ describe('performanceSettingsUtils', () => {
         settings: {
           tenantId: 'tenant_1',
           weekStartsOn: Weekday.monday,
-          fiscalYearStartMonth: 4
+          fiscalYearStartMonth: 4,
+          defaultTimezone: 'Asia/Calcutta'
         }
       })
     ).toEqual({
@@ -415,12 +424,31 @@ describe('performanceSettingsUtils', () => {
     });
   });
 
+  it('derives period boundaries from the tenant local calendar for non-UTC timezones', () => {
+    expect(
+      performanceSettingsUtils.derivePeriodBounds({
+        anchorDate: new Date('2026-06-30T20:00:00.000Z'),
+        cadence: PerformanceReviewTemplateCadence.monthly,
+        settings: {
+          tenantId: 'tenant_1',
+          weekStartsOn: Weekday.monday,
+          fiscalYearStartMonth: 4,
+          defaultTimezone: 'Asia/Calcutta'
+        }
+      })
+    ).toEqual({
+      periodStart: new Date('2026-07-01T00:00:00.000Z'),
+      periodEnd: new Date('2026-07-31T00:00:00.000Z')
+    });
+  });
+
   it('treats only active templates past period end as due for lifecycle', () => {
     expect(
       performanceSettingsUtils.isPerformanceReviewTemplateDueForLifecycle({
         status: PerformanceReviewTemplateStatus.active,
         periodEnd: new Date('2026-06-24T00:00:00.000Z'),
-        now: new Date('2026-06-25T00:00:00.000Z')
+        now: new Date('2026-06-25T00:00:00.000Z'),
+        timeZone: 'Asia/Calcutta'
       })
     ).toBe(true);
 
@@ -428,7 +456,8 @@ describe('performanceSettingsUtils', () => {
       performanceSettingsUtils.isPerformanceReviewTemplateDueForLifecycle({
         status: PerformanceReviewTemplateStatus.closed,
         periodEnd: new Date('2026-06-24T00:00:00.000Z'),
-        now: new Date('2026-06-25T00:00:00.000Z')
+        now: new Date('2026-06-25T00:00:00.000Z'),
+        timeZone: 'Asia/Calcutta'
       })
     ).toBe(false);
 
@@ -436,9 +465,28 @@ describe('performanceSettingsUtils', () => {
       performanceSettingsUtils.isPerformanceReviewTemplateDueForLifecycle({
         status: PerformanceReviewTemplateStatus.active,
         periodEnd: new Date('2026-06-25T00:00:00.000Z'),
-        now: new Date('2026-06-25T00:00:00.000Z')
+        now: new Date('2026-06-25T00:00:00.000Z'),
+        timeZone: 'Asia/Calcutta'
       })
     ).toBe(false);
+
+    expect(
+      performanceSettingsUtils.isPerformanceReviewTemplateDueForLifecycle({
+        status: PerformanceReviewTemplateStatus.active,
+        periodEnd: new Date('2026-06-24T00:00:00.000Z'),
+        now: new Date('2026-06-24T12:00:00.000Z'),
+        timeZone: 'Asia/Calcutta'
+      })
+    ).toBe(false);
+
+    expect(
+      performanceSettingsUtils.isPerformanceReviewTemplateDueForLifecycle({
+        status: PerformanceReviewTemplateStatus.active,
+        periodEnd: new Date('2026-06-24T00:00:00.000Z'),
+        now: new Date('2026-06-24T19:00:00.000Z'),
+        timeZone: 'Asia/Calcutta'
+      })
+    ).toBe(true);
   });
 
   it('resolves lifecycle action from auto-renew state', () => {
@@ -451,6 +499,155 @@ describe('performanceSettingsUtils', () => {
     expect(performanceSettingsUtils.resolvePerformanceReviewLifecycleAction(null)).toBe(
       'rolled_forward'
     );
+  });
+
+  it('builds employee dashboard summary from stored completion and score values', () => {
+    expect(
+      performanceSettingsUtils.buildEssPerformanceReviewDashboardSummary([
+        {
+          id: 'review_1',
+          tenantId: 'tenant_1',
+          performanceReviewTemplateId: 'template_1',
+          performanceReviewDefinitionId: 'definition_1',
+          seriesId: 'series_1',
+          performanceReviewName: 'Alignment',
+          performanceReviewOwnedBy: PerformanceReviewOwner.hr,
+          templateName: 'FY26 Alignment',
+          cycleName: 'H1',
+          periodStart: '2026-01-01',
+          periodEnd: '2026-06-30',
+          templateStatus: PerformanceReviewTemplateStatus.active,
+          filledByEmployee: 'complete',
+          filledByManager: 'pending',
+          filledByHr: 'na',
+          workflowStatus: 'in_progress',
+          currentStageRole: 'manager',
+          finalScore: 4.2,
+          finalScoreBand: {
+            id: 'band_1',
+            label: 'Very Good',
+            color: '#22c55e'
+          },
+          finalScoreComputedAt: null,
+          createdAt: new Date('2026-06-01T00:00:00.000Z').toISOString(),
+          updatedAt: new Date('2026-06-01T00:00:00.000Z').toISOString()
+        },
+        {
+          id: 'review_2',
+          tenantId: 'tenant_1',
+          performanceReviewTemplateId: 'template_2',
+          performanceReviewDefinitionId: 'definition_2',
+          seriesId: 'series_2',
+          performanceReviewName: 'Contribution',
+          performanceReviewOwnedBy: PerformanceReviewOwner.manager,
+          templateName: 'Weekly Performance Review',
+          cycleName: 'W-1',
+          periodStart: '2026-06-01',
+          periodEnd: '2026-06-05',
+          templateStatus: PerformanceReviewTemplateStatus.active,
+          filledByEmployee: 'pending',
+          filledByManager: 'na',
+          filledByHr: 'na',
+          workflowStatus: 'in_progress',
+          currentStageRole: 'employee',
+          finalScore: null,
+          finalScoreBand: null,
+          finalScoreComputedAt: null,
+          createdAt: new Date('2026-06-01T00:00:00.000Z').toISOString(),
+          updatedAt: new Date('2026-06-01T00:00:00.000Z').toISOString()
+        }
+      ])
+    ).toEqual({
+      assignedReviews: 2,
+      employeeCompleted: 1,
+      employeePending: 1,
+      averageScore: 4.2
+    });
+  });
+
+  it('builds employee trend series with score gaps preserved', () => {
+    expect(
+      performanceSettingsUtils.buildEssPerformanceReviewTrendSeries([
+        {
+          id: 'review_1',
+          tenantId: 'tenant_1',
+          performanceReviewTemplateId: 'template_1',
+          performanceReviewDefinitionId: 'definition_1',
+          seriesId: 'series_1',
+          performanceReviewName: 'Alignment',
+          performanceReviewOwnedBy: PerformanceReviewOwner.hr,
+          templateName: 'FY26 Alignment',
+          cycleName: 'H1',
+          periodStart: '2026-01-01',
+          periodEnd: '2026-06-30',
+          templateStatus: PerformanceReviewTemplateStatus.closed,
+          filledByEmployee: 'complete',
+          filledByManager: 'complete',
+          filledByHr: 'complete',
+          workflowStatus: 'finalized',
+          currentStageRole: null,
+          finalScore: 4.1,
+          finalScoreBand: {
+            id: 'band_1',
+            label: 'Very Good',
+            color: '#22c55e'
+          },
+          finalScoreComputedAt: null,
+          createdAt: new Date('2026-06-01T00:00:00.000Z').toISOString(),
+          updatedAt: new Date('2026-06-01T00:00:00.000Z').toISOString()
+        },
+        {
+          id: 'review_2',
+          tenantId: 'tenant_1',
+          performanceReviewTemplateId: 'template_2',
+          performanceReviewDefinitionId: 'definition_1',
+          seriesId: 'series_1',
+          performanceReviewName: 'Alignment',
+          performanceReviewOwnedBy: PerformanceReviewOwner.hr,
+          templateName: 'FY26 Alignment',
+          cycleName: 'H2',
+          periodStart: '2026-07-01',
+          periodEnd: '2026-12-31',
+          templateStatus: PerformanceReviewTemplateStatus.active,
+          filledByEmployee: 'pending',
+          filledByManager: 'na',
+          filledByHr: 'na',
+          workflowStatus: 'in_progress',
+          currentStageRole: 'employee',
+          finalScore: null,
+          finalScoreBand: null,
+          finalScoreComputedAt: null,
+          createdAt: new Date('2026-07-01T00:00:00.000Z').toISOString(),
+          updatedAt: new Date('2026-07-01T00:00:00.000Z').toISOString()
+        }
+      ])
+    ).toEqual([
+      {
+        seriesId: 'series_1',
+        seriesLabel: 'Alignment · FY26 Alignment',
+        performanceReviewName: 'Alignment',
+        points: [
+          {
+            employeePerformanceReviewId: 'review_1',
+            cycleName: 'H1',
+            periodStart: '2026-01-01',
+            periodEnd: '2026-06-30',
+            finalScore: 4.1,
+            finalScoreBandLabel: 'Very Good',
+            templateStatus: PerformanceReviewTemplateStatus.closed
+          },
+          {
+            employeePerformanceReviewId: 'review_2',
+            cycleName: 'H2',
+            periodStart: '2026-07-01',
+            periodEnd: '2026-12-31',
+            finalScore: null,
+            finalScoreBandLabel: null,
+            templateStatus: PerformanceReviewTemplateStatus.active
+          }
+        ]
+      }
+    ]);
   });
 
   it('allows HR path only for HR-owned performance reviews in this phase', () => {
@@ -760,99 +957,27 @@ describe('performanceSettingsUtils', () => {
     }).not.toThrow();
   });
 
-  it('derives employee, manager, and HR completion flags from saved variable values', () => {
+  it('maps stored employee, manager, and HR completion flags', () => {
     expect(
       performanceSettingsUtils.derivePerformanceReviewCompletionFlags({
-        performanceReviewDefinition: {
-          id: 'review_1',
-          columns: [
-            {
-              id: 'col_employee',
-              filledBy: PerformanceReviewColumnFilledBy.employee,
-              columnType: PerformanceReviewColumnType.variable
-            },
-            {
-              id: 'col_manager',
-              filledBy: PerformanceReviewColumnFilledBy.manager,
-              columnType: PerformanceReviewColumnType.variable
-            },
-            {
-              id: 'col_hr',
-              filledBy: PerformanceReviewColumnFilledBy.hr,
-              columnType: PerformanceReviewColumnType.variable
-            }
-          ]
-        },
-        cells: [
-          {
-            id: 'cell_employee',
-            valueText: 'Self reflection',
-            valueNumber: null,
-            valueDate: null,
-            performanceReviewDefinitionColumn: {
-              id: 'col_employee',
-              filledBy: PerformanceReviewColumnFilledBy.employee,
-              columnType: PerformanceReviewColumnType.variable
-            }
-          },
-          {
-            id: 'cell_manager',
-            valueText: null,
-            valueNumber: new Prisma.Decimal('4'),
-            valueDate: null,
-            performanceReviewDefinitionColumn: {
-              id: 'col_manager',
-              filledBy: PerformanceReviewColumnFilledBy.manager,
-              columnType: PerformanceReviewColumnType.variable
-            }
-          },
-          {
-            id: 'cell_hr',
-            valueText: '',
-            valueNumber: null,
-            valueDate: null,
-            performanceReviewDefinitionColumn: {
-              id: 'col_hr',
-              filledBy: PerformanceReviewColumnFilledBy.hr,
-              columnType: PerformanceReviewColumnType.variable
-            }
-          }
-        ]
+        employeeCompletion: 'complete',
+        managerCompletion: 'complete',
+        hrCompletion: 'pending'
       })
     ).toEqual({
-      filledByEmployee: true,
-      filledByManager: true,
-      filledByHr: false
+      filledByEmployee: 'complete',
+      filledByManager: 'complete',
+      filledByHr: 'pending'
     });
 
     expect(
       performanceSettingsUtils.derivePerformanceReviewCompletionFlags({
-        performanceReviewDefinition: {
-          id: 'review_2',
-          columns: [
-            {
-              id: 'col_employee_only',
-              filledBy: PerformanceReviewColumnFilledBy.employee,
-              columnType: PerformanceReviewColumnType.variable
-            }
-          ]
-        },
-        cells: [
-          {
-            id: 'cell_employee_only',
-            valueText: 'Self reflection',
-            valueNumber: null,
-            valueDate: null,
-            performanceReviewDefinitionColumn: {
-              id: 'col_employee_only',
-              filledBy: PerformanceReviewColumnFilledBy.employee,
-              columnType: PerformanceReviewColumnType.variable
-            }
-          }
-        ]
+        employeeCompletion: 'complete',
+        managerCompletion: 'na',
+        hrCompletion: 'na'
       })
     ).toEqual({
-      filledByEmployee: true,
+      filledByEmployee: 'complete',
       filledByManager: 'na',
       filledByHr: 'na'
     });
@@ -868,6 +993,11 @@ describe('performanceSettingsUtils', () => {
         performanceReviewDefinitionId: 'definition_1',
         performanceReviewTemplateAssignmentId: 'assignment_1',
         employeeId: 'employee_1',
+        employeeCompletion: 'pending',
+        managerCompletion: 'na',
+        hrCompletion: 'na',
+        workflowStatus: 'in_progress',
+        currentStageRole: 'employee',
         finalScore: null,
         finalScoreBandId: null,
         finalScoreComputedAt: null,
@@ -972,7 +1102,17 @@ describe('performanceSettingsUtils', () => {
           ]
         },
         rows: [],
-        cells: []
+        cells: [],
+        stages: [
+          {
+            id: 'stage_1',
+            role: 'employee',
+            sequence: 1,
+            status: 'pending',
+            submittedByMembershipId: null,
+            submittedAt: null
+          }
+        ]
       } as FormatEmployeePerformanceReviewDetailInput['review']
     } satisfies FormatEmployeePerformanceReviewDetailInput);
 
@@ -990,6 +1130,14 @@ describe('performanceSettingsUtils', () => {
         performanceReviewDefinitionId: 'definition_1',
         performanceReviewTemplateAssignmentId: 'assignment_2',
         employeeId: 'employee_1',
+        employeeCompletion: 'pending',
+        managerCompletion: 'pending',
+        hrCompletion: 'na',
+        workflowStatus: 'in_progress',
+        currentStageRole: 'manager',
+        finalScore: null,
+        finalScoreBandId: null,
+        finalScoreComputedAt: null,
         createdAt: new Date('2026-06-01T00:00:00.000Z'),
         updatedAt: new Date('2026-06-01T00:00:00.000Z'),
         employee: {
@@ -1034,6 +1182,9 @@ describe('performanceSettingsUtils', () => {
             id: 'definition_1',
             name: 'Contribution',
             ownedBy: PerformanceReviewOwner.manager,
+            finalScoreEnabled: false,
+            finalScoreColumnId: null,
+            finalScoreAggregation: null,
             columns: [
               {
                 id: 'col_weightage',
@@ -1149,7 +1300,8 @@ describe('performanceSettingsUtils', () => {
               columnType: PerformanceReviewColumnType.variable
             }
           }
-        ]
+        ],
+        stages: []
       } as FormatEmployeePerformanceReviewDetailInput['review']
     } satisfies FormatEmployeePerformanceReviewDetailInput);
 
@@ -1158,6 +1310,267 @@ describe('performanceSettingsUtils', () => {
     );
 
     expect(scoreCell?.value).toBe('20');
+  });
+
+  it('uses a down-rows final score source once instead of repeating it per used row', () => {
+    const review = {
+      id: 'review_record_3',
+      tenantId: 'tenant_1',
+      performanceReviewTemplateId: 'template_1',
+      performanceReviewDefinitionId: 'definition_1',
+      performanceReviewTemplateAssignmentId: 'assignment_3',
+      employeeId: 'employee_1',
+      finalScore: null,
+      finalScoreBandId: null,
+      finalScoreComputedAt: null,
+      createdAt: new Date('2026-06-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-06-01T00:00:00.000Z'),
+      employee: {
+        id: 'employee_1',
+        displayName: 'Faisal',
+        employeeCode: 'EMP001',
+        email: 'faisal@example.com',
+        designation: 'Engineer'
+      },
+      employeeCompletion: 'pending',
+      managerCompletion: 'pending',
+      hrCompletion: 'na',
+      workflowStatus: 'in_progress',
+      currentStageRole: 'manager',
+        performanceReviewDefinition: {
+          id: 'definition_1',
+          columns: [
+            {
+              id: 'col_owner',
+              filledBy: PerformanceReviewColumnFilledBy.owner,
+              columnType: PerformanceReviewColumnType.fixed
+            },
+            {
+              id: 'col_rating',
+              filledBy: PerformanceReviewColumnFilledBy.manager,
+              columnType: PerformanceReviewColumnType.variable
+          },
+          {
+            id: 'col_total_score',
+            filledBy: PerformanceReviewColumnFilledBy.system,
+            columnType: PerformanceReviewColumnType.computed
+          }
+        ]
+      },
+      performanceReviewTemplate: {
+        id: 'template_1',
+        tenantId: 'tenant_1',
+        performanceReviewDefinitionId: 'definition_1',
+        templateName: 'FY-26 Alignment',
+        description: null,
+        cycleName: 'FY-26',
+        cadence: PerformanceReviewTemplateCadence.half_yearly,
+        periodStart: new Date('2026-01-01T00:00:00.000Z'),
+        periodEnd: new Date('2026-06-30T00:00:00.000Z'),
+        status: PerformanceReviewTemplateStatus.active,
+        performanceReviewDefinition: {
+          id: 'definition_1',
+          name: 'Contribution',
+          ownedBy: PerformanceReviewOwner.manager,
+          finalScoreEnabled: true,
+          finalScoreColumnId: 'col_total_score',
+          finalScoreAggregation: 'sum',
+          columns: [
+            {
+              id: 'col_owner',
+              tenantId: 'tenant_1',
+              performanceReviewDefinitionId: 'definition_1',
+              columnName: 'Contribution area',
+              dataType: PerformanceReviewColumnDataType.text,
+              filledBy: PerformanceReviewColumnFilledBy.owner,
+              columnType: PerformanceReviewColumnType.fixed,
+              ratingMin: null,
+              ratingMax: null,
+              computedOperation: null,
+              computedScope: null,
+              displayOrder: 1,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+              computedSources: []
+            },
+            {
+              id: 'col_rating',
+              tenantId: 'tenant_1',
+              performanceReviewDefinitionId: 'definition_1',
+              columnName: 'Rating',
+              dataType: PerformanceReviewColumnDataType.rating,
+              filledBy: PerformanceReviewColumnFilledBy.manager,
+              columnType: PerformanceReviewColumnType.variable,
+              ratingMin: 1,
+              ratingMax: 5,
+              computedOperation: null,
+              computedScope: null,
+              displayOrder: 2,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+              computedSources: []
+            },
+            {
+              id: 'col_total_score',
+              tenantId: 'tenant_1',
+              performanceReviewDefinitionId: 'definition_1',
+              columnName: 'Total score',
+              dataType: PerformanceReviewColumnDataType.computed,
+              filledBy: PerformanceReviewColumnFilledBy.system,
+              columnType: PerformanceReviewColumnType.computed,
+              ratingMin: null,
+              ratingMax: null,
+              computedOperation: 'sum',
+              computedScope: PerformanceReviewComputedScope.down_rows,
+              displayOrder: 3,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+              computedSources: [
+                {
+                  id: 'source_1',
+                  sourceColumnId: 'col_rating',
+                  sortOrder: 1,
+                  sourceColumn: {
+                    id: 'col_rating',
+                    columnName: 'Rating'
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        rows: [
+            {
+              id: 'template_row_1',
+              rowOrder: 1,
+              cells: [
+                {
+                  id: 'template_cell_owner_1',
+                  performanceReviewDefinitionColumnId: 'col_owner',
+                  valueText: 'Area 1',
+                  valueNumber: null,
+                  valueDate: null
+                },
+                {
+                  id: 'template_cell_rating_1',
+                  performanceReviewDefinitionColumnId: 'col_rating',
+                valueText: null,
+                valueNumber: new Prisma.Decimal('4'),
+                valueDate: null
+              }
+            ]
+          },
+            {
+              id: 'template_row_2',
+              rowOrder: 2,
+              cells: [
+                {
+                  id: 'template_cell_owner_2',
+                  performanceReviewDefinitionColumnId: 'col_owner',
+                  valueText: 'Area 2',
+                  valueNumber: null,
+                  valueDate: null
+                },
+                {
+                  id: 'template_cell_rating_2',
+                  performanceReviewDefinitionColumnId: 'col_rating',
+                valueText: null,
+                valueNumber: new Prisma.Decimal('5'),
+                valueDate: null
+              }
+            ]
+          }
+        ]
+      },
+      rows: [
+        {
+          id: 'employee_row_1',
+          rowOrder: 1,
+          performanceReviewTemplateRowId: 'template_row_1',
+          cells: [
+            {
+              id: 'cell_rating_1',
+              performanceReviewDefinitionColumnId: 'col_rating',
+              valueText: null,
+              valueNumber: new Prisma.Decimal('4'),
+              valueDate: null
+            }
+          ]
+        },
+        {
+          id: 'employee_row_2',
+          rowOrder: 2,
+          performanceReviewTemplateRowId: 'template_row_2',
+          cells: [
+            {
+              id: 'cell_rating_2',
+              performanceReviewDefinitionColumnId: 'col_rating',
+              valueText: null,
+              valueNumber: new Prisma.Decimal('5'),
+              valueDate: null
+            }
+          ]
+        }
+      ],
+      cells: [
+        {
+          id: 'review_cell_rating_1',
+          valueText: null,
+          valueNumber: new Prisma.Decimal('4'),
+          valueDate: null,
+          performanceReviewDefinitionColumn: {
+            id: 'col_rating',
+            filledBy: PerformanceReviewColumnFilledBy.manager,
+            columnType: PerformanceReviewColumnType.variable
+          }
+        },
+        {
+          id: 'review_cell_rating_2',
+          valueText: null,
+          valueNumber: new Prisma.Decimal('5'),
+          valueDate: null,
+          performanceReviewDefinitionColumn: {
+            id: 'col_rating',
+            filledBy: PerformanceReviewColumnFilledBy.manager,
+            columnType: PerformanceReviewColumnType.variable
+          }
+        }
+      ],
+      finalScoreBand: null
+      ,
+      stages: []
+    } as FormatEmployeePerformanceReviewDetailInput['review'];
+
+    const detail = performanceSettingsUtils.formatEmployeePerformanceReviewDetail({
+      currentActor: 'manager',
+      review
+    } satisfies FormatEmployeePerformanceReviewDetailInput);
+
+    const usedRowOrders = detail.rows.map((row) => row.rowOrder);
+    const scoredValues = performanceSettingsUtils.resolveFinalScoreSourceValues({
+      review,
+      sourceColumnId: 'col_total_score',
+      usedRowOrders,
+      resolveValue: (rowOrder, columnId, path) => {
+        const reviewWithComputedValues = performanceSettingsUtils.formatEmployeePerformanceReviewDetail({
+          currentActor: 'manager',
+          review
+        } satisfies FormatEmployeePerformanceReviewDetailInput);
+        const cell = reviewWithComputedValues.rows
+          .find((row) => row.rowOrder === rowOrder)
+          ?.cells.find((entry) => entry.performanceReviewColumnId === columnId);
+
+        if (!cell || !cell.value) {
+          return null;
+        }
+
+        void path;
+        return new Prisma.Decimal(cell.value);
+      }
+    });
+
+    expect(scoredValues).toHaveLength(1);
+    expect(scoredValues[0]?.toString()).toBe('9');
   });
 
   it('validates employee Performance Review list date filters', () => {

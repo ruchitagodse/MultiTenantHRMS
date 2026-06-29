@@ -30,6 +30,112 @@ Engineering rules:
 - expected business failures must use typed errors
 - any product, contract, or cross-cutting change must update docs in the same change
 
+## Cross-Cutting Hardening Plan
+
+Status: agreed remediation plan. These items are fixed one by one in the order below. Each item names the stories it amends; when an item is implemented, fold its rules into those stories in the same change.
+
+Scope note: `PERF-N10` (dashboards) is downstream of almost everything here. Do not edit it directly while fixing these; instead keep every item N10-compatible — N10 only *reads* stored authorization scope, stored progress flags, and stored final score/band, and never recomputes them.
+
+**Fix order**
+
+1. `H2` Typed cell value storage — data foundation
+2. `H3` Per-template column snapshot — data foundation
+3. `H1` Authorization model — highest risk; must be in place before `PERF-N5` exposes real review data
+4. `H6` Completion / progress definition and stored flags
+5. `H7` Computed engine: cycle check, ordered evaluation, scope-ready
+6. `H4` Review submission and locking workflow — new story
+7. `H5` Concurrent-edit safety
+8. `H8` Timezone-correct period math
+9. `H9` Idempotent and transactional clone / cron
+10. `H10` Indexing, scale, and read model
+
+---
+
+### H1 · Authorization model (who can see and edit whose review)
+
+- **Implementation status:** largely already built in `src/modules/performance-settings/performance-settings.service.ts` and verified correct. The manager direct-report check is enforced (`getEmployeePerformanceReview`), the employee path is self-scoped (`getEssEmployeePerformanceReview`), and the `hr` path requires a `tenant_admin` session (`assertTemplateViewAccess` → `ensureTenantAdmin`), so a regular employee cannot act as HR. This fix is therefore mainly **documenting the real contract into the stories and adding regression tests**, plus the two reconciliations below.
+- **Problem (still worth locking):** the rules live only in code and the stories describe them vaguely ("owner can only see reviews they are allowed to manage"); without explicit contract + tests, a future change can quietly regress them and leak one employee's review to a coworker or a non-managing manager.
+- **Decision:** the performance actor is derived server-side and is *not* a session role. The session only knows `tenant_admin | employee | platform_admin`; the performance actor (`employee | manager | hr`) is resolved from session + the employee graph, on every read and write. Resolve direct reports from `Employee.managerEmployeeId` (self-relation already exists); resolve the acting employee from `membershipId`.
+- **Contract to document:**
+  - **employee actor** = the session employee, scoped to *their own* employee performance review records only
+  - **manager actor** = an `employee` session that manages the target via `managerEmployeeId` (direct reports, **one level only**); opening a non-direct-report is rejected
+  - **hr actor** = a `tenant_admin` session, scoped to **HR-owned** reviews (not manager-owned ones)
+  - the client-supplied `ownerPath`/actor selector **cannot escalate**: `hr` requires `tenant_admin`; `manager` requires the direct-report relationship; `employee` requires being that employee
+  - filters may narrow results but never widen scope beyond the caller's resolved role
+- **Reconciliations (the original plan over-simplified):**
+  - Not "HR sees the whole tenant" in general — within this domain HR access is **ownership-scoped** to HR-owned reviews; managers additionally see HR templates *assigned to their own direct reports* (`managerHasTemplateVisibility`). Tenant-wide visibility is an `PERF-N10` (HR dashboard) concern, not the per-review access rule.
+  - Non-report access *within the same tenant* currently returns `403` (Forbidden), while *cross-tenant* returns `404`. Keep `404` only for cross-tenant / non-existent; `403` is acceptable for a known-but-not-yours record. (If we later prefer not to disclose existence to a probing manager, switch the non-report case to `404` — a deliberate choice, not a silent one.)
+- **Stories amended:** `PERF-N5`, `PERF-N6` (document + regression tests); `PERF-N10` reads the same resolved scope and stays unchanged here.
+
+### H2 · Typed cell value storage
+
+- **Problem:** how a cell stores its value is undecided; storing everything as text breaks scoring and aggregation later.
+- **Decision:** cells store typed values in separate columns — `valueText`, `valueNumber` (decimal), `valueDate`, and `attachmentId` (FK into the existing document/asset storage). Exactly one is populated per cell, chosen by the column's `dataType`. Computed results live in `valueNumber`. No stringified numbers.
+- **Stories amended:** define in `PERF-N1` data contract; implement template cells in `PERF-N3`; employee cells in `PERF-N5` / `PERF-N6`; `PERF-N9` aggregates `valueNumber`.
+
+### H3 · Per-template column snapshot (replaces the "freeze column in Settings" idea)
+
+- **Problem:** updating or deleting a column definition in Settings corrupts existing prepared templates and in-flight reviews.
+- **Decision:** when a template is created, copy the relevant column definitions into a per-template column table; template and employee cells reference the *template's own* columns, never the master definition columns. Settings edits then affect only *new* templates, so Settings stays freely editable (no freeze rule needed). Computed formula source references are remapped to the copied columns at copy time.
+- **Independence note:** this snapshot is about column *structure* and is separate from the `PERF-N7` period clone (which copies *values* forward). When N7 clones the next period, it carries the previous template's column snapshot forward, so a series stays consistent.
+- **Stories amended:** `PERF-N1` (document master definitions as the editable catalog), introduce the per-template column table at `PERF-N2`/`PERF-N3`, and point all cells at template columns in `PERF-N3` / `PERF-N5` / `PERF-N6`.
+
+### H4 · Review submission and locking workflow (NEW story, slot after `PERF-N6`)
+
+- **Implementation status:** confirmed **not built**. Only *template* status exists (`draft | active | closed`); employee performance reviews have no per-review status, submit, lock, or send-back concept. This is a fully new story, drafted as `PERF-N6A`.
+- **Problem:** `PERF-N6` only enforces role-based cell editing; there is no turn-taking, so the last save wins and nobody knows whose turn it is.
+- **Decision:** model an explicit per-review stage/status implementing the relay: a per-template role order (only the roles actually present on that template), an explicit **Submit-to-advance** action, a **Send-back** action that reopens a prior role, and clear locked semantics. Lock happens on **Submit**, not when the next person merely starts typing. Editability becomes the H1 cell rule **and** a stage check (it must be that actor's turn); **Submit is gated on H6 completion** (a role can advance only when its part is `complete`).
+- **Stories amended:** new story `PERF-N6A`, depends on `PERF-N6`; feeds `PERF-N8` overdue detection and `PERF-N10` review queue and progress.
+
+### H5 · Concurrent-edit safety
+
+- **Implementation status:** the "do not wipe other roles' cells" half is **already safe** — a save upserts only the cells in the request, and `normalizeEmployeeReviewCellValue` rejects any cell the actor may not edit, so other participants' cells are never blanked.
+- **The real remaining risk:** there is **no version check**. Each save recomputes computed columns and the final score from the `review` snapshot it loaded at the start. If actor A loads, actor B saves, then A saves on stale data, A's recomputed derived values can overwrite B's with out-of-date numbers. The H4 relay narrows this window (a submitted role can't edit) but does not close it — two sessions of the same role, or owner activity overlapping a stage, can still race.
+- **Decision:** add optimistic concurrency. The load returns a version token (a header `version` integer or `updatedAt`); the save must echo it; if the stored version has advanced, reject with a typed `409` conflict (reuse `ConflictError`) so the client reloads and re-saves against current data. This keeps derived values consistent. Bump the version on every successful save.
+- **Stories amended:** `PERF-N6`.
+
+### H6 · Completion / progress definition and stored flags
+
+- **Implementation status:** partially built. `derivePerformanceReviewCompletionFlags` already exists and already returns a useful third state `na` (role has no variable columns). Two issues remain: (1) it is **derived on every read**, not stored, and (2) it uses **"any one cell filled = done"** semantics (`review.cells.some(...)`), which marks a role complete after a single entry.
+- **Problem:** "filled by employee / manager / hr" is too loose (any-one-cell) and is recomputed on every list/dashboard load, which will not scale.
+- **Decision:**
+  - Define three explicit states per role, derived from saved values only (never manually toggled): `na` (no variable column for that role), `pending` (at least one variable cell across used rows still empty), `complete` (every variable cell for that role across all used rows has a saved value).
+  - Measure over **used rows only** (the prepared template rows), ignoring unused rows.
+  - **Store** the per-role states on the employee performance review header and recompute them on every save — the same point `PERF-N9` recomputes the final score. Lists and dashboards read the stored values.
+  - Keep the existing `na` behavior.
+- **Behavior change (LOCKED):** confirmed to tighten "complete" from *any one cell* to *all cells* across used rows. The old "yes" for a single entry now becomes `pending`; the role shows `complete` only when every one of its used-row cells is filled. The `na` state (role has nothing to fill) is preserved. This applies identically to the employee, manager, and HR roles.
+- **Stories amended:** `PERF-N5` (define and store), `PERF-N6` (recompute and persist on save), `PERF-N10` (reads stored for progress and overdue).
+
+### H7 · Computed engine: cycle check, ordered evaluation, scope-ready
+
+- **Implementation status:** mostly already built. The operation whitelist, **direct** self-reference rejection (`validateComputedSourceColumns`), numeric source-compatibility checks, the `down_rows` scope with its own validation, memoized ordered evaluation, and a runtime cycle guard all exist. The scope parameter is already in place (`per_row` and `down_rows`), so `PERF-N9` totals already extend the same engine rather than needing a rewrite.
+- **The real remaining gap:** the definition-time self-check only catches a **direct** cycle (`A → A`). An **indirect** cycle (`A → B → A`) passes definition validation and is only caught at runtime, where the resolver silently returns `null`. So an admin can build a broken formula and get no error — just empty scores.
+- **Decision:** at definition save, walk the computed source graph and reject **indirect/multi-hop** cycles too, with a clear validation error. Keep the runtime null-guard as defence-in-depth, but a cycle should never pass validation in the first place. Ordered evaluation and the scope parameter are already correct and need no change.
+- **Stories amended:** `PERF-N1` (extend the cycle rule to indirect cycles; document scope-aware ordered evaluation). `PERF-N6` and `PERF-N9` already share the built runtime — no behavior change there.
+
+### H8 · Timezone-correct period math
+
+- **Implementation status:** the `derivePeriodBounds` helper is well-built (weekly/monthly/quarterly/half/yearly, fiscal-year anchored, real month-end) but **entirely UTC-based** — no tenant timezone. It produces correct calendar dates, stored at UTC midnight.
+- **The real risk:** because boundaries sit at UTC midnight, the "period has ended" comparison (the N8 lifecycle due-check) and the first-period anchor snapping roll over at UTC midnight, not the tenant's local end-of-day. For a non-UTC tenant (the holiday module defaults to `Asia/Calcutta`, UTC+5:30) a round can roll forward up to ~a day early. The rest of the app is already timezone-aware (holidays read `TenantSettings.defaultTimezone`); performance period math is not.
+- **Decision:** treat `periodStart`/`periodEnd` as tenant-local calendar dates. Make the derivation, the first-period anchor snapping, and the lifecycle "has ended" comparison timezone-aware by reusing `TenantSettings.defaultTimezone` (as the holiday module does), comparing against tenant-local end-of-day rather than UTC midnight.
+- **Stories amended:** `PERF-N7` (tenant-tz boundaries and anchor), `PERF-N8` (due-check against tenant-local end-of-day).
+
+### H9 · Idempotent and transactional clone / cron
+
+- **Implementation status:** mostly already built. Clone-forward runs inside one `$transaction`, checks for an existing successor by `[tenantId, seriesId, periodStart]` and returns it instead of duplicating, and closes the previous round with an already-closed-is-no-op guard. The lifecycle job isolates failures at both the per-tenant and per-template level (try/catch at each), processes tenants independently, and reads the secret from env.
+- **Two real remaining gaps:**
+  1. The scheduler secret is compared with a plain `providedSecret !== expectedSecret` (`internal-scheduler-auth.ts`), which is **not timing-safe**.
+  2. The due-template scan (`listDuePerformanceReviewTemplatesForTenant`) has **no batching or per-run cap**, so a large backlog could time out a single run.
+- **Decision:** compare the secret in **constant time** (timing-safe compare). Process due templates in **bounded batches with a per-run cap**; any overflow is picked up on the next run (idempotency already prevents duplicates). Keep the existing transaction, idempotency, and failure isolation as-is.
+- **Stories amended:** `PERF-N7` (lock the transactional + idempotent contract — already implemented), `PERF-N8` (constant-time secret and batching).
+
+### H10 · Indexing, scale, and read model
+
+- **Implementation status:** mostly already satisfied. The cell tables are already indexed by `[tenantId, employeePerformanceReviewId]` and `[tenantId, performanceReviewDefinitionColumnId]`; the review header is indexed by template, employee, and score band; `Employee.managerEmployeeId` is indexed for manager-dashboard scoping; and the template series/period lookup is both indexed and unique. The stored final score and band already exist on the review header (`final_score`, `final_score_band_id`, `final_score_computed_at`).
+- **What this fix actually depends on:** the remaining scale lever is **reading stored values instead of recomputing on every request**. Stored score is already present; stored progress arrives with **H6**. Once H6 lands, lists and dashboards read stored progress + stored score and never recompute per request.
+- **Decision:** keep the existing indexes and carry them onto any new tables (the H3 per-template column tables, the H4 stage table). Rely on stored progress (H6) and stored score (N9). Add the denormalized dashboard read model (already suggested in `PERF-N10`) only if measured read performance later requires it — not now.
+- **Stories amended:** `PERF-N5` (confirm indexes + read-stored), `PERF-N9` (score already stored/read), `PERF-N10` (reads stored; stays read-only and unchanged here).
+
 ## Story Queue
 
 ## PERF-N1 · Settings foundation: performance review definitions and column definitions
@@ -76,6 +182,29 @@ Column data types and scoring meaning:
 - `attachment` -> supporting documents/files -> not scorable
 - `computed` -> derived from other columns using a supported operation and compatible source columns -> scorable
 
+**Cell value storage and column snapshot (data foundation — H2, H3)**
+
+This story locks two foundational decisions that every later grid story depends on. No cell tables are created here (cells begin in `PERF-N3`); this fixes the contract those tables must follow.
+
+Typed cell values (H2):
+- Every grid cell stores a typed value, never a single stringified value.
+- A cell has separate, nullable fields: `valueText`, `valueNumber` (decimal), `valueDate`, and `attachmentId` (foreign key into the existing document/asset storage).
+- Exactly one value field is populated per cell, selected by the owning column's `dataType`:
+  - `text` -> `valueText`
+  - `rating` -> `valueNumber`, constrained `1..5`
+  - `number` -> `valueNumber`
+  - `date` -> `valueDate`
+  - `attachment` -> `attachmentId`
+  - `computed` -> `valueNumber`, system-written only
+- All numeric and computed scoring reads `valueNumber`. Nothing parses text into numbers anywhere.
+
+Master definitions vs per-template snapshot (H3):
+- `performance_review_definitions` and `performance_review_definition_columns` are the editable master catalog only.
+- When a template is created (`PERF-N2`), the template copies the relevant column definitions into a per-template column table; template and employee cells reference the template's own columns, never the master definition columns.
+- Editing or deleting a master column definition therefore affects only templates created afterward; existing templates and in-flight reviews are untouched. No freeze rule on the master catalog is required.
+- Computed source-column references are remapped to the copied columns at snapshot time so a later master edit cannot leak into an existing template.
+- The per-template column table itself is introduced in `PERF-N2`/`PERF-N3`; this story documents the master catalog as the source that gets copied.
+
 **Business rules**
 
 1. Performance review ownership controls where templates are created later:
@@ -110,6 +239,8 @@ Column data types and scoring meaning:
 8. For this first phase, computed columns are numeric-only and must use a numeric result type.
 
 9. Invalid combinations must be rejected server-side.
+10. (H7) Computed columns must not form a dependency cycle, direct or indirect. Direct self-reference is already rejected; this extends rejection to multi-hop cycles (for example `A -> B -> A`) at definition save time, with a clear validation error. The runtime keeps a null-guard against any residual cycle as defence-in-depth, but a cycle must never pass definition validation.
+11. (H7) The computed runtime is scope-aware (`per_row` now; `down_rows` aggregation arrives in `PERF-N9`) and evaluates computed-on-computed sources in dependency order with memoization, so totals extend the same engine rather than replacing it.
 
 **Acceptance criteria**
 
@@ -140,6 +271,12 @@ Column data types and scoring meaning:
 23. Performance review definitions and column definitions are tenant-scoped.
 24. Cross-tenant access returns `404`.
 25. Create and update actions are audited.
+26. The cell value contract is defined: each cell holds at most one of `valueText`, `valueNumber`, `valueDate`, or `attachmentId`, chosen by column `dataType` (H2).
+27. `rating` and `number` values are stored in `valueNumber`; scoring never parses text.
+28. Master column definitions are documented as an editable catalog that templates copy from, not reference live (H3).
+29. The contract states that template and employee cells reference per-template column copies (introduced in `PERF-N2`/`PERF-N3`), not master definition columns.
+30. (H7) A computed column forming an indirect dependency cycle (`A -> B -> A`) is rejected at definition save with a clear error, not only at runtime.
+31. (H7) Computed evaluation resolves computed-on-computed sources in dependency order and is scope-aware (`per_row` now, `down_rows` later).
 
 **Out of scope**
 
@@ -166,6 +303,8 @@ These will be handled in later stories.
 - `performance_review_definition_columns`
 - `performance_review_column_sources`
 
+These three are the master catalog (H3). The per-template column snapshot table that cells actually reference is introduced in `PERF-N2`/`PERF-N3`, not here.
+
 Final naming can be adjusted during implementation, but the behavior above is the contract.
 
 Computed source column relationships must use explicit foreign key rows.
@@ -173,8 +312,8 @@ Do not store source-column relationships as JSON arrays or name-based links.
 
 **Tasks**
 
-- **Design data contract and validation rules — 3h**
-  Define final table names, enum values, ownership rules, data types, scorable rules, computed-column config, initial operation dropdown values, source-column compatibility rules, valid `filledBy + type` combinations, audit expectations, and tenant-scope behavior.
+- **Design data contract and validation rules — 4h**
+  Define final table names, enum values, ownership rules, data types, scorable rules, computed-column config, initial operation dropdown values, source-column compatibility rules, valid `filledBy + type` combinations, audit expectations, and tenant-scope behavior. Also lock the H2 typed-cell contract (`valueText` / `valueNumber` / `valueDate` / `attachmentId`, one per cell by `dataType`) and the H3 master-catalog-vs-per-template-snapshot rule that later cell tables must follow.
 
 - **Prisma schema for performance review definitions and columns — 4h**
   Add the new performance settings foundation tables and enums to Prisma, including tenant scope, ordering fields, timestamps, data type fields, computed operation metadata, internal default scope behavior, scoring flags or derived scoring behavior, and soft-delete support if needed by the project conventions.
@@ -183,7 +322,7 @@ Do not store source-column relationships as JSON arrays or name-based links.
   Implement list/create/update behavior for performance review definitions with tenant scoping, validation, and audit hooks.
 
 - **Performance review column definition service layer — 5h**
-  Implement list/create/update behavior for column definitions tied to a selected performance review, including server-side validation for allowed `filledBy + type` combinations, supported data types, computed-column config, operation whitelist enforcement, source-column compatibility filtering, and scoring constraints.
+  Implement list/create/update behavior for column definitions tied to a selected performance review, including server-side validation for allowed `filledBy + type` combinations, supported data types, computed-column config, operation whitelist enforcement, source-column compatibility filtering, scoring constraints, and indirect computed-cycle rejection (graph walk, not just direct self-reference) for H7.
 
 - **Settings API routes — 3h**
   Add route handlers for performance review definitions and performance review column definitions under `/app/settings/performance` support APIs with tenant/admin authorization and `404` cross-tenant handling.
@@ -197,7 +336,7 @@ Do not store source-column relationships as JSON arrays or name-based links.
 - **Tests — 4h**
   Cover valid/invalid ownership, supported data types, valid/invalid column combinations, scorable rules, computed-column validation, operation whitelist enforcement, source-column compatibility filtering, tenant scoping, cross-tenant `404`, and create/update behavior.
 
-**Estimate:** about 32h
+**Estimate:** about 33h
 
 **Test cases**
 
@@ -228,6 +367,12 @@ Do not store source-column relationships as JSON arrays or name-based links.
 - reject invalid `system + fixed`
 - list only current tenant records
 - cross-tenant read/update returns `404`
+- cell value contract maps each `dataType` to exactly one value field (H2)
+- `rating` and `number` contract resolves to `valueNumber`, not text
+- master definitions are documented as the copy source; snapshot-behavior tests live in `PERF-N2`/`PERF-N3` (H3)
+- reject a direct self-referencing computed column (already enforced)
+- reject an indirect computed cycle `A -> B -> A` at definition save (H7)
+- computed-on-computed source resolves in dependency order (H7)
 
 ## PERF-N2 · Template create, list, and action entry points
 
@@ -264,6 +409,7 @@ After creation, templates appear in a list view with filters and action buttons.
 4. Template list must support filtering and quick action access.
 5. `Prepare`, `Assign`, and `View Performance Review` are entry points only in this story.
 6. Their deeper behaviors will be implemented in later stories.
+7. On create, the template snapshots its column set (H3): it copies the linked definition's columns into per-template column rows, remapping computed source references to the copied columns. All later prepare and review cells reference these per-template columns, never the master definition columns.
 
 **Acceptance criteria**
 
@@ -301,6 +447,9 @@ After creation, templates appear in a list view with filters and action buttons.
 12. Cross-tenant access returns `404`.
 13. Create and update actions are audited.
 14. Unauthorized owner path is rejected server-side.
+15. Creating a template snapshots the definition's columns into per-template column rows (H3).
+16. A later edit or delete of the master column definition does not change an already-created template.
+17. Computed source references in the snapshot point at the copied per-template columns, not the master columns.
 
 **Out of scope**
 
@@ -314,9 +463,15 @@ Those are separate stories.
 **Suggested tables**
 
 - `performance_review_templates`
+- `performance_review_template_columns` (H3 — the per-template column snapshot that cells reference)
+- `performance_review_template_column_sources` (H3 — copied computed source links, remapped to the snapshot columns)
 
-This table should reference:
+`performance_review_templates` should reference:
 - `performance_review_definitions`
+
+`performance_review_template_columns` should reference:
+- `performance_review_templates`
+- `performance_review_definition_columns` (origin pointer for traceability only; cells reference the snapshot column, not this origin)
 
 **Tasks**
 
@@ -325,6 +480,9 @@ This table should reference:
 
 - **Prisma schema for templates — 4h**
   Add the template table with tenant scope, performance review reference, cadence, date fields, status, timestamps, and indexes needed for list filters.
+
+- **Column snapshot on template create — 3h** (H3)
+  Add the per-template column table (and copied computed source links), and copy the definition's columns into it on create, remapping computed source references to the copied columns. Cells in later stories reference these snapshot columns.
 
 - **Template service layer — 5h**
   Implement create/list behavior with owner enforcement, `draft` default status, tenant scoping, and audit hooks.
@@ -344,7 +502,7 @@ This table should reference:
 - **Tests — 4h**
   Cover valid owner create path, invalid owner create path, list filters, draft default status, cross-tenant `404`, and action visibility.
 
-**Estimate:** about 31h
+**Estimate:** about 34h
 
 **Test cases**
 
@@ -362,6 +520,9 @@ This table should reference:
 - action column shows `Assign`
 - action column shows `View Performance Review`
 - cross-tenant read/update returns `404`
+- creating a template copies the definition columns into per-template column rows (H3)
+- editing the master column definition afterward does not change the existing template
+- computed source references in the snapshot point at the copied columns
 
 ## PERF-N3 · Prepare grid for fixed owner-filled columns
 
@@ -395,6 +556,8 @@ It does not capture employee-specific performance review values.
 8. Validation applies only to used rows.
 9. Data validation must follow the column `dataType`.
 10. This step stores reusable template preparation values, not employee performance review instance values.
+11. The grid renders from the template's snapshot columns (H3), not the master definition columns.
+12. Each saved cell stores a typed value (H2): one of `valueText`, `valueNumber`, `valueDate`, or `attachmentId`, chosen by the column's `dataType`; `rating` and `number` write `valueNumber`.
 
 **Acceptance criteria**
 
@@ -417,6 +580,8 @@ It does not capture employee-specific performance review values.
 11. Incomplete unused rows do not block save.
 12. Cross-tenant access returns `404`.
 13. Save actions are audited.
+14. The grid columns come from the template snapshot, so a master definition edit after template creation does not change this grid (H3).
+15. Saved values use the typed cell fields; no value is stored as a stringified number (H2).
 
 **Out of scope**
 
@@ -432,7 +597,9 @@ It does not capture employee-specific performance review values.
 
 These should reference:
 - `performance_review_templates`
-- `performance_review_definition_columns`
+- `performance_review_template_columns` (H3 — the per-template snapshot columns from `PERF-N2`, not the master definition columns)
+
+`performance_review_template_cells` store typed values (H2): nullable `valueText`, `valueNumber`, `valueDate`, and `attachmentId`, exactly one populated per cell based on the snapshot column's `dataType`.
 
 **Tasks**
 
@@ -440,7 +607,7 @@ These should reference:
   Define how rows and prepared cell values are stored, how used rows are detected, and what completion means for this phase.
 
 - **Prisma schema for template rows and cells — 4h**
-  Add row/cell persistence for prepared template data with tenant scope, template reference, row ordering, cell values, and timestamps.
+  Add row/cell persistence for prepared template data with tenant scope, template reference, row ordering, and timestamps. Cells reference the per-template snapshot columns (H3) and store typed values via `valueText` / `valueNumber` / `valueDate` / `attachmentId` (H2), with a check that exactly one matches the column `dataType`.
 
 - **Prepare grid service layer — 5h**
   Implement load/save behavior for template preparation, editable-cell enforcement, used-row detection, and server-side validation by column type.
@@ -478,6 +645,9 @@ These should reference:
 - completely unused row does not block completion
 - saved values reload correctly
 - cross-tenant read/update returns `404`
+- grid renders from the template snapshot columns, not master definition columns (H3)
+- a master column definition edit after template creation does not change this grid
+- rating cell persists to `valueNumber`; text cell persists to `valueText` (H2)
 
 ## PERF-N4 · Assign template to employee
 
@@ -606,6 +776,16 @@ Each row should provide a `View` action that opens the employee performance revi
 8. The form opens in editable mode only according to ownership, role, and later workflow rules.
 9. Cross-tenant access returns `404`.
 10. Owner can only see performance reviews they are allowed to manage.
+11. (H1) The performance actor is resolved server-side from the session and the employee graph, never sent by the client as a role:
+- employee actor = the session employee, scoped to their own reviews
+- manager actor = an `employee` session that manages the target via `managerEmployeeId` (direct reports, one level only)
+- hr actor = a `tenant_admin` session, scoped to HR-owned reviews
+12. (H1) Access is scoped by ownership path plus relationship: the `hr` path requires a `tenant_admin` session and resolves only HR-owned reviews; the `manager` path requires an employee session and resolves manager-owned templates they created plus HR templates assigned to their direct reports.
+13. (H1) A manager opening a review for a non-direct-report is rejected (`403` within tenant); cross-tenant remains `404`.
+14. (H1) The client-supplied owner-path/actor selector cannot escalate privilege (an employee cannot act as `hr` or `manager`).
+15. (H6) Per-role completion has three states, derived from saved values only (never manually toggled): `na` (the review has no variable column for that role), `pending` (at least one variable cell for that role across used rows is still empty), `complete` (every variable cell for that role across all used rows has a saved value). This refines the earlier yes/no: `yes` means `complete`, `no` means `pending`.
+16. (H6) Completion is measured over used rows only (the prepared template rows); unused rows are ignored.
+17. (H6) The per-role completion states are stored on the employee performance review header and recomputed on save (the same point `PERF-N9` recomputes the final score); the list reads the stored values rather than recomputing per request.
 
 **Acceptance criteria**
 
@@ -631,12 +811,23 @@ Each row should provide a `View` action that opens the employee performance revi
 - performance review definition
 11. Cross-tenant access returns `404`.
 12. View/open actions are auditable if required by module conventions.
+13. (H1) Actor and scope are resolved server-side from the session, not from a client-supplied role.
+14. (H1) A manager sees only direct reports; opening a non-report review is rejected (`403` within tenant).
+15. (H1) An employee sees only their own reviews.
+16. (H1) HR (tenant admin) access is limited to HR-owned reviews, not manager-owned ones.
+17. (H6) `filled by employee/manager/hr` reflects the three-state completion (`na` / `pending` / `complete`).
+18. (H6) A role with some but not all used-row cells filled shows `pending`, not `complete`.
+19. (H6) A role with no variable columns shows `na`.
+20. (H6) Completion states are read from the stored header values, not recomputed in the list query.
+21. (H10) The review and cell tables stay indexed for tenant + review lookups and the list filter/sort paths so list and dashboard reads remain efficient as data grows (already present in schema; carry the same indexing onto any new tables).
 
 **Suggested tables**
 
 - `employee_performance_reviews`
 - `employee_performance_review_rows`
 - `employee_performance_review_cells`
+
+`employee_performance_reviews` (the header) additionally stores the per-role completion states — `employeeCompletion`, `managerCompletion`, `hrCompletion`, each `na | pending | complete` — recomputed and persisted on save (H6).
 
 These should reference:
 - `performance_review_templates`
@@ -649,10 +840,10 @@ These should reference:
   Define how one template produces employee-level performance review records, how row/cell data is copied or referenced, and how role completion flags are derived.
 
 - **Prisma schema for employee performance review records — 5h**
-  Add employee performance review header/row/cell persistence with tenant scope, template reference, employee reference, row ordering, timestamps, and indexes for list queries.
+  Add employee performance review header/row/cell persistence with tenant scope, template reference, employee reference, row ordering, timestamps, and indexes for list queries. The header stores the three-state per-role completion fields (`employeeCompletion` / `managerCompletion` / `hrCompletion`) for H6.
 
 - **Employee performance review creation/load service layer — 5h**
-  Implement record creation or ensure-on-read behavior for employee performance reviews tied to template assignments, plus list queries and completion-flag derivation.
+  Implement record creation or ensure-on-read behavior for employee performance reviews tied to template assignments, plus list queries. Completion is the three-state `na | pending | complete` rule (H6) measured over used rows; the list reads the stored header states rather than recomputing per request.
 
 - **Performance review list filtering logic — 3h**
   Add filtering by employee name and date range for the template-specific performance review list.
@@ -688,6 +879,14 @@ These should reference:
 - cross-tenant list access returns `404`
 - cross-tenant performance review form access returns `404`
 - unauthorized owner path is rejected
+- employee list/view returns only their own reviews (H1)
+- manager opening a non-direct-report review is rejected (H1)
+- employee cannot open as an `hr` or `manager` actor (H1)
+- HR (tenant admin) cannot view manager-owned reviews (H1)
+- role with all used-row cells filled shows `complete` (H6)
+- role with some used-row cells empty shows `pending` (H6)
+- role with no variable columns shows `na` (H6)
+- completion states are read from stored header values, not recomputed (H6)
 
 ## PERF-N6 · Employee performance review form and role-based fill behavior
 
@@ -734,6 +933,11 @@ This story is about role-based editability and save behavior, not yet the final 
 10. Save must preserve values already entered by other participants unless explicitly changed by the correct actor.
 11. Cross-tenant access returns `404`.
 12. Users must not be able to edit records they are not authorized to access.
+13. (H1) Editability is doubly enforced: the actor is resolved server-side, and a cell is editable only when its column is `variable` and `filledBy` equals the resolved actor.
+14. (H1) The acting role cannot be chosen by the client: `hr` requires a `tenant_admin` session; `manager` requires the direct-report relationship to the reviewed employee; `employee` requires the session to be that employee.
+15. (H1) Load and save run the same authorization resolution; a save for a non-authorized record or a non-owned cell is rejected server-side.
+16. (H6) On every successful save, the per-role completion states on the employee review header are recomputed (three-state `na | pending | complete` over used rows) and persisted, alongside any `PERF-N9` score recompute, and returned in the refreshed payload.
+17. (H5) Concurrent-edit safety: a save writes only the caller's own authorized cells and never blanks another participant's cells (already enforced via targeted upsert plus actor-edit validation). In addition, the load returns a version token, the save must echo it, and a stale token is rejected with a typed `409` conflict so the client reloads — preventing a stale save from overwriting recomputed computed/final-score values with out-of-date ones. The version bumps on every successful save.
 
 **Acceptance criteria**
 
@@ -757,6 +961,16 @@ This story is about role-based editability and save behavior, not yet the final 
 12. Unauthorized edit attempts are rejected server-side.
 13. Cross-tenant form access returns `404`.
 14. Save actions are audited.
+15. (H1) Acting role is derived from the session, not from request input.
+16. (H1) A manager can load and save only direct-report reviews; a non-report attempt is rejected.
+17. (H1) An employee can load and save only their own review.
+18. (H1) HR edits are limited to HR-owned reviews and `hr`-`filledBy` cells.
+19. (H6) After a save, the stored per-role completion states are updated using all-cells-filled-over-used-rows semantics and returned in the response.
+20. (H6) Filling the last remaining cell for a role flips that role to `complete`; filling only some leaves it `pending`.
+21. (H7) Computed values are evaluated in dependency order with memoization; a residual dependency cycle resolves to null rather than looping.
+22. (H5) A save based on a stale version token is rejected with a typed `409` conflict, not silently applied.
+23. (H5) A save writes only the actor's own cells and leaves other participants' cells unchanged.
+24. (H5) After a conflict, reloading returns the current version and values so the actor can re-save.
 
 **Suggested tables**
 
@@ -765,13 +979,15 @@ Use the tables introduced in earlier stories:
 - `employee_performance_review_rows`
 - `employee_performance_review_cells`
 
+Add a `version` field (or rely on `updatedAt`) on `employee_performance_reviews` for optimistic concurrency (H5), bumped on every successful save.
+
 **Tasks**
 
 - **Design role-based cell edit contract — 3h**
   Define exactly how `filledBy`, actor identity, and read-only behavior apply at the cell level in employee performance review records.
 
 - **Performance review form load/save service layer — 6h**
-  Implement secure load and save behavior for employee performance review records, including fixed-value rendering, role-based editable checks, and server-side validation.
+  Implement secure load and save behavior for employee performance review records, including fixed-value rendering, role-based editable checks, and server-side validation. On save, recompute and persist the three-state per-role completion on the header (H6) and return it in the refreshed payload. Add optimistic-concurrency version checking (H5): return the version on load, reject a stale save with a typed `409` conflict, and bump the version on success.
 
 - **Role authorization and access rules — 4h**
   Add or refine helper logic for employee own-access, manager report-access, and HR access for performance review records.
@@ -809,6 +1025,116 @@ Use the tables introduced in earlier stories:
 - computed value refreshes after a source value changes and save succeeds
 - unauthorized actor edit is rejected server-side
 - cross-tenant form read/update returns `404`
+- acting role is resolved server-side; a client-supplied role is ignored (H1)
+- manager save on a non-direct-report review is rejected (H1)
+- employee save on another employee's review is rejected (H1)
+- employee cannot save `hr` or `manager` cells even if posted directly (H1)
+- saving the last remaining role cell flips that role to `complete` (H6)
+- saving one of several role cells leaves the role `pending` (H6)
+- stored completion states are refreshed and returned after save (H6)
+- computed-on-computed value resolves in dependency order on save (H7)
+- a save with a stale version token is rejected with `409` (H5)
+- a save leaves other participants' cells unchanged (H5)
+- concurrent saves do not overwrite recomputed values with stale ones (H5)
+
+## PERF-N6A · Review submission and locking workflow (submit / lock / send-back)
+
+**Screen:** employee performance review form opened from `View` (the same form as `PERF-N6`), plus a status indicator on the `View Performance Review` list.
+
+**Goal:** Turn the free-for-all editing of `PERF-N6` into an ordered relay. Each participating role fills their part, **submits**, which locks their cells and advances the turn to the next role. A **send-back** reopens an earlier role. This is the workflow engine the earlier stories deferred.
+
+**Description**
+
+`PERF-N6` lets each role edit only their own cells, but everyone can edit at any time and nobody knows whose turn it is. This story adds an explicit per-review workflow:
+
+- a per-template **role order**, derived from the template's columns (only roles that actually have variable columns participate), sequenced `employee -> manager -> hr`
+- a per-review **current stage** pointer and a per-stage status
+- a **Submit** action that locks the current role's cells and advances to the next participating role
+- a **Send-back** action that returns the review to an earlier role and reopens it
+- a **finalized** state once the last participating role submits
+
+This builds directly on H1 (who may act) and H6 (whether a role's part is complete). Editability now requires both the H1 cell rule and that it is the actor's turn. Submit is gated on H6 `complete`.
+
+**Business rules**
+
+1. The participating roles for a review are derived from the template's columns: a role participates only if it has at least one `variable` column. Owner/fixed and system/computed columns are not workflow actors.
+2. The role order is fixed: `employee -> manager -> hr`, skipping any non-participating role.
+3. Each review has a `workflowStatus` (`in_progress` or `finalized`) and a `currentStageRole` (the role whose turn it is, or null when finalized).
+4. A role's cells are editable only when all hold: the H1 cell rule (`variable` column, `filledBy` equals the resolved actor), it is that role's turn (`currentStageRole` equals the actor), and the review is not finalized.
+5. **Submit** is allowed only when the current role's H6 completion is `complete` (every used-row cell for that role is filled). Submitting locks that role's cells and advances `currentStageRole` to the next participating role.
+6. When the last participating role submits, `workflowStatus` becomes `finalized` and all cells are locked.
+7. **Send-back** returns the review to an earlier participating role: that role's stage reopens (cells editable again on its turn), `currentStageRole` moves back to it, and every stage after it reverts to `pending` so downstream input is re-confirmed against the corrected data.
+8. Who can send back: the current actor can send back to the immediately previous participating role; HR (`tenant_admin`) on an HR-owned review, and the owning manager on a manager-owned review, may send back to any earlier participating role. Cross-tenant and non-authorized actors cannot.
+9. Lock happens on Submit, never merely because the next person opened the form.
+10. A finalized review is read-only for all roles until an authorized send-back reopens it.
+11. Submit and send-back are tenant-scoped; cross-tenant access returns `404`, non-authorized actors are rejected.
+12. Submit and send-back actions are audited (actor, from-stage, to-stage, review).
+13. Stage transitions never bypass H1 authorization or H6 completion gating.
+
+**Acceptance criteria**
+
+1. Participating roles are derived from the template columns; a role with no variable column does not appear in the relay.
+2. A new review starts `in_progress` with `currentStageRole` at the first participating role.
+3. A role can edit its cells only on its turn; off-turn edits are rejected server-side even for the correct role.
+4. Submit is rejected when the current role's part is not `complete` (H6).
+5. Submit on a complete role locks that role's cells and advances to the next participating role.
+6. Submitting the last participating role finalizes the review and locks all cells.
+7. Send-back to an earlier role reopens that role and reverts later stages to `pending`.
+8. Only authorized actors can send back per rule 8; others are rejected.
+9. A finalized review is read-only until an authorized send-back reopens it.
+10. The `View Performance Review` list shows the current stage / workflow status.
+11. Submit and send-back are audited.
+12. Cross-tenant submit or send-back returns `404`.
+
+**Out of scope**
+
+- notifications/reminders for whose turn it is (a later story; can build on this state)
+- parallel multi-role stages (this story is a strict sequential relay)
+- delegation of one role's cells to another actor
+- score/band changes (handled by `PERF-N9`, recomputed on save regardless of stage)
+
+**Suggested tables**
+
+- extend `employee_performance_reviews` with `workflowStatus` (`in_progress | finalized`) and `currentStageRole` (`employee | manager | hr | null`)
+- `employee_performance_review_stages` (tenant-scoped: review reference, role, sequence, stage status `pending | submitted`, `submittedByMembershipId`, `submittedAt`, timestamps)
+
+Add an enum for `workflowStatus` and reuse `PerformanceReviewColumnFilledBy` (or a dedicated role enum) for the stage role. Add a uniqueness rule on `[employee_performance_review_id, role]` and an index for stage lookup.
+
+**Tasks**
+
+- **Design workflow contract — 4h**
+  Finalize the participating-role derivation, the fixed order, the stage/status model, the Submit completion gate (H6), the send-back rules and who may trigger them, the revert-downstream-stages rule, and audit expectations.
+
+- **Prisma schema for workflow state — 3h**
+  Add the header workflow fields, the stage table, the enums, the uniqueness rule, and the lookup index; reversible migration. Initialize stages from participating roles when a review is created.
+
+- **Workflow service layer — 7h**
+  Implement submit and send-back with H1 authorization, the H6 completion gate on submit, stage advance/revert, finalize on last submit, and audit hooks. Integrate the stage check into the `PERF-N6` editability resolution.
+
+- **Workflow API routes — 3h**
+  Add endpoints for submit and send-back with tenant and actor authorization and cross-tenant `404`.
+
+- **Form and list UI — 6h**
+  Add Submit and Send-back controls to the review form, locked-cell and whose-turn indicators, and a workflow-status column on the `View Performance Review` list.
+
+- **Tests — 6h**
+  Cover role derivation, off-turn rejection, submit completion gate, advance and finalize, send-back reopen and downstream revert, send-back authorization, finalized read-only, audit, and cross-tenant `404`.
+
+**Estimate:** about 29h
+
+**Test cases**
+
+- a role with no variable column does not participate in the relay
+- new review starts `in_progress` at the first participating role
+- correct role cannot edit off-turn
+- submit is rejected when the role's part is not `complete` (H6)
+- submit on a complete role locks its cells and advances the stage
+- submitting the last role finalizes and locks the whole review
+- send-back reopens the target role and reverts later stages to `pending`
+- unauthorized actor cannot send back
+- finalized review is read-only until an authorized send-back
+- submit and send-back are audited
+- cross-tenant submit or send-back returns `404`
 
 ## PERF-N7 · Cadence period settings, template series, and clone-forward engine
 
@@ -866,6 +1192,8 @@ Whether the manual create flow later changes to an anchor-date-only flow is a se
 14. Clone-forward respects ownership: an `hr`-owned series is rolled from the HR flow, a `manager`-owned series from the manager flow.
 15. Settings and clone actions are tenant-scoped; cross-tenant access returns `404`.
 16. Settings updates and clone-forward actions are audited.
+17. (H8) Period boundaries are tenant-timezone aware: `periodStart`/`periodEnd` are tenant-local calendar dates, and both the derivation and the first-period anchor snapping are interpreted in the tenant timezone (reuse `TenantSettings.defaultTimezone`, as the holiday module does), so a round does not roll over at UTC midnight for non-UTC tenants. The current helper is UTC-only and must be made timezone-aware.
+18. (H9) Clone-forward is atomic: creating the successor and closing the previous round happen in a single transaction, and closing an already-closed round is a no-op (defence against crashes and overlapping runs). Already implemented; this rule locks it.
 
 **Acceptance criteria**
 
@@ -886,6 +1214,8 @@ Whether the manual create flow later changes to an anchor-date-only flow is a se
 15. An unauthorized owner path cannot trigger clone-forward.
 16. Cross-tenant settings or clone access returns `404`.
 17. Settings updates and clone-forward actions are audited.
+18. (H8) For a non-UTC tenant timezone, period boundaries and the first-period anchor align to the tenant-local calendar, not UTC midnight (no day drift).
+19. (H9) Clone-forward runs create-successor-and-close-previous in one transaction; a partial failure leaves neither a half-created successor nor an unclosed previous round.
 
 **Out of scope**
 
@@ -910,7 +1240,7 @@ Add a uniqueness rule on `[tenant_id, series_id, period_start]` and an index on 
   Add the tenant-wide settings with tenant scope and admin gating; list and update behavior with validation and audit hooks.
 
 - **Period derivation helper — 5h**
-  Implement a pure helper that derives period boundaries from cadence plus settings, including month-end computation, fiscal-year-anchored quarter/half/year math, and first-period snapping. Fully unit tested.
+  Implement a pure helper that derives period boundaries from cadence plus settings, including month-end computation, fiscal-year-anchored quarter/half/year math, and first-period snapping, computed in the tenant timezone (reuse `defaultTimezone`) so boundaries do not drift for non-UTC tenants (H8). Fully unit tested, including a non-UTC timezone case.
 
 - **Prisma schema for series and settings — 3h**
   Add the settings fields, `series_id`, `parent_template_id`, `auto_renew`, the successor uniqueness rule, and the lineage index; reversible migration.
@@ -951,6 +1281,8 @@ Add a uniqueness rule on `[tenant_id, series_id, period_start]` and an index on 
 - running clone-forward twice does not duplicate the successor
 - unauthorized owner path cannot trigger clone-forward
 - cross-tenant settings or clone access returns `404`
+- period boundaries align to the tenant-local calendar for a non-UTC timezone (H8)
+- first-period anchor snapping uses the tenant timezone (H8)
 
 ## PERF-N8 · Cadence cron scheduler for automatic period roll-forward
 
@@ -982,6 +1314,9 @@ This story does not introduce new period math or new clone behavior; it only sch
 7. A failure processing one template or tenant is logged and skipped; remaining work continues.
 8. Every automatic roll-forward and close is audited.
 9. The job respects series ownership; HR-owned and manager-owned series both roll forward under their own owner path.
+10. (H8) "`periodEnd` has passed" is evaluated against tenant-local end-of-day (using the tenant timezone), not UTC midnight, so a round is not rolled forward a day early for non-UTC tenants.
+11. (H9) The scheduler secret is read from env and compared in constant time (timing-safe), not with a plain string equality.
+12. (H9) The lifecycle job processes due templates in bounded batches with a per-run cap, so a large backlog cannot time out a single run; overflow is picked up on the next run. Per-tenant and per-template failure isolation is preserved (already implemented).
 
 **Acceptance criteria**
 
@@ -994,6 +1329,8 @@ This story does not introduce new period math or new clone behavior; it only sch
 7. A failure on one template or tenant does not stop processing of the rest.
 8. The job never processes data across tenants.
 9. Roll-forward and close actions are audited.
+10. (H9) The secret check uses a constant-time comparison; a wrong secret is rejected without leaking timing.
+11. (H9) A run processes at most a bounded batch of due templates; a backlog larger than the cap is completed across subsequent runs without duplicate successors.
 
 **Out of scope**
 
@@ -1014,10 +1351,10 @@ This story does not introduce new period math or new clone behavior; it only sch
   Define the scheduler secret authorization, the eligibility query for due templates, the per-tenant processing loop, idempotency, and failure isolation.
 
 - **Internal lifecycle endpoint with secret auth — 4h**
-  Implement the protected endpoint under `src/app/api/internal/performance/lifecycle` with shared-secret validation and a small reusable cron-auth helper, since none exists yet.
+  Implement the protected endpoint under `src/app/api/internal/performance/lifecycle` with shared-secret validation and a small reusable cron-auth helper. The secret comparison must be constant-time / timing-safe (H9), not plain string equality.
 
 - **Roll-forward orchestration service — 5h**
-  Implement the service that finds due templates per tenant, invokes the clone-forward engine or close-only based on `autoRenew`, isolates failures, and audits outcomes.
+  Implement the service that finds due templates per tenant, invokes the clone-forward engine or close-only based on `autoRenew`, isolates failures, and audits outcomes. Process due templates in bounded batches with a per-run cap so a large backlog cannot time out a run (H9); overflow is handled on the next run.
 
 - **Scheduler registration — 2h**
   Register the endpoint with the external scheduler and document the cadence and secret configuration.
@@ -1038,6 +1375,9 @@ This story does not introduce new period math or new clone behavior; it only sch
 - failure on one template does not stop the others
 - the job never crosses tenant boundaries
 - roll-forward and close actions are audited
+- a round rolls forward only after tenant-local end-of-day, not at UTC midnight (H8)
+- the scheduler secret is compared in constant time (H9)
+- a backlog larger than the batch cap completes across runs without duplicates (H9)
 
 ## PERF-N9 · Final score, down-rows aggregation, and score bands
 
@@ -1281,3 +1621,26 @@ Every dashboard is read-only. It never recomputes scores on its own; it reads th
 - manager requesting a non-report returns `404`
 - cross-tenant dashboard request returns `404`
 - all dashboard surfaces are read-only
+
+## Maintenance (out of band — not a performance feature)
+
+### MNT-1 · Dependency security upgrades (post-merge)
+
+Status: tracked, deferred until after the in-flight merge settles. Surfaced by `npm audit` while adding Recharts (Recharts itself is clean — it appears in no vulnerable path). All findings are pre-existing transitive debt. Do **not** run `npm audit fix --force` mid-merge — both fixes are breaking major upgrades.
+
+**Findings that touch runtime**
+- `next-pwa` → workbox → rollup-plugin-terser → `serialize-javascript` (critical RCE advisory). Build-time PWA/service-worker tooling only, not a runtime surface — low real-world risk.
+- `firebase-admin` → @google-cloud/storage → teeny-request → `uuid <11.1.1` (moderate). Only triggers with an attacker-controlled `buf` to uuid v3/v5/v6, which firebase-admin does not expose — low real-world risk.
+
+**Dev-only (never shipped to users)**
+- `esbuild`, `vite`, `brace-expansion` — build/test tooling; the known dev-server advisories that do not apply to deployed code. Bump opportunistically.
+
+**Planned work**
+- Upgrade `firebase-admin` to `^14` (clears the uuid / @google-cloud chain). Major version — review release notes.
+- Upgrade `next-pwa` to a workbox-7-clean release (clears the serialize-javascript chain). Major version.
+
+**Test steps after upgrading**
+- Auth: platform login, tenant login, session cookie issue/verify, ESS login.
+- Storage / firebase-admin paths: any file upload/download and admin SDK calls.
+- PWA: production build succeeds, service worker / manifest generates, offline shell loads.
+- Re-run `npm audit --omit=dev` and confirm the critical/high runtime chains are cleared.

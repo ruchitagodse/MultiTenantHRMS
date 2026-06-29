@@ -11,6 +11,7 @@ import { toErrorResponse } from '@/shared/http/error-response';
 type SaveEmployeePerformanceReviewBody = {
   ownerPath?: 'hr' | 'manager';
   performanceReviewTemplateId?: string;
+  versionToken?: string;
   cells?: Array<{
     rowOrder: number;
     performanceReviewColumnId: string;
@@ -38,6 +39,7 @@ export async function PATCH(
         ownerPath: body.ownerPath ?? 'hr',
         performanceReviewTemplateId: body.performanceReviewTemplateId ?? '',
         employeePerformanceReviewId,
+        versionToken: body.versionToken ?? '',
         cells: body.cells ?? []
       },
       session

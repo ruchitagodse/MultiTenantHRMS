@@ -9,6 +9,8 @@ export {
   getPerformancePeriodSettings,
   getEssEmployeePerformanceReview,
   getEmployeePerformanceReview,
+  getManagerTeamPerformanceDashboard,
+  getHrPerformanceDashboard,
   getPerformanceReviewTemplatePreparation,
   listEssEmployeePerformanceReviews,
   listEmployeePerformanceReviews,
@@ -24,10 +26,19 @@ export {
   runPerformanceReviewLifecycleJob,
   saveEmployeePerformanceReview,
   saveEssEmployeePerformanceReview,
+  sendBackEmployeePerformanceReview,
+  sendBackEssEmployeePerformanceReview,
   savePerformanceReviewTemplatePreparation,
+  submitEmployeePerformanceReview,
+  submitEssEmployeePerformanceReview,
   updatePerformancePeriodSettings,
   updatePerformanceReviewColumn,
   updatePerformanceReviewDefinition,
   updatePerformanceReviewTemplate,
   updatePerformanceReviewTemplateStatus
+} from './performance-settings.service';
+
+export type {
+  ManagerTeamPerformanceDashboardPayload,
+  HrPerformanceDashboardPayload
 } from './performance-settings.service';

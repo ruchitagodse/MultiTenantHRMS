@@ -1,8 +1,9 @@
-import { PerformanceTemplatesWorkspace } from '@/components/tenant/performance-templates-workspace';
+import { EssManagerPerformanceShell } from '@/components/ess/ess-manager-performance-shell';
 import { assertTenantSession } from '@/modules/auth-session';
 import { getCurrentServerSession } from '@/modules/auth-session/request';
 import { getEssPortalContext } from '@/modules/ess-portal';
 import {
+  getManagerTeamPerformanceDashboard,
   listManagerVisiblePerformanceReviewDefinitions,
   listPerformanceReviewTemplates
 } from '@/modules/performance-settings';
@@ -15,7 +16,7 @@ export default async function EssManagerPerformanceWorkspacePage() {
     return null;
   }
 
-  const [initialPerformanceReviews, initialTemplates] = await Promise.all([
+  const [initialPerformanceReviews, initialTemplates, teamDashboard] = await Promise.all([
     listManagerVisiblePerformanceReviewDefinitions(session.tenantId, session),
     listPerformanceReviewTemplates(
       {
@@ -23,14 +24,18 @@ export default async function EssManagerPerformanceWorkspacePage() {
         ownerPath: 'manager'
       },
       session
-    )
+    ),
+    getManagerTeamPerformanceDashboard({ tenantId: session.tenantId }, session)
   ]);
 
   return (
-    <PerformanceTemplatesWorkspace
-      initialPerformanceReviews={initialPerformanceReviews}
-      initialTemplates={initialTemplates}
-      ownerPath="manager"
+    <EssManagerPerformanceShell
+      teamDashboard={teamDashboard}
+      templateProps={{
+        initialPerformanceReviews,
+        initialTemplates,
+        ownerPath: 'manager'
+      }}
     />
   );
 }

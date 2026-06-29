@@ -6,8 +6,11 @@ import {
   PerformanceReviewComputedScope,
   PerformanceReviewFinalScoreAggregation,
   PerformanceReviewOwner,
+  PerformanceReviewRoleCompletionStatus,
   PerformanceReviewTemplateCadence,
   PerformanceReviewTemplateStatus,
+  PerformanceReviewWorkflowRole,
+  PerformanceReviewWorkflowStatus,
   Weekday
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -37,6 +40,10 @@ import {
   NotFoundError,
   ValidationError
 } from '@/shared/errors';
+import {
+  formatDateKeyInTimeZone
+} from '@/shared/config/timezone-date-time';
+import { DEFAULT_TIMEZONE, normalizeTimezone } from '@/shared/config/timezones';
 import { logger } from '@/shared/logging/logger';
 
 type PerformanceSettingsContext = TenantScopedSession | PlatformAdminSession;
@@ -63,8 +70,8 @@ const PERFORMANCE_REVIEW_WEEKDAY_VALUES = [
 ] as const;
 const PERFORMANCE_REVIEW_PREPARE_DEFAULT_ROW_COUNT = 10 as const;
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const UTC_DAY_IN_MS = 24 * 60 * 60 * 1000;
 const PERFORMANCE_REVIEW_LIFECYCLE_ACTOR_USER_ID = 'internal_scheduler';
+const PERFORMANCE_REVIEW_LIFECYCLE_BATCH_LIMIT = 100;
 
 const performanceReviewDefinitionSchema = z.object({
   tenantId: z.string().min(1),
@@ -239,6 +246,7 @@ const performanceReviewRecordDetailSchema = z.object({
 const employeeSelfPerformanceReviewFiltersSchema = z
   .object({
     tenantId: z.string().min(1),
+    seriesId: z.string().trim().min(1).max(120).optional(),
     performanceReviewName: z.string().trim().max(120).optional(),
     templateName: z.string().trim().max(120).optional(),
     cycleName: z.string().trim().max(120).optional(),
@@ -257,6 +265,33 @@ const employeeSelfPerformanceReviewFiltersSchema = z
     }
   });
 
+const managerTeamDashboardFiltersSchema = z
+  .object({
+    tenantId: z.string().min(1),
+    reportEmployeeId: z.string().trim().min(1).max(120).optional(),
+    seriesId: z.string().trim().min(1).max(120).optional(),
+    performanceReviewName: z.string().trim().max(120).optional(),
+    periodStartFrom: performanceReviewTemplateDateSchema.optional(),
+    periodEndTo: performanceReviewTemplateDateSchema.optional()
+  })
+  .superRefine((input, ctx) => {
+    if (input.periodStartFrom && input.periodEndTo) {
+      if (new Date(input.periodEndTo) < new Date(input.periodStartFrom)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Filter end date must be on or after filter start date',
+          path: ['periodEndTo']
+        });
+      }
+    }
+  });
+
+const hrPerformanceDashboardFiltersSchema = z.object({
+  tenantId: z.string().min(1),
+  seriesId: z.string().trim().min(1).max(120).optional(),
+  performanceReviewName: z.string().trim().max(120).optional()
+});
+
 const employeeSelfPerformanceReviewDetailSchema = z.object({
   tenantId: z.string().min(1),
   employeePerformanceReviewId: z.string().min(1)
@@ -271,6 +306,7 @@ const employeeSelfPerformanceReviewSaveCellSchema = z.object({
 const employeeSelfPerformanceReviewSaveSchema = z.object({
   tenantId: z.string().min(1),
   employeePerformanceReviewId: z.string().min(1),
+  versionToken: z.string().min(1),
   cells: z.array(employeeSelfPerformanceReviewSaveCellSchema)
 });
 
@@ -279,7 +315,40 @@ const ownerPerformanceReviewSaveSchema = z.object({
   ownerPath: performanceReviewTemplateOwnerPathSchema,
   performanceReviewTemplateId: z.string().min(1),
   employeePerformanceReviewId: z.string().min(1),
+  versionToken: z.string().min(1),
   cells: z.array(employeeSelfPerformanceReviewSaveCellSchema)
+});
+
+const employeeSelfPerformanceReviewSubmitSchema = z.object({
+  tenantId: z.string().min(1),
+  employeePerformanceReviewId: z.string().min(1),
+  versionToken: z.string().min(1)
+});
+
+const ownerPerformanceReviewSubmitSchema = z.object({
+  tenantId: z.string().min(1),
+  ownerPath: performanceReviewTemplateOwnerPathSchema,
+  performanceReviewTemplateId: z.string().min(1),
+  employeePerformanceReviewId: z.string().min(1),
+  versionToken: z.string().min(1)
+});
+
+const performanceReviewWorkflowRoleSchema = z.enum(['employee', 'manager', 'hr']);
+
+const employeeSelfPerformanceReviewSendBackSchema = z.object({
+  tenantId: z.string().min(1),
+  employeePerformanceReviewId: z.string().min(1),
+  targetRole: performanceReviewWorkflowRoleSchema,
+  versionToken: z.string().min(1)
+});
+
+const ownerPerformanceReviewSendBackSchema = z.object({
+  tenantId: z.string().min(1),
+  ownerPath: performanceReviewTemplateOwnerPathSchema,
+  performanceReviewTemplateId: z.string().min(1),
+  employeePerformanceReviewId: z.string().min(1),
+  targetRole: performanceReviewWorkflowRoleSchema,
+  versionToken: z.string().min(1)
 });
 
 const performanceReviewScoreBandSchema = z.object({
@@ -535,14 +604,33 @@ const DEFAULT_PERFORMANCE_REVIEW_SCORE_BANDS = [
   }
 ] as const;
 
-const startOfUtcDay = (value: Date) =>
-  new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()));
+const toPerformanceReviewTimezone = (timeZone: string) =>
+  normalizeTimezone(timeZone) || DEFAULT_TIMEZONE;
 
-const addUtcDays = (value: Date, days: number) =>
-  new Date(startOfUtcDay(value).getTime() + days * UTC_DAY_IN_MS);
+const formatStoredDateKey = (value: Date) => value.toISOString().slice(0, 10);
 
-const getUtcMonthEnd = (year: number, monthIndex: number) =>
-  new Date(Date.UTC(year, monthIndex + 1, 0));
+const parseStoredDateKey = (value: string) => new Date(`${value}T00:00:00.000Z`);
+
+const addDaysToDateKey = (value: string, days: number) => {
+  const date = parseStoredDateKey(value);
+  date.setUTCDate(date.getUTCDate() + days);
+  return formatStoredDateKey(date);
+};
+
+const getMonthEndDateKey = (year: number, month: number) =>
+  formatStoredDateKey(new Date(Date.UTC(year, month, 0)));
+
+const getDateKeyParts = (value: string) => {
+  if (!ISO_DATE_PATTERN.test(value)) {
+    throw new ValidationError('Date value must be YYYY-MM-DD');
+  }
+
+  return {
+    year: Number(value.slice(0, 4)),
+    month: Number(value.slice(5, 7)),
+    day: Number(value.slice(8, 10))
+  };
+};
 
 const getWeekdayOffsetFromMonday = (weekday: Weekday) => {
   const index = PERFORMANCE_REVIEW_WEEKDAY_VALUES.indexOf(weekday);
@@ -550,24 +638,24 @@ const getWeekdayOffsetFromMonday = (weekday: Weekday) => {
   return index === -1 ? 0 : index;
 };
 
-const getWeekStartDate = (anchorDate: Date, weekStartsOn: Weekday) => {
-  const normalizedAnchor = startOfUtcDay(anchorDate);
+const getWeekStartDateKey = (anchorDateKey: string, weekStartsOn: Weekday) => {
+  const normalizedAnchor = parseStoredDateKey(anchorDateKey);
   const currentWeekdayIndex = (normalizedAnchor.getUTCDay() + 6) % 7;
   const targetWeekdayIndex = getWeekdayOffsetFromMonday(weekStartsOn);
   const diff = (currentWeekdayIndex - targetWeekdayIndex + 7) % 7;
 
-  return addUtcDays(normalizedAnchor, -diff);
+  return addDaysToDateKey(anchorDateKey, -diff);
 };
 
-const getFiscalYearStart = (anchorDate: Date, fiscalYearStartMonth: number) => {
-  const normalizedAnchor = startOfUtcDay(anchorDate);
-  const month = normalizedAnchor.getUTCMonth() + 1;
+const getFiscalYearStartKey = (anchorDateKey: string, fiscalYearStartMonth: number) => {
+  const normalizedAnchor = getDateKeyParts(anchorDateKey);
+  const month = normalizedAnchor.month;
   const year =
     month >= fiscalYearStartMonth
-      ? normalizedAnchor.getUTCFullYear()
-      : normalizedAnchor.getUTCFullYear() - 1;
+      ? normalizedAnchor.year
+      : normalizedAnchor.year - 1;
 
-  return new Date(Date.UTC(year, fiscalYearStartMonth - 1, 1));
+  return `${String(year).padStart(4, '0')}-${String(fiscalYearStartMonth).padStart(2, '0')}-01`;
 };
 
 const derivePeriodBounds = (input: {
@@ -575,31 +663,35 @@ const derivePeriodBounds = (input: {
   cadence: PerformanceReviewTemplateCadence;
   settings: PerformancePeriodSettingsRecord;
 }) => {
-  const anchorDate = startOfUtcDay(input.anchorDate);
+  const timeZone = toPerformanceReviewTimezone(input.settings.defaultTimezone);
+  const anchorDateKey = formatDateKeyInTimeZone(input.anchorDate, timeZone);
 
   switch (input.cadence) {
     case PerformanceReviewTemplateCadence.weekly: {
-      const periodStart = getWeekStartDate(anchorDate, input.settings.weekStartsOn);
+      const periodStartKey = getWeekStartDateKey(anchorDateKey, input.settings.weekStartsOn);
       return {
-        periodStart,
-        periodEnd: addUtcDays(periodStart, 6)
+        periodStart: parseStoredDateKey(periodStartKey),
+        periodEnd: parseStoredDateKey(addDaysToDateKey(periodStartKey, 6))
       };
     }
     case PerformanceReviewTemplateCadence.monthly: {
-      const periodStart = new Date(Date.UTC(anchorDate.getUTCFullYear(), anchorDate.getUTCMonth(), 1));
+      const { year, month } = getDateKeyParts(anchorDateKey);
+      const periodStartKey = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-01`;
 
       return {
-        periodStart,
-        periodEnd: getUtcMonthEnd(anchorDate.getUTCFullYear(), anchorDate.getUTCMonth())
+        periodStart: parseStoredDateKey(periodStartKey),
+        periodEnd: parseStoredDateKey(getMonthEndDateKey(year, month))
       };
     }
     case PerformanceReviewTemplateCadence.quarterly:
     case PerformanceReviewTemplateCadence.half_yearly:
     case PerformanceReviewTemplateCadence.yearly: {
-      const fiscalYearStart = getFiscalYearStart(
-        anchorDate,
+      const fiscalYearStartKey = getFiscalYearStartKey(
+        anchorDateKey,
         input.settings.fiscalYearStartMonth
       );
+      const fiscalYearStart = getDateKeyParts(fiscalYearStartKey);
+      const anchorParts = getDateKeyParts(anchorDateKey);
       const blockSizeMonths =
         input.cadence === PerformanceReviewTemplateCadence.quarterly
           ? 3
@@ -607,45 +699,37 @@ const derivePeriodBounds = (input: {
             ? 6
             : 12;
       const monthsFromFiscalStart =
-        (anchorDate.getUTCFullYear() - fiscalYearStart.getUTCFullYear()) * 12 +
-        (anchorDate.getUTCMonth() - fiscalYearStart.getUTCMonth());
+        (anchorParts.year - fiscalYearStart.year) * 12 +
+        (anchorParts.month - fiscalYearStart.month);
       const blockIndex = Math.floor(monthsFromFiscalStart / blockSizeMonths);
       const periodStart = new Date(
-        Date.UTC(
-          fiscalYearStart.getUTCFullYear(),
-          fiscalYearStart.getUTCMonth() + blockIndex * blockSizeMonths,
-          1
-        )
+        Date.UTC(fiscalYearStart.year, fiscalYearStart.month - 1 + blockIndex * blockSizeMonths, 1)
       );
       const nextPeriodStart = new Date(
-        Date.UTC(
-          periodStart.getUTCFullYear(),
-          periodStart.getUTCMonth() + blockSizeMonths,
-          1
-        )
+        Date.UTC(periodStart.getUTCFullYear(), periodStart.getUTCMonth() + blockSizeMonths, 1)
       );
 
       return {
         periodStart,
-        periodEnd: addUtcDays(nextPeriodStart, -1)
+        periodEnd: parseStoredDateKey(addDaysToDateKey(formatStoredDateKey(nextPeriodStart), -1))
       };
     }
     default:
       return {
-        periodStart: anchorDate,
-        periodEnd: anchorDate
+        periodStart: parseStoredDateKey(anchorDateKey),
+        periodEnd: parseStoredDateKey(anchorDateKey)
       };
   }
 };
 
 const formatFiscalYearLabel = (periodStart: Date, fiscalYearStartMonth: number) => {
-  const startMonth = periodStart.getUTCMonth() + 1;
+  const { year, month: startMonth } = getDateKeyParts(formatStoredDateKey(periodStart));
   const endYear =
     fiscalYearStartMonth === 1
-      ? periodStart.getUTCFullYear()
+      ? year
       : startMonth >= fiscalYearStartMonth
-        ? periodStart.getUTCFullYear() + 1
-        : periodStart.getUTCFullYear();
+        ? year + 1
+        : year;
 
   return `FY${String(endYear)}`;
 };
@@ -656,35 +740,44 @@ const deriveCycleNameForPeriod = (input: {
   periodEnd: Date;
   settings: PerformancePeriodSettingsRecord;
 }) => {
+  const periodStartKey = formatStoredDateKey(input.periodStart);
+  const periodEndKey = formatStoredDateKey(input.periodEnd);
+
   switch (input.cadence) {
     case PerformanceReviewTemplateCadence.weekly:
-      return `Week of ${input.periodStart.toISOString().slice(0, 10)}`;
+      return `Week of ${periodStartKey}`;
     case PerformanceReviewTemplateCadence.monthly:
-      return input.periodStart.toLocaleString('en-US', {
+      return parseStoredDateKey(`${periodStartKey.slice(0, 7)}-01`).toLocaleString('en-US', {
         month: 'long',
         year: 'numeric',
         timeZone: 'UTC'
       });
     case PerformanceReviewTemplateCadence.quarterly: {
-      const fiscalYearStart = getFiscalYearStart(
-        input.periodStart,
-        input.settings.fiscalYearStartMonth
+      const periodStartParts = getDateKeyParts(periodStartKey);
+      const fiscalYearStart = getDateKeyParts(
+        getFiscalYearStartKey(
+          periodStartKey,
+          input.settings.fiscalYearStartMonth
+        )
       );
       const monthsFromFiscalStart =
-        (input.periodStart.getUTCFullYear() - fiscalYearStart.getUTCFullYear()) * 12 +
-        (input.periodStart.getUTCMonth() - fiscalYearStart.getUTCMonth());
+        (periodStartParts.year - fiscalYearStart.year) * 12 +
+        (periodStartParts.month - fiscalYearStart.month);
       const quarterNumber = Math.floor(monthsFromFiscalStart / 3) + 1;
 
       return `Q${String(quarterNumber)} ${formatFiscalYearLabel(input.periodStart, input.settings.fiscalYearStartMonth)}`;
     }
     case PerformanceReviewTemplateCadence.half_yearly: {
-      const fiscalYearStart = getFiscalYearStart(
-        input.periodStart,
-        input.settings.fiscalYearStartMonth
+      const periodStartParts = getDateKeyParts(periodStartKey);
+      const fiscalYearStart = getDateKeyParts(
+        getFiscalYearStartKey(
+          periodStartKey,
+          input.settings.fiscalYearStartMonth
+        )
       );
       const monthsFromFiscalStart =
-        (input.periodStart.getUTCFullYear() - fiscalYearStart.getUTCFullYear()) * 12 +
-        (input.periodStart.getUTCMonth() - fiscalYearStart.getUTCMonth());
+        (periodStartParts.year - fiscalYearStart.year) * 12 +
+        (periodStartParts.month - fiscalYearStart.month);
       const halfNumber = Math.floor(monthsFromFiscalStart / 6) + 1;
 
       return `H${String(halfNumber)} ${formatFiscalYearLabel(input.periodStart, input.settings.fiscalYearStartMonth)}`;
@@ -692,7 +785,7 @@ const deriveCycleNameForPeriod = (input: {
     case PerformanceReviewTemplateCadence.yearly:
       return formatFiscalYearLabel(input.periodStart, input.settings.fiscalYearStartMonth);
     default:
-      return `${input.periodStart.toISOString().slice(0, 10)} to ${input.periodEnd.toISOString().slice(0, 10)}`;
+      return `${periodStartKey} to ${periodEndKey}`;
   }
 };
 
@@ -702,20 +795,24 @@ const deriveStrictNextPeriodBounds = (input: {
   cadence: PerformanceReviewTemplateCadence;
   settings: PerformancePeriodSettingsRecord;
 }) => {
+  const currentPeriodStartKey = formatStoredDateKey(input.currentPeriodStart);
+  const currentPeriodEndKey = formatStoredDateKey(input.currentPeriodEnd);
   let nextPeriod = derivePeriodBounds({
-    anchorDate: addUtcDays(input.currentPeriodEnd, 1),
+    anchorDate: parseStoredDateKey(addDaysToDateKey(currentPeriodEndKey, 1)),
     cadence: input.cadence,
     settings: input.settings
   });
   let guard = 0;
 
   while (
-    (nextPeriod.periodStart.getTime() <= startOfUtcDay(input.currentPeriodStart).getTime() ||
-      nextPeriod.periodEnd.getTime() <= startOfUtcDay(input.currentPeriodEnd).getTime()) &&
+    (formatStoredDateKey(nextPeriod.periodStart) <= currentPeriodStartKey ||
+      formatStoredDateKey(nextPeriod.periodEnd) <= currentPeriodEndKey) &&
     guard < 12
   ) {
     nextPeriod = derivePeriodBounds({
-      anchorDate: addUtcDays(nextPeriod.periodEnd, 1),
+      anchorDate: parseStoredDateKey(
+        addDaysToDateKey(formatStoredDateKey(nextPeriod.periodEnd), 1)
+      ),
       cadence: input.cadence,
       settings: input.settings
     });
@@ -725,6 +822,15 @@ const deriveStrictNextPeriodBounds = (input: {
   return nextPeriod;
 };
 
+const isPerformanceReviewTemplateDueForLifecycle = (input: {
+  status: PerformanceReviewTemplateStatus;
+  periodEnd: Date;
+  now: Date;
+  timeZone: string;
+}) =>
+  input.status === PerformanceReviewTemplateStatus.active &&
+  formatStoredDateKey(input.periodEnd) <
+    formatDateKeyInTimeZone(input.now, toPerformanceReviewTimezone(input.timeZone));
 const clonePerformanceReviewTemplateSuccessor = async (input: {
   tenantId: string;
   existingTemplate: Pick<
@@ -791,14 +897,6 @@ const clonePerformanceReviewTemplateSuccessor = async (input: {
   };
 };
 
-const isPerformanceReviewTemplateDueForLifecycle = (input: {
-  status: PerformanceReviewTemplateStatus;
-  periodEnd: Date;
-  now: Date;
-}) =>
-  input.status === PerformanceReviewTemplateStatus.active &&
-  startOfUtcDay(input.periodEnd).getTime() < input.now.getTime();
-
 const resolvePerformanceReviewLifecycleAction = (autoRenew: boolean | null | undefined) =>
   autoRenew === false ? ('closed_only' as const) : ('rolled_forward' as const);
 
@@ -833,14 +931,19 @@ const formatPerformanceReviewTemplateAssignment = (
   updatedAt: assignment.updatedAt.toISOString()
 });
 
-const hasPersistedEmployeePerformanceReviewValue = (cell: {
-  valueText: string | null;
-  valueNumber: Prisma.Decimal | null;
-  valueDate: Date | null;
-}) =>
-  (cell.valueText !== null && cell.valueText.trim().length > 0) ||
-  cell.valueNumber !== null ||
-  cell.valueDate !== null;
+const hasPersistedEmployeePerformanceReviewValue = (
+  cell:
+    | {
+        valueText: string | null;
+        valueNumber: Prisma.Decimal | null;
+        valueDate: Date | null;
+      }
+    | undefined
+) =>
+  cell !== undefined &&
+  ((cell.valueText !== null && cell.valueText.trim().length > 0) ||
+    cell.valueNumber !== null ||
+    cell.valueDate !== null);
 
 const ensureDefaultPerformanceReviewScoreBands = async (tenantId: string) => {
   const existingBands = await performanceSettingsRepository.listPerformanceReviewScoreBands(tenantId);
@@ -902,9 +1005,12 @@ const deriveEmployeePerformanceReviewFinalScore = async (input: {
     input.review,
     input.overrideCells
   );
-  const scoredValues = usedRowOrders
-    .map((rowOrder) => resolveValue(rowOrder, definition.finalScoreColumnId ?? '', new Set()))
-    .filter((value): value is Prisma.Decimal => value !== null);
+  const scoredValues = resolveFinalScoreSourceValues({
+    review: input.review,
+    sourceColumnId: definition.finalScoreColumnId,
+    usedRowOrders,
+    resolveValue
+  });
 
   if (scoredValues.length === 0) {
     return {
@@ -940,57 +1046,203 @@ const deriveEmployeePerformanceReviewFinalScore = async (input: {
   };
 };
 
-const derivePerformanceReviewCompletionFlags = (
-  review: Pick<EmployeePerformanceReviewRecord, 'cells' | 'performanceReviewDefinition'>
-) => {
-  const employeeRoleExists = review.performanceReviewDefinition.columns.some(
-    (column) =>
-      column.filledBy === PerformanceReviewColumnFilledBy.employee &&
-      column.columnType === PerformanceReviewColumnType.variable
-  );
-  const managerRoleExists = review.performanceReviewDefinition.columns.some(
-    (column) =>
-      column.filledBy === PerformanceReviewColumnFilledBy.manager &&
-      column.columnType === PerformanceReviewColumnType.variable
-  );
-  const hrRoleExists = review.performanceReviewDefinition.columns.some(
-    (column) =>
-      column.filledBy === PerformanceReviewColumnFilledBy.hr &&
-      column.columnType === PerformanceReviewColumnType.variable
+const resolveFinalScoreSourceValues = (input: {
+  review: EmployeePerformanceReviewDetailRecord;
+  sourceColumnId: string;
+  usedRowOrders: number[];
+  resolveValue: (rowOrder: number, columnId: string, path: Set<string>) => Prisma.Decimal | null;
+}) => {
+  const sourceColumn = input.review.performanceReviewTemplate.performanceReviewDefinition.columns.find(
+    (column) => column.id === input.sourceColumnId
   );
 
-  return {
-    filledByEmployee: !employeeRoleExists
-        ? ('na' as const)
-        : review.cells.some(
-            (cell) =>
-              cell.performanceReviewDefinitionColumn.filledBy ===
-                PerformanceReviewColumnFilledBy.employee &&
-              cell.performanceReviewDefinitionColumn.columnType ===
-                PerformanceReviewColumnType.variable &&
-              hasPersistedEmployeePerformanceReviewValue(cell)
-          ),
-    filledByManager: !managerRoleExists
-        ? ('na' as const)
-        : review.cells.some(
-            (cell) =>
-              cell.performanceReviewDefinitionColumn.filledBy ===
-                PerformanceReviewColumnFilledBy.manager &&
-              cell.performanceReviewDefinitionColumn.columnType ===
-                PerformanceReviewColumnType.variable &&
-              hasPersistedEmployeePerformanceReviewValue(cell)
-          ),
-    filledByHr: !hrRoleExists
-        ? ('na' as const)
-        : review.cells.some(
-            (cell) =>
-              cell.performanceReviewDefinitionColumn.filledBy ===
-                PerformanceReviewColumnFilledBy.hr &&
-              cell.performanceReviewDefinitionColumn.columnType ===
-                PerformanceReviewColumnType.variable &&
-              hasPersistedEmployeePerformanceReviewValue(cell)
-          )
+  if (!sourceColumn) {
+    return [] as Prisma.Decimal[];
+  }
+
+  if (
+    sourceColumn.columnType === PerformanceReviewColumnType.computed &&
+    sourceColumn.dataType === PerformanceReviewColumnDataType.computed &&
+    sourceColumn.computedScope === PerformanceReviewComputedScope.down_rows
+  ) {
+    if (input.usedRowOrders.length === 0) {
+      return [] as Prisma.Decimal[];
+    }
+    const anchorRowOrder = input.usedRowOrders[0];
+
+    const aggregateValue = input.resolveValue(
+      anchorRowOrder,
+      input.sourceColumnId,
+      new Set()
+    );
+
+    return aggregateValue ? [aggregateValue] : [];
+  }
+
+  return input.usedRowOrders
+    .map((rowOrder) => input.resolveValue(rowOrder, input.sourceColumnId, new Set()))
+    .filter((value): value is Prisma.Decimal => value !== null);
+};
+
+const derivePerformanceReviewCompletionFlags = (
+  review: Pick<
+    EmployeePerformanceReviewRecord,
+    'employeeCompletion' | 'managerCompletion' | 'hrCompletion'
+  >
+) => ({
+  filledByEmployee: review.employeeCompletion,
+  filledByManager: review.managerCompletion,
+  filledByHr: review.hrCompletion
+});
+
+const parseVersionToken = (value: string) => {
+  const parsed = new Date(value);
+
+  if (Number.isNaN(parsed.getTime())) {
+    throw new ValidationError('Version token is invalid');
+  }
+
+  return parsed;
+};
+
+const buildEmployeeReviewCellMap = (
+  review: Pick<EmployeePerformanceReviewDetailRecord, 'rows'>,
+  overrideCells?: Array<{
+    employeePerformanceReviewRowId: string;
+    performanceReviewDefinitionColumnId: string;
+    valueText: string | null;
+    valueNumber: Prisma.Decimal | null;
+    valueDate: Date | null;
+  }>
+) => {
+  const persistedCellByKey = new Map(
+    review.rows.flatMap((row) =>
+      row.cells.map((cell) => [
+        `${row.id}:${cell.performanceReviewDefinitionColumnId}`,
+        {
+          employeePerformanceReviewRowId: row.id,
+          performanceReviewDefinitionColumnId: cell.performanceReviewDefinitionColumnId,
+          valueText: cell.valueText,
+          valueNumber: cell.valueNumber,
+          valueDate: cell.valueDate
+        }
+      ] as const)
+    )
+  );
+
+  for (const cell of overrideCells ?? []) {
+    persistedCellByKey.set(
+      `${cell.employeePerformanceReviewRowId}:${cell.performanceReviewDefinitionColumnId}`,
+      cell
+    );
+  }
+
+  return persistedCellByKey;
+};
+
+const deriveStoredPerformanceReviewCompletion = (input: {
+  review: Pick<
+    EmployeePerformanceReviewDetailRecord,
+    'rows' | 'performanceReviewTemplate' | 'performanceReviewDefinition'
+  >;
+  overrideCells?: Array<{
+    employeePerformanceReviewRowId: string;
+    performanceReviewDefinitionColumnId: string;
+    valueText: string | null;
+    valueNumber: Prisma.Decimal | null;
+    valueDate: Date | null;
+  }>;
+}) => {
+  const templatePreparation = formatPerformanceReviewTemplatePreparation(
+    input.review.performanceReviewTemplate
+  );
+  const usedTemplateRows = templatePreparation.rows.filter((row) => row.isUsed);
+  const reviewRowByOrder = new Map(
+    input.review.rows.map((row) => [row.rowOrder, row] as const)
+  );
+  const persistedCellByKey = buildEmployeeReviewCellMap(input.review, input.overrideCells);
+  const columns = input.review.performanceReviewDefinition.columns;
+
+  const resolveRoleCompletion = (
+    role: PerformanceReviewWorkflowRole
+  ): PerformanceReviewRoleCompletionStatus => {
+    const roleColumns = columns.filter(
+      (column) =>
+        column.columnType === PerformanceReviewColumnType.variable && column.filledBy === role
+    );
+
+    if (roleColumns.length === 0) {
+      return PerformanceReviewRoleCompletionStatus.na;
+    }
+
+    if (usedTemplateRows.length === 0) {
+      return PerformanceReviewRoleCompletionStatus.pending;
+    }
+
+    const isComplete = usedTemplateRows.every((templateRow) => {
+      const reviewRow = reviewRowByOrder.get(templateRow.rowOrder);
+
+      if (!reviewRow) {
+        return false;
+      }
+
+      return roleColumns.every((column) =>
+        hasPersistedEmployeePerformanceReviewValue(
+          persistedCellByKey.get(`${reviewRow.id}:${column.id}`)
+        )
+      );
+    });
+
+    return isComplete
+      ? PerformanceReviewRoleCompletionStatus.complete
+      : PerformanceReviewRoleCompletionStatus.pending;
   };
+
+  return {
+    employeeCompletion: resolveRoleCompletion(PerformanceReviewWorkflowRole.employee),
+    managerCompletion: resolveRoleCompletion(PerformanceReviewWorkflowRole.manager),
+    hrCompletion: resolveRoleCompletion(PerformanceReviewWorkflowRole.hr)
+  };
+};
+
+const getWorkflowCompletionForRole = (
+  review: Pick<
+    EmployeePerformanceReviewDetailRecord,
+    'employeeCompletion' | 'managerCompletion' | 'hrCompletion'
+  >,
+  role: PerformanceReviewWorkflowRole
+) => {
+  switch (role) {
+    case PerformanceReviewWorkflowRole.employee:
+      return review.employeeCompletion;
+    case PerformanceReviewWorkflowRole.manager:
+      return review.managerCompletion;
+    case PerformanceReviewWorkflowRole.hr:
+      return review.hrCompletion;
+    default:
+      return PerformanceReviewRoleCompletionStatus.na;
+  }
+};
+
+const getCurrentWorkflowStage = (
+  review: Pick<EmployeePerformanceReviewDetailRecord, 'stages' | 'currentStageRole'>
+) =>
+  review.stages.find((stage) => stage.role === review.currentStageRole) ?? null;
+
+const getPreviousParticipatingWorkflowStage = (
+  review: Pick<EmployeePerformanceReviewDetailRecord, 'stages' | 'currentStageRole'>
+) => {
+  const currentStage = getCurrentWorkflowStage(review);
+
+  if (!currentStage) {
+    return null;
+  }
+
+  return (
+    review.stages
+      .filter((stage) => stage.sequence < currentStage.sequence)
+      .sort((left, right) => right.sequence - left.sequence)[0] ?? null
+  );
 };
 
 const formatEmployeePerformanceReviewSummary = (
@@ -1014,6 +1266,8 @@ const formatEmployeePerformanceReviewSummary = (
     filledByEmployee: completion.filledByEmployee,
     filledByManager: completion.filledByManager,
     filledByHr: completion.filledByHr,
+    workflowStatus: review.workflowStatus,
+    currentStageRole: review.currentStageRole,
     finalScore: review.finalScore ? Number(review.finalScore.toString()) : null,
     finalScoreBand: review.finalScoreBand
       ? {
@@ -1038,6 +1292,7 @@ const formatEmployeeSelfPerformanceReviewSummary = (
     tenantId: review.tenantId,
     performanceReviewTemplateId: review.performanceReviewTemplateId,
     performanceReviewDefinitionId: review.performanceReviewDefinitionId,
+    seriesId: review.performanceReviewTemplate.seriesId ?? review.performanceReviewTemplate.id,
     performanceReviewName: review.performanceReviewTemplate.performanceReviewDefinition.name,
     performanceReviewOwnedBy: review.performanceReviewTemplate.performanceReviewDefinition.ownedBy,
     templateName: review.performanceReviewTemplate.templateName,
@@ -1048,6 +1303,8 @@ const formatEmployeeSelfPerformanceReviewSummary = (
     filledByEmployee: completion.filledByEmployee,
     filledByManager: completion.filledByManager,
     filledByHr: completion.filledByHr,
+    workflowStatus: review.workflowStatus,
+    currentStageRole: review.currentStageRole,
     finalScore: review.finalScore ? Number(review.finalScore.toString()) : null,
     finalScoreBand: review.finalScoreBand
       ? {
@@ -1060,6 +1317,229 @@ const formatEmployeeSelfPerformanceReviewSummary = (
     createdAt: review.createdAt.toISOString(),
     updatedAt: review.updatedAt.toISOString()
   };
+};
+
+const buildEssPerformanceReviewDashboardSummary = (
+  reviews: ReturnType<typeof formatEmployeeSelfPerformanceReviewSummary>[]
+) => {
+  const scoredReviews = reviews.filter((review) => review.finalScore !== null);
+  const averageScore = scoredReviews.length
+    ? Number(
+        (
+          scoredReviews.reduce((sum, review) => sum + (review.finalScore ?? 0), 0) /
+          scoredReviews.length
+        ).toFixed(2)
+      )
+    : null;
+
+  return {
+    assignedReviews: reviews.length,
+    employeeCompleted: reviews.filter((review) => review.filledByEmployee === 'complete').length,
+    employeePending: reviews.filter((review) => review.filledByEmployee === 'pending').length,
+    averageScore
+  };
+};
+
+const buildEssPerformanceReviewTrendSeries = (
+  reviews: ReturnType<typeof formatEmployeeSelfPerformanceReviewSummary>[]
+) => {
+  const grouped = new Map<
+    string,
+    {
+      seriesId: string;
+      seriesLabel: string;
+      performanceReviewName: string;
+      points: Array<{
+        employeePerformanceReviewId: string;
+        cycleName: string;
+        periodStart: string;
+        periodEnd: string;
+        finalScore: number | null;
+        finalScoreBandLabel: string | null;
+        templateStatus: 'draft' | 'ready' | 'active' | 'closed';
+      }>;
+    }
+  >();
+
+  for (const review of reviews) {
+    const seriesId = review.seriesId;
+    const existing = grouped.get(seriesId);
+
+    if (!existing) {
+      grouped.set(seriesId, {
+        seriesId,
+        seriesLabel: `${review.performanceReviewName} · ${review.templateName}`,
+        performanceReviewName: review.performanceReviewName,
+        points: [
+          {
+            employeePerformanceReviewId: review.id,
+            cycleName: review.cycleName,
+            periodStart: review.periodStart,
+            periodEnd: review.periodEnd,
+            finalScore: review.finalScore,
+            finalScoreBandLabel: review.finalScoreBand?.label ?? null,
+            templateStatus: review.templateStatus
+          }
+        ]
+      });
+      continue;
+    }
+
+    existing.points.push({
+      employeePerformanceReviewId: review.id,
+      cycleName: review.cycleName,
+      periodStart: review.periodStart,
+      periodEnd: review.periodEnd,
+      finalScore: review.finalScore,
+      finalScoreBandLabel: review.finalScoreBand?.label ?? null,
+      templateStatus: review.templateStatus
+    });
+  }
+
+  return Array.from(grouped.values())
+    .map((series) => ({
+      ...series,
+      points: [...series.points].sort((left, right) =>
+        left.periodStart.localeCompare(right.periodStart)
+      )
+    }))
+    .sort((left, right) => left.seriesLabel.localeCompare(right.seriesLabel));
+};
+
+const buildEssPerformanceReviewSeriesOptions = (
+  reviews: ReturnType<typeof formatEmployeeSelfPerformanceReviewSummary>[]
+) =>
+  Array.from(
+    new Map(
+      reviews.map((review) => [
+        review.seriesId,
+        {
+          value: review.seriesId,
+          label: `${review.performanceReviewName} · ${review.templateName}`
+        }
+      ])
+    ).values()
+  ).sort((left, right) => left.label.localeCompare(right.label));
+
+type ManagerTeamTrendPoint = {
+  cycleName: string;
+  periodStart: string;
+  periodEnd: string;
+  averageScore: number | null;
+  scoredCount: number;
+  reportCount: number;
+};
+
+type ManagerTeamReviewSummary = ReturnType<typeof formatEmployeeSelfPerformanceReviewSummary>;
+
+export type ManagerTeamPerformanceDashboardPayload = {
+  actorManager: {
+    id: string;
+    displayName: string;
+    employeeCode: string | null;
+    email: string;
+    designation: string | null;
+    directReportsCount: number;
+  };
+  summary: {
+    directReports: number;
+    awaitingMe: number;
+    teamCompletionPct: number;
+    teamAverageScore: number | null;
+  };
+  waitingOnMe: Array<{
+    employeePerformanceReviewId: string;
+    performanceReviewTemplateId: string;
+    employee: { id: string; displayName: string; employeeCode: string | null };
+    performanceReviewName: string;
+    cycleName: string;
+    periodStart: string;
+    periodEnd: string;
+  }>;
+  reports: Array<{
+    employee: {
+      id: string;
+      displayName: string;
+      employeeCode: string | null;
+      designation: string | null;
+    };
+    latestReview: ManagerTeamReviewSummary | null;
+  }>;
+  trendSeries: Array<{
+    seriesId: string;
+    seriesLabel: string;
+    performanceReviewName: string;
+    points: ManagerTeamTrendPoint[];
+  }>;
+  seriesOptions: Array<{ value: string; label: string }>;
+};
+
+const buildManagerTeamTrendSeries = (reviews: ManagerTeamReviewSummary[]) => {
+  const grouped = new Map<
+    string,
+    {
+      seriesId: string;
+      seriesLabel: string;
+      performanceReviewName: string;
+      periods: Map<
+        string,
+        { cycleName: string; periodStart: string; periodEnd: string; scores: number[]; reportCount: number }
+      >;
+    }
+  >();
+
+  for (const review of reviews) {
+    let series = grouped.get(review.seriesId);
+    if (!series) {
+      series = {
+        seriesId: review.seriesId,
+        seriesLabel: `${review.performanceReviewName} · ${review.templateName}`,
+        performanceReviewName: review.performanceReviewName,
+        periods: new Map()
+      };
+      grouped.set(review.seriesId, series);
+    }
+
+    const periodKey = `${review.periodStart}__${review.cycleName}`;
+    let period = series.periods.get(periodKey);
+    if (!period) {
+      period = {
+        cycleName: review.cycleName,
+        periodStart: review.periodStart,
+        periodEnd: review.periodEnd,
+        scores: [],
+        reportCount: 0
+      };
+      series.periods.set(periodKey, period);
+    }
+
+    period.reportCount += 1;
+    if (review.finalScore !== null) {
+      period.scores.push(review.finalScore);
+    }
+  }
+
+  return Array.from(grouped.values())
+    .map((series) => ({
+      seriesId: series.seriesId,
+      seriesLabel: series.seriesLabel,
+      performanceReviewName: series.performanceReviewName,
+      points: Array.from(series.periods.values())
+        .sort((left, right) => left.periodStart.localeCompare(right.periodStart))
+        .map((period) => ({
+          cycleName: period.cycleName,
+          periodStart: period.periodStart,
+          periodEnd: period.periodEnd,
+          averageScore: period.scores.length
+            ? Number(
+                (period.scores.reduce((sum, value) => sum + value, 0) / period.scores.length).toFixed(2)
+              )
+            : null,
+          scoredCount: period.scores.length,
+          reportCount: period.reportCount
+        }))
+    }))
+    .sort((left, right) => left.seriesLabel.localeCompare(right.seriesLabel));
 };
 
 const formatEmployeePerformanceReviewCellValue = (
@@ -1093,17 +1573,46 @@ const formatEmployeePerformanceReviewCellValue = (
 };
 
 const isEditableEmployeeReviewColumnForActor = (
-  column: PerformanceReviewColumnRecord,
-  actor: 'employee' | 'manager' | 'hr'
-) => column.columnType === PerformanceReviewColumnType.variable && column.filledBy === actor;
+  input: {
+    column: PerformanceReviewColumnRecord;
+    actor: PerformanceReviewWorkflowRole;
+    workflowStatus: PerformanceReviewWorkflowStatus;
+    currentStageRole: PerformanceReviewWorkflowRole | null;
+  }
+) =>
+  input.workflowStatus !== PerformanceReviewWorkflowStatus.finalized &&
+  input.currentStageRole === input.actor &&
+  input.column.columnType === PerformanceReviewColumnType.variable &&
+  input.column.filledBy === input.actor;
+
+const assertActorCanEditCurrentWorkflowStage = (input: {
+  review: Pick<EmployeePerformanceReviewDetailRecord, 'workflowStatus' | 'currentStageRole'>;
+  actor: PerformanceReviewWorkflowRole;
+}) => {
+  if (input.review.workflowStatus === PerformanceReviewWorkflowStatus.finalized) {
+    throw new ValidationError('This Performance Review is finalized and read only');
+  }
+
+  if (input.review.currentStageRole !== input.actor) {
+    throw new ForbiddenError(
+      `This Performance Review is currently waiting for ${input.review.currentStageRole ?? 'no'} input`
+    );
+  }
+};
 
 const normalizeEmployeeReviewCellValue = (input: {
   column: PerformanceReviewColumnRecord;
   rawValue: string | null | undefined;
-  actor: 'employee' | 'manager' | 'hr';
+  actor: PerformanceReviewWorkflowRole;
+  review: Pick<EmployeePerformanceReviewDetailRecord, 'workflowStatus' | 'currentStageRole'>;
 }) => {
   const trimmedValue = input.rawValue?.trim() ?? '';
-  const isEditable = isEditableEmployeeReviewColumnForActor(input.column, input.actor);
+  const isEditable = isEditableEmployeeReviewColumnForActor({
+    column: input.column,
+    actor: input.actor,
+    workflowStatus: input.review.workflowStatus,
+    currentStageRole: input.review.currentStageRole
+  });
 
   if (!isEditable) {
     throw new ValidationError(
@@ -1458,6 +1967,17 @@ const formatEmployeePerformanceReviewDetail = (input: FormatEmployeePerformanceR
         designation: input.review.employee.designation
       },
       completion: completion,
+      workflowStatus: input.review.workflowStatus,
+      currentStageRole: input.review.currentStageRole,
+      stages: input.review.stages.map((stage) => ({
+        id: stage.id,
+        role: stage.role,
+        sequence: stage.sequence,
+        status: stage.status,
+        submittedByMembershipId: stage.submittedByMembershipId,
+        submittedAt: stage.submittedAt?.toISOString() ?? null
+      })),
+      versionToken: input.review.updatedAt.toISOString(),
       finalScore: input.review.finalScore ? Number(input.review.finalScore.toString()) : null,
       finalScoreBand: input.review.finalScoreBand
         ? {
@@ -1475,7 +1995,10 @@ const formatEmployeePerformanceReviewDetail = (input: FormatEmployeePerformanceR
     columns: templatePreparation.columns.map((column) => ({
       ...column,
       isEditableForCurrentActor:
-        column.type === 'variable' && column.filledBy === input.currentActor
+        input.review.workflowStatus !== PerformanceReviewWorkflowStatus.finalized &&
+        input.review.currentStageRole === input.currentActor &&
+        column.type === 'variable' &&
+        column.filledBy === input.currentActor
     })),
     rows: templatePreparation.rows
       .filter((templateRow) => templateRow.isUsed)
@@ -1523,7 +2046,10 @@ const formatEmployeePerformanceReviewDetail = (input: FormatEmployeePerformanceR
               filledBy: column.filledBy,
               type: column.type,
               isEditableForCurrentActor:
-                column.type === 'variable' && column.filledBy === input.currentActor,
+                input.review.workflowStatus !== PerformanceReviewWorkflowStatus.finalized &&
+                input.review.currentStageRole === input.currentActor &&
+                column.type === 'variable' &&
+                column.filledBy === input.currentActor,
               source
             };
           })
@@ -2270,6 +2796,49 @@ const validateComputedSourceColumns = async (input: {
     if (hasNonScorableSourceColumn) {
       throw new ValidationError(
         'Down-rows computed columns require a scorable numeric-compatible source column'
+      );
+    }
+  }
+
+  // H7: reject indirect/multi-hop dependency cycles (A -> B -> A), not just direct self-reference.
+  // Only relevant on update: a brand-new column cannot yet be referenced by any other column.
+  if (input.performanceReviewColumnId) {
+    const definitionColumns = await performanceSettingsRepository.listPerformanceReviewColumns(
+      input.tenantId,
+      input.performanceReviewDefinitionId
+    );
+    const sourceEdges = new Map<string, string[]>(
+      definitionColumns.map((column) => [
+        column.id,
+        column.computedSources.map((source) => source.sourceColumnId)
+      ])
+    );
+    const targetColumnId = input.performanceReviewColumnId;
+    const reachesTarget = (start: string) => {
+      const visited = new Set<string>();
+      const stack = [start];
+      while (stack.length) {
+        const node = stack.pop();
+        if (node === undefined) {
+          continue;
+        }
+        if (node === targetColumnId) {
+          return true;
+        }
+        if (visited.has(node)) {
+          continue;
+        }
+        visited.add(node);
+        for (const next of sourceEdges.get(node) ?? []) {
+          stack.push(next);
+        }
+      }
+      return false;
+    };
+
+    if (input.sourceColumnIds.some((sourceColumnId) => reachesTarget(sourceColumnId))) {
+      throw new ValidationError(
+        'Computed columns cannot form a dependency cycle, directly or indirectly'
       );
     }
   }
@@ -3037,9 +3606,7 @@ export const runPerformanceReviewLifecycleJob = async (input?: {
 }) => {
   const referenceTime = input?.now ?? new Date();
   const tenantIds =
-    await performanceSettingsRepository.listTenantIdsWithDuePerformanceReviewTemplates(
-      referenceTime
-    );
+    await performanceSettingsRepository.listTenantIdsWithDuePerformanceReviewTemplates();
 
   const tenantResults: Array<{
     tenantId: string;
@@ -3071,11 +3638,29 @@ export const runPerformanceReviewLifecycleJob = async (input?: {
     };
 
     try {
-      const dueTemplates =
+      const periodSettings =
+        await performanceSettingsRepository.getPerformancePeriodSettings(tenantId);
+      const candidateTemplates =
         await performanceSettingsRepository.listDuePerformanceReviewTemplatesForTenant({
           tenantId,
-          referenceTime
+          limit: PERFORMANCE_REVIEW_LIFECYCLE_BATCH_LIMIT
         });
+      const dueTemplates: typeof candidateTemplates = [];
+
+      for (const template of candidateTemplates) {
+        if (
+          !isPerformanceReviewTemplateDueForLifecycle({
+            status: template.status,
+            periodEnd: template.periodEnd,
+            now: referenceTime,
+            timeZone: periodSettings.defaultTimezone
+          })
+        ) {
+          break;
+        }
+
+        dueTemplates.push(template);
+      }
 
       for (const template of dueTemplates) {
         tenantResult.processed += 1;
@@ -3661,12 +4246,14 @@ export const listEssEmployeePerformanceReviews = async (
   const reviews = await performanceSettingsRepository.listEmployeeSelfPerformanceReviews({
     tenantId: parsedInput.tenantId,
     employeeId: actorEmployee.id,
+    seriesId: parsedInput.seriesId?.trim() || undefined,
     performanceReviewName: parsedInput.performanceReviewName?.trim() || undefined,
     templateName: parsedInput.templateName?.trim() || undefined,
     cycleName: parsedInput.cycleName?.trim() || undefined,
     periodStartFrom,
     periodEndTo
   });
+  const formattedReviews = reviews.map(formatEmployeeSelfPerformanceReviewSummary);
 
   return {
     actorEmployee: {
@@ -3676,7 +4263,267 @@ export const listEssEmployeePerformanceReviews = async (
       email: actorEmployee.email,
       designation: actorEmployee.designation
     },
-    performanceReviews: reviews.map(formatEmployeeSelfPerformanceReviewSummary)
+    summary: buildEssPerformanceReviewDashboardSummary(formattedReviews),
+    seriesOptions: buildEssPerformanceReviewSeriesOptions(formattedReviews),
+    trendSeries: buildEssPerformanceReviewTrendSeries(formattedReviews),
+    performanceReviews: formattedReviews
+  };
+};
+
+export const getManagerTeamPerformanceDashboard = async (
+  input: z.input<typeof managerTeamDashboardFiltersSchema>,
+  ctx: PerformanceSettingsContext
+): Promise<ManagerTeamPerformanceDashboardPayload> => {
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = managerTeamDashboardFiltersSchema.parse(input);
+
+  // H1: the acting manager is resolved server-side from the session, never trusted from the client.
+  const manager = await resolveActorEmployeeForManagerFlow(parsedInput.tenantId, ctx);
+
+  // H1: only this manager's active direct reports are ever in scope.
+  const directReports = await performanceSettingsRepository.listAssignableEmployees({
+    tenantId: parsedInput.tenantId,
+    managerEmployeeId: manager.id
+  });
+  const reports = [...directReports].sort((left, right) =>
+    left.displayName.localeCompare(right.displayName)
+  );
+  const reportIds = reports.map((report) => report.id);
+
+  if (parsedInput.reportEmployeeId && !reportIds.includes(parsedInput.reportEmployeeId)) {
+    throw new NotFoundError('Employee performance review', parsedInput.reportEmployeeId);
+  }
+
+  const scopedIds = parsedInput.reportEmployeeId ? [parsedInput.reportEmployeeId] : reportIds;
+
+  if (scopedIds.length) {
+    const assignedTemplateIdLists = await Promise.all(
+      scopedIds.map((employeeId) =>
+        performanceSettingsRepository.listAssignedPerformanceReviewTemplateIdsForEmployee(
+          parsedInput.tenantId,
+          employeeId
+        )
+      )
+    );
+    const templateIds = Array.from(
+      new Set(assignedTemplateIdLists.flat().map((item) => item.performanceReviewTemplateId))
+    );
+    await Promise.all(
+      templateIds.map((templateId) =>
+        performanceSettingsRepository.ensureEmployeePerformanceReviewsForTemplate(
+          parsedInput.tenantId,
+          templateId
+        )
+      )
+    );
+  }
+
+  const periodStartFrom = parsedInput.periodStartFrom
+    ? parseDateOnlyValue(parsedInput.periodStartFrom)
+    : undefined;
+  const periodEndTo = parsedInput.periodEndTo
+    ? (() => {
+        const value = parseDateOnlyValue(parsedInput.periodEndTo);
+        value.setUTCHours(23, 59, 59, 999);
+        return value;
+      })()
+    : undefined;
+
+  const records = scopedIds.length
+    ? await performanceSettingsRepository.listEmployeePerformanceReviewsForEmployees({
+        tenantId: parsedInput.tenantId,
+        employeeIds: scopedIds,
+        seriesId: parsedInput.seriesId?.trim() || undefined,
+        performanceReviewName: parsedInput.performanceReviewName?.trim() || undefined,
+        periodStartFrom,
+        periodEndTo
+      })
+    : [];
+
+  const rows = records.map((record) => ({
+    employeeId: record.employeeId,
+    summary: formatEmployeeSelfPerformanceReviewSummary(record)
+  }));
+  const reportById = new Map(reports.map((report) => [report.id, report] as const));
+
+  const waitingOnMe = rows
+    .filter((row) => row.summary.currentStageRole === 'manager')
+    .map((row) => {
+      const report = reportById.get(row.employeeId);
+      return {
+        employeePerformanceReviewId: row.summary.id,
+        performanceReviewTemplateId: row.summary.performanceReviewTemplateId,
+        employee: {
+          id: row.employeeId,
+          displayName: report?.displayName ?? 'Unknown employee',
+          employeeCode: report?.employeeCode ?? null
+        },
+        performanceReviewName: row.summary.performanceReviewName,
+        cycleName: row.summary.cycleName,
+        periodStart: row.summary.periodStart,
+        periodEnd: row.summary.periodEnd
+      };
+    });
+
+  const latestByEmployee = new Map<string, ManagerTeamReviewSummary>();
+  for (const row of rows) {
+    if (!latestByEmployee.has(row.employeeId)) {
+      latestByEmployee.set(row.employeeId, row.summary);
+    }
+  }
+
+  const reportsRoster = reports.map((report) => ({
+    employee: {
+      id: report.id,
+      displayName: report.displayName,
+      employeeCode: report.employeeCode,
+      designation: report.designation
+    },
+    latestReview: latestByEmployee.get(report.id) ?? null
+  }));
+
+  const scoredRows = rows.filter((row) => row.summary.finalScore !== null);
+  const teamAverageScore = scoredRows.length
+    ? Number(
+        (
+          scoredRows.reduce((sum, row) => sum + (row.summary.finalScore ?? 0), 0) /
+          scoredRows.length
+        ).toFixed(2)
+      )
+    : null;
+  const finalizedCount = rows.filter((row) => row.summary.workflowStatus === 'finalized').length;
+  const teamCompletionPct = rows.length
+    ? Math.round((finalizedCount / rows.length) * 100)
+    : 0;
+
+  return {
+    actorManager: {
+      id: manager.id,
+      displayName: manager.displayName,
+      employeeCode: manager.employeeCode,
+      email: manager.email,
+      designation: manager.designation,
+      directReportsCount: reports.length
+    },
+    summary: {
+      directReports: reports.length,
+      awaitingMe: waitingOnMe.length,
+      teamCompletionPct,
+      teamAverageScore
+    },
+    waitingOnMe,
+    reports: reportsRoster,
+    trendSeries: buildManagerTeamTrendSeries(rows.map((row) => row.summary)),
+    seriesOptions: buildEssPerformanceReviewSeriesOptions(rows.map((row) => row.summary))
+  };
+};
+
+export type HrPerformanceDashboardPayload = {
+  summary: {
+    totalReviews: number;
+    employeesReviewed: number;
+    finalizedPct: number;
+    averageScore: number | null;
+    overdueRounds: number;
+  };
+  bandDistribution: Array<{ label: string; value: number; color: string | null }>;
+  overdue: Array<{
+    performanceReviewTemplateId: string;
+    performanceReviewName: string;
+    cycleName: string;
+    periodEnd: string;
+    pendingCount: number;
+  }>;
+  trendSeries: ManagerTeamPerformanceDashboardPayload['trendSeries'];
+  seriesOptions: Array<{ value: string; label: string }>;
+};
+
+export const getHrPerformanceDashboard = async (
+  input: z.input<typeof hrPerformanceDashboardFiltersSchema>,
+  ctx: PerformanceSettingsContext
+): Promise<HrPerformanceDashboardPayload> => {
+  ensureTenantScope(input.tenantId, ctx);
+  ensureTenantAdmin(ctx);
+  const parsedInput = hrPerformanceDashboardFiltersSchema.parse(input);
+
+  const [records, bands, periodSettings] = await Promise.all([
+    performanceSettingsRepository.listTenantEmployeePerformanceReviews({
+      tenantId: parsedInput.tenantId,
+      seriesId: parsedInput.seriesId?.trim() || undefined,
+      performanceReviewName: parsedInput.performanceReviewName?.trim() || undefined
+    }),
+    performanceSettingsRepository.listPerformanceReviewScoreBands(parsedInput.tenantId),
+    performanceSettingsRepository.getPerformancePeriodSettings(parsedInput.tenantId)
+  ]);
+
+  const formatted = records.map(formatEmployeeSelfPerformanceReviewSummary);
+
+  const countByBandId = new Map<string, number>();
+  for (const review of formatted) {
+    if (review.finalScoreBand) {
+      countByBandId.set(
+        review.finalScoreBand.id,
+        (countByBandId.get(review.finalScoreBand.id) ?? 0) + 1
+      );
+    }
+  }
+  const bandDistribution = bands.map((band) => ({
+    label: band.label,
+    value: countByBandId.get(band.id) ?? 0,
+    color: band.color
+  }));
+
+  const timeZone = toPerformanceReviewTimezone(periodSettings.defaultTimezone);
+  const todayKey = formatDateKeyInTimeZone(new Date(), timeZone);
+  const overdueByTemplate = new Map<string, HrPerformanceDashboardPayload['overdue'][number]>();
+  for (const review of formatted) {
+    if (
+      review.templateStatus === 'active' &&
+      review.workflowStatus !== 'finalized' &&
+      review.periodEnd < todayKey
+    ) {
+      const existing = overdueByTemplate.get(review.performanceReviewTemplateId) ?? {
+        performanceReviewTemplateId: review.performanceReviewTemplateId,
+        performanceReviewName: review.performanceReviewName,
+        cycleName: review.cycleName,
+        periodEnd: review.periodEnd,
+        pendingCount: 0
+      };
+      existing.pendingCount += 1;
+      overdueByTemplate.set(review.performanceReviewTemplateId, existing);
+    }
+  }
+  const overdue = Array.from(overdueByTemplate.values()).sort((left, right) =>
+    left.periodEnd.localeCompare(right.periodEnd)
+  );
+
+  const scoredReviews = formatted.filter((review) => review.finalScore !== null);
+  const averageScore = scoredReviews.length
+    ? Number(
+        (
+          scoredReviews.reduce((sum, review) => sum + (review.finalScore ?? 0), 0) /
+          scoredReviews.length
+        ).toFixed(2)
+      )
+    : null;
+  const finalizedCount = formatted.filter(
+    (review) => review.workflowStatus === 'finalized'
+  ).length;
+  const totalReviews = formatted.length;
+  const employeesReviewed = new Set(records.map((record) => record.employeeId)).size;
+
+  return {
+    summary: {
+      totalReviews,
+      employeesReviewed,
+      finalizedPct: totalReviews ? Math.round((finalizedCount / totalReviews) * 100) : 0,
+      averageScore,
+      overdueRounds: overdue.length
+    },
+    bandDistribution,
+    overdue,
+    trendSeries: buildManagerTeamTrendSeries(formatted),
+    seriesOptions: buildEssPerformanceReviewSeriesOptions(formatted)
   };
 };
 
@@ -3727,6 +4574,11 @@ export const saveEssEmployeePerformanceReview = async (
     throw new NotFoundError('Employee performance review', parsedInput.employeePerformanceReviewId);
   }
 
+  assertActorCanEditCurrentWorkflowStage({
+    review,
+    actor: PerformanceReviewWorkflowRole.employee
+  });
+
   const columnsById = new Map(
     review.performanceReviewTemplate.performanceReviewDefinition.columns.map((column) => [
       column.id,
@@ -3753,7 +4605,8 @@ export const saveEssEmployeePerformanceReview = async (
     const normalizedValue = normalizeEmployeeReviewCellValue({
       column,
       rawValue: cell.value,
-      actor: 'employee'
+      actor: PerformanceReviewWorkflowRole.employee,
+      review
     });
 
     return {
@@ -3785,15 +4638,35 @@ export const saveEssEmployeePerformanceReview = async (
     review,
     overrideCells: [...persistedCells, ...computedPersistedCells]
   });
-
-  const savedReview = await performanceSettingsRepository.saveEmployeePerformanceReviewCells({
-    tenantId: parsedInput.tenantId,
-    employeePerformanceReviewId: review.id,
-    cells: [...persistedCells, ...computedPersistedCells],
-    finalScore: finalScoreSnapshot.finalScore,
-    finalScoreBandId: finalScoreSnapshot.finalScoreBandId,
-    finalScoreComputedAt: finalScoreSnapshot.finalScoreComputedAt
+  const completionSnapshot = deriveStoredPerformanceReviewCompletion({
+    review,
+    overrideCells: [...persistedCells, ...computedPersistedCells]
   });
+
+  let savedReview;
+
+  try {
+    savedReview = await performanceSettingsRepository.saveEmployeePerformanceReviewCells({
+      tenantId: parsedInput.tenantId,
+      employeePerformanceReviewId: review.id,
+      expectedUpdatedAt: parseVersionToken(parsedInput.versionToken),
+      employeeCompletion: completionSnapshot.employeeCompletion,
+      managerCompletion: completionSnapshot.managerCompletion,
+      hrCompletion: completionSnapshot.hrCompletion,
+      cells: [...persistedCells, ...computedPersistedCells],
+      finalScore: finalScoreSnapshot.finalScore,
+      finalScoreBandId: finalScoreSnapshot.finalScoreBandId,
+      finalScoreComputedAt: finalScoreSnapshot.finalScoreComputedAt
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'EMPLOYEE_PERFORMANCE_REVIEW_CONFLICT') {
+      throw new ConflictError(
+        'This Performance Review changed since you opened it. Reload and save again.'
+      );
+    }
+
+    throw error;
+  }
 
   logAuditEvent('Employee self performance review saved', {
     actorUserId: ctx.userId,
@@ -3850,7 +4723,14 @@ export const saveEmployeePerformanceReview = async (
     );
   }
 
-  const actor = parsedInput.ownerPath === 'hr' ? 'hr' : 'manager';
+  const actor =
+    parsedInput.ownerPath === 'hr'
+      ? PerformanceReviewWorkflowRole.hr
+      : PerformanceReviewWorkflowRole.manager;
+  assertActorCanEditCurrentWorkflowStage({
+    review,
+    actor
+  });
   const columnsById = new Map(
     review.performanceReviewTemplate.performanceReviewDefinition.columns.map((column) => [
       column.id,
@@ -3875,7 +4755,8 @@ export const saveEmployeePerformanceReview = async (
     const normalizedValue = normalizeEmployeeReviewCellValue({
       column,
       rawValue: cell.value,
-      actor
+      actor,
+      review
     });
 
     return {
@@ -3907,15 +4788,35 @@ export const saveEmployeePerformanceReview = async (
     review,
     overrideCells: [...persistedCells, ...computedPersistedCells]
   });
-
-  const savedReview = await performanceSettingsRepository.saveEmployeePerformanceReviewCells({
-    tenantId: parsedInput.tenantId,
-    employeePerformanceReviewId: review.id,
-    cells: [...persistedCells, ...computedPersistedCells],
-    finalScore: finalScoreSnapshot.finalScore,
-    finalScoreBandId: finalScoreSnapshot.finalScoreBandId,
-    finalScoreComputedAt: finalScoreSnapshot.finalScoreComputedAt
+  const completionSnapshot = deriveStoredPerformanceReviewCompletion({
+    review,
+    overrideCells: [...persistedCells, ...computedPersistedCells]
   });
+
+  let savedReview;
+
+  try {
+    savedReview = await performanceSettingsRepository.saveEmployeePerformanceReviewCells({
+      tenantId: parsedInput.tenantId,
+      employeePerformanceReviewId: review.id,
+      expectedUpdatedAt: parseVersionToken(parsedInput.versionToken),
+      employeeCompletion: completionSnapshot.employeeCompletion,
+      managerCompletion: completionSnapshot.managerCompletion,
+      hrCompletion: completionSnapshot.hrCompletion,
+      cells: [...persistedCells, ...computedPersistedCells],
+      finalScore: finalScoreSnapshot.finalScore,
+      finalScoreBandId: finalScoreSnapshot.finalScoreBandId,
+      finalScoreComputedAt: finalScoreSnapshot.finalScoreComputedAt
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'EMPLOYEE_PERFORMANCE_REVIEW_CONFLICT') {
+      throw new ConflictError(
+        'This Performance Review changed since you opened it. Reload and save again.'
+      );
+    }
+
+    throw error;
+  }
 
   logAuditEvent('Employee performance review saved by owner', {
     actorUserId: ctx.userId,
@@ -3930,6 +4831,307 @@ export const saveEmployeePerformanceReview = async (
   return formatEmployeePerformanceReviewDetail({
     review: savedReview,
     currentActor: actor
+  });
+};
+
+const submitResolvedEmployeePerformanceReview = async (input: {
+  tenantId: string;
+  review: EmployeePerformanceReviewDetailRecord;
+  actor: PerformanceReviewWorkflowRole;
+  actorUserId: string;
+  actorMembershipId: string | null;
+  ownerPath?: 'hr' | 'manager';
+  versionToken: string;
+}) => {
+  assertActorCanEditCurrentWorkflowStage({
+    review: input.review,
+    actor: input.actor
+  });
+
+  if (
+    getWorkflowCompletionForRole(input.review, input.actor) !==
+    PerformanceReviewRoleCompletionStatus.complete
+  ) {
+    throw new ValidationError('Complete your Performance Review inputs before submitting');
+  }
+
+  const currentStage = getCurrentWorkflowStage(input.review);
+
+  if (!currentStage) {
+    throw new ValidationError('No active workflow stage is available for submit');
+  }
+
+  const nextStage =
+    input.review.stages.find((stage) => stage.sequence > currentStage.sequence) ?? null;
+
+  let savedReview;
+
+  try {
+    savedReview = await performanceSettingsRepository.submitEmployeePerformanceReviewStage({
+      tenantId: input.tenantId,
+      employeePerformanceReviewId: input.review.id,
+      expectedUpdatedAt: parseVersionToken(input.versionToken),
+      submittedStageRole: currentStage.role,
+      submittedByMembershipId: input.actorMembershipId,
+      nextWorkflowStatus: nextStage
+        ? PerformanceReviewWorkflowStatus.in_progress
+        : PerformanceReviewWorkflowStatus.finalized,
+      nextStageRole: nextStage?.role ?? null
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'EMPLOYEE_PERFORMANCE_REVIEW_CONFLICT') {
+      throw new ConflictError(
+        'This Performance Review changed since you opened it. Reload and submit again.'
+      );
+    }
+
+    throw error;
+  }
+
+  logAuditEvent('Performance review submitted', {
+    actorUserId: input.actorUserId,
+    tenantId: input.tenantId,
+    ownerPath: input.ownerPath ?? 'employee',
+    employeePerformanceReviewId: input.review.id,
+    employeeId: input.review.employeeId,
+    fromStageRole: currentStage.role,
+    toStageRole: nextStage?.role ?? null,
+    workflowStatus: nextStage ? 'in_progress' : 'finalized'
+  });
+
+  return formatEmployeePerformanceReviewDetail({
+    review: savedReview,
+    currentActor: input.actor
+  });
+};
+
+const sendBackResolvedEmployeePerformanceReview = async (input: {
+  tenantId: string;
+  review: EmployeePerformanceReviewDetailRecord;
+  actor: PerformanceReviewWorkflowRole;
+  actorUserId: string;
+  actorMembershipId: string | null;
+  targetRole: PerformanceReviewWorkflowRole;
+  ownerPath?: 'hr' | 'manager';
+  versionToken: string;
+}) => {
+  const targetStage = input.review.stages.find((stage) => stage.role === input.targetRole);
+
+  if (!targetStage) {
+    throw new ValidationError('The selected role does not participate in this Performance Review');
+  }
+
+  const currentStage = getCurrentWorkflowStage(input.review);
+  const previousStage = getPreviousParticipatingWorkflowStage(input.review);
+  const canSendToAnyEarlierRole =
+    (input.actor === PerformanceReviewWorkflowRole.hr &&
+      input.review.performanceReviewTemplate.performanceReviewDefinition.ownedBy ===
+        PerformanceReviewOwner.hr) ||
+    (input.actor === PerformanceReviewWorkflowRole.manager &&
+      input.review.performanceReviewTemplate.performanceReviewDefinition.ownedBy ===
+        PerformanceReviewOwner.manager);
+
+  if (input.review.workflowStatus !== PerformanceReviewWorkflowStatus.finalized) {
+    if (input.review.currentStageRole !== input.actor) {
+      throw new ForbiddenError('Only the current workflow actor can send this review back');
+    }
+
+    if (!currentStage || targetStage.sequence >= currentStage.sequence) {
+      throw new ValidationError('Send-back target must be an earlier workflow role');
+    }
+
+    if (!canSendToAnyEarlierRole && previousStage?.role !== input.targetRole) {
+      throw new ForbiddenError('You can send back only to the immediately previous role');
+    }
+  } else {
+    if (!canSendToAnyEarlierRole) {
+      throw new ForbiddenError('Only the owning HR or manager can reopen a finalized review');
+    }
+  }
+
+  let savedReview;
+
+  try {
+    savedReview = await performanceSettingsRepository.sendBackEmployeePerformanceReviewStage({
+      tenantId: input.tenantId,
+      employeePerformanceReviewId: input.review.id,
+      expectedUpdatedAt: parseVersionToken(input.versionToken),
+      targetRole: input.targetRole,
+      resetFromSequence: targetStage.sequence
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'EMPLOYEE_PERFORMANCE_REVIEW_CONFLICT') {
+      throw new ConflictError(
+        'This Performance Review changed since you opened it. Reload and send back again.'
+      );
+    }
+
+    throw error;
+  }
+
+  logAuditEvent('Performance review sent back', {
+    actorUserId: input.actorUserId,
+    tenantId: input.tenantId,
+    ownerPath: input.ownerPath ?? 'employee',
+    employeePerformanceReviewId: input.review.id,
+    employeeId: input.review.employeeId,
+    fromStageRole: input.review.currentStageRole,
+    toStageRole: input.targetRole
+  });
+
+  return formatEmployeePerformanceReviewDetail({
+    review: savedReview,
+    currentActor: input.actor
+  });
+};
+
+export const submitEssEmployeePerformanceReview = async (
+  input: z.input<typeof employeeSelfPerformanceReviewSubmitSchema>,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = employeeSelfPerformanceReviewSubmitSchema.parse(input);
+  const actorEmployee = await resolveActorEmployeeForEss(parsedInput.tenantId, ctx);
+  const review = await performanceSettingsRepository.findEmployeePerformanceReviewByIdForEmployee(
+    parsedInput.tenantId,
+    actorEmployee.id,
+    parsedInput.employeePerformanceReviewId
+  );
+
+  if (!review) {
+    throw new NotFoundError('Employee performance review', parsedInput.employeePerformanceReviewId);
+  }
+
+  return submitResolvedEmployeePerformanceReview({
+    tenantId: parsedInput.tenantId,
+    review,
+    actor: PerformanceReviewWorkflowRole.employee,
+    actorUserId: ctx.userId,
+    actorMembershipId: ctx.scope === 'tenant' ? ctx.membershipId : null,
+    versionToken: parsedInput.versionToken
+  });
+};
+
+export const submitEmployeePerformanceReview = async (
+  input: z.input<typeof ownerPerformanceReviewSubmitSchema>,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = ownerPerformanceReviewSubmitSchema.parse(input);
+  const template = await resolvePerformanceReviewTemplate(
+    parsedInput.performanceReviewTemplateId,
+    parsedInput.tenantId
+  );
+
+  assertTemplateViewAccess({
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewOwnedBy: template.performanceReviewDefinition.ownedBy,
+    ctx
+  });
+  if (parsedInput.ownerPath === 'manager') {
+    await assertManagerCanViewTemplate({
+      tenantId: parsedInput.tenantId,
+      performanceReviewTemplateId: template.id,
+      ctx
+    });
+  }
+
+  const hydratedReview = await performanceSettingsRepository.findEmployeePerformanceReviewById(
+    parsedInput.tenantId,
+    parsedInput.employeePerformanceReviewId
+  );
+
+  if (!hydratedReview || hydratedReview.performanceReviewTemplateId !== template.id) {
+    throw new NotFoundError('Employee performance review', parsedInput.employeePerformanceReviewId);
+  }
+
+  return submitResolvedEmployeePerformanceReview({
+    tenantId: parsedInput.tenantId,
+    review: hydratedReview,
+    actor:
+      parsedInput.ownerPath === 'hr'
+        ? PerformanceReviewWorkflowRole.hr
+        : PerformanceReviewWorkflowRole.manager,
+    actorUserId: ctx.userId,
+    actorMembershipId: ctx.scope === 'tenant' ? ctx.membershipId : null,
+    ownerPath: parsedInput.ownerPath,
+    versionToken: parsedInput.versionToken
+  });
+};
+
+export const sendBackEssEmployeePerformanceReview = async (
+  input: z.input<typeof employeeSelfPerformanceReviewSendBackSchema>,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = employeeSelfPerformanceReviewSendBackSchema.parse(input);
+  const actorEmployee = await resolveActorEmployeeForEss(parsedInput.tenantId, ctx);
+  const review = await performanceSettingsRepository.findEmployeePerformanceReviewByIdForEmployee(
+    parsedInput.tenantId,
+    actorEmployee.id,
+    parsedInput.employeePerformanceReviewId
+  );
+
+  if (!review) {
+    throw new NotFoundError('Employee performance review', parsedInput.employeePerformanceReviewId);
+  }
+
+  return sendBackResolvedEmployeePerformanceReview({
+    tenantId: parsedInput.tenantId,
+    review,
+    actor: PerformanceReviewWorkflowRole.employee,
+    actorUserId: ctx.userId,
+    actorMembershipId: ctx.scope === 'tenant' ? ctx.membershipId : null,
+    targetRole: parsedInput.targetRole,
+    versionToken: parsedInput.versionToken
+  });
+};
+
+export const sendBackEmployeePerformanceReview = async (
+  input: z.input<typeof ownerPerformanceReviewSendBackSchema>,
+  ctx: PerformanceSettingsContext
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = ownerPerformanceReviewSendBackSchema.parse(input);
+  const template = await resolvePerformanceReviewTemplate(
+    parsedInput.performanceReviewTemplateId,
+    parsedInput.tenantId
+  );
+
+  assertTemplateViewAccess({
+    ownerPath: parsedInput.ownerPath,
+    performanceReviewOwnedBy: template.performanceReviewDefinition.ownedBy,
+    ctx
+  });
+  if (parsedInput.ownerPath === 'manager') {
+    await assertManagerCanViewTemplate({
+      tenantId: parsedInput.tenantId,
+      performanceReviewTemplateId: template.id,
+      ctx
+    });
+  }
+
+  const review = await performanceSettingsRepository.findEmployeePerformanceReviewById(
+    parsedInput.tenantId,
+    parsedInput.employeePerformanceReviewId
+  );
+
+  if (!review || review.performanceReviewTemplateId !== template.id) {
+    throw new NotFoundError('Employee performance review', parsedInput.employeePerformanceReviewId);
+  }
+
+  return sendBackResolvedEmployeePerformanceReview({
+    tenantId: parsedInput.tenantId,
+    review,
+    actor:
+      parsedInput.ownerPath === 'hr'
+        ? PerformanceReviewWorkflowRole.hr
+        : PerformanceReviewWorkflowRole.manager,
+    actorUserId: ctx.userId,
+    actorMembershipId: ctx.scope === 'tenant' ? ctx.membershipId : null,
+    targetRole: parsedInput.targetRole,
+    ownerPath: parsedInput.ownerPath,
+    versionToken: parsedInput.versionToken
   });
 };
 
@@ -3974,6 +5176,9 @@ export const deletePerformanceReviewTemplate = async (
 
 export const performanceSettingsUtils = {
   buildPreparedTemplateRows,
+  buildEssPerformanceReviewDashboardSummary,
+  buildEssPerformanceReviewSeriesOptions,
+  buildEssPerformanceReviewTrendSeries,
   assertTemplateReadyForAssignment,
   assertTemplateOwnerAccess,
   assertTemplateViewAccess,
@@ -3989,6 +5194,7 @@ export const performanceSettingsUtils = {
   isNumericComputedSourceDataType,
   isEditablePrepareColumn,
   formatEmployeePerformanceReviewDetail,
+  resolveFinalScoreSourceValues,
   normalizePrepareCellValue,
   performanceReviewColumnSchema,
   performanceReviewDefinitionSchema,

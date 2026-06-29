@@ -17,9 +17,11 @@ type PerformanceReviewRecordSummary = {
     email: string;
     designation: string | null;
   };
-  filledByEmployee: boolean | 'na';
-  filledByManager: boolean | 'na';
-  filledByHr: boolean | 'na';
+  filledByEmployee: 'na' | 'pending' | 'complete';
+  filledByManager: 'na' | 'pending' | 'complete';
+  filledByHr: 'na' | 'pending' | 'complete';
+  workflowStatus: 'in_progress' | 'finalized';
+  currentStageRole: 'employee' | 'manager' | 'hr' | null;
   finalScore: number | null;
   finalScoreBand: {
     id: string;
@@ -85,12 +87,12 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
-const getFlagLabel = (value: boolean | 'na') =>
-  value === 'na' ? 'NA' : value ? 'Yes' : 'No';
-const getFlagClassName = (value: boolean | 'na') =>
+const getFlagLabel = (value: 'na' | 'pending' | 'complete') =>
+  value === 'na' ? 'NA' : value === 'complete' ? 'Complete' : 'Pending';
+const getFlagClassName = (value: 'na' | 'pending' | 'complete') =>
   value === 'na'
     ? 'status-pill-warning'
-    : value
+    : value === 'complete'
       ? 'status-pill-success'
       : 'status-pill-neutral';
 
@@ -267,6 +269,7 @@ export function PerformanceReviewRecordsWorkspace({
                 <th className="px-4 py-3 font-semibold">Filled by employee</th>
                 <th className="px-4 py-3 font-semibold">Filled by manager</th>
                 <th className="px-4 py-3 font-semibold">Filled by HR</th>
+                <th className="px-4 py-3 font-semibold">Workflow</th>
                 <th className="px-4 py-3 font-semibold">Final score</th>
                 <th className="px-4 py-3 font-semibold">Action</th>
               </tr>
@@ -298,6 +301,22 @@ export function PerformanceReviewRecordsWorkspace({
                       </span>
                     </td>
                     <td className="px-4 py-4 align-top text-[color:var(--text-muted)]">
+                      <div className="space-y-2">
+                        <span
+                          className={
+                            review.workflowStatus === 'finalized'
+                              ? 'status-pill-success'
+                              : 'status-pill-brand'
+                          }
+                        >
+                          {review.workflowStatus === 'finalized' ? 'Finalized' : 'In progress'}
+                        </span>
+                        <p className="text-xs uppercase tracking-[0.12em]">
+                          {review.currentStageRole ? `Current: ${review.currentStageRole}` : 'Closed'}
+                        </p>
+                      </div>
+                    </td>
+                    <td className="px-4 py-4 align-top text-[color:var(--text-muted)]">
                       {review.finalScoreBand ? (
                         <div className="space-y-2">
                           <p className="font-semibold text-slate-900">
@@ -326,7 +345,7 @@ export function PerformanceReviewRecordsWorkspace({
               ) : (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={7}
                     className="px-4 py-6 text-sm text-[color:var(--text-muted)]"
                   >
                     No employee Performance Review records match the current filters.
