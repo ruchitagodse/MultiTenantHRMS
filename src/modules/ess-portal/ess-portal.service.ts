@@ -1,6 +1,5 @@
 import { HolidayScope, HolidayType } from '@prisma/client';
 import { prisma } from '@/shared/db/prisma';
-import { parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js';
 import { ForbiddenError, NotFoundError } from '@/shared/errors';
 import type { TenantScopedSession } from '@/modules/auth-session/types';
 import { listEssAnnouncements } from '@/modules/announcements';
@@ -83,7 +82,25 @@ export type EssProfileData = {
     lastName: string | null;
     email: string;
     phone: string | null;
-    address: string | null;
+    currentAddress: {
+      streetName: string | null;
+      landmark: string | null;
+      city: string | null;
+      district: string | null;
+      state: string | null;
+      postalCode: string | null;
+      country: string | null;
+    };
+    commuteAddress: {
+      streetName: string | null;
+      landmark: string | null;
+      city: string | null;
+      district: string | null;
+      state: string | null;
+      postalCode: string | null;
+      country: string | null;
+    };
+    commuteSameAsCurrent: boolean;
     dateOfBirth: string | null;
     gender: string | null;
     timezone: string | null;
@@ -154,60 +171,23 @@ const calculateTenure = (joinDate: Date | null) => {
   }`;
 };
 
-const DEFAULT_PHONE_COUNTRY: CountryCode = 'IN';
-
-const normalizePhoneValue = (value: string | null | undefined) => {
-  const trimmed = value?.trim();
-  if (!trimmed) {
-    return null;
-  }
-
-  const parsedPhoneNumber = trimmed.startsWith('+')
-    ? parsePhoneNumberFromString(trimmed)
-    : parsePhoneNumberFromString(trimmed, DEFAULT_PHONE_COUNTRY);
-
-  if (!parsedPhoneNumber || !parsedPhoneNumber.isValid()) {
-    throw new ForbiddenError('Phone number must include a valid country code and number');
-  }
-
-  return parsedPhoneNumber.number;
-};
-
-const parseAddressText = (value: string | null | undefined) => {
-  const parts = (value ?? '')
-    .split(',')
-    .map((part) => part.trim())
-    .filter(Boolean);
-
-  return {
-    streetName: parts[0] ?? null,
-    landmark: parts[1] ?? null,
-    city: parts[2] ?? null,
-    state: parts[3] ?? null,
-    postalCode: parts[4] ?? null,
-    country: parts[5] ?? null
-  };
-};
-
-const formatAddressText = (fields: {
+const formatAddressParts = (fields: {
   streetName: string | null;
   landmark: string | null;
   city: string | null;
+  district: string | null;
   state: string | null;
   postalCode: string | null;
   country: string | null;
-}) =>
-  [
-    fields.streetName,
-    fields.landmark,
-    fields.city,
-    fields.state,
-    fields.postalCode,
-    fields.country
-  ]
-    .map((part) => part?.trim())
-    .filter((part): part is string => Boolean(part))
-    .join(', ');
+}) => ({
+  streetName: fields.streetName,
+  landmark: fields.landmark,
+  city: fields.city,
+  district: fields.district,
+  state: fields.state,
+  postalCode: fields.postalCode,
+  country: fields.country
+});
 
 const getEssEmployeeRecord = async (session: TenantScopedSession) => {
   const employee = await prisma.employee.findFirst({
@@ -402,14 +382,25 @@ export const getEssProfileData = async (
       lastName: employee.lastName,
       email: employee.email,
       phone: employee.phone,
-      address: formatAddressText({
+      currentAddress: formatAddressParts({
         streetName: employee.currentAddressStreetName,
         landmark: employee.currentAddressLandmark,
         city: employee.currentAddressCity,
+        district: employee.currentAddressDistrict,
         state: employee.currentAddressState,
         postalCode: employee.currentAddressPostalCode,
         country: employee.currentAddressCountry
       }),
+      commuteAddress: formatAddressParts({
+        streetName: employee.commuteAddressStreetName,
+        landmark: employee.commuteAddressLandmark,
+        city: employee.commuteAddressCity,
+        district: employee.commuteAddressDistrict,
+        state: employee.commuteAddressState,
+        postalCode: employee.commuteAddressPostalCode,
+        country: employee.commuteAddressCountry
+      }),
+      commuteSameAsCurrent: employee.commuteAddressSameAsCurrent,
       dateOfBirth: formatDate(employee.dateOfBirth),
       gender: employee.gender ? toSentenceCase(employee.gender) : null,
       timezone: employee.timezone,
@@ -450,41 +441,3 @@ export const getEssProfileData = async (
   };
 };
 
-export const updateEssProfile = async (
-  input: {
-    phone?: string | null;
-    address?: string | null;
-  },
-  session: TenantScopedSession
-): Promise<EssProfileData> => {
-  const employee = await getEssEmployeeRecord(session);
-
-  await prisma.employee.update({
-    where: {
-      id: employee.id
-    },
-    data: {
-      phone: normalizePhoneValue(input.phone),
-      ...(() => {
-        const parsedAddress = parseAddressText(input.address);
-        return {
-          currentAddressStreetName: parsedAddress.streetName,
-          currentAddressLandmark: parsedAddress.landmark,
-          currentAddressCity: parsedAddress.city,
-          currentAddressState: parsedAddress.state,
-          currentAddressPostalCode: parsedAddress.postalCode,
-          currentAddressCountry: parsedAddress.country,
-          commuteAddressStreetName: parsedAddress.streetName,
-          commuteAddressLandmark: parsedAddress.landmark,
-          commuteAddressCity: parsedAddress.city,
-          commuteAddressState: parsedAddress.state,
-          commuteAddressPostalCode: parsedAddress.postalCode,
-          commuteAddressCountry: parsedAddress.country,
-          commuteAddressSameAsCurrent: true
-        };
-      })()
-    }
-  });
-
-  return getEssProfileData(session);
-};
