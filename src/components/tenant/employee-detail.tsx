@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { EmployeeAssetsTab } from '@/components/tenant/employee-assets-tab';
 import { InternationalPhoneInput } from '@/components/shared/international-phone-input';
 import { LeaveImportPanel } from '@/components/tenant/leave-import-panel';
-import { PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
 import {
   getInitialTimezoneOptions,
   getTimezoneOptions,
@@ -3023,6 +3023,8 @@ const getRequestFlowStepMeta = (entryType: LeaveLedgerEntry['entryType']) => {
   };
 };
 
+const formatLeaveBalanceAmount = (value: number) => value.toFixed(2);
+
 function LeaveTab({
   employeeId,
   error,
@@ -3195,56 +3197,92 @@ function LeaveTab({
             </div>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <StatCard
-              label="Opening balance"
-              value={data.balance.openingBalance}
-              hint="Imported or manually set starting balance."
-            />
-            <StatCard
-              label="Available paid"
-              value={data.balance.availablePaid}
-              hint="Paid leave currently available to use."
-            />
-            <StatCard
-              label="Carry forward"
-              value={data.balance.carryForward}
-              hint="Brought in from the previous leave year."
-            />
-            <StatCard
-              label="Accrued"
-              value={data.balance.accrued}
-              hint="Monthly accrual credited so far."
-            />
-            <StatCard
-              label="Reserved"
-              value={data.balance.reserved}
-              hint="Leave reserved by pending requests."
-              tone="warning"
-            />
-            <StatCard
-              label="Consumed"
-              value={data.balance.consumed}
-              hint="Paid leave finalized by approval."
-            />
-            <StatCard
-              label="Released"
-              value={data.balance.released}
-              hint="Balance returned after decline or cancellation."
-              tone="success"
-            />
-            <StatCard
-              label="Pending reserved"
-              value={data.balance.pendingReserved}
-              hint="Allocation still waiting for approval."
-              tone="warning"
-            />
-            <StatCard
-              label="LOP days"
-              value={data.balance.loPDays}
-              hint="Days shifted to loss of pay."
-              tone="neutral"
-            />
+          <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">Leave balance summary</h3>
+                <p className="text-sm text-[color:var(--text-muted)]">
+                  Starting balance and carry forward are shown together, with available paid leave
+                  split into its own column and the remaining balance metrics laid out in a single
+                  horizontal row.
+                </p>
+              </div>
+              <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                Current snapshot
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="min-w-full border-separate border-spacing-0">
+                <thead>
+                  <tr>
+                    <th className="border-b border-[color:var(--border)] px-4 py-3 text-center text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                      Starting balance / Carry forward
+                    </th>
+                    <th className="border-b border-[color:var(--border)] px-4 py-3 text-center text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                      Available paid leave
+                    </th>
+                    <th className="border-b border-[color:var(--border)] px-4 py-3 text-center text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                      Accrued
+                    </th>
+                    <th className="border-b border-[color:var(--border)] px-4 py-3 text-center text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                      Reserved
+                    </th>
+                    <th className="border-b border-[color:var(--border)] px-4 py-3 text-center text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                      Consumed
+                    </th>
+                    <th className="border-b border-[color:var(--border)] px-4 py-3 text-center text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                      Released
+                    </th>
+                    <th className="border-b border-[color:var(--border)] px-4 py-3 text-center text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                      Pending reserved
+                    </th>
+                    <th className="border-b border-[color:var(--border)] px-4 py-3 text-center text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                      LOP days
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="bg-slate-50/60">
+                    <td className="border-b border-[color:var(--border)] px-4 py-3 text-sm text-slate-900">
+                      <div className="text-center font-semibold">Starting balance</div>
+                      <div className="text-center text-xs text-[color:var(--text-muted)]">
+                        Carry forward included
+                      </div>
+                      <div className="mt-2 flex flex-wrap justify-center gap-3 text-sm">
+                        <span className="rounded-full bg-white px-2.5 py-1 font-medium text-slate-900 ring-1 ring-[color:var(--border)]">
+                          OB {formatLeaveBalanceAmount(data.balance.openingBalance)}
+                        </span>
+                        <span className="rounded-full bg-white px-2.5 py-1 font-medium text-slate-900 ring-1 ring-[color:var(--border)]">
+                          CF {formatLeaveBalanceAmount(data.balance.carryForward)}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="border-b border-[color:var(--border)] px-4 py-3 text-center text-sm font-semibold text-slate-900">
+                      {formatLeaveBalanceAmount(data.balance.availablePaid)}
+                    </td>
+                    <td className="border-b border-[color:var(--border)] px-4 py-3 text-center text-sm font-semibold text-slate-900">
+                      {formatLeaveBalanceAmount(data.balance.accrued)}
+                    </td>
+                    <td className="border-b border-[color:var(--border)] px-4 py-3 text-center text-sm font-semibold text-slate-900">
+                      {formatLeaveBalanceAmount(data.balance.reserved)}
+                    </td>
+                    <td className="border-b border-[color:var(--border)] px-4 py-3 text-center text-sm font-semibold text-slate-900">
+                      {formatLeaveBalanceAmount(data.balance.consumed)}
+                    </td>
+                    <td className="border-b border-[color:var(--border)] px-4 py-3 text-center text-sm font-semibold text-slate-900">
+                      {formatLeaveBalanceAmount(data.balance.released)}
+                    </td>
+                    <td className="border-b border-[color:var(--border)] px-4 py-3 text-center text-sm font-semibold text-slate-900">
+                      {formatLeaveBalanceAmount(data.balance.pendingReserved)}
+                    </td>
+                    <td className="border-b border-[color:var(--border)] px-4 py-3 text-center text-sm font-semibold text-slate-900">
+                      {formatLeaveBalanceAmount(data.balance.loPDays)}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
 
           <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">

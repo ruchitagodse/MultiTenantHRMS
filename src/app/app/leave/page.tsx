@@ -12,5 +12,10 @@ export default async function TenantLeavePage() {
     session
   );
 
-  return <LeaveManager initialLeaveRequests={initialLeaveRequests} />;
+  return (
+    <LeaveManager
+      initialLeaveRequests={initialLeaveRequests}
+      canCreateLeaveOnBehalf={session.role === 'tenant_admin'}
+    />
+  );
 }

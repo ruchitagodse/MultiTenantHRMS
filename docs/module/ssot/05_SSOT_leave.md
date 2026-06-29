@@ -13,6 +13,7 @@ It owns:
 - tenant-managed leave types
 - leave request submission
 - leave request review
+- tenant-admin leave creation on behalf of an employee
 - leave request status changes
 - leave-history retrieval
 - ESS employee and manager leave entry surfaces
@@ -48,6 +49,13 @@ It does not own:
 - if no half-day option is chosen, the request is treated as all full days
 - half-day leave is represented as `0.5` and the accounting ledger must preserve decimal leave amounts
 - the tenant employee leave import flow is current-year only and assumes opening balance or carry-forward has already been set separately
+- leave-type yearly allocation, minimum days per request, maximum days per request, and minimum advance notice are hard request-time rules
+- yearly allocated leave is enforced per leave type within the policy year and is not informational only
+- minimum and maximum days per request apply to the total counted leave days, including fractional half-day requests
+- minimum advance notice applies to employee/self-service submissions; tenant-admin backdated entries may bypass this check only when explicitly marked as backdated
+- tenant-admin leave creation on behalf of an employee can be approved on creation when the tenant flow checkbox is enabled
+- tenant-admin leave creation on behalf of an employee may use backdated dates when explicitly marked as a backdated entry
+- ESS users must still be blocked from submitting backdated leave
 
 ## 3. Data Ownership
 
@@ -93,6 +101,10 @@ Minimum `leave_types` fields:
 - `is_paid`
 - `counts_toward_balance`
 - `default_color`
+- `yearly_allocated_days`
+- `min_days_per_request`
+- `max_days_per_request`
+- `minimum_advance_notice_days`
 - `created_at`
 - `updated_at`
 
@@ -104,7 +116,11 @@ Minimum `leave_requests` fields:
 - `start_date`
 - `end_date`
 - `reason`
+- `created_by_membership_id`
+- `is_backdated`
 - `status`
+- `manager_approval_status`
+- `hr_approval_status`
 - `review_reason`
 - `reviewed_by_membership_id`
 - `reviewed_at`
@@ -164,6 +180,14 @@ Expected ESS surfaces:
 - `/ess/leave`
 - manager approval entry point in ESS when reporting-manager capability is present
 
+Tenant leave creation surfaces implemented:
+- `/app/leave`
+- `GET /api/tenant/leave-requests`
+- `POST /api/tenant/leave-requests`
+- `POST /api/tenant/leave-requests/preview`
+- tenant leave creation uses a searchable employee picker instead of a plain dropdown
+- tenant leave creation exposes a backdated-entry toggle and an approve-on-creation toggle
+
 Implemented tenant-admin leave ledger surfaces:
 - `/app/employees/[employeeId]` leave tab
 - `GET /api/tenant/employees/[employeeId]?tab=leave`
@@ -176,6 +200,7 @@ Implemented tenant-admin leave ledger surfaces:
 - leave types are tenant-scoped and admin-managed; archived leave types stay in history but should not be offered for new requests
 - leave request calculation must eventually consume leave policy settings rather than hardcoded tenant rules
 - employees may submit leave only for themselves in standard flows
+- tenant admins may submit leave on behalf of an employee from `/app/leave`
 - tenant admin may review leave only within their tenant
 - leave dates are business dates in tenant default timezone
 - start date must be on or before end date
@@ -204,6 +229,8 @@ Implemented tenant-admin leave ledger surfaces:
 - when preview indicates any LOP days, the ESS submit flow must surface a confirmation step before the request is committed
 - the confirmation dialog is a UI presentation of preview data and is not stored as separate database state
 - final submission must re-evaluate the request on the server and must not rely only on the client-side confirmation state
+- tenant-admin leave creation may commit immediately as approved when the approve-on-creation toggle is enabled
+- tenant-admin backdated submissions must still respect leave-type min/max, yearly allocation, overlap, and balance rules
 - leave import rows must be rejected when they belong to a past year
 - leave import preview must warn that opening balance/carry-forward should already be present before import
 - tenant leave import must require an explicit tenant-selected Loss of Pay leave code mapping before preview or commit

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
 
@@ -44,6 +44,58 @@ type LeaveRequest = {
   } | null;
 };
 
+type EmployeeOption = {
+  id: string;
+  displayName: string;
+  email: string;
+  employeeCode: string | null;
+  employeeStatus: string;
+  employmentStatus: string;
+  department: {
+    name: string | null;
+  } | null;
+};
+
+type LeaveTypeOption = {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  status: 'active' | 'archived';
+  isPaid: boolean;
+  countsTowardBalance: boolean;
+  defaultColor: string | null;
+  yearlyAllocatedDays: number | null;
+  minDaysPerRequest: number | null;
+  maxDaysPerRequest: number | null;
+  minimumAdvanceNoticeDays: number | null;
+};
+
+type LeavePreview = {
+  leaveType: LeaveTypeOption;
+  blocks: string[];
+  warnings: string[];
+  countedLeaveDays: number;
+  requestLeadDays: number;
+  accountingSummary: {
+    totalDays: number;
+    paidDays: number;
+    lopDays: number;
+    label: string;
+  };
+};
+
+type TenantLeaveCreateState = {
+  employeeId: string;
+  leaveType: string;
+  startDate: string;
+  endDate: string;
+  halfDayPlacement: 'none' | 'start' | 'end';
+  reason: string;
+  isBackdated: boolean;
+  approveNow: boolean;
+};
+
 type FiltersState = {
   search: string;
   status: '' | LeaveRequest['status'];
@@ -81,6 +133,9 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
+const getEmployeeDisplayLabel = (employee: EmployeeOption) =>
+  `${employee.displayName} (${employee.email})`;
+
 const getStatusClassName = (status: LeaveRequest['status']) =>
   status === 'approved'
     ? 'status-pill-success'
@@ -115,9 +170,24 @@ const toCsvValue = (value: string | null | undefined) =>
 
 type LeaveManagerProps = {
   initialLeaveRequests?: LeaveRequest[];
+  canCreateLeaveOnBehalf?: boolean;
 };
 
-export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
+const DEFAULT_CREATE_STATE: TenantLeaveCreateState = {
+  employeeId: '',
+  leaveType: '',
+  startDate: new Date().toISOString().slice(0, 10),
+  endDate: new Date().toISOString().slice(0, 10),
+  halfDayPlacement: 'none',
+  reason: '',
+  isBackdated: false,
+  approveNow: true
+};
+
+export function LeaveManager({
+  initialLeaveRequests,
+  canCreateLeaveOnBehalf = false
+}: LeaveManagerProps) {
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>(initialLeaveRequests ?? []);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [filters, setFilters] = useState<FiltersState>(DEFAULT_FILTERS);
@@ -128,6 +198,16 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
   const [cancelDrawerRequest, setCancelDrawerRequest] = useState<LeaveRequest | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelDrawerError, setCancelDrawerError] = useState<string | null>(null);
+  const [createDrawerOpen, setCreateDrawerOpen] = useState(false);
+  const [createEmployees, setCreateEmployees] = useState<EmployeeOption[]>([]);
+  const [createLeaveTypes, setCreateLeaveTypes] = useState<LeaveTypeOption[]>([]);
+  const [createState, setCreateState] = useState<TenantLeaveCreateState>(DEFAULT_CREATE_STATE);
+  const [createEmployeeSearch, setCreateEmployeeSearch] = useState('');
+  const [createPreview, setCreatePreview] = useState<LeavePreview | null>(null);
+  const [createPreviewPending, startCreatePreviewTransition] = useTransition();
+  const createPreviewRequestIdRef = useRef(0);
+  const [createPending, startCreateTransition] = useTransition();
+  const [createError, setCreateError] = useState<string | null>(null);
 
   const startAction = useCallback((actionId: string) => {
     setLoadingActionIds((current) => new Set(current).add(actionId));
@@ -171,6 +251,51 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
     void loadLeaveRequests();
   }, [initialLeaveRequests, loadLeaveRequests]);
 
+  const loadCreateFormData = useCallback(async () => {
+    if (!canCreateLeaveOnBehalf) {
+      return;
+    }
+
+    try {
+      const [employeesResponse, leaveTypesResponse] = await Promise.all([
+        requestJson<{ employees: EmployeeOption[] }>('/api/tenant/employees'),
+        requestJson<{
+          leaveTypes: LeaveTypeOption[];
+          seedLeaveTypes: LeaveTypeOption[];
+        }>('/api/tenant/leave-settings/types')
+      ]);
+
+      const leaveTypes = leaveTypesResponse.leaveTypes.length
+        ? leaveTypesResponse.leaveTypes
+        : leaveTypesResponse.seedLeaveTypes;
+      const activeLeaveTypes = leaveTypes.filter((leaveType) => leaveType.status === 'active');
+      setCreateEmployees(employeesResponse.employees);
+      setCreateLeaveTypes(activeLeaveTypes);
+      setCreateState((current) => {
+        const nextEmployeeId = current.employeeId || employeesResponse.employees[0]?.id || '';
+        const nextLeaveType = current.leaveType || activeLeaveTypes[0]?.code || '';
+        const selectedEmployee =
+          employeesResponse.employees.find((employee) => employee.id === nextEmployeeId) ?? null;
+        setCreateEmployeeSearch(selectedEmployee ? getEmployeeDisplayLabel(selectedEmployee) : '');
+        return {
+          ...current,
+          employeeId: nextEmployeeId,
+          leaveType: nextLeaveType
+        };
+      });
+    } catch (loadError) {
+      setCreateError(loadError instanceof Error ? loadError.message : 'Unable to load leave form');
+    }
+  }, [canCreateLeaveOnBehalf]);
+
+  useEffect(() => {
+    if (!createDrawerOpen) {
+      return;
+    }
+
+    void loadCreateFormData();
+  }, [createDrawerOpen, loadCreateFormData]);
+
   const stats = useMemo(() => {
     const pendingCount = leaveRequests.filter((request) => request.status === 'pending').length;
     const approvedCount = leaveRequests.filter((request) => request.status === 'approved').length;
@@ -193,6 +318,77 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
     [leaveRequests]
   );
 
+  const canPreviewCreateRequest =
+    canCreateLeaveOnBehalf &&
+    createDrawerOpen &&
+    createState.employeeId &&
+    createState.leaveType &&
+    createState.startDate &&
+    createState.endDate;
+
+  useEffect(() => {
+    if (!canPreviewCreateRequest) {
+      setCreatePreview(null);
+      return;
+    }
+
+    const requestId = createPreviewRequestIdRef.current + 1;
+    createPreviewRequestIdRef.current = requestId;
+    const timeoutId = window.setTimeout(() => {
+      startCreatePreviewTransition(async () => {
+        try {
+          const response = await requestJson<{ preview: LeavePreview }>(
+            '/api/tenant/leave-requests/preview',
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                employeeId: createState.employeeId,
+                leaveType: createState.leaveType,
+                startDate: createState.startDate,
+                endDate: createState.endDate,
+                halfDayPlacement: createState.halfDayPlacement,
+                isBackdated: createState.isBackdated,
+                reason: createState.reason || null
+              })
+            }
+          );
+
+          if (createPreviewRequestIdRef.current !== requestId) {
+            return;
+          }
+
+          setCreateError(null);
+          setCreatePreview(response.preview);
+        } catch (previewError) {
+          if (createPreviewRequestIdRef.current !== requestId) {
+            return;
+          }
+
+          setCreatePreview(null);
+          setCreateError(
+            previewError instanceof Error
+              ? previewError.message
+              : 'Unable to preview leave request'
+          );
+        }
+      });
+    }, 300);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
+  }, [
+    canPreviewCreateRequest,
+    createDrawerOpen,
+    createState.employeeId,
+    createState.endDate,
+    createState.halfDayPlacement,
+    createState.isBackdated,
+    createState.leaveType,
+    createState.reason,
+    createState.startDate
+  ]);
+
   const filteredRequests = useMemo(() => {
     const search = appliedFilters.search.trim().toLowerCase();
 
@@ -213,6 +409,29 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
       return matchesSearch && matchesStatus && matchesLeaveType;
     });
   }, [appliedFilters, leaveRequests]);
+
+  const filteredCreateEmployees = useMemo(() => {
+    const search = createEmployeeSearch.trim().toLowerCase();
+
+    if (!search) {
+      return createEmployees;
+    }
+
+    return createEmployees.filter((employee) => {
+      const label = getEmployeeDisplayLabel(employee).toLowerCase();
+      return (
+        label.includes(search) ||
+        employee.displayName.toLowerCase().includes(search) ||
+        employee.email.toLowerCase().includes(search) ||
+        (employee.employeeCode?.toLowerCase().includes(search) ?? false)
+      );
+    });
+  }, [createEmployeeSearch, createEmployees]);
+
+  const selectedCreateEmployee = useMemo(
+    () => createEmployees.find((employee) => employee.id === createState.employeeId) ?? null,
+    [createEmployees, createState.employeeId]
+  );
 
   const reviewLeaveRequest = (request: LeaveRequest, action: 'approve' | 'decline') => {
     const requestId = request.id;
@@ -349,6 +568,76 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
     URL.revokeObjectURL(url);
   };
 
+  const openCreateDrawer = () => {
+    setCreateDrawerOpen(true);
+    setCreateError(null);
+  };
+
+  const closeCreateDrawer = () => {
+    if (createPending) {
+      return;
+    }
+
+    setCreateDrawerOpen(false);
+    setCreatePreview(null);
+    setCreateError(null);
+    setCreateEmployeeSearch('');
+    setCreateState({
+      ...DEFAULT_CREATE_STATE,
+      startDate: new Date().toISOString().slice(0, 10),
+      endDate: new Date().toISOString().slice(0, 10)
+    });
+  };
+
+  const submitCreateLeaveRequest = () => {
+    if (!createState.employeeId || !createState.leaveType) {
+      setCreateError('Select an employee and leave type to continue.');
+      return;
+    }
+
+    setCreateError(null);
+
+    startCreateTransition(async () => {
+      try {
+        const response = await requestJson<{ leaveRequest: LeaveRequest }>('/api/tenant/leave-requests', {
+          method: 'POST',
+          body: JSON.stringify({
+            employeeId: createState.employeeId,
+            leaveType: createState.leaveType,
+            startDate: createState.startDate,
+            endDate: createState.endDate,
+            halfDayPlacement: createState.halfDayPlacement,
+            isBackdated: createState.isBackdated,
+            approveNow: createState.approveNow,
+            reason: createState.reason || null
+          })
+        });
+
+        setStatusMessage(
+          (createState.approveNow ? 'Leave created and approved. ' : 'Leave created as pending. ') +
+            response.leaveRequest.accounting.label +
+            ' Paid ' +
+            String(response.leaveRequest.accounting.paidDays) +
+            ' | LOP ' +
+            String(response.leaveRequest.accounting.lopDays) +
+            '.'
+        );
+        setCreateDrawerOpen(false);
+        setCreatePreview(null);
+        setCreateState({
+          ...DEFAULT_CREATE_STATE,
+          startDate: new Date().toISOString().slice(0, 10),
+          endDate: new Date().toISOString().slice(0, 10)
+        });
+        await loadLeaveRequests();
+      } catch (submitError) {
+        setCreateError(
+          submitError instanceof Error ? submitError.message : 'Unable to create leave request'
+        );
+      }
+    });
+  };
+
   return (
     <div className="space-y-6">
       <div className="grid gap-4 xl:grid-cols-3">
@@ -380,6 +669,11 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
         description="Review, filter, and act on employee leave requests from one workspace."
         actions={
           <div className="flex flex-wrap items-center gap-3">
+            {canCreateLeaveOnBehalf ? (
+              <button type="button" onClick={openCreateDrawer} className="btn-primary">
+                Create leave
+              </button>
+            ) : null}
             <button type="button" onClick={downloadCsv} className="btn-secondary">
               Export
             </button>
@@ -620,6 +914,289 @@ export function LeaveManager({ initialLeaveRequests }: LeaveManagerProps) {
           </div>
         </div>
       </SectionCard>
+      {createDrawerOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close create leave drawer"
+            className="app-drawer-backdrop"
+            onClick={closeCreateDrawer}
+          />
+          <aside className="app-drawer-panel">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Tenant leave entry</p>
+                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                  Create leave on behalf of employee
+                </h2>
+                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                  This uses the same leave validation as employee self-service, but stores the
+                  entry as a tenant-created approved request.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeCreateDrawer}
+                disabled={createPending}
+                className="btn-secondary !px-4 !py-2"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="mt-8 grid gap-4 md:grid-cols-2">
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Employee
+                <div className="relative">
+                  <input
+                    value={createEmployeeSearch}
+                    onChange={(event) => {
+                      const nextSearch = event.target.value;
+                      setCreateEmployeeSearch(nextSearch);
+                      setCreateState((current) => ({
+                        ...current,
+                        employeeId: ''
+                      }));
+                    }}
+                    onFocus={() => {
+                      if (selectedCreateEmployee) {
+                        setCreateEmployeeSearch(getEmployeeDisplayLabel(selectedCreateEmployee));
+                      }
+                    }}
+                    className="control-input"
+                    placeholder="Search employees"
+                    autoComplete="off"
+                  />
+                  {createEmployeeSearch.trim() &&
+                  (!selectedCreateEmployee ||
+                    createEmployeeSearch.trim().toLowerCase() !==
+                      getEmployeeDisplayLabel(selectedCreateEmployee).toLowerCase()) ? (
+                    <div className="absolute left-0 right-0 top-[calc(100%+0.5rem)] z-20 max-h-64 overflow-auto rounded-2xl border border-[color:var(--border)] bg-white shadow-lg">
+                      {filteredCreateEmployees.length ? (
+                        filteredCreateEmployees.map((employee) => (
+                          <button
+                            key={employee.id}
+                            type="button"
+                            onClick={() => {
+                              setCreateState((current) => ({
+                                ...current,
+                                employeeId: employee.id
+                              }));
+                              setCreateEmployeeSearch(getEmployeeDisplayLabel(employee));
+                            }}
+                            className="flex w-full flex-col items-start gap-1 border-b border-[color:var(--border)] px-4 py-3 text-left text-sm last:border-b-0 hover:bg-[color:var(--surface-muted)]"
+                          >
+                            <span className="font-medium text-slate-900">{employee.displayName}</span>
+                            <span className="text-xs text-[color:var(--text-muted)]">
+                              {employee.email}
+                              {employee.employeeCode ? ` - ${employee.employeeCode}` : ''}
+                            </span>
+                          </button>
+                        ))
+                      ) : (
+                        <div className="px-4 py-3 text-sm text-[color:var(--text-muted)]">
+                          No matching employees found.
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              </label>
+
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Leave type
+                <select
+                  value={createState.leaveType}
+                  onChange={(event) => {
+                    setCreateState((current) => ({
+                      ...current,
+                      leaveType: event.target.value
+                    }));
+                  }}
+                  className="control-input"
+                >
+                  <option value="">Select leave type</option>
+                  {createLeaveTypes.map((leaveType) => (
+                    <option key={leaveType.id} value={leaveType.code}>
+                      {leaveType.name} ({leaveType.code})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Start date
+                <input
+                  type="date"
+                  value={createState.startDate}
+                  onChange={(event) => {
+                    setCreateState((current) => ({
+                      ...current,
+                      startDate: event.target.value
+                    }));
+                  }}
+                  className="control-input"
+                />
+              </label>
+
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                End date
+                <input
+                  type="date"
+                  value={createState.endDate}
+                  onChange={(event) => {
+                    setCreateState((current) => ({
+                      ...current,
+                      endDate: event.target.value
+                    }));
+                  }}
+                  className="control-input"
+                />
+              </label>
+
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Half day placement
+                <select
+                  value={createState.halfDayPlacement}
+                  onChange={(event) => {
+                    setCreateState((current) => ({
+                      ...current,
+                      halfDayPlacement: event.target.value as TenantLeaveCreateState['halfDayPlacement']
+                    }));
+                  }}
+                  className="control-input"
+                >
+                  <option value="none">All full days</option>
+                  <option value="start">First day half-day</option>
+                  <option value="end">Last day half-day</option>
+                </select>
+              </label>
+
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Reason
+                <input
+                  value={createState.reason}
+                  onChange={(event) => {
+                    setCreateState((current) => ({
+                      ...current,
+                      reason: event.target.value
+                    }));
+                  }}
+                  className="control-input"
+                  placeholder="Why this leave is being added"
+                />
+              </label>
+            </div>
+
+            <div className="mt-5 grid gap-3 rounded-3xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4 text-sm text-[color:var(--text-muted)]">
+              <label className="flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={createState.isBackdated}
+                  onChange={(event) => {
+                    setCreateState((current) => ({
+                      ...current,
+                      isBackdated: event.target.checked
+                    }));
+                  }}
+                  className="mt-1 h-4 w-4 rounded border-[color:var(--border)] text-[color:var(--brand)] focus:ring-[color:var(--brand)]"
+                />
+                <span>
+                  <strong className="text-slate-900">Backdated entry</strong>
+                  <span className="block">
+                    Use this when the leave happened in the past and you are recording it now.
+                  </span>
+                </span>
+              </label>
+              <label className="flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={createState.approveNow}
+                  onChange={(event) => {
+                    setCreateState((current) => ({
+                      ...current,
+                      approveNow: event.target.checked
+                    }));
+                  }}
+                  className="mt-1 h-4 w-4 rounded border-[color:var(--border)] text-[color:var(--brand)] focus:ring-[color:var(--brand)]"
+                />
+                <span>
+                  <strong className="text-slate-900">Approve on creation</strong>
+                  <span className="block">
+                    When enabled, the leave is saved as approved immediately according to the tenant flow.
+                  </span>
+                </span>
+              </label>
+            </div>
+
+            {createPreview ? (
+              <div className="mt-5 rounded-3xl border border-[color:var(--border)] bg-white p-4">
+                <p className="text-sm font-semibold text-slate-900">Preview</p>
+                <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                  {createPreview.countedLeaveDays} leave day(s) will be counted.
+                </p>
+                <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                  Paid {createPreview.accountingSummary.paidDays} | LOP {createPreview.accountingSummary.lopDays}
+                </p>
+                <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                  {createPreview.accountingSummary.label}
+                </p>
+                {createPreview.warnings.length ? (
+                  <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                    <p className="font-semibold">Warnings</p>
+                    <ul className="mt-2 space-y-1">
+                      {createPreview.warnings.map((warning) => (
+                        <li key={warning}>{warning}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+                {createPreview.blocks.length ? (
+                  <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">
+                    <p className="font-semibold">Blocked by policy</p>
+                    <ul className="mt-2 space-y-1">
+                      {createPreview.blocks.map((block) => (
+                        <li key={block}>{block}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {createPreviewPending ? (
+              <div className="mt-4 inline-flex items-center rounded-full bg-[color:var(--surface-muted)] px-4 py-2 text-sm text-[color:var(--text-muted)]">
+                Updating preview...
+              </div>
+            ) : null}
+
+            {createError ? (
+              <p className="feedback-error mt-5" role="alert">
+                {createError}
+              </p>
+            ) : null}
+
+            <div className="mt-6 flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={submitCreateLeaveRequest}
+                disabled={createPending || Boolean(createPreview?.blocks.length)}
+                className="btn-primary"
+              >
+                {createPending ? 'Creating...' : 'Create leave'}
+              </button>
+              <button
+                type="button"
+                onClick={closeCreateDrawer}
+                disabled={createPending}
+                className="btn-secondary"
+              >
+                Cancel
+              </button>
+            </div>
+          </aside>
+        </>
+      ) : null}
       {cancelDrawerRequest ? (
         <>
           <button
