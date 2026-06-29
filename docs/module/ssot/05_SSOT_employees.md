@@ -3,7 +3,7 @@
 
 **Module:** `employees`  
 **Project:** SaaSHRMS  
-**Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_departments.md`, `module/ssot/05_SSOT_memberships-users.md`, `04_PRD.md`
+**Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_departments.md`, `module/ssot/05_SSOT_memberships-users.md`, `module/ssot/05_SSOT_document-management.md`, `module/ssot/05_SSOT_hr-documents.md`, `module/ssot/05_SSOT_leave.md`, `module/ssot/05_SSOT_work-schedules.md`, `module/ssot/05_SSOT_asset-management.md`, `module/ssot/05_SSOT_payroll-management-mvp.md`, `04_PRD.md`
 
 ## 1. Purpose
 This module manages tenant-scoped employee HR records as a small subsystem inside the tenant workspace.
@@ -26,6 +26,19 @@ Employee module supports:
 - employee list page at `/app/employees`
 - add employee drawer for quick create
 - employee detail page at `/app/employees/[employeeId]`
+- employee detail hub tabs at `/app/employees/[employeeId]`:
+  - `General`
+  - `Personal`
+  - `Employment`
+  - `Compliance`
+  - `Banking`
+  - `Leave`
+  - `Documents`
+  - `Payroll`
+  - `Exit`
+  - `Settings`
+  - `Schedule Override`
+  - `Assets`
 - create employee HR record
 - create employee with optional tenant login access provisioning
 - assign department
@@ -35,12 +48,13 @@ Employee module supports:
 - provide the employee-side source record used by `/ess` capability checks and dashboard summaries
 - employee document categories configured from Settings
 - employee-profile document upload/list flows for employee-specific files
-- employee-profile document edit, replace, archive, and history-log flows as an additive extension to the existing upload/list experience
+- employee-profile document multi-attachment edit, remove-attachment, archive, and history-log flows as an additive extension to the existing upload/list experience
+- employee personal tab stores primary and secondary guardian contacts plus medical contact person name for emergency reachability
 
 Future-ready but deferred:
 - bulk CSV import final design
-- resignation workflows
-- payroll implementation
+- resignation workflows beyond the current exit details slice
+- payroll expansion beyond the employee-detail administration slice
 - employee document expiry/acknowledgement automation
 
 ## 3. Data Ownership
@@ -124,13 +138,14 @@ Tenant admin UI surfaces implemented:
 - employee list is the primary management surface in v1
 - add employee uses a right-side quick-create drawer in v1
 - employee detail page is the full record view in v1
+- employee detail page is the full record view in v1 and the primary hub for module-owned employee slices
 - employee create is the primary flow for optional tenant login access provisioning in v1
 - employee create/edit must let tenant admins choose the allowed login methods explicitly:
   - Email and Password
   - Google
   - Microsoft
   - or any combination of these
-- employee document behavior added later must be backward-compatible and additive, so existing records remain valid without migration or backfill
+- employee document behavior added later must be backward-compatible and additive, so existing records remain valid and any schema rollout can use a non-destructive backfill when required
 - document edits must preserve audit/history logs
 - replacing a document must archive the prior file version rather than hard-delete it
 - archived employee documents must be read-only history and must not be restorable in v1
@@ -139,6 +154,14 @@ Tenant admin UI surfaces implemented:
 - manager authority for employee-level shift changes must be based on a real employee-manager relation, not `lineManagerName` text
 - direct reporting managers may create or end employee-level work-schedule assignments for their direct reports in the schedule-assignment slice
 - reporting-manager ESS capability is derived when an employee has one or more direct reports through `manager_employee_id`
+- employee detail tab ownership is split across modules and must not duplicate each module's source-of-truth rules:
+  - `General`, `Personal`, `Employment`, `Compliance`, `Banking`, and `Exit` remain owned by `employees`
+  - `Leave` is a read/write employee-hub surface backed by `leave`
+  - `Documents` is a read/write employee-hub surface backed by `employees`, `document-management`, and `hr-documents`
+  - `Payroll` is an employee-level admin surface backed by `payroll-management`
+  - `Schedule Override` is backed by `work-schedules`
+  - `Assets` is backed by `asset-management`
+  - `Settings` is backed by `employees` and membership/access state from `memberships-users`
 - if login access is enabled during employee create/edit, the system must provision or reactivate Firebase identity and tenant membership, then link the employee to that membership
 - if `Email and Password` is enabled, employee create/edit must create or update the Firebase user immediately and require a temporary password when password login is first enabled
 - if `Google` or `Microsoft` is enabled, employee create/edit should approve that provider for the employee email even when no Firebase user exists yet
@@ -177,9 +200,14 @@ Audit events required for:
 - employee list supports search and filters
 - add employee drawer can create employee and refresh list
 - employee detail route loads correctly
-- settings tab can disable linked login safely
-- payroll tab renders placeholder without route failure
+- personal tab persists primary guardian, secondary guardian, and medical contact person details
+- general, personal, employment, compliance, banking, exit, and settings tabs each load and save without cross-tab state leakage
+- leave tab loads balance and ledger state correctly
 - employee documents tab loads configured categories and stored employee files
+- employee documents tab preserves legacy single-file records while showing multi-file attachment history
+- payroll tab loads salary assignment and payslip history correctly
+- schedule override tab resolves the effective schedule and supports override end flow
+- assets tab returns current and historical records
 - resolved work schedule information loads correctly in employee detail
 - direct manager authorization gates employee-level shift changes correctly once schedule assignment is live
 
@@ -198,11 +226,7 @@ Employee HR record code must follow this contract and remain distinct from ident
   - Microsoft
 - manager hierarchy begins in this slice with a real `manager_employee_id` relation so schedule-assignment authority does not depend on free-text manager names
 - the same `manager_employee_id` relation is reused to derive manager-enhanced ESS navigation and dashboard capability without creating a separate manager membership role in v1
-- employee detail tabs implemented in this pass:
-  - `General`
-  - `Job`
-  - `Settings`
-  - `Documents`
-- employee `Documents` tab lifecycle extensions added later must preserve the existing records and flows while layering on edit, replace, archive, and history-only access for archived versions
-- visible placeholder tabs in this pass:
-  - `Payroll`
+- employee detail tabs implemented in this pass are intentionally split by module ownership so the hub can stay thin while the source-of-truth contracts remain isolated
+- employee `Documents` tab lifecycle extensions added later must preserve the existing records and flows while layering on edit, replace, archive, attachment management, and history-only access for archived versions
+- employee `Documents` tab attachment extensions must keep the parent document as the primary record while allowing multiple attachment rows, legacy backfill, and read-only archive history
+- `Payroll` on the employee detail page is an active employee-admin surface, not a placeholder, and must stay aligned with the payroll module SSOT

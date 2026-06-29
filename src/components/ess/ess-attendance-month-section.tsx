@@ -423,6 +423,24 @@ const createDefaultBreakRows = (
   return rows;
 };
 
+const getLatestCompletedBreakEnd = (
+  session: AttendanceEntry['sessions'][number] | null
+) => {
+  const latestBreakEnd = session?.breaks.reduce<string | null>((latest, attendanceBreak) => {
+    if (!attendanceBreak.breakEndAt) {
+      return latest;
+    }
+
+    if (!latest || new Date(attendanceBreak.breakEndAt) > new Date(latest)) {
+      return attendanceBreak.breakEndAt;
+    }
+
+    return latest;
+  }, null);
+
+  return latestBreakEnd ?? null;
+};
+
 function AttendanceCorrectionModal({
   open,
   employee,
@@ -431,6 +449,7 @@ function AttendanceCorrectionModal({
   pending,
   error,
   formState,
+  latestBreakEndInput,
   onChange,
   onBreakChange,
   onAddBreak,
@@ -445,6 +464,7 @@ function AttendanceCorrectionModal({
   pending: boolean;
   error: string | null;
   formState: CorrectionFormState;
+  latestBreakEndInput: string;
   onChange: <K extends keyof CorrectionFormState>(key: K, value: CorrectionFormState[K]) => void;
   onBreakChange: (index: number, patch: Partial<CorrectionBreakForm>) => void;
   onAddBreak: () => void;
@@ -522,6 +542,23 @@ function AttendanceCorrectionModal({
               className="mt-2 w-full rounded-2xl border border-[color:var(--border)] px-3 py-2 text-sm"
               required
             />
+            {!formState.logoutAt && latestBreakEndInput ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onChange('logoutAt', latestBreakEndInput);
+                }}
+                className="mt-2 text-xs font-semibold text-[color:var(--brand-strong)] transition hover:text-slate-900"
+              >
+                Use latest break end as logout
+              </button>
+            ) : null}
+            {!formState.logoutAt ? (
+              <p className="mt-2 text-xs leading-5 text-[color:var(--text-muted)]">
+                Full-day correction needs the requested logout time. Enter it if checkout was not
+                recorded.
+              </p>
+            ) : null}
           </label>
         </div>
 
@@ -855,6 +892,7 @@ function AttendanceSelectedDayPanel({
 }) {
   const selectedSession = selectedEntry?.sessions[0] ?? null;
   const timezone = selectedEntry?.timezone ?? todayTimezone;
+  const latestBreakEndInput = formatDateTimeLocalInput(getLatestCompletedBreakEnd(selectedSession));
   const selectedSaturdayPattern = selectedEntry ? selectedEntry.schedule.saturdayPattern : null;
   const selectedSaturdayOccurrence =
     selectedEntry?.scheduleDay.weekday === 'saturday'
@@ -879,6 +917,11 @@ function AttendanceSelectedDayPanel({
   }));
   const pendingCorrection = correctionRequests.find((request) => request.status === 'pending') ?? null;
   const latestCorrection = correctionRequests.length > 0 ? correctionRequests[0] : null;
+  const correctionUnavailableMessage = !selectedSession
+    ? 'Correction requires an existing attendance session.'
+    : !selectedSession.logoutAt
+      ? 'Correction can be requested after checkout is completed.'
+      : null;
 
   const openCorrectionModal = () => {
     setCorrectionError(null);
@@ -927,8 +970,13 @@ function AttendanceSelectedDayPanel({
       return;
     }
 
-    if (!formState.loginAt || !formState.logoutAt) {
-      setCorrectionError('Login and logout time are required.');
+    if (!formState.loginAt) {
+      setCorrectionError('Login time is required for full-day correction.');
+      return;
+    }
+
+    if (!formState.logoutAt) {
+      setCorrectionError('Requested logout time is required for full-day correction.');
       return;
     }
 
@@ -1098,6 +1146,10 @@ function AttendanceSelectedDayPanel({
                   Pending
                 </span>
               </div>
+            ) : correctionUnavailableMessage ? (
+              <div className="rounded-2xl bg-[color:var(--surface-muted)] px-4 py-3 text-sm font-semibold text-[color:var(--text-muted)]">
+                {correctionUnavailableMessage}
+              </div>
             ) : (
               <button
                 type="button"
@@ -1129,6 +1181,7 @@ function AttendanceSelectedDayPanel({
         pending={correctionPending}
         error={correctionError}
         formState={formState}
+        latestBreakEndInput={latestBreakEndInput}
         onChange={(key, value) => {
           setFormState((current) => ({
             ...current,

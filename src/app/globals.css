@@ -370,3 +370,104 @@ textarea {
     transform: translateX(55%);
   }
 }
+
+.birthday-animation-layer {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 81;
+  overflow: hidden;
+}
+
+.birthday-petal {
+  position: absolute;
+  left: var(--petal-left);
+  top: -2rem;
+  width: var(--petal-size);
+  height: calc(var(--petal-size) * 1.35);
+  border-radius: 999px 999px 999px 0;
+  background:
+    radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.9), transparent 32%),
+    linear-gradient(145deg, #fb7185, #f9a8d4 54%, #fde68a);
+  box-shadow: 0 8px 22px rgba(244, 114, 182, 0.28);
+  opacity: 0;
+  transform: translate3d(0, -2rem, 0) rotate(var(--petal-rotate));
+  animation: birthday-petal-fall var(--petal-duration) linear var(--petal-delay) infinite;
+}
+
+.anniversary-confetti {
+  position: absolute;
+  left: var(--confetti-left);
+  top: -1.5rem;
+  width: 0.48rem;
+  height: 1rem;
+  border-radius: 0.18rem;
+  background: var(--confetti-color);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.18);
+  opacity: 0;
+  transform: translate3d(0, -2rem, 0) rotate(var(--confetti-rotate));
+  animation: anniversary-confetti-fall var(--confetti-duration) ease-in var(--confetti-delay) infinite;
+}
+
+.anniversary-confetti:nth-child(3n) {
+  width: 0.62rem;
+  height: 0.62rem;
+  border-radius: 999px;
+}
+
+.anniversary-confetti:nth-child(4n) {
+  width: 0.72rem;
+  height: 0.36rem;
+}
+
+@keyframes birthday-petal-fall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -2rem, 0) rotate(var(--petal-rotate));
+  }
+
+  10% {
+    opacity: 0.95;
+  }
+
+  50% {
+    transform: translate3d(var(--petal-drift), 52vh, 0) rotate(calc(var(--petal-rotate) + 185deg));
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(var(--petal-drift) * -0.4), 108vh, 0) rotate(calc(var(--petal-rotate) + 360deg));
+  }
+}
+
+@keyframes anniversary-confetti-fall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -2rem, 0) rotate(var(--confetti-rotate));
+  }
+
+  8% {
+    opacity: 0.96;
+  }
+
+  45% {
+    transform: translate3d(var(--confetti-drift), 45vh, 0) rotate(calc(var(--confetti-rotate) + 220deg));
+  }
+
+  82% {
+    opacity: 0.9;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(var(--confetti-drift) * -0.35), 108vh, 0) rotate(calc(var(--confetti-rotate) + 520deg));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .birthday-petal,
+  .anniversary-confetti {
+    animation: none;
+    opacity: 0;
+  }
+}

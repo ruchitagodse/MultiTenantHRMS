@@ -12,4 +12,6 @@ prisma/dev.db
 data
 db-sync
 tsconfig.tsbuildinfo
-public/**
+next-env.d.ts
+/prisma/migrations
+public/sw.js

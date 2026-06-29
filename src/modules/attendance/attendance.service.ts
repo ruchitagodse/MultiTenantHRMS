@@ -2315,7 +2315,83 @@ export const markAttendanceLogin = async (session: TenantScopedSession) => {
   return formatAttendanceDay(day, context.resolution, context.holiday, context.scheduleDay, now);
 };
 
-export const markAttendanceLogout = async (session: TenantScopedSession) => {
+const normalizeLogoutBreaks = (
+  input: Array<{ breakStartAt?: string | null; breakEndAt?: string | null }> | undefined,
+  activeSession: AttendanceSessionRecord,
+  logoutAt: Date
+) => {
+  const normalizedBreaks = (input ?? [])
+    .filter((attendanceBreak) => attendanceBreak.breakStartAt || attendanceBreak.breakEndAt)
+    .map((attendanceBreak, index) => {
+      const breakStartAt = new Date(attendanceBreak.breakStartAt ?? '');
+      const breakEndAt = new Date(attendanceBreak.breakEndAt ?? '');
+
+      if (Number.isNaN(breakStartAt.getTime())) {
+        throw new ValidationError(`Break ${String(index + 1)} start time is invalid`);
+      }
+
+      if (Number.isNaN(breakEndAt.getTime())) {
+        throw new ValidationError(`Break ${String(index + 1)} end time is invalid`);
+      }
+
+      if (breakEndAt <= breakStartAt) {
+        throw new ValidationError(`Break ${String(index + 1)} end time must be after start time`);
+      }
+
+      if (breakStartAt < activeSession.loginAt) {
+        throw new ValidationError('Break timing must stay inside the attendance session');
+      }
+
+      if (breakEndAt > logoutAt) {
+        throw new ValidationError('Break timing must stay inside the attendance session');
+      }
+
+      const overlapsExistingBreak = activeSession.breaks.some((existingBreak) => {
+        if (!existingBreak.breakEndAt) {
+          return false;
+        }
+
+        return breaksOverlap(
+          breakStartAt,
+          breakEndAt,
+          existingBreak.breakStartAt,
+          existingBreak.breakEndAt
+        );
+      });
+
+      if (overlapsExistingBreak) {
+        throw new ConflictError('Entered break timing overlaps another break in this session');
+      }
+
+      return {
+        breakStartAt,
+        breakEndAt
+      };
+    })
+    .sort((first, second) => first.breakStartAt.getTime() - second.breakStartAt.getTime());
+
+  for (let index = 1; index < normalizedBreaks.length; index += 1) {
+    if (
+      breaksOverlap(
+        normalizedBreaks[index - 1].breakStartAt,
+        normalizedBreaks[index - 1].breakEndAt,
+        normalizedBreaks[index].breakStartAt,
+        normalizedBreaks[index].breakEndAt
+      )
+    ) {
+      throw new ValidationError('Break rows must not overlap');
+    }
+  }
+
+  return normalizedBreaks;
+};
+
+export const markAttendanceLogout = async (
+  session: TenantScopedSession,
+  input?: {
+    breaks?: Array<{ breakStartAt?: string | null; breakEndAt?: string | null }>;
+  }
+) => {
   const employeeSession = ensureEmployeeSession(session);
   const employee = await getEmployeeBySession(employeeSession);
   const now = new Date();
@@ -2332,18 +2408,17 @@ export const markAttendanceLogout = async (session: TenantScopedSession) => {
     throw new ConflictError('End the active break before checking out');
   }
 
-  const updatedDay = await prisma.$transaction(async (transaction) => {
-    const autoLogoutBreaks = getAutoLogoutScheduledBreaks({
-      session: activeSession,
-      scheduleDay: context.scheduleDay,
-      businessDateKey: context.businessDateKey,
-      timezone: day.timezone,
-      logoutAt: now
-    });
+  const logoutBreaks = normalizeLogoutBreaks(input?.breaks, activeSession, now);
 
-    if (autoLogoutBreaks.length) {
+  const updatedDay = await prisma.$transaction(async (transaction) => {
+    if (logoutBreaks.length) {
       await transaction.attendanceBreak.createMany({
-        data: autoLogoutBreaks
+        data: logoutBreaks.map((attendanceBreak) => ({
+          attendanceSessionId: activeSession.id,
+          breakStartAt: attendanceBreak.breakStartAt,
+          breakEndAt: attendanceBreak.breakEndAt,
+          source: 'auto_logout'
+        }))
       });
     }
 
@@ -3371,6 +3446,11 @@ export const createEmployeeAttendanceCorrectionRequest = async (
   }
 
   const primarySession = attendanceDay.sessions[0];
+
+  if (!primarySession.logoutAt) {
+    throw new ValidationError('Correction can be requested after checkout is completed');
+  }
+
   const requestedSnapshot = normalizeRequestedCorrectionSnapshot(input.requestedSnapshot, attendanceDay);
   const originalSnapshot = formatCorrectionSnapshot(primarySession);
 

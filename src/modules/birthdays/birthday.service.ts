@@ -1,0 +1,908 @@
+import { z } from 'zod';
+import type {
+  BirthdayVisibilityMode,
+  CelebrationType,
+  EmploymentStatus,
+  EmployeeProfileStatus,
+  Prisma
+} from '@prisma/client';
+import type {
+  PlatformAdminSession,
+  TenantScopedSession
+} from '@/modules/auth-session/types';
+import { notifyEvent } from '@/modules/notifications';
+import { prisma } from '@/shared/db/prisma';
+import { ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
+import { logger } from '@/shared/logging/logger';
+
+type BirthdayContext = TenantScopedSession | PlatformAdminSession;
+
+const ACTIVE_EMPLOYMENT_STATUSES: EmploymentStatus[] = ['active'];
+const ACTIVE_EMPLOYEE_STATUSES: EmployeeProfileStatus[] = [
+  'active',
+  'onboarding',
+  'probation'
+];
+
+const DEFAULT_TIMEZONE = 'Asia/Calcutta';
+const DEFAULT_UPCOMING_DAYS = 30;
+const MAX_UPCOMING_DAYS = 120;
+
+const birthdaySettingsSchema = z.object({
+  tenantId: z.string().min(1),
+  birthdayFeatureEnabled: z.boolean().default(true),
+  birthdayEmployeeVisibility: z
+    .enum(['hidden', 'name_day_month', 'name_day_month_department_office'])
+    .default('name_day_month_department_office'),
+  birthdayHrVisibilityEnabled: z.boolean().default(true),
+  birthdayUpcomingDays: z.coerce.number().int().min(1).max(MAX_UPCOMING_DAYS).default(DEFAULT_UPCOMING_DAYS),
+  birthdayInAppNotificationsEnabled: z.boolean().default(false),
+  birthdayEmailGreetingsEnabled: z.boolean().default(false)
+});
+
+const listTenantBirthdaysSchema = z.object({
+  tenantId: z.string().min(1),
+  from: z.string().date().optional(),
+  to: z.string().date().optional(),
+  departmentId: z.string().min(1).optional(),
+  office: z.string().trim().min(1).optional(),
+  jobTitle: z.string().trim().min(1).optional()
+});
+
+const sendBirthdayWishSchema = z.object({
+  tenantId: z.string().min(1),
+  recipientEmployeeId: z.string().min(1),
+  celebrationType: z.enum(['birthday', 'work_anniversary']).default('birthday'),
+  message: z
+    .string()
+    .trim()
+    .min(2, 'Celebration wish must be at least 2 characters')
+    .max(300, 'Celebration wish must be 300 characters or fewer')
+});
+
+type BirthdaySettings = {
+  tenantId: string;
+  birthdayFeatureEnabled: boolean;
+  birthdayEmployeeVisibility: BirthdayVisibilityMode;
+  birthdayHrVisibilityEnabled: boolean;
+  birthdayUpcomingDays: number;
+  birthdayInAppNotificationsEnabled: boolean;
+  birthdayEmailGreetingsEnabled: boolean;
+  timezone: string;
+};
+
+type BirthdayEmployee = {
+  id: string;
+  displayName: string;
+  employeeCode: string | null;
+  dateOfBirth: Date | null;
+  joinDate: Date | null;
+  designation: string | null;
+  office: string | null;
+  department: {
+    id: string;
+    name: string;
+  } | null;
+  membershipId: string | null;
+};
+
+export type BirthdayRecord = {
+  employeeId: string;
+  displayName: string;
+  employeeCode?: string | null;
+  day: number;
+  month: number;
+  birthdayLabel: string;
+  nextBirthdayDate: string;
+  daysUntil: number;
+  isToday: boolean;
+  department?: {
+    id: string;
+    name: string;
+  } | null;
+  office?: string | null;
+  jobTitle?: string | null;
+  hasWished?: boolean;
+  celebrationType?: CelebrationType;
+  yearsCompleted?: number | null;
+};
+
+export type BirthdayWishRecord = {
+  id: string;
+  message: string;
+  celebrationDate: string;
+  createdAt: string;
+  sender: {
+    employeeId: string;
+    displayName: string;
+    departmentName: string | null;
+    office: string | null;
+  };
+};
+
+export type BirthdaySummary = {
+  settings: {
+    enabled: boolean;
+    employeeVisibility: BirthdayVisibilityMode;
+    hrVisibilityEnabled: boolean;
+    upcomingDays: number;
+    inAppNotificationsEnabled: boolean;
+    emailGreetingsEnabled: boolean;
+    timezone: string;
+  };
+  today: BirthdayRecord[];
+  upcoming: BirthdayRecord[];
+  anniversariesToday: BirthdayRecord[];
+  anniversariesUpcoming: BirthdayRecord[];
+  currentEmployeeBirthday: BirthdayRecord | null;
+  currentEmployeeAnniversary: BirthdayRecord | null;
+  receivedWishes: BirthdayWishRecord[];
+  receivedAnniversaryWishes: BirthdayWishRecord[];
+};
+
+const ensureTenantScope = (tenantId: string, ctx: BirthdayContext) => {
+  if (ctx.scope === 'platform') {
+    return;
+  }
+
+  if (ctx.tenantId !== tenantId) {
+    throw new NotFoundError('Birthday settings');
+  }
+};
+
+const ensureTenantAdmin = (ctx: BirthdayContext) => {
+  if (ctx.scope === 'platform') {
+    return;
+  }
+
+  if (ctx.role !== 'tenant_admin') {
+    throw new ForbiddenError('Tenant admin session required for birthday settings');
+  }
+};
+
+const logAuditEvent = (message: string, payload: Record<string, unknown>) => {
+  logger.info({
+    service: 'birthdays',
+    auditEvent: true,
+    message,
+    ...payload
+  });
+};
+
+const getTenantToday = (timezone: string, now = new Date()) => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(now);
+
+  const value = (type: string) => parts.find((part) => part.type === type)?.value;
+
+  return new Date(Date.UTC(
+    Number(value('year')),
+    Number(value('month')) - 1,
+    Number(value('day'))
+  ));
+};
+
+const toDateKey = (date: Date) => date.toISOString().slice(0, 10);
+
+const isLeapYear = (year: number) =>
+  (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+
+const daysBetween = (from: Date, to: Date) =>
+  Math.round((Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate()) -
+    Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate())) / 86400000);
+
+const birthdayDateForYear = (dateOfBirth: Date, year: number) => {
+  const month = dateOfBirth.getUTCMonth();
+  const day = dateOfBirth.getUTCDate();
+
+  if (month === 1 && day === 29 && !isLeapYear(year)) {
+    return new Date(Date.UTC(year, 1, 28));
+  }
+
+  return new Date(Date.UTC(year, month, day));
+};
+
+const nextBirthdayFrom = (dateOfBirth: Date, today: Date) => {
+  const currentYearBirthday = birthdayDateForYear(dateOfBirth, today.getUTCFullYear());
+  return currentYearBirthday < today
+    ? birthdayDateForYear(dateOfBirth, today.getUTCFullYear() + 1)
+    : currentYearBirthday;
+};
+
+const formatBirthdayLabel = (date: Date) =>
+  new Intl.DateTimeFormat('en-IN', {
+    day: '2-digit',
+    month: 'short'
+  }).format(date);
+
+const getSessionEmployee = async (tenantId: string, ctx: TenantScopedSession) => {
+  const employee = await prisma.employee.findFirst({
+    where: {
+      tenantId,
+      membershipId: ctx.membershipId
+    },
+    select: {
+      id: true,
+      displayName: true,
+      dateOfBirth: true,
+      joinDate: true
+    }
+  });
+
+  if (!employee) {
+    throw new NotFoundError('Employee');
+  }
+
+  return employee;
+};
+
+const getSettingsDefaults = (tenantId: string, timezone: string): BirthdaySettings => ({
+  tenantId,
+  birthdayFeatureEnabled: true,
+  birthdayEmployeeVisibility: 'name_day_month_department_office',
+  birthdayHrVisibilityEnabled: true,
+  birthdayUpcomingDays: DEFAULT_UPCOMING_DAYS,
+  birthdayInAppNotificationsEnabled: false,
+  birthdayEmailGreetingsEnabled: false,
+  timezone
+});
+
+export const getBirthdaySettings = async (
+  tenantId: string,
+  ctx?: BirthdayContext
+): Promise<BirthdaySettings> => {
+  if (ctx) {
+    ensureTenantScope(tenantId, ctx);
+  }
+
+  const tenant = await prisma.tenant.findUnique({
+    where: {
+      id: tenantId
+    },
+    include: {
+      settings: true
+    }
+  });
+
+  if (!tenant) {
+    throw new NotFoundError('Tenant', tenantId);
+  }
+
+  const defaults = getSettingsDefaults(
+    tenantId,
+    tenant.settings?.defaultTimezone ?? DEFAULT_TIMEZONE
+  );
+
+  return {
+    ...defaults,
+    birthdayFeatureEnabled:
+      tenant.settings?.birthdayFeatureEnabled ?? defaults.birthdayFeatureEnabled,
+    birthdayEmployeeVisibility:
+      tenant.settings?.birthdayEmployeeVisibility ?? defaults.birthdayEmployeeVisibility,
+    birthdayHrVisibilityEnabled:
+      tenant.settings?.birthdayHrVisibilityEnabled ?? defaults.birthdayHrVisibilityEnabled,
+    birthdayUpcomingDays:
+      tenant.settings?.birthdayUpcomingDays ?? defaults.birthdayUpcomingDays,
+    birthdayInAppNotificationsEnabled:
+      tenant.settings?.birthdayInAppNotificationsEnabled ??
+      defaults.birthdayInAppNotificationsEnabled,
+    birthdayEmailGreetingsEnabled:
+      tenant.settings?.birthdayEmailGreetingsEnabled ??
+      defaults.birthdayEmailGreetingsEnabled
+  };
+};
+
+export const updateBirthdaySettings = async (
+  input: z.input<typeof birthdaySettingsSchema>,
+  ctx: BirthdayContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+
+  const parsedInput = birthdaySettingsSchema.parse(input);
+  const tenant = await prisma.tenant.findUnique({
+    where: {
+      id: parsedInput.tenantId
+    }
+  });
+
+  if (!tenant) {
+    throw new NotFoundError('Tenant', parsedInput.tenantId);
+  }
+
+  const settings = await prisma.tenantSettings.upsert({
+    where: {
+      tenantId: parsedInput.tenantId
+    },
+    update: {
+      birthdayFeatureEnabled: parsedInput.birthdayFeatureEnabled,
+      birthdayEmployeeVisibility: parsedInput.birthdayEmployeeVisibility,
+      birthdayHrVisibilityEnabled: parsedInput.birthdayHrVisibilityEnabled,
+      birthdayUpcomingDays: parsedInput.birthdayUpcomingDays,
+      birthdayInAppNotificationsEnabled: parsedInput.birthdayInAppNotificationsEnabled,
+      birthdayEmailGreetingsEnabled: parsedInput.birthdayEmailGreetingsEnabled
+    },
+    create: {
+      tenantId: parsedInput.tenantId,
+      birthdayFeatureEnabled: parsedInput.birthdayFeatureEnabled,
+      birthdayEmployeeVisibility: parsedInput.birthdayEmployeeVisibility,
+      birthdayHrVisibilityEnabled: parsedInput.birthdayHrVisibilityEnabled,
+      birthdayUpcomingDays: parsedInput.birthdayUpcomingDays,
+      birthdayInAppNotificationsEnabled: parsedInput.birthdayInAppNotificationsEnabled,
+      birthdayEmailGreetingsEnabled: parsedInput.birthdayEmailGreetingsEnabled
+    }
+  });
+
+  logAuditEvent('Birthday settings updated', {
+    actorUserId: ctx.userId,
+    tenantId: parsedInput.tenantId
+  });
+
+  return getBirthdaySettings(settings.tenantId, ctx);
+};
+
+const employeeWhere = (tenantId: string): Prisma.EmployeeWhereInput => ({
+  tenantId,
+  employmentStatus: {
+    in: ACTIVE_EMPLOYMENT_STATUSES
+  },
+  employeeStatus: {
+    in: ACTIVE_EMPLOYEE_STATUSES
+  }
+});
+
+const listBirthdayEmployees = async (
+  tenantId: string,
+  filters?: {
+    departmentId?: string;
+    office?: string;
+    jobTitle?: string;
+  }
+) =>
+  prisma.employee.findMany({
+    where: {
+      ...employeeWhere(tenantId),
+      departmentId: filters?.departmentId,
+      office: filters?.office ? { equals: filters.office, mode: 'insensitive' } : undefined,
+      designation: filters?.jobTitle
+        ? { equals: filters.jobTitle, mode: 'insensitive' }
+        : undefined
+    },
+    select: {
+      id: true,
+      displayName: true,
+      employeeCode: true,
+      dateOfBirth: true,
+      joinDate: true,
+      designation: true,
+      office: true,
+      membershipId: true,
+      department: {
+        select: {
+          id: true,
+          name: true
+        }
+      }
+    }
+  });
+
+const toBirthdayRecord = (
+  employee: BirthdayEmployee,
+  today: Date,
+  options: {
+    includeEmployeeCode: boolean;
+    includeWorkContext: boolean;
+  }
+): BirthdayRecord | null => {
+  if (!employee.dateOfBirth) {
+    return null;
+  }
+
+  const nextBirthdayDate = nextBirthdayFrom(employee.dateOfBirth, today);
+  const daysUntil = daysBetween(today, nextBirthdayDate);
+
+  return {
+    employeeId: employee.id,
+    displayName: employee.displayName,
+    employeeCode: options.includeEmployeeCode ? employee.employeeCode : undefined,
+    day: employee.dateOfBirth.getUTCDate(),
+    month: employee.dateOfBirth.getUTCMonth() + 1,
+    birthdayLabel: formatBirthdayLabel(nextBirthdayDate),
+    nextBirthdayDate: toDateKey(nextBirthdayDate),
+    daysUntil,
+    isToday: daysUntil === 0,
+    department: options.includeWorkContext ? employee.department : undefined,
+    office: options.includeWorkContext ? employee.office : undefined,
+    jobTitle: options.includeWorkContext ? employee.designation : undefined
+  };
+};
+
+const toAnniversaryRecord = (
+  employee: BirthdayEmployee,
+  today: Date,
+  options: {
+    includeEmployeeCode: boolean;
+    includeWorkContext: boolean;
+  }
+): BirthdayRecord | null => {
+  if (!employee.joinDate) {
+    return null;
+  }
+
+  const nextAnniversaryDate = nextBirthdayFrom(employee.joinDate, today);
+  const daysUntil = daysBetween(today, nextAnniversaryDate);
+  const yearsCompleted = nextAnniversaryDate.getUTCFullYear() - employee.joinDate.getUTCFullYear();
+
+  if (yearsCompleted <= 0) {
+    return null;
+  }
+
+  return {
+    employeeId: employee.id,
+    displayName: employee.displayName,
+    employeeCode: options.includeEmployeeCode ? employee.employeeCode : undefined,
+    day: employee.joinDate.getUTCDate(),
+    month: employee.joinDate.getUTCMonth() + 1,
+    birthdayLabel: formatBirthdayLabel(nextAnniversaryDate),
+    nextBirthdayDate: toDateKey(nextAnniversaryDate),
+    daysUntil,
+    isToday: daysUntil === 0,
+    department: options.includeWorkContext ? employee.department : undefined,
+    office: options.includeWorkContext ? employee.office : undefined,
+    jobTitle: options.includeWorkContext ? employee.designation : undefined,
+    celebrationType: 'work_anniversary',
+    yearsCompleted
+  };
+};
+
+const shapeSummary = (
+  settings: BirthdaySettings,
+  employees: BirthdayEmployee[],
+  options: {
+    includeEmployeeCode: boolean;
+    includeWorkContext: boolean;
+    today?: Date;
+    upcomingDays?: number;
+    currentEmployeeId?: string | null;
+    wishedEmployeeIds?: Set<string>;
+    wishedAnniversaryEmployeeIds?: Set<string>;
+    receivedWishes?: BirthdayWishRecord[];
+    receivedAnniversaryWishes?: BirthdayWishRecord[];
+  }
+): BirthdaySummary => {
+  const today = options.today ?? getTenantToday(settings.timezone);
+  const upcomingDays = options.upcomingDays ?? settings.birthdayUpcomingDays;
+  const records = employees
+    .map((employee) => toBirthdayRecord(employee, today, options))
+    .filter((record): record is BirthdayRecord => Boolean(record))
+    .filter((record) => record.daysUntil >= 0 && record.daysUntil <= upcomingDays)
+    .map((record) => ({
+      ...record,
+      hasWished: options.wishedEmployeeIds?.has(record.employeeId) ?? false
+    }))
+    .sort((a, b) => a.daysUntil - b.daysUntil || a.displayName.localeCompare(b.displayName));
+  const anniversaryRecords = employees
+    .map((employee) => toAnniversaryRecord(employee, today, options))
+    .filter((record): record is BirthdayRecord => Boolean(record))
+    .filter((record) => record.daysUntil >= 0 && record.daysUntil <= upcomingDays)
+    .map((record) => ({
+      ...record,
+      hasWished: options.wishedAnniversaryEmployeeIds?.has(record.employeeId) ?? false
+    }))
+    .sort((a, b) => a.daysUntil - b.daysUntil || a.displayName.localeCompare(b.displayName));
+  const currentEmployeeBirthday =
+    records.find((record) => record.employeeId === options.currentEmployeeId && record.isToday) ?? null;
+  const currentEmployeeAnniversary =
+    anniversaryRecords.find((record) => record.employeeId === options.currentEmployeeId && record.isToday) ?? null;
+
+  return {
+    settings: {
+      enabled: settings.birthdayFeatureEnabled,
+      employeeVisibility: settings.birthdayEmployeeVisibility,
+      hrVisibilityEnabled: settings.birthdayHrVisibilityEnabled,
+      upcomingDays: settings.birthdayUpcomingDays,
+      inAppNotificationsEnabled: settings.birthdayInAppNotificationsEnabled,
+      emailGreetingsEnabled: settings.birthdayEmailGreetingsEnabled,
+      timezone: settings.timezone
+    },
+    today: records.filter((record) => record.isToday),
+    upcoming: records.filter((record) => !record.isToday),
+    anniversariesToday: anniversaryRecords.filter((record) => record.isToday),
+    anniversariesUpcoming: anniversaryRecords.filter((record) => !record.isToday),
+    currentEmployeeBirthday,
+    currentEmployeeAnniversary,
+    receivedWishes: options.receivedWishes ?? [],
+    receivedAnniversaryWishes: options.receivedAnniversaryWishes ?? []
+  };
+};
+
+const listReceivedBirthdayWishes = async (
+  tenantId: string,
+  employeeId: string,
+  celebrationDate: Date,
+  celebrationType: CelebrationType = 'birthday'
+): Promise<BirthdayWishRecord[]> => {
+  const wishes = await prisma.birthdayWish.findMany({
+    where: {
+      tenantId,
+      celebrationType,
+      recipientEmployeeId: employeeId,
+      celebrationDate
+    },
+    include: {
+      senderEmployee: {
+        select: {
+          id: true,
+          displayName: true,
+          office: true,
+          department: {
+            select: {
+              name: true
+            }
+          }
+        }
+      }
+    },
+    orderBy: {
+      createdAt: 'desc'
+    }
+  });
+
+  return wishes.map((wish) => ({
+    id: wish.id,
+    message: wish.message,
+    celebrationDate: toDateKey(wish.celebrationDate),
+    createdAt: wish.createdAt.toISOString(),
+    sender: {
+      employeeId: wish.senderEmployee.id,
+      displayName: wish.senderEmployee.displayName,
+      departmentName: wish.senderEmployee.department?.name ?? null,
+      office: wish.senderEmployee.office
+    }
+  }));
+};
+
+export const getEssBirthdaySummary = async (
+  tenantId: string,
+  ctx: TenantScopedSession
+): Promise<BirthdaySummary> => {
+  ensureTenantScope(tenantId, ctx);
+  const settings = await getBirthdaySettings(tenantId, ctx);
+  const currentEmployee = await getSessionEmployee(tenantId, ctx);
+  const today = getTenantToday(settings.timezone);
+
+  if (!settings.birthdayFeatureEnabled || settings.birthdayEmployeeVisibility === 'hidden') {
+    return shapeSummary(settings, [], {
+      includeEmployeeCode: false,
+      includeWorkContext: false,
+      currentEmployeeId: currentEmployee.id
+    });
+  }
+
+  const employees = await listBirthdayEmployees(tenantId);
+  const todayRecords = shapeSummary(settings, employees, {
+    includeEmployeeCode: false,
+    includeWorkContext: false,
+    today,
+    upcomingDays: 0,
+    currentEmployeeId: currentEmployee.id
+  }).today;
+  const todayEmployeeIds = todayRecords.map((record) => record.employeeId);
+  const todayAnniversaryRecords = shapeSummary(settings, employees, {
+    includeEmployeeCode: false,
+    includeWorkContext: false,
+    today,
+    upcomingDays: 0,
+    currentEmployeeId: currentEmployee.id
+  }).anniversariesToday;
+  const todayAnniversaryEmployeeIds = todayAnniversaryRecords.map((record) => record.employeeId);
+  const sentWishes = todayEmployeeIds.length
+    ? await prisma.birthdayWish.findMany({
+        where: {
+          tenantId,
+          celebrationType: 'birthday',
+          celebrationDate: today,
+          senderMembershipId: ctx.membershipId,
+          recipientEmployeeId: {
+            in: todayEmployeeIds
+          }
+        },
+        select: {
+          recipientEmployeeId: true
+        }
+      })
+    : [];
+  const sentAnniversaryWishes = todayAnniversaryEmployeeIds.length
+    ? await prisma.birthdayWish.findMany({
+        where: {
+          tenantId,
+          celebrationType: 'work_anniversary',
+          celebrationDate: today,
+          senderMembershipId: ctx.membershipId,
+          recipientEmployeeId: {
+            in: todayAnniversaryEmployeeIds
+          }
+        },
+        select: {
+          recipientEmployeeId: true
+        }
+      })
+    : [];
+  const receivedWishes = todayRecords.some((record) => record.employeeId === currentEmployee.id)
+    ? await listReceivedBirthdayWishes(tenantId, currentEmployee.id, today, 'birthday')
+    : [];
+  const receivedAnniversaryWishes = todayAnniversaryRecords.some((record) => record.employeeId === currentEmployee.id)
+    ? await listReceivedBirthdayWishes(tenantId, currentEmployee.id, today, 'work_anniversary')
+    : [];
+  const includeWorkContext =
+    settings.birthdayEmployeeVisibility === 'name_day_month_department_office';
+
+  return shapeSummary(settings, employees, {
+    includeEmployeeCode: false,
+    includeWorkContext,
+    today,
+    currentEmployeeId: currentEmployee.id,
+    wishedEmployeeIds: new Set(sentWishes.map((wish) => wish.recipientEmployeeId)),
+    wishedAnniversaryEmployeeIds: new Set(sentAnniversaryWishes.map((wish) => wish.recipientEmployeeId)),
+    receivedWishes,
+    receivedAnniversaryWishes
+  });
+};
+
+export const listTenantBirthdays = async (
+  input: z.input<typeof listTenantBirthdaysSchema>,
+  ctx: BirthdayContext
+): Promise<BirthdaySummary> => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = listTenantBirthdaysSchema.parse(input);
+  const settings = await getBirthdaySettings(parsedInput.tenantId, ctx);
+
+  if (!settings.birthdayFeatureEnabled || !settings.birthdayHrVisibilityEnabled) {
+    return shapeSummary(settings, [], {
+    includeEmployeeCode: true,
+    includeWorkContext: true,
+    currentEmployeeId: null
+    });
+  }
+
+  const today = parsedInput.from
+    ? new Date(`${parsedInput.from}T00:00:00.000Z`)
+    : getTenantToday(settings.timezone);
+  const upcomingDays = parsedInput.to
+    ? Math.max(0, daysBetween(today, new Date(`${parsedInput.to}T00:00:00.000Z`)))
+    : settings.birthdayUpcomingDays;
+
+  if (upcomingDays > MAX_UPCOMING_DAYS) {
+    throw new ValidationError(`Birthday date range cannot exceed ${String(MAX_UPCOMING_DAYS)} days`);
+  }
+
+  const employees = await listBirthdayEmployees(parsedInput.tenantId, {
+    departmentId: parsedInput.departmentId,
+    office: parsedInput.office,
+    jobTitle: parsedInput.jobTitle
+  });
+
+  return shapeSummary(settings, employees, {
+    includeEmployeeCode: true,
+    includeWorkContext: true,
+    today,
+    upcomingDays,
+    currentEmployeeId: null
+  });
+};
+
+export const sendBirthdayWish = async (
+  input: z.input<typeof sendBirthdayWishSchema>,
+  ctx: TenantScopedSession
+) => {
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = sendBirthdayWishSchema.parse(input);
+  const settings = await getBirthdaySettings(parsedInput.tenantId, ctx);
+
+  if (!settings.birthdayFeatureEnabled || settings.birthdayEmployeeVisibility === 'hidden') {
+    throw new ForbiddenError('Birthday wishes are not enabled for employees');
+  }
+
+  const today = getTenantToday(settings.timezone);
+  const sender = await getSessionEmployee(parsedInput.tenantId, ctx);
+
+  if (sender.id === parsedInput.recipientEmployeeId) {
+    throw new ValidationError('Employees cannot send a birthday wish to themselves');
+  }
+
+  const recipient = await prisma.employee.findFirst({
+    where: {
+      ...employeeWhere(parsedInput.tenantId),
+      id: parsedInput.recipientEmployeeId,
+      membershipId: {
+        not: null
+      }
+    },
+    select: {
+      id: true,
+      displayName: true,
+      dateOfBirth: true,
+      joinDate: true
+    }
+  });
+
+  if (!recipient) {
+    throw new NotFoundError('Celebration employee');
+  }
+
+  const sourceDate =
+    parsedInput.celebrationType === 'birthday' ? recipient.dateOfBirth : recipient.joinDate;
+
+  if (!sourceDate) {
+    throw new NotFoundError('Celebration employee');
+  }
+
+  const recipientCelebrationDate = nextBirthdayFrom(sourceDate, today);
+  const anniversaryYears =
+    parsedInput.celebrationType === 'work_anniversary'
+      ? recipientCelebrationDate.getUTCFullYear() - sourceDate.getUTCFullYear()
+      : null;
+
+  if (
+    daysBetween(today, recipientCelebrationDate) !== 0 ||
+    (parsedInput.celebrationType === 'work_anniversary' && (!anniversaryYears || anniversaryYears <= 0))
+  ) {
+    throw new ValidationError('Wishes can only be sent for employees celebrating today');
+  }
+
+  const wish = await prisma.birthdayWish.upsert({
+    where: {
+      tenantId_celebrationType_recipientEmployeeId_senderMembershipId_celebrationDate: {
+        tenantId: parsedInput.tenantId,
+        celebrationType: parsedInput.celebrationType,
+        recipientEmployeeId: recipient.id,
+        senderMembershipId: ctx.membershipId,
+        celebrationDate: today
+      }
+    },
+    update: {
+      message: parsedInput.message.trim(),
+      senderEmployeeId: sender.id
+    },
+    create: {
+      tenantId: parsedInput.tenantId,
+      celebrationType: parsedInput.celebrationType,
+      recipientEmployeeId: recipient.id,
+      senderEmployeeId: sender.id,
+      senderMembershipId: ctx.membershipId,
+      celebrationDate: today,
+      message: parsedInput.message.trim()
+    }
+  });
+
+  await notifyEvent({
+    tenantId: parsedInput.tenantId,
+    eventType:
+      parsedInput.celebrationType === 'birthday'
+        ? 'birthday.wish_received'
+        : 'work_anniversary.wish_received',
+    recipientEmployeeIds: [recipient.id],
+    entityType: 'celebration_wish',
+    entityId: wish.id,
+    title:
+      parsedInput.celebrationType === 'birthday'
+        ? 'New birthday wish'
+        : 'New work anniversary wish',
+    message: `${sender.displayName} sent you a ${
+      parsedInput.celebrationType === 'birthday' ? 'birthday' : 'work anniversary'
+    } wish.`,
+    actionUrl: '/ess',
+    metadata: {
+      celebrationDate: toDateKey(today),
+      celebrationType: parsedInput.celebrationType,
+      senderEmployeeId: sender.id,
+      channel: 'in_app'
+    }
+  });
+
+  logAuditEvent('Celebration wish sent', {
+    actorUserId: ctx.userId,
+    tenantId: parsedInput.tenantId,
+    celebrationType: parsedInput.celebrationType,
+    recipientEmployeeId: recipient.id,
+    senderEmployeeId: sender.id
+  });
+
+  return {
+    id: wish.id,
+    recipientEmployeeId: recipient.id,
+    celebrationType: wish.celebrationType,
+    celebrationDate: toDateKey(wish.celebrationDate),
+    message: wish.message
+  };
+};
+
+export const runBirthdayNotificationJob = async (now = new Date()) => {
+  const tenants = await prisma.tenant.findMany({
+    where: {
+      status: 'active'
+    },
+    select: {
+      id: true
+    }
+  });
+
+  const results = [];
+
+  for (const tenant of tenants) {
+    const settings = await getBirthdaySettings(tenant.id);
+    if (!settings.birthdayFeatureEnabled || !settings.birthdayInAppNotificationsEnabled) {
+      results.push({ tenantId: tenant.id, created: 0, skipped: true });
+      continue;
+    }
+
+    const today = getTenantToday(settings.timezone, now);
+    const todayKey = toDateKey(today);
+    const employees = await listBirthdayEmployees(tenant.id);
+    const todayBirthdays = shapeSummary(settings, employees, {
+      includeEmployeeCode: true,
+      includeWorkContext: true,
+      today,
+      upcomingDays: 0
+    }).today;
+
+    let created = 0;
+
+    for (const birthday of todayBirthdays) {
+      const existing = await prisma.notification.findFirst({
+        where: {
+          tenantId: tenant.id,
+          type: 'birthday.today',
+          entityType: 'employee',
+          entityId: birthday.employeeId,
+          channelRecord: {
+            path: ['metadata', 'birthdayDate'],
+            equals: todayKey
+          }
+        },
+        select: {
+          id: true
+        }
+      });
+
+      if (existing) {
+        continue;
+      }
+
+      const notification = await notifyEvent({
+        tenantId: tenant.id,
+        eventType: 'birthday.today',
+        recipientEmployeeIds: [birthday.employeeId],
+        entityType: 'employee',
+        entityId: birthday.employeeId,
+        title: 'Happy birthday',
+        message: `Happy birthday, ${birthday.displayName}! Wishing you a wonderful day.`,
+        actionUrl: '/ess',
+        metadata: {
+          birthdayDate: todayKey,
+          channel: 'in_app'
+        }
+      });
+
+      if (notification) {
+        created += 1;
+      }
+    }
+
+    results.push({
+      tenantId: tenant.id,
+      created,
+      skipped: false
+    });
+  }
+
+  return {
+    processedTenants: results.length,
+    results
+  };
+};

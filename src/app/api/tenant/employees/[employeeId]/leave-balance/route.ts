@@ -4,7 +4,9 @@ import {
   getCurrentSessionFromRequest
 } from '@/modules/auth-session';
 import {
-  getEmployeeLeaveLedgerView,
+  getPolicyLeaveYear,
+  refreshEmployeeLeaveBalanceSnapshot,
+  getStoredEmployeeLeaveLedgerView,
   setEmployeeOpeningBalance
 } from '@/modules/leave-balance/leave-balance.service';
 import { getEffectiveLeavePolicy } from '@/modules/leave-settings/leave-settings.service';
@@ -40,7 +42,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const { employeeId } = await params;
     const policy = await getEffectiveLeavePolicy(tenant.tenantId);
     const leaveBalance = await prisma.$transaction((tx) =>
-      getEmployeeLeaveLedgerView(tx, tenant.tenantId, employeeId, new Date(), policy)
+      getStoredEmployeeLeaveLedgerView(tx, tenant.tenantId, employeeId, new Date(), policy)
     );
 
     return NextResponse.json({ leaveBalance });
@@ -82,10 +84,17 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         employeeId,
         openingBalance,
         reason: body.reason ?? null,
-        asOfDate: new Date()
+        asOfDate: new Date(),
+        leaveYear: getPolicyLeaveYear(new Date(), policy)
       });
 
-      await getEmployeeLeaveLedgerView(tx, tenant.tenantId, employeeId, new Date(), policy);
+      await refreshEmployeeLeaveBalanceSnapshot(
+        tx,
+        tenant.tenantId,
+        employeeId,
+        new Date(),
+        policy
+      );
     });
 
     return NextResponse.json({ ok: true });

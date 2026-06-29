@@ -13,6 +13,17 @@ type EssAttendanceActionHeroProps = {
   initialToday: AttendanceEntry;
   initialNowIso: string;
   employeeDisplayName: string;
+  celebrationGreeting?: {
+    type: 'birthday' | 'work_anniversary';
+    yearsCompleted?: number | null;
+  } | null;
+};
+
+type LogoutBreakForm = {
+  id: string;
+  name: string;
+  breakStartAt: string;
+  breakEndAt: string;
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -36,6 +47,74 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 
 const formatDateTime = (value: string | null, timeZone: string) =>
   value ? formatDisplayDateTimeInTimeZone(value, timeZone) : 'Active';
+
+const formatDateTimeLocalInput = (value: Date | string | null) => {
+  if (!value) {
+    return '';
+  }
+
+  const date = value instanceof Date ? value : new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+
+  const offsetDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return offsetDate.toISOString().slice(0, 16);
+};
+
+const parseDateTimeLocalInput = (value: string) =>
+  value ? new Date(value).toISOString() : null;
+
+const getTimezoneOffsetMinutes = (date: Date, timeZone: string) => {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(date);
+  const values = Object.fromEntries(
+    parts
+      .filter((part) => part.type !== 'literal')
+      .map((part) => [part.type, Number(part.value)])
+  );
+  const utcAsLocal = Date.UTC(
+    values.year,
+    values.month - 1,
+    values.day,
+    values.hour,
+    values.minute,
+    values.second
+  );
+
+  return (utcAsLocal - date.getTime()) / 60000;
+};
+
+const localDateTimeToUtc = (businessDateKey: string, time: string, timeZone: string) => {
+  const [year, month, day] = businessDateKey.split('-').map((part) => Number(part));
+  const [hour, minute] = time.split(':').map((part) => Number(part));
+  const utcGuess = new Date(Date.UTC(year, month - 1, day, hour, minute, 0, 0));
+  const offsetMinutes = getTimezoneOffsetMinutes(utcGuess, timeZone);
+  const utcDate = new Date(utcGuess.getTime() - offsetMinutes * 60000);
+  const correctedOffsetMinutes = getTimezoneOffsetMinutes(utcDate, timeZone);
+
+  if (correctedOffsetMinutes !== offsetMinutes) {
+    return new Date(utcGuess.getTime() - correctedOffsetMinutes * 60000);
+  }
+
+  return utcDate;
+};
+
+const breaksOverlap = (
+  firstStartAt: Date,
+  firstEndAt: Date,
+  secondStartAt: Date,
+  secondEndAt: Date
+) => firstStartAt < secondEndAt && secondStartAt < firstEndAt;
 
 const formatDuration = (totalSeconds: number) => {
   const safeSeconds = Math.max(0, totalSeconds);
@@ -76,16 +155,88 @@ const calculateSessionWorkedSeconds = (
   return Math.max(0, durationSeconds - calculateSessionBreakSeconds(session, now));
 };
 
+const buildMissingLogoutBreakRows = (
+  today: AttendanceEntry,
+  logoutAt: Date
+): LogoutBreakForm[] => {
+  const activeSession = today.sessions.find((session) => session.active) ?? null;
+
+  if (!activeSession?.loginAt || !today.businessDateKey || !today.scheduleDay.enabled) {
+    return [];
+  }
+
+  const businessDateKey = today.businessDateKey;
+  const loginAt = new Date(activeSession.loginAt);
+  const existingBreaks = activeSession.breaks.flatMap((attendanceBreak) => {
+    if (!attendanceBreak.breakStartAt || !attendanceBreak.breakEndAt) {
+      return [];
+    }
+
+    return [
+      {
+        breakStartAt: new Date(attendanceBreak.breakStartAt),
+        breakEndAt: new Date(attendanceBreak.breakEndAt)
+      }
+    ];
+  });
+
+  return today.scheduleDay.breaks.flatMap((scheduledBreak) => {
+    if (!scheduledBreak.autoApplyOnLogout) {
+      return [];
+    }
+
+    const breakStartAt = localDateTimeToUtc(
+      businessDateKey,
+      scheduledBreak.startTime,
+      today.timezone
+    );
+    const breakEndAt = localDateTimeToUtc(
+      businessDateKey,
+      scheduledBreak.endTime,
+      today.timezone
+    );
+
+    if (breakStartAt < loginAt || breakEndAt > logoutAt || breakEndAt <= breakStartAt) {
+      return [];
+    }
+
+    const alreadyRecorded = existingBreaks.some((attendanceBreak) =>
+      breaksOverlap(
+        breakStartAt,
+        breakEndAt,
+        attendanceBreak.breakStartAt,
+        attendanceBreak.breakEndAt
+      )
+    );
+
+    if (alreadyRecorded) {
+      return [];
+    }
+
+    return [
+      {
+        id: scheduledBreak.id,
+        name: scheduledBreak.name,
+        breakStartAt: formatDateTimeLocalInput(breakStartAt),
+        breakEndAt: formatDateTimeLocalInput(breakEndAt)
+      }
+    ];
+  });
+};
+
 export function EssAttendanceActionHero({
   initialToday,
   initialNowIso,
-  employeeDisplayName
+  employeeDisplayName,
+  celebrationGreeting = null
 }: EssAttendanceActionHeroProps) {
   const { attendance: sharedAttendance, setAttendance } = useEssAttendanceStatus();
   const [today, setToday] = useState(initialToday);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checkoutWarningOpen, setCheckoutWarningOpen] = useState(false);
+  const [missingBreakModalOpen, setMissingBreakModalOpen] = useState(false);
+  const [logoutBreaks, setLogoutBreaks] = useState<LogoutBreakForm[]>([]);
   const [pending, startTransition] = useTransition();
   const [currentTime, setCurrentTime] = useState(() => new Date(initialNowIso));
 
@@ -122,13 +273,14 @@ export function EssAttendanceActionHero({
     };
   }, [currentTime, today.sessions]);
 
-  const runAction = (path: string, successMessage: string) => {
+  const runAction = (path: string, successMessage: string, init?: RequestInit) => {
     setError(null);
     setStatusMessage(null);
 
     const executeAction = async () => {
       const response = await requestJson<{ attendance: AttendanceEntry }>(path, {
-        method: 'POST'
+        method: 'POST',
+        ...init
       });
       setToday(response.attendance);
       setAttendance(response.attendance);
@@ -142,12 +294,83 @@ export function EssAttendanceActionHero({
     });
   };
 
+  const handleCheckOut = () => {
+    const missingBreaks = buildMissingLogoutBreakRows(today, new Date());
+
+    if (missingBreaks.length) {
+      setLogoutBreaks(missingBreaks);
+      setMissingBreakModalOpen(true);
+      return;
+    }
+
+    setCheckoutWarningOpen(true);
+  };
+
+  const runLogout = (breaks: LogoutBreakForm[]) => {
+    runAction('/api/tenant/attendance/logout', 'Checked out successfully.', {
+      body: JSON.stringify({
+        breaks: breaks.map((attendanceBreak) => ({
+          breakStartAt: parseDateTimeLocalInput(attendanceBreak.breakStartAt),
+          breakEndAt: parseDateTimeLocalInput(attendanceBreak.breakEndAt)
+        }))
+      })
+    });
+  };
+
+  const updateLogoutBreak = (
+    breakId: string,
+    patch: Partial<Omit<LogoutBreakForm, 'id'>>
+  ) => {
+    setLogoutBreaks((current) =>
+      current.map((attendanceBreak) =>
+        attendanceBreak.id === breakId ? { ...attendanceBreak, ...patch } : attendanceBreak
+      )
+    );
+  };
+
+  const addLogoutBreak = () => {
+    const now = new Date();
+    const endAt = new Date(now.getTime() + 15 * 60000);
+    setLogoutBreaks((current) => [
+      ...current,
+      {
+        id: `extra-${Date.now().toString()}`,
+        name: `Break ${String(current.length + 1)}`,
+        breakStartAt: formatDateTimeLocalInput(now),
+        breakEndAt: formatDateTimeLocalInput(endAt)
+      }
+    ]);
+  };
+
+  const removeLogoutBreak = (breakId: string) => {
+    setLogoutBreaks((current) =>
+      current.filter((attendanceBreak) => attendanceBreak.id !== breakId)
+    );
+  };
+
+  const anniversaryYears = celebrationGreeting?.yearsCompleted ?? 1;
+  const heroGreeting =
+    celebrationGreeting?.type === 'birthday'
+      ? `Happy birthday, ${employeeDisplayName}`
+      : celebrationGreeting?.type === 'work_anniversary'
+        ? `Happy ${String(anniversaryYears)} year${anniversaryYears === 1 ? '' : 's'} work anniversary, ${employeeDisplayName}`
+        : `Welcome back, ${employeeDisplayName}`;
+  const heroLabel =
+    celebrationGreeting?.type === 'birthday'
+      ? 'Birthday celebration'
+      : celebrationGreeting?.type === 'work_anniversary'
+        ? 'Work milestone'
+        : null;
+
   return (
     <section className="surface-card overflow-hidden p-0">
       <div className="grid gap-0 xl:grid-cols-[1.05fr_1.95fr]">
         <div className="p-6 md:p-8">
+          {heroLabel ? (
+            <p className="section-label text-[color:var(--brand)]">{heroLabel}</p>
+          ) : null}
           <h1 className="mt-2 text-[2rem] font-semibold tracking-tight text-slate-900 md:text-[2.35rem]">
-            Welcome back, {employeeDisplayName}
+            {heroGreeting}
           </h1>
         </div>
 
@@ -240,9 +463,7 @@ export function EssAttendanceActionHero({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setCheckoutWarningOpen(true);
-                }}
+                onClick={handleCheckOut}
                 disabled={pending || today.state === 'not_marked' || today.state === 'completed'}
                 className="rounded-2xl border border-cyan-200/70 bg-transparent px-5 py-3 text-lg font-semibold text-cyan-50 transition hover:bg-cyan-100/10 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-white/35"
               >
@@ -276,6 +497,151 @@ export function EssAttendanceActionHero({
           setCheckoutWarningOpen(false);
         }}
       />
+
+      {missingBreakModalOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close missing break dialog"
+            className="app-drawer-backdrop"
+            onClick={() => {
+              if (!pending) {
+                setMissingBreakModalOpen(false);
+              }
+            }}
+          />
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Missing scheduled break"
+          >
+            <section className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-[color:var(--border)] bg-white p-6 shadow-xl">
+              <p className="section-label">Attendance checkout</p>
+              <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
+                Missing scheduled break
+              </h2>
+              <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                Your schedule includes the break below, but it was not recorded. Review the
+                time before checkout. You can apply it, edit the timing, add another break,
+                or skip if you did not take a break today.
+              </p>
+
+              <div className="mt-5 space-y-3">
+                {logoutBreaks.map((attendanceBreak, index) => (
+                  <div
+                    key={attendanceBreak.id}
+                    className="rounded-2xl border border-[color:var(--border-soft)] bg-[color:var(--surface-muted)] p-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <label className="grid flex-1 gap-2 text-sm text-[color:var(--text-muted)]">
+                        <span className="font-semibold text-slate-900">Break name</span>
+                        <input
+                          value={attendanceBreak.name}
+                          onChange={(event) => {
+                            updateLogoutBreak(attendanceBreak.id, {
+                              name: event.target.value
+                            });
+                          }}
+                          className="control-input"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          removeLogoutBreak(attendanceBreak.id);
+                        }}
+                        disabled={pending || logoutBreaks.length <= 1}
+                        className="btn-secondary !px-3 !py-2 text-xs"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                    <div className="mt-3 grid gap-3 md:grid-cols-2">
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        <span className="font-semibold text-slate-900">
+                          Break {index + 1} start
+                        </span>
+                        <input
+                          type="datetime-local"
+                          value={attendanceBreak.breakStartAt}
+                          onChange={(event) => {
+                            updateLogoutBreak(attendanceBreak.id, {
+                              breakStartAt: event.target.value
+                            });
+                          }}
+                          className="control-input"
+                        />
+                      </label>
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        <span className="font-semibold text-slate-900">
+                          Break {index + 1} end
+                        </span>
+                        <input
+                          type="datetime-local"
+                          value={attendanceBreak.breakEndAt}
+                          onChange={(event) => {
+                            updateLogoutBreak(attendanceBreak.id, {
+                              breakEndAt: event.target.value
+                            });
+                          }}
+                          className="control-input"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-4">
+                <button
+                  type="button"
+                  onClick={addLogoutBreak}
+                  disabled={pending}
+                  className="btn-secondary"
+                >
+                  Add another break
+                </button>
+              </div>
+
+              <div className="mt-6 flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMissingBreakModalOpen(false);
+                  }}
+                  disabled={pending}
+                  className="btn-secondary"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMissingBreakModalOpen(false);
+                    runLogout([]);
+                  }}
+                  disabled={pending}
+                  className="btn-secondary"
+                >
+                  Skip break & logout
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMissingBreakModalOpen(false);
+                    runLogout(logoutBreaks);
+                  }}
+                  disabled={pending}
+                  className="btn-accent"
+                >
+                  Apply scheduled break & logout
+                </button>
+              </div>
+            </section>
+          </div>
+        </>
+      ) : null}
     </section>
   );
 }

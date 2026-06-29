@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { buildLeaveAccountingPlan } from './leave-balance.service';
 
+const defaultPolicyYear = {
+  accrualYearStartMonth: 1,
+  accrualYearStartDay: 1
+} as const;
+
 const day = (dateKey: string, weight = 1) => ({
   dateKey,
   leaveYear: Number(dateKey.slice(0, 4)),
@@ -13,7 +18,8 @@ describe('leave-balance accounting plan', () => {
     const plan = buildLeaveAccountingPlan(
       [day('2026-06-01'), day('2026-06-02'), day('2026-06-03'), day('2026-06-04'), day('2026-06-05')],
       2,
-      true
+      true,
+      defaultPolicyYear
     );
 
     expect(plan.totalDays).toBe(5);
@@ -33,7 +39,8 @@ describe('leave-balance accounting plan', () => {
     const plan = buildLeaveAccountingPlan(
       [day('2026-12-31'), day('2027-01-01')],
       1,
-      true
+      true,
+      defaultPolicyYear
     );
 
     expect(plan.totalDays).toBe(2);
@@ -57,7 +64,7 @@ describe('leave-balance accounting plan', () => {
 
   it('rejects leave when loss of pay is disabled and balance is insufficient', () => {
     expect(() => {
-      buildLeaveAccountingPlan([day('2026-06-01'), day('2026-06-02')], 1, false);
+      buildLeaveAccountingPlan([day('2026-06-01'), day('2026-06-02')], 1, false, defaultPolicyYear);
     }).toThrow(/Loss of Pay fallback is disabled/);
   });
 
@@ -65,7 +72,8 @@ describe('leave-balance accounting plan', () => {
     const plan = buildLeaveAccountingPlan(
       [day('2026-06-01', 0.5), day('2026-06-02'), day('2026-06-03')],
       1,
-      true
+      true,
+      defaultPolicyYear
     );
 
     expect(plan.totalDays).toBe(2.5);

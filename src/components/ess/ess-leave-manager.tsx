@@ -69,6 +69,12 @@ export type LeaveTypeOption = {
   isPaid: boolean;
   countsTowardBalance: boolean;
   defaultColor: string | null;
+  yearlyAllocatedDays: number | null;
+  yearlyUsedDays: number | null;
+  yearlyRemainingDays: number | null;
+  minDaysPerRequest: number | null;
+  maxDaysPerRequest: number | null;
+  minimumAdvanceNoticeDays: number | null;
 };
 
 export type LeaveBalanceSummary = {
@@ -275,22 +281,17 @@ const getHalfDayPlacementLabel = (halfDayPlacement: LeaveRequest['halfDayPlaceme
       ? 'Last day half-day'
       : 'All full days';
 
-const getPolicySummaryLines = (policy: LeavePolicy) => [
-  policy.excludeWeekends
-    ? 'Weekends are excluded from normal day count.'
-    : 'Weekends count in the normal day count.',
-  policy.excludeHolidays
-    ? 'Holidays are excluded from normal day count.'
-    : 'Holidays count in the normal day count.',
-  policy.sandwichRuleEnabled
-    ? `Sandwich rule is enabled with a ${String(
-        policy.sandwichAdvanceNoticeExemptionDays
-      )}-day advance exemption.`
-    : 'Sandwich rule is disabled.',
-  policy.minimumServiceDaysBeforeLeave > 0
-    ? `Minimum service before leave: ${String(policy.minimumServiceDaysBeforeLeave)} days.`
-    : 'No minimum service rule is set for leave requests.'
-];
+const formatPolicySignalValue = (value: string | number | boolean | null | undefined) => {
+  if (value === null || value === undefined) {
+    return 'Not set';
+  }
+
+  if (typeof value === 'boolean') {
+    return value ? 'Yes' : 'No';
+  }
+
+  return String(value);
+};
 
 function LeaveStats({ leaveRequests }: { leaveRequests: LeaveRequest[] }) {
   const stats = useMemo(() => {
@@ -420,6 +421,8 @@ function LeaveRequestForm({
   const needsLopConfirmation = Boolean(
     preview && preview.accountingSummary.lopDays > 0 && preview.accountingSummary.totalDays > 0
   );
+  const blockingMessages = preview?.blocks ?? [];
+  const hasBlockingMessages = blockingMessages.length > 0;
   const previewDayLookup = useMemo(
     () => new Map((preview?.dayBreakdown ?? []).map((day) => [day.dateKey, day])),
     [preview]
@@ -510,6 +513,42 @@ function LeaveRequestForm({
         </button>
       </div>
 
+      {hasBlockingMessages ? (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="mt-4 rounded-3xl border border-rose-200 bg-rose-50 p-4 shadow-sm"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <p className="text-sm font-semibold text-rose-900">Leave request blocked</p>
+              <p className="text-sm leading-6 text-rose-900">{blockingMessages[0]}</p>
+              {blockingMessages.length > 1 ? (
+                <p className="text-xs font-medium uppercase tracking-[0.12em] text-rose-700">
+                  {blockingMessages.length - 1} more rule
+                  {blockingMessages.length - 1 === 1 ? '' : 's'} apply
+                </p>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              onClick={onOpenPolicySignals}
+              className="inline-flex items-center rounded-full border border-rose-300 bg-white px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-rose-700 transition hover:border-rose-400 hover:bg-rose-100"
+            >
+              View policy details
+            </button>
+          </div>
+          <ul className="mt-3 space-y-2 text-sm leading-6 text-rose-900">
+            {blockingMessages.slice(1).map((block) => (
+              <li key={block} className="flex gap-2">
+                <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-rose-500" />
+                <span>{block}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
       <div className="mt-8 grid gap-4 md:grid-cols-2">
         <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
           <FormLabel required>Leave type</FormLabel>
@@ -525,7 +564,9 @@ function LeaveRequestForm({
             ) : null}
             {workspace.leaveTypes.map((leaveType) => (
               <option key={leaveType.id} value={leaveType.code}>
-                {leaveType.name}
+                {leaveType.yearlyRemainingDays === null
+                  ? leaveType.name
+                  : `${leaveType.name} (${String(leaveType.yearlyRemainingDays)} left)`}
               </option>
             ))}
           </select>
@@ -890,6 +931,44 @@ function LeaveRequestForm({
               ? 'Consumes leave balance'
               : 'Does not consume leave balance'}
           </p>
+          <div className="mt-3 grid gap-2 text-sm text-[color:var(--text-muted)] sm:grid-cols-2">
+            <p>
+              Yearly allocation:{' '}
+              <strong className="text-slate-900">
+                {selectedLeaveType.yearlyAllocatedDays ?? 'Not set'}
+              </strong>
+            </p>
+            <p>
+              Used this year:{' '}
+              <strong className="text-slate-900">
+                {selectedLeaveType.yearlyUsedDays ?? 'Not set'}
+              </strong>
+            </p>
+            <p>
+              Remaining this year:{' '}
+              <strong className="text-slate-900">
+                {selectedLeaveType.yearlyRemainingDays ?? 'Not set'}
+              </strong>
+            </p>
+            <p>
+              Minimum per request:{' '}
+              <strong className="text-slate-900">
+                {selectedLeaveType.minDaysPerRequest ?? 'Not set'}
+              </strong>
+            </p>
+            <p>
+              Maximum per request:{' '}
+              <strong className="text-slate-900">
+                {selectedLeaveType.maxDaysPerRequest ?? 'Not set'}
+              </strong>
+            </p>
+            <p>
+              Advance notice:{' '}
+              <strong className="text-slate-900">
+                {selectedLeaveType.minimumAdvanceNoticeDays ?? 'Not set'} day(s)
+              </strong>
+            </p>
+          </div>
         </div>
       ) : null}
 
@@ -913,6 +992,11 @@ function LeaveRequestForm({
         >
           {pending ? 'Submitting...' : 'Submit leave request'}
         </button>
+        {hasBlockingMessages ? (
+          <span className="inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-medium text-rose-700">
+            Fix the highlighted policy issue to continue
+          </span>
+        ) : null}
         {previewPending ? (
           <span className="inline-flex items-center rounded-full bg-[color:var(--surface-muted)] px-4 py-2 text-sm text-[color:var(--text-muted)]">
             Updating policy preview...
@@ -1232,17 +1316,6 @@ function LeavePolicyModal({
             </button>
           </div>
 
-          <div className="mt-8 grid gap-3 md:grid-cols-2">
-            {getPolicySummaryLines(workspace.policy).map((line) => (
-              <div
-                key={line}
-                className="rounded-3xl border border-[color:var(--border)] bg-white/90 p-5 text-sm leading-7 text-[color:var(--text-muted)]"
-              >
-                {line}
-              </div>
-            ))}
-          </div>
-
           {preview ? (
             <div className="mt-6 rounded-3xl border border-[color:var(--border)] bg-white/90 p-5">
               <p className="text-sm font-semibold text-slate-900">Resolved work schedule</p>
@@ -1306,6 +1379,98 @@ function LeavePolicyModal({
               </div>
             </div>
           ) : null}
+
+          <div className="mt-6 rounded-3xl border border-[color:var(--border)] bg-white/90 p-5">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm font-semibold text-slate-900">Leave type form data</p>
+              <span className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                All leave types
+              </span>
+            </div>
+            {workspace.leaveTypes.length > 0 ? (
+              <div className="mt-4 overflow-x-auto rounded-2xl border border-[color:var(--border)]">
+                <table className="min-w-[1120px] divide-y divide-[color:var(--border)] text-sm">
+                  <thead className="bg-[color:var(--surface-muted)] text-left text-xs uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold">Leave type</th>
+                      <th className="px-4 py-3 font-semibold">Description</th>
+                      <th className="px-4 py-3 font-semibold">Status</th>
+                      <th className="px-4 py-3 font-semibold">Color</th>
+                      <th className="px-4 py-3 font-semibold">Yearly</th>
+                      <th className="px-4 py-3 font-semibold">Used</th>
+                      <th className="px-4 py-3 font-semibold">Remaining</th>
+                      <th className="px-4 py-3 font-semibold">Min</th>
+                      <th className="px-4 py-3 font-semibold">Max</th>
+                      <th className="px-4 py-3 font-semibold">Notice</th>
+                      <th className="px-4 py-3 font-semibold">Paid</th>
+                      <th className="px-4 py-3 font-semibold">Balance</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[color:var(--border)] bg-white">
+                    {workspace.leaveTypes.map((leaveType) => (
+                      <tr key={leaveType.id}>
+                        <td className="px-4 py-3">
+                          <div className="font-medium text-slate-900">{leaveType.name}</div>
+                          <div className="text-xs uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                            {leaveType.code}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-[color:var(--text-muted)]">
+                          {leaveType.description || 'No description provided'}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="status-pill-success">active</span>
+                        </td>
+                        <td className="px-4 py-3 text-[color:var(--text-muted)]">
+                          {leaveType.defaultColor ? (
+                            <span className="inline-flex items-center gap-2">
+                              <span
+                                className="h-4 w-4 rounded-full border border-[color:var(--border)]"
+                                style={{ backgroundColor: leaveType.defaultColor }}
+                              />
+                              <span className="font-mono text-xs uppercase tracking-[0.12em]">
+                                {leaveType.defaultColor}
+                              </span>
+                            </span>
+                          ) : (
+                            'Not set'
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-[color:var(--text-muted)]">
+                          {formatPolicySignalValue(leaveType.yearlyAllocatedDays)}
+                        </td>
+                        <td className="px-4 py-3 text-[color:var(--text-muted)]">
+                          {formatPolicySignalValue(leaveType.yearlyUsedDays)}
+                        </td>
+                        <td className="px-4 py-3 text-[color:var(--text-muted)]">
+                          {formatPolicySignalValue(leaveType.yearlyRemainingDays)}
+                        </td>
+                        <td className="px-4 py-3 text-[color:var(--text-muted)]">
+                          {formatPolicySignalValue(leaveType.minDaysPerRequest)}
+                        </td>
+                        <td className="px-4 py-3 text-[color:var(--text-muted)]">
+                          {formatPolicySignalValue(leaveType.maxDaysPerRequest)}
+                        </td>
+                        <td className="px-4 py-3 text-[color:var(--text-muted)]">
+                          {formatPolicySignalValue(leaveType.minimumAdvanceNoticeDays)}
+                        </td>
+                        <td className="px-4 py-3 text-[color:var(--text-muted)]">
+                          {formatPolicySignalValue(leaveType.isPaid)}
+                        </td>
+                        <td className="px-4 py-3 text-[color:var(--text-muted)]">
+                          {formatPolicySignalValue(leaveType.countsTowardBalance)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="mt-4 text-sm leading-6 text-[color:var(--text-muted)]">
+                No leave types are configured yet.
+              </p>
+            )}
+          </div>
         </div>
       </div>
       <button

@@ -9,10 +9,12 @@ import { ValidationError } from '@/shared/errors';
 import { toErrorResponse } from '@/shared/http/error-response';
 
 type PreviewLeaveRequestBody = {
+  employeeId?: string;
   leaveType?: string;
   startDate?: string;
   endDate?: string;
   halfDayPlacement?: 'none' | 'start' | 'end';
+  isBackdated?: boolean;
   reason?: string | null;
 };
 
@@ -26,13 +28,22 @@ export async function POST(request: NextRequest) {
     }
 
     const body = (await request.json()) as PreviewLeaveRequestBody;
+    const startDate = new Date(body.startDate ?? '');
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    if (startDate < today && session.role === 'employee') {
+      throw new ValidationError('Start date cannot be in the past');
+    }
+
     const preview = await previewEmployeeLeaveRequest(
       {
         tenantId: tenant.tenantId,
+        employeeId: body.employeeId ?? undefined,
         leaveType: body.leaveType ?? '',
         startDate: body.startDate ?? '',
         endDate: body.endDate ?? '',
         halfDayPlacement: body.halfDayPlacement ?? 'none',
+        isBackdated: body.isBackdated ?? false,
         reason: body.reason ?? null
       },
       session

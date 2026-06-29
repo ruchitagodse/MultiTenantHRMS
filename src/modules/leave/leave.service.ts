@@ -3,6 +3,7 @@ import {
   EmailTemplateVariant,
   LeaveCancellationSource,
   LeaveApprovalStageStatus,
+  LeaveRequestAllocationStatus,
   LeaveRequestStatus,
   LeaveTypeStatus
 } from '@prisma/client';
@@ -14,6 +15,7 @@ import type {
 import { resolveHolidayForDepartment } from '@/modules/holidays';
 import {
   buildLeaveAccountingPlan,
+  getPolicyLeaveYear,
   createLeaveRequestAccounting,
   type LeaveBalanceSummary,
   markLeaveRequestAccountingConsumed,
@@ -41,9 +43,18 @@ import { logger } from '@/shared/logging/logger';
 
 type LeaveContext = TenantScopedSession | PlatformAdminSession;
 type LeavePolicySummary = {
+  accrualSlabs: Array<{
+    startDay: number;
+    endDay: number | null;
+    accrualAmount: number;
+    sortOrder: number;
+    isActive: boolean;
+  }>;
   paidLeavesPerMonth: number;
   accrualEnabled: boolean;
   accrualStartsAfterProbation: boolean;
+  accrualYearStartMonth: number;
+  accrualYearStartDay: number;
   carryForwardEnabled: boolean;
   carryForwardLimit: number | null;
   yearlyBalanceCap: number | null;
@@ -72,6 +83,12 @@ type ActiveLeaveType = {
   isPaid: boolean;
   countsTowardBalance: boolean;
   defaultColor: string | null;
+  yearlyAllocatedDays: number | null;
+  yearlyUsedDays: number | null;
+  yearlyRemainingDays: number | null;
+  minDaysPerRequest: number | null;
+  maxDaysPerRequest: number | null;
+  minimumAdvanceNoticeDays: number | null;
 };
 type EmployeeLeaveWorkspace = {
   policy: LeavePolicySummary;
@@ -107,6 +124,16 @@ type LeaveAccountingSummary = {
   lopDays: number;
   label: string;
 };
+type LeaveRequestEmployeeRecord = {
+  id: string;
+  tenantId: string;
+  employeeStatus: string;
+  employmentStatus: string;
+  joinDate: Date | null;
+  actualConfirmationDate: Date | null;
+  departmentId: string | null;
+  office: string | null;
+};
 type ManagerApprovalWorkspace = {
   policy: Pick<
     LeavePolicySummary,
@@ -141,10 +168,13 @@ const getApprovalStageLabel = (status: LeaveApprovalStageStatus) => {
 
 const submitLeaveRequestSchema = z.object({
   tenantId: z.string().min(1),
+  employeeId: z.string().trim().min(1).optional().nullable(),
   leaveType: z.string().trim().min(2).max(80),
   startDate: z.string().trim().min(10),
   endDate: z.string().trim().min(10),
   halfDayPlacement: z.enum(['none', 'start', 'end']).optional(),
+  isBackdated: z.boolean().optional(),
+  approveNow: z.boolean().optional(),
   reason: z.string().trim().max(500).optional().nullable()
 });
 
@@ -317,6 +347,15 @@ const formatLeaveRequest = (request: {
   endDate: Date;
   halfDayPlacement: 'none' | 'start' | 'end';
   reason: string | null;
+  createdByMembership?: {
+    id: string;
+    role: string;
+    user: {
+      displayName: string;
+      email: string;
+    };
+  } | null;
+  isBackdated?: boolean;
   status: LeaveRequestStatus;
   managerApprovalStatus: LeaveApprovalStageStatus;
   managerReviewReason: string | null;
@@ -414,6 +453,14 @@ const formatLeaveRequest = (request: {
   endDateKey: request.endDate.toISOString().slice(0, 10),
   halfDayPlacement: request.halfDayPlacement,
   reason: request.reason,
+  createdByMembership: request.createdByMembership
+    ? {
+        membershipId: request.createdByMembership.id,
+        displayName: request.createdByMembership.user.displayName,
+        email: request.createdByMembership.user.email
+      }
+    : null,
+  isBackdated: request.isBackdated ?? false,
   status: request.status,
   approvals: {
     manager: {
@@ -494,6 +541,11 @@ const leaveRequestInclude = {
       membershipId: true
     }
   },
+  createdByMembership: {
+    include: {
+      user: true
+    }
+  },
   reviewedByMembership: {
     include: {
       user: true
@@ -523,16 +575,40 @@ const leaveRequestInclude = {
   }
 } as const;
 
-const getEmployeeForSession = async (session: TenantScopedSession) => {
+const getLeaveRequestEmployee = async (input: {
+  tenantId: string;
+  ctx: LeaveContext;
+  employeeId?: string | null;
+}): Promise<LeaveRequestEmployeeRecord> => {
+  const { tenantId, ctx, employeeId } = input;
+  const where =
+    ctx.scope === 'tenant' && ctx.role === 'employee'
+      ? {
+          tenantId,
+          membershipId: ctx.membershipId
+        }
+      : employeeId
+        ? {
+            tenantId,
+            id: employeeId
+          }
+        : null;
+
+  if (!where) {
+    throw new ValidationError('Employee selection is required for tenant-created leave');
+  }
+
   const employee = await prisma.employee.findFirst({
-    where: {
-      tenantId: session.tenantId,
-      membershipId: session.membershipId
-    },
+    where,
     select: {
       id: true,
       tenantId: true,
-      employmentStatus: true
+      employeeStatus: true,
+      employmentStatus: true,
+      joinDate: true,
+      actualConfirmationDate: true,
+      departmentId: true,
+      office: true
     }
   });
 
@@ -565,6 +641,8 @@ const formatLeavePolicySummary = (
         paidLeavesPerMonth: { toNumber(): number };
         accrualEnabled: boolean;
         accrualStartsAfterProbation: boolean;
+        accrualYearStartMonth: number;
+        accrualYearStartDay: number;
         carryForwardEnabled: boolean;
         carryForwardLimit: { toNumber(): number } | null;
         yearlyBalanceCap: { toNumber(): number } | null;
@@ -587,12 +665,17 @@ const formatLeavePolicySummary = (
       }
     | null
 ): LeavePolicySummary => ({
+  accrualSlabs: [],
   paidLeavesPerMonth:
     policy?.paidLeavesPerMonth.toNumber() ?? leaveSettingsUtils.leavePolicyDefaults.paidLeavesPerMonth,
   accrualEnabled: policy?.accrualEnabled ?? leaveSettingsUtils.leavePolicyDefaults.accrualEnabled,
   accrualStartsAfterProbation:
     policy?.accrualStartsAfterProbation ??
     leaveSettingsUtils.leavePolicyDefaults.accrualStartsAfterProbation,
+  accrualYearStartMonth:
+    policy?.accrualYearStartMonth ?? leaveSettingsUtils.leavePolicyDefaults.accrualYearStartMonth,
+  accrualYearStartDay:
+    policy?.accrualYearStartDay ?? leaveSettingsUtils.leavePolicyDefaults.accrualYearStartDay,
   carryForwardEnabled:
     policy?.carryForwardEnabled ?? leaveSettingsUtils.leavePolicyDefaults.carryForwardEnabled,
   carryForwardLimit:
@@ -646,6 +729,12 @@ const formatActiveLeaveType = (leaveType: {
   isPaid: boolean;
   countsTowardBalance: boolean;
   defaultColor: string | null;
+  yearlyAllocatedDays: { toNumber(): number } | null;
+  minDaysPerRequest: { toNumber(): number } | null;
+  maxDaysPerRequest: { toNumber(): number } | null;
+  minimumAdvanceNoticeDays: number | null;
+  yearlyUsedDays?: number | null;
+  yearlyRemainingDays?: number | null;
 }): ActiveLeaveType => ({
   id: leaveType.id,
   code: leaveType.code,
@@ -653,17 +742,43 @@ const formatActiveLeaveType = (leaveType: {
   description: leaveType.description,
   isPaid: leaveType.isPaid,
   countsTowardBalance: leaveType.countsTowardBalance,
-  defaultColor: leaveType.defaultColor
+  defaultColor: leaveType.defaultColor,
+  yearlyAllocatedDays: leaveType.yearlyAllocatedDays?.toNumber() ?? null,
+  yearlyUsedDays: leaveType.yearlyUsedDays ?? null,
+  yearlyRemainingDays: leaveType.yearlyRemainingDays ?? null,
+  minDaysPerRequest: leaveType.minDaysPerRequest?.toNumber() ?? null,
+  maxDaysPerRequest: leaveType.maxDaysPerRequest?.toNumber() ?? null,
+  minimumAdvanceNoticeDays: leaveType.minimumAdvanceNoticeDays
 });
 
 const getEffectiveLeavePolicy = async (tenantId: string) =>
-  formatLeavePolicySummary(
-    await prisma.leavePolicySettings.findUnique({
-      where: {
-        tenantId
-      }
-    })
-  );
+  {
+    const [policy, accrualSlabs] = await Promise.all([
+      prisma.leavePolicySettings.findUnique({
+        where: {
+          tenantId
+        }
+      }),
+      prisma.leavePolicyAccrualSlab.findMany({
+        where: {
+          tenantId,
+          isActive: true
+        },
+        orderBy: [{ sortOrder: 'asc' }, { startDay: 'asc' }]
+      })
+    ]);
+
+    return {
+      ...formatLeavePolicySummary(policy),
+      accrualSlabs: accrualSlabs.map((slab) => ({
+        startDay: slab.startDay,
+        endDay: slab.endDay,
+        accrualAmount: slab.accrualAmount.toNumber(),
+        sortOrder: slab.sortOrder,
+        isActive: slab.isActive
+      }))
+    };
+  };
 
 const getActiveLeaveTypes = async (tenantId: string) =>
   (
@@ -674,7 +789,9 @@ const getActiveLeaveTypes = async (tenantId: string) =>
       },
       orderBy: [{ name: 'asc' }]
     })
-  ).map(formatActiveLeaveType);
+  ).map((leaveType) =>
+    formatActiveLeaveType(leaveType as unknown as Parameters<typeof formatActiveLeaveType>[0])
+  );
 
 const getApprovalFlowLabel = (policy: LeavePolicySummary) => {
   switch (policy.approvalMode) {
@@ -966,6 +1083,131 @@ const findMatchingLeaveType = (
   );
 };
 
+const formatLeaveDayCount = (value: number) => {
+  const rounded = Math.round(value * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded).replace(/\.0+$/, '');
+};
+
+const getYearlyLeaveTypeUsage = async (
+  tenantId: string,
+  employeeId: string,
+  leaveTypeValues: string[],
+  leaveYears: number[]
+) => {
+  if (leaveYears.length === 0) {
+    return new Map<number, number>();
+  }
+
+  const requestedLeaveTypeValues = [...new Set(leaveTypeValues.map((value) => value.trim()).filter(Boolean))];
+
+  const allocations = await prisma.leaveRequestAllocation.findMany({
+    where: {
+      tenantId,
+      employeeId,
+      leaveYear: {
+        in: leaveYears
+      },
+      status: {
+        in: [LeaveRequestAllocationStatus.reserved, LeaveRequestAllocationStatus.consumed]
+      },
+      request:
+        requestedLeaveTypeValues.length === 0
+          ? undefined
+          : {
+              is: {
+                OR: requestedLeaveTypeValues.map((value) => ({
+                  leaveType: {
+                    equals: value,
+                    mode: 'insensitive' as const
+                  }
+                }))
+              }
+            }
+    },
+    select: {
+      leaveYear: true,
+      totalDays: true
+    }
+  });
+
+  return allocations.reduce((usage, allocation) => {
+    usage.set(
+      allocation.leaveYear,
+      (usage.get(allocation.leaveYear) ?? 0) + toAccountingNumber(allocation.totalDays)
+    );
+    return usage;
+  }, new Map<number, number>());
+};
+
+const normalizeLeaveTypeLookupKey = (value: string) => value.trim().toLowerCase();
+
+const getCurrentYearLeaveTypeUsage = async (
+  tenantId: string,
+  employeeId: string,
+  leaveTypeValues: string[],
+  leaveYear: number
+) => {
+  const requestedLeaveTypeValues = [...new Set(leaveTypeValues.map(normalizeLeaveTypeLookupKey).filter(Boolean))];
+
+  if (requestedLeaveTypeValues.length === 0) {
+    return new Map<string, number>();
+  }
+
+  const allocations = await prisma.leaveRequestAllocation.findMany({
+    where: {
+      tenantId,
+      employeeId,
+      leaveYear,
+      status: {
+        in: [LeaveRequestAllocationStatus.reserved, LeaveRequestAllocationStatus.consumed]
+      },
+      request: {
+        is: {
+          OR: requestedLeaveTypeValues.map((value) => ({
+            leaveType: {
+              equals: value,
+              mode: 'insensitive' as const
+            }
+          }))
+        }
+      }
+    },
+    select: {
+      totalDays: true,
+      request: {
+        select: {
+          leaveType: true
+        }
+      }
+    }
+  });
+
+  return allocations.reduce((usage, allocation) => {
+    const key = normalizeLeaveTypeLookupKey(allocation.request.leaveType);
+    usage.set(key, (usage.get(key) ?? 0) + toAccountingNumber(allocation.totalDays));
+    return usage;
+  }, new Map<string, number>());
+};
+
+const decorateLeaveTypesWithUsage = (
+  leaveTypes: ActiveLeaveType[],
+  usageByLeaveType: Map<string, number>
+) =>
+  leaveTypes.map((leaveType) => {
+    const codeKey = normalizeLeaveTypeLookupKey(leaveType.code);
+    const nameKey = normalizeLeaveTypeLookupKey(leaveType.name);
+    const usedDays =
+      (usageByLeaveType.get(codeKey) ?? 0) +
+      (nameKey === codeKey ? 0 : (usageByLeaveType.get(nameKey) ?? 0));
+
+    return {
+      ...leaveType,
+      yearlyUsedDays: leaveType.yearlyAllocatedDays === null ? null : usedDays,
+      yearlyRemainingDays:
+        leaveType.yearlyAllocatedDays === null ? null : leaveType.yearlyAllocatedDays - usedDays
+    };
+  });
+
 const buildEmployeeLeaveWorkspace = async (
   tenantId: string,
   session: TenantScopedSession
@@ -991,13 +1233,23 @@ const buildEmployeeLeaveWorkspace = async (
     getEffectiveLeavePolicy(tenantId),
     getActiveLeaveTypes(tenantId)
   ]);
-  const balance = await prisma.$transaction((tx) =>
-    refreshEmployeeLeaveBalanceSnapshot(tx, tenantId, employee.id, new Date(), policy)
+  const balance = await prisma.$transaction(
+    (tx) => refreshEmployeeLeaveBalanceSnapshot(tx, tenantId, employee.id, new Date(), policy),
+    {
+      timeout: 20000
+    }
   );
+  const leaveTypeUsage = await getCurrentYearLeaveTypeUsage(
+    tenantId,
+    employee.id,
+    leaveTypes.map((leaveType) => leaveType.code).concat(leaveTypes.map((leaveType) => leaveType.name)),
+    balance.leaveYear
+  );
+  const leaveTypesWithUsage = decorateLeaveTypesWithUsage(leaveTypes, leaveTypeUsage);
 
   return {
     policy,
-    leaveTypes,
+    leaveTypes: leaveTypesWithUsage,
     balance,
     employeeContext: {
       employeeId: employee.id,
@@ -1028,27 +1280,13 @@ const getManagerApprovalActionLabel = (policy: LeavePolicySummary) => {
 
 const evaluateLeaveRequest = async (
   parsedInput: z.infer<typeof previewLeaveRequestSchema>,
-  session: TenantScopedSession
+  ctx: LeaveContext
 ) => {
-  const employee = await prisma.employee.findFirst({
-    where: {
-      tenantId: parsedInput.tenantId,
-      membershipId: session.membershipId
-    },
-    select: {
-      id: true,
-      employmentStatus: true,
-      employeeStatus: true,
-      joinDate: true,
-      actualConfirmationDate: true,
-      departmentId: true,
-      office: true
-    }
+  const employee = await getLeaveRequestEmployee({
+    tenantId: parsedInput.tenantId,
+    ctx,
+    employeeId: parsedInput.employeeId
   });
-
-  if (!employee) {
-    throw new NotFoundError('Employee');
-  }
 
   if (employee.employmentStatus === 'terminated') {
     throw new ForbiddenError('Terminated employees cannot submit leave requests');
@@ -1084,6 +1322,9 @@ const evaluateLeaveRequest = async (
 
   const { date: startDate, key: startDateKey } = normalizeBusinessDateInput(parsedInput.startDate);
   const { date: endDate, key: endDateKey } = normalizeBusinessDateInput(parsedInput.endDate);
+  const isBackdated =
+    Boolean(parsedInput.isBackdated) ||
+    (ctx.scope === 'tenant' && ctx.role === 'tenant_admin' && startDate < new Date());
 
   const resolutionTargetDate = startDate;
   const departmentResolution = await resolveWorkScheduleSummaryForSource({
@@ -1142,7 +1383,7 @@ const evaluateLeaveRequest = async (
         resolveOffDayFlagForDate({
           employeeId: employee.id,
           date,
-          session,
+          session: ctx as TenantScopedSession,
           fallbackTimezone: tenantTimezone
         })
       ]);
@@ -1289,7 +1530,7 @@ const evaluateLeaveRequest = async (
 
       return {
         dateKey: entry.key,
-        leaveYear: new Date(`${entry.key}T00:00:00.000Z`).getUTCFullYear(),
+        leaveYear: getPolicyLeaveYear(new Date(`${entry.key}T00:00:00.000Z`), policy),
         counted: isCountedStandard || isSandwichCounted,
         weight: 1
       };
@@ -1298,8 +1539,11 @@ const evaluateLeaveRequest = async (
     halfDayPlacement
   );
   const countedLeaveDays = accountingDays.reduce((total, day) => total + day.weight, 0);
-  const balance = await prisma.$transaction((tx) =>
-    refreshEmployeeLeaveBalanceSnapshot(tx, parsedInput.tenantId, employee.id, new Date(), policy)
+  const balance = await prisma.$transaction(
+    (tx) => refreshEmployeeLeaveBalanceSnapshot(tx, parsedInput.tenantId, employee.id, new Date(), policy),
+    {
+      timeout: 20000
+    }
   );
   const balanceAvailableForType =
     leaveType.isPaid && leaveType.countsTowardBalance ? balance.availablePaid : 0;
@@ -1307,8 +1551,60 @@ const evaluateLeaveRequest = async (
   const accountingPlan = buildLeaveAccountingPlan(
     accountingDays,
     balanceAvailableForType,
-    canUseLossOfPay
+    canUseLossOfPay,
+    policy
   );
+  const requestedLeaveYears = [...new Set(accountingPlan.segments.map((segment) => segment.leaveYear))];
+  const yearlyUsageByLeaveYear = await getYearlyLeaveTypeUsage(
+    parsedInput.tenantId,
+    employee.id,
+    [leaveType.name, leaveType.code],
+    requestedLeaveYears
+  );
+  const leaveTypeUsage = await getCurrentYearLeaveTypeUsage(
+    parsedInput.tenantId,
+    employee.id,
+    leaveTypes.map((value) => value.code).concat(leaveTypes.map((value) => value.name)),
+    balance.leaveYear
+  );
+  const leaveTypesWithUsage = decorateLeaveTypesWithUsage(leaveTypes, leaveTypeUsage);
+  const leaveTypePreview =
+    leaveTypesWithUsage.find((value) => value.id === leaveType.id) ?? leaveType;
+
+  if (
+    !isBackdated &&
+    leaveType.minimumAdvanceNoticeDays !== null &&
+    requestLeadDays < leaveType.minimumAdvanceNoticeDays
+  ) {
+    blocks.push(
+      `${leaveType.code} requests must be submitted at least ${String(leaveType.minimumAdvanceNoticeDays)} day${leaveType.minimumAdvanceNoticeDays === 1 ? '' : 's'} in advance.`
+    );
+  }
+
+  if (leaveType.minDaysPerRequest !== null && countedLeaveDays < leaveType.minDaysPerRequest) {
+    blocks.push(
+      `${leaveType.code} requests must be at least ${formatLeaveDayCount(leaveType.minDaysPerRequest)} day${leaveType.minDaysPerRequest === 1 ? '' : 's'}.`
+    );
+  }
+
+  if (leaveType.maxDaysPerRequest !== null && countedLeaveDays > leaveType.maxDaysPerRequest) {
+    blocks.push(
+      `${leaveType.code} requests cannot exceed ${formatLeaveDayCount(leaveType.maxDaysPerRequest)} day${leaveType.maxDaysPerRequest === 1 ? '' : 's'}.`
+    );
+  }
+
+  if (leaveType.yearlyAllocatedDays !== null) {
+    for (const segment of accountingPlan.segments) {
+      const usedDays = yearlyUsageByLeaveYear.get(segment.leaveYear) ?? 0;
+
+      if (usedDays + segment.totalDays > leaveType.yearlyAllocatedDays + 0.0001) {
+        blocks.push(
+          `${leaveType.code} has a yearly allocation of ${formatLeaveDayCount(leaveType.yearlyAllocatedDays)} day${leaveType.yearlyAllocatedDays === 1 ? '' : 's'} for leave year ${String(segment.leaveYear)}. You have already used ${formatLeaveDayCount(usedDays)} day${usedDays === 1 ? '' : 's'}, so this request would exceed the limit.`
+        );
+        break;
+      }
+    }
+  }
 
   if (
     policy.blockRequestWhenBalanceZero &&
@@ -1353,6 +1649,7 @@ const evaluateLeaveRequest = async (
       holidayNames: holidayEntries
         .filter(({ holiday }) => Boolean(holiday))
         .map(({ holiday, key }) => (holiday ? `${key} - ${holiday.name}` : key)),
+      leaveType: leaveTypePreview,
       dayBreakdown: holidayEntries.map(({ key, holiday, isOffDay }) => {
         const isHoliday = Boolean(holiday);
         const isExcludedOffDay = policy.excludeWeekends && isOffDay;
@@ -1375,7 +1672,6 @@ const evaluateLeaveRequest = async (
           isCountedLeave: isCountedStandard || isSandwichCounted
         };
       }),
-      leaveType,
       accountingSummary: {
         totalDays: accountingPlan.totalDays,
         paidDays: accountingPlan.totalPaidDays,
@@ -1404,10 +1700,13 @@ export const submitLeaveRequest = async (
   input: z.input<typeof submitLeaveRequestSchema>,
   ctx: LeaveContext
 ) => {
-  const session = ensureEmployeeSession(ctx);
+  const tenantSession = ensureTenantSession(ctx);
   ensureTenantScope(input.tenantId, ctx);
 
   const parsedInput = submitLeaveRequestSchema.parse(input);
+  const actorMembershipId = tenantSession.membershipId;
+  const isTenantAdminRequest = tenantSession.role === 'tenant_admin';
+  const shouldApproveNow = isTenantAdminRequest && (parsedInput.approveNow ?? true);
   const {
     employee,
     leaveType,
@@ -1418,7 +1717,7 @@ export const submitLeaveRequest = async (
     tenantTimezone
   } = await evaluateLeaveRequest(
     parsedInput,
-    session
+    ctx
   );
 
   if (preview.blocks.length > 0) {
@@ -1427,8 +1726,12 @@ export const submitLeaveRequest = async (
 
   const { date: startDate } = normalizeBusinessDateInput(parsedInput.startDate);
   const { date: endDate } = normalizeBusinessDateInput(parsedInput.endDate);
+  const isBackdated =
+    Boolean(parsedInput.isBackdated) ||
+    (tenantSession.role === 'tenant_admin' && startDate < new Date());
 
-  const request = await prisma.$transaction(async (tx) => {
+  const request = await prisma.$transaction(
+    async (tx) => {
     const overlappingRequest = await tx.leaveRequest.findFirst({
       where: {
         tenantId: parsedInput.tenantId,
@@ -1453,6 +1756,16 @@ export const submitLeaveRequest = async (
     }
 
     const initialApprovalStages = getInitialApprovalStages(policy);
+    const createdByNote = isTenantAdminRequest
+      ? `Created by tenant admin on behalf of employee${isBackdated ? ' as a backdated entry' : ''}.`
+      : null;
+    const approvalStatuses = shouldApproveNow
+      ? {
+          managerApprovalStatus: LeaveApprovalStageStatus.approved,
+          hrApprovalStatus: LeaveApprovalStageStatus.approved
+        }
+      : initialApprovalStages;
+    const finalStatus = shouldApproveNow ? LeaveRequestStatus.approved : LeaveRequestStatus.pending;
     const createdRequest = await tx.leaveRequest.create({
       data: {
         tenantId: parsedInput.tenantId,
@@ -1461,9 +1774,24 @@ export const submitLeaveRequest = async (
         startDate,
         endDate,
         halfDayPlacement,
-        reason: parsedInput.reason?.trim() || null,
-        managerApprovalStatus: initialApprovalStages.managerApprovalStatus,
-        hrApprovalStatus: initialApprovalStages.hrApprovalStatus
+        reason:
+          parsedInput.reason?.trim() ||
+          createdByNote ||
+          null,
+        createdByMembershipId: actorMembershipId,
+        isBackdated,
+        status: finalStatus,
+        managerApprovalStatus: approvalStatuses.managerApprovalStatus,
+        hrApprovalStatus: approvalStatuses.hrApprovalStatus,
+        managerReviewReason: shouldApproveNow ? createdByNote : null,
+        hrReviewReason: shouldApproveNow ? createdByNote : null,
+        reviewReason: shouldApproveNow ? createdByNote : null,
+        reviewedByMembershipId: shouldApproveNow ? actorMembershipId : null,
+        reviewedAt: shouldApproveNow ? new Date() : null,
+        managerReviewedByMembershipId: shouldApproveNow ? actorMembershipId : null,
+        managerReviewedAt: shouldApproveNow ? new Date() : null,
+        hrReviewedByMembershipId: shouldApproveNow ? actorMembershipId : null,
+        hrReviewedAt: shouldApproveNow ? new Date() : null
       },
       include: leaveRequestInclude
     });
@@ -1476,20 +1804,27 @@ export const submitLeaveRequest = async (
     });
 
     return createdRequest;
-  });
+    },
+    {
+      timeout: 20000
+    }
+  );
 
   logAuditEvent('Leave request submitted', {
     actorUserId: ctx.userId,
     tenantId: parsedInput.tenantId,
     employeeId: employee.id,
     leaveRequestId: request.id,
-    tenantTimezone
+    tenantTimezone,
+    createdByMembershipId: actorMembershipId,
+    createdByTenantAdmin: isTenantAdminRequest,
+    isBackdated
   });
 
   await notifyLeaveSubmitted({
     tenantId: parsedInput.tenantId,
     leaveRequestId: request.id,
-    actorMembershipId: session.membershipId
+    actorMembershipId
   });
 
   const [managerRecipient, hrRecipients] = await Promise.all([
@@ -1522,6 +1857,18 @@ export const submitLeaveRequest = async (
   ]);
 
   const managerRecipientUser = managerRecipient?.manager ?? null;
+  const requestSummary = request as {
+    employee: {
+      displayName: string;
+    };
+    leaveType: string;
+    startDate: Date;
+    endDate: Date;
+  };
+  const requesterDisplayName = requestSummary.employee.displayName;
+  const requestLeaveTypeLabel = requestSummary.leaveType;
+  const requestStartDateLabel = requestSummary.startDate.toISOString().slice(0, 10);
+  const requestEndDateLabel = requestSummary.endDate.toISOString().slice(0, 10);
   if (managerRecipientUser?.email) {
     const templateData = buildLeaveEmailTemplateData({
       request,
@@ -1533,7 +1880,7 @@ export const submitLeaveRequest = async (
       variant: EmailTemplateVariant.manager,
       toEmail: managerRecipientUser.email,
       subjectFallback: 'Leave request submitted',
-      body: `${request.employee.displayName} submitted a ${request.leaveType} leave request (${request.startDate.toISOString().slice(0, 10)} to ${request.endDate.toISOString().slice(0, 10)}).`,
+      body: `${requesterDisplayName} submitted a ${requestLeaveTypeLabel} leave request (${requestStartDateLabel} to ${requestEndDateLabel}).`,
       templateData
     });
   }
@@ -1544,7 +1891,9 @@ export const submitLeaveRequest = async (
         email: membership.user.email,
         displayName: membership.user.displayName
       }))
-      .filter((item) => Boolean(item.email))
+      .filter(
+        (item): item is { email: string; displayName: string } => Boolean(item.email)
+      )
       .map((item) => {
         const templateData = buildLeaveEmailTemplateData({
           request,
@@ -1556,7 +1905,7 @@ export const submitLeaveRequest = async (
           variant: EmailTemplateVariant.hr,
           toEmail: item.email,
           subjectFallback: 'Leave request submitted',
-          body: `${request.employee.displayName} submitted a ${request.leaveType} leave request (${request.startDate.toISOString().slice(0, 10)} to ${request.endDate.toISOString().slice(0, 10)}).`,
+          body: `${requesterDisplayName} submitted a ${requestLeaveTypeLabel} leave request (${requestStartDateLabel} to ${requestEndDateLabel}).`,
           templateData
         });
       })
@@ -1679,7 +2028,10 @@ export const listEmployeeLeaveRequests = async (
 ) => {
   const session = ensureEmployeeSession(ctx);
   ensureTenantScope(tenantId, ctx);
-  const employee = await getEmployeeForSession(session);
+  const employee = await getLeaveRequestEmployee({
+    tenantId,
+    ctx: session
+  });
 
   const requests = await prisma.leaveRequest.findMany({
     where: {
@@ -1739,11 +2091,10 @@ export const previewEmployeeLeaveRequest = async (
   input: z.input<typeof previewLeaveRequestSchema>,
   ctx: LeaveContext
 ) => {
-  const session = ensureEmployeeSession(ctx);
   ensureTenantScope(input.tenantId, ctx);
   const parsedInput = previewLeaveRequestSchema.parse(input);
 
-  return (await evaluateLeaveRequest(parsedInput, session)).preview;
+  return (await evaluateLeaveRequest(parsedInput, ctx)).preview;
 };
 
 export const listTenantLeaveRequests = async (

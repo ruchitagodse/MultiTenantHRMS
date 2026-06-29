@@ -30,15 +30,18 @@ v1 scope includes:
 - shared metadata for employee-linked documents consumed by employee profile flows
 - shared metadata for tenant-wide HR Policies uploaded from work navigation (`HR Policies`, currently routed through `/app/documents`)
 - employee access to tenant-visible HR Policies from `/ess/documents`
-- future-ready attachment support for leave and related workflows
-- additive document lifecycle extensions must remain backward-compatible with existing tenant data and must not require a legacy migration or backfill
+- reusable version history for tenant documents and HR Policies
+- future-ready attachment support for employee and leave-related workflows
+- additive document lifecycle extensions must remain backward-compatible with existing tenant data; when legacy rows need to be materialized into attachment or version tables, the rollout must preserve the original records and avoid destructive cleanup
 
 ## 3. Data Ownership
 
 Primary shared records in v1:
 - `tenant_documents`
+- `tenant_document_versions`
 - `employee_documents`
 - document category links owned by employee document flows
+- document attachment rows owned by the employee-document business module when multi-file behavior is enabled
 
 Minimum shared metadata fields:
 - `id`
@@ -72,6 +75,8 @@ Required shared behaviors:
 - this module must remain reusable by `employees`, `hr-documents`, and workflow modules instead of duplicating file metadata logic
 - this module must not take over business ownership from `employees` or `hr-documents`
 - archival history is the preferred mechanism for document replacement and must preserve prior file versions for read-only access when a business module enables that lifecycle
+- the first attachment or version should remain the primary file reference on the parent document for backward compatibility
+- reusable document history and attachment rows must be additive, not destructive, when migrating existing records
 
 ## 6. Failure Cases
 - cross-tenant document access -> not found
@@ -91,6 +96,7 @@ Audit events required for:
 - cross-tenant document access is rejected
 - document listing returns only documents tied to the authorized owner/resource
 - archive behavior preserves history correctly
+- document attachment materialization preserves existing file references
 - storage metadata validation rejects unsupported inputs
 
 ## 9. SSOT Rule

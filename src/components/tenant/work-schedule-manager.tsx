@@ -963,7 +963,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
             className="app-drawer-backdrop"
             onClick={resetForm}
           />
-          <aside className="app-drawer-panel">
+          <aside className="app-drawer-panel xl:max-w-5xl">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-label">Work schedule details</p>
@@ -1289,9 +1289,9 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                               {day.breaks.map((workBreak) => (
                                 <div
                                   key={workBreak.id}
-                                  className="grid gap-3 rounded-2xl border border-[color:var(--border-soft)] bg-[color:var(--surface-muted)] p-3 lg:grid-cols-[minmax(0,1fr)_9rem_9rem_8rem_minmax(0,12rem)_auto] lg:items-end"
+                                  className="grid gap-3 rounded-2xl border border-[color:var(--border-soft)] bg-[color:var(--surface-muted)] p-3 xl:grid-cols-[minmax(0,1.4fr)_9rem_9rem_8rem_minmax(0,12rem)_auto] xl:items-end"
                                 >
-                                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)] min-w-0">
                                     <FormLabel>Name</FormLabel>
                                     <input
                                       value={workBreak.name}
@@ -1303,7 +1303,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                                       className="control-input"
                                     />
                                   </label>
-                                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)] min-w-0">
                                     <FormLabel>Start</FormLabel>
                                     <input
                                       type="time"
@@ -1316,7 +1316,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                                       className="control-input"
                                     />
                                   </label>
-                                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)] min-w-0">
                                     <FormLabel>End</FormLabel>
                                     <input
                                       type="time"
@@ -1329,13 +1329,13 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                                       className="control-input"
                                     />
                                   </label>
-                                  <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                                  <div className="grid gap-2 text-sm text-[color:var(--text-muted)] min-w-0">
                                     <FormLabel>Duration</FormLabel>
-                                    <p className="control-input flex items-center">
+                                    <p className="control-input flex items-center whitespace-nowrap">
                                       {minutesToDisplay(deriveBreakMinutes(workBreak))}
                                     </p>
                                   </div>
-                                  <label className="flex items-center gap-2 rounded-2xl border border-[color:var(--border-soft)] bg-white px-3 py-3 text-sm font-semibold text-slate-900">
+                                  <label className="flex min-w-0 items-center gap-2 rounded-2xl border border-[color:var(--border-soft)] bg-white px-3 py-3 text-sm font-semibold text-slate-900">
                                     <input
                                       type="checkbox"
                                       checked={workBreak.autoApplyOnLogout}
@@ -1346,7 +1346,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                                       }}
                                       className="h-4 w-4 rounded border-[color:var(--border-strong)]"
                                     />
-                                    Auto apply on logout
+                                    <span className="min-w-0">Auto apply on logout</span>
                                   </label>
                                   <button
                                     type="button"
