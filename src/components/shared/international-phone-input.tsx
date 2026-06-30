@@ -4,6 +4,7 @@ import type { ChangeEvent } from 'react';
 import {
   PHONE_COUNTRY_OPTIONS,
   type InternationalPhoneInputValue,
+  getInternationalPhoneLengthStatus,
   validateInternationalPhoneInput
 } from '@/shared/phone-number';
 
@@ -34,10 +35,15 @@ export function InternationalPhoneInput({
   };
 
   const handleNumberChange = (event: ChangeEvent<HTMLInputElement>) => {
-    onChange({
+    const nextValue = {
       ...value,
       nationalNumber: event.target.value.replace(/\D/g, '')
-    });
+    };
+
+    const lengthStatus = getInternationalPhoneLengthStatus(nextValue);
+    if (lengthStatus !== 'TOO_LONG') {
+      onChange(nextValue);
+    }
   };
 
   return (
@@ -65,10 +71,13 @@ export function InternationalPhoneInput({
           placeholder={placeholder}
           inputMode="numeric"
           autoComplete="tel-national"
+          aria-describedby={validationMessage ? `${label}-phone-error` : undefined}
         />
       </div>
       {validationMessage ? (
-        <p className="text-xs text-red-500">{validationMessage}</p>
+        <p id={`${label}-phone-error`} className="text-xs text-red-500">
+          {validationMessage}
+        </p>
       ) : hint ? (
         <p className="text-xs text-[color:var(--text-muted)]">{hint}</p>
       ) : null}

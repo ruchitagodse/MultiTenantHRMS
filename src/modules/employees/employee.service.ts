@@ -1,4 +1,4 @@
-import { EmploymentStatus } from '@prisma/client';
+import { EmploymentStatus, EmploymentType } from '@prisma/client';
 import { z } from 'zod';
 import type {
   PlatformAdminSession,
@@ -25,6 +25,13 @@ const employmentStatusSchema = z.enum([
   'terminated',
   'absconding'
 ]);
+const employmentTypeSchema = z.enum([
+  'full_time',
+  'part_time',
+  'temporary',
+  'contractual',
+  'inter'
+]);
 
 const createEmployeeSchema = z.object({
   tenantId: z.string().min(1),
@@ -50,6 +57,7 @@ const createEmployeeSchema = z.object({
     .optional()
     .nullable(),
   employmentStatus: employmentStatusSchema.default('active'),
+  employmentType: employmentTypeSchema.default('full_time'),
   loginAccessEnabled: z.boolean().default(false),
   loginEmail: z.string().email().optional().nullable(),
   loginRole: z.enum(['tenant_admin', 'employee']).optional(),
@@ -85,6 +93,7 @@ const updateEmployeeSchema = z.object({
     .optional()
     .nullable(),
   employmentStatus: employmentStatusSchema.optional(),
+  employmentType: employmentTypeSchema.optional(),
   loginAccessEnabled: z.boolean().optional(),
   loginEmail: z.string().email().optional().nullable(),
   loginRole: z.enum(['tenant_admin', 'employee']).optional(),
@@ -137,6 +146,7 @@ const formatEmployee = (
     email: string;
     designation: string | null;
     employmentStatus: EmploymentStatus;
+    employmentType: EmploymentType;
     createdAt: Date;
     updatedAt: Date;
     membership?: {
@@ -165,6 +175,7 @@ const formatEmployee = (
   email: employee.email,
   designation: employee.designation,
   employmentStatus: employee.employmentStatus,
+  employmentType: employee.employmentType,
   createdAt: employee.createdAt,
   updatedAt: employee.updatedAt,
   membership: employee.membership
@@ -348,7 +359,8 @@ export const createEmployee = async (
       displayName: parsedInput.displayName.trim(),
       email: normalizedEmail,
       designation: normalizedDesignation,
-      employmentStatus: parsedInput.employmentStatus
+      employmentStatus: parsedInput.employmentStatus,
+      employmentType: parsedInput.employmentType
     },
     include: {
       membership: {
@@ -503,6 +515,8 @@ export const updateEmployee = async (
       displayName: parsedInput.displayName?.trim() ?? existingEmployee.displayName,
       email: nextEmail,
       designation: nextDesignation,
+      employmentType:
+        parsedInput.employmentType ?? existingEmployee.employmentType,
       employmentStatus:
         parsedInput.employmentStatus ?? existingEmployee.employmentStatus
     },
@@ -560,3 +574,4 @@ export const employeeUtils = {
   normalizeEmployeeCode,
   normalizeValue
 };
+

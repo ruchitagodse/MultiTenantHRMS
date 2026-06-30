@@ -364,7 +364,7 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
         setTableLoading(false);
       }
     });
-  }, [initialData]);
+  }, [includeOtherStatuses, initialData]);
 
   useEffect(() => {
     if (includeOtherStatuses) {

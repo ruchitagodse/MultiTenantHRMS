@@ -193,7 +193,7 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
           name: formState.name,
           holidayDate: formState.holidayDate,
           scope: formState.scope,
-          holidayType: formState.holidayType
+          holidayType: 'compulsory' as const
         };
 
         if (editingHolidayId) {
@@ -538,6 +538,8 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
                 </div>
               </div>
 
+              {/* Holiday type selection box is hidden in frontend. New/updated records default to compulsory. */}
+              {/*
               <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 <FormLabel required>Holiday type</FormLabel>
                 <div className="grid gap-3 md:grid-cols-2">
@@ -581,6 +583,7 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
                   </button>
                 </div>
               </div>
+              */}
 
               {formState.scope === 'department' ? (
                 <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">

@@ -20,6 +20,7 @@ type CreateEmployeeBody = {
   employeeCode?: string | null;
   email?: string;
   designation?: string | null;
+  employmentType?: 'full_time' | 'part_time' | 'temporary' | 'contractual' | 'inter';
   office?: string | null;
   managerEmployeeId?: string | null;
   lineManagerName?: string | null;
@@ -131,6 +132,7 @@ export async function POST(request: NextRequest) {
         employeeCode: body.employeeCode ?? null,
         email: body.email ?? '',
         designation: body.designation ?? null,
+        employmentType: body.employmentType ?? 'full_time',
         office: body.office ?? null,
         managerEmployeeId: body.managerEmployeeId ?? null,
         lineManagerName: body.lineManagerName ?? null,
@@ -174,3 +176,4 @@ export async function POST(request: NextRequest) {
     return toErrorResponse(error);
   }
 }
+
