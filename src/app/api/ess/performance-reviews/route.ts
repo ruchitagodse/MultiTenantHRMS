@@ -21,6 +21,7 @@ export async function GET(request: NextRequest) {
     const payload = await listEssEmployeePerformanceReviews(
       {
         tenantId: tenant.tenantId,
+        seriesId: searchParams.get('seriesId') ?? undefined,
         performanceReviewName: searchParams.get('performanceReviewName') ?? undefined,
         templateName: searchParams.get('templateName') ?? undefined,
         cycleName: searchParams.get('cycleName') ?? undefined,

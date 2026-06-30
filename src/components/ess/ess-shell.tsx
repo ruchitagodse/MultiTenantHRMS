@@ -14,6 +14,7 @@ type EssShellProps = {
   user: {
     displayName: string;
     email: string;
+    profilePhotoUrl: string | null;
     designation: string | null;
     isManager: boolean;
     directReportsCount: number;
@@ -365,7 +366,7 @@ export function EssShell({ user, initialAttendance, children }: EssShellProps) {
                   { label: 'Profile', href: '/ess/profile', icon: 'users' as const },
                   { label: 'HR Policies', href: '/ess/hr-policies', icon: 'folder' as const },
                   { label: 'Investments', badge: 'Soon', icon: 'grid' as const },
-                  { label: 'Helpdesk', href: '/ess/helpdesk', icon: 'bell' as const }
+                  { label: 'Helpdesk', href: '/ess/helpdesk', icon: 'message' as const }
                 ]
               }
       ]
@@ -383,7 +384,7 @@ export function EssShell({ user, initialAttendance, children }: EssShellProps) {
                   { label: 'Attendance Corrections', href: '/ess/team-attendance/corrections', icon: 'clock' as const },
                   { label: 'Approvals', href: '/ess/approvals', icon: 'layers' as const },
                   { label: 'Performance Review', href: '/ess/performance/manage', icon: 'folder' as const },
-                  { label: 'Team Helpdesk', href: '/ess/helpdesk/team', icon: 'bell' as const }
+                  { label: 'Team Helpdesk', href: '/ess/helpdesk/team', icon: 'message' as const }
                 ]
               }
             ]
@@ -404,6 +405,7 @@ export function EssShell({ user, initialAttendance, children }: EssShellProps) {
         user={{
           displayName: user.displayName,
           email: user.email,
+          profilePhotoUrl: user.profilePhotoUrl,
           tertiary: user.isManager
             ? `${user.designation ?? 'Employee'} / manager of ${String(user.directReportsCount)}`
             : user.designation ?? 'Employee'

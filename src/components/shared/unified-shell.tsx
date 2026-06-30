@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { signOutFirebaseClient } from '@/lib/firebase-client';
 import { NotificationBell } from '@/components/shared/notification-bell';
+import { EmployeeAvatar } from '@/components/shared/employee-photo-uploader';
 
 type IconName =
   | 'home'
@@ -28,6 +29,7 @@ type IconName =
   | 'logout'
   | 'search'
   | 'bell'
+  | 'message'
   | 'grid'
   | 'globe'
   | 'chevronDown'
@@ -58,6 +60,7 @@ type UnifiedShellProps = {
   user: {
     displayName: string;
     email: string;
+    profilePhotoUrl?: string | null;
     tertiary?: string;
   };
   navGroups: NavGroup[];
@@ -157,6 +160,16 @@ settings: (
       <path d="M10 4.2a3.4 3.4 0 0 0-3.4 3.4v1.1c0 .8-.2 1.5-.6 2.2l-.9 1.4a.8.8 0 0 0 .7 1.2h8.4a.8.8 0 0 0 .7-1.2L14 10.9a4.3 4.3 0 0 1-.6-2.2V7.6A3.4 3.4 0 0 0 10 4.2Z" fill="none" stroke="currentColor" strokeWidth="1.6" />
       <path d="M8.3 14.8a1.9 1.9 0 0 0 3.4 0" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.6" />
     </>
+  ),
+  message: (
+    <path
+      d="M4 5.5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6.5a2 2 0 0 1-2 2H8l-3.5 2V5.5Z"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
   ),
   grid: (
     <>
@@ -737,9 +750,11 @@ export function UnifiedShell({
 
               <div className="w-full pt-4">
                 <div className="flex justify-center">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[color:var(--border)] bg-white text-base font-semibold text-[color:var(--brand)] shadow-sm">
-                    {user.displayName.slice(0, 1).toUpperCase()}
-                  </div>
+                  <EmployeeAvatar
+                    displayName={user.displayName}
+                    profilePhotoUrl={user.profilePhotoUrl}
+                    className="h-12 w-12 rounded-2xl border border-[color:var(--border)] bg-white text-base shadow-sm"
+                  />
                 </div>
               </div>
             </div>
@@ -980,9 +995,11 @@ export function UnifiedShell({
                   aria-label="Open profile menu"
                   aria-expanded={profileMenuOpen}
                   >
-                    <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-[color:var(--brand-soft)] text-sm font-semibold text-[color:var(--brand)]">
-                      {user.displayName.slice(0, 1).toUpperCase()}
-                    </div>
+                    <EmployeeAvatar
+                      displayName={user.displayName}
+                      profilePhotoUrl={user.profilePhotoUrl}
+                      className="h-9 w-9 rounded-2xl text-sm"
+                    />
                     <div className="hidden min-w-0 text-left md:block">
                       <p className="truncate text-sm font-semibold text-[color:var(--text)]">
                         {user.displayName}

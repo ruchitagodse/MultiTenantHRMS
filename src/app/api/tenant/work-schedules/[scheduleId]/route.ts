@@ -57,6 +57,8 @@ type UpdateWorkScheduleBody = {
   effectiveFrom?: string;
   timezone?: string;
   standardHoursPerDayMinutes?: number;
+  fullDayMinimumMinutes?: number;
+  halfDayMinimumMinutes?: number;
   scheduleType?: 'duration_based' | 'clock_based';
   isDefault?: boolean;
   days?: WorkScheduleDayBody[];
@@ -160,6 +162,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
               effectiveFrom: body.effectiveFrom,
               timezone: body.timezone,
               standardHoursPerDayMinutes: body.standardHoursPerDayMinutes,
+              fullDayMinimumMinutes: body.fullDayMinimumMinutes,
+              halfDayMinimumMinutes: body.halfDayMinimumMinutes,
               scheduleType: body.scheduleType,
               isDefault: body.isDefault,
               days,

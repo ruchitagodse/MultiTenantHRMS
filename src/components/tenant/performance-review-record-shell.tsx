@@ -17,10 +17,21 @@ type PerformanceReviewRecordShellProps = {
         designation: string | null;
       };
       completion: {
-        filledByEmployee: boolean | 'na';
-        filledByManager: boolean | 'na';
-        filledByHr: boolean | 'na';
+        filledByEmployee: 'na' | 'pending' | 'complete';
+        filledByManager: 'na' | 'pending' | 'complete';
+        filledByHr: 'na' | 'pending' | 'complete';
       };
+      workflowStatus: 'in_progress' | 'finalized';
+      currentStageRole: 'employee' | 'manager' | 'hr' | null;
+      stages: Array<{
+        id: string;
+        role: 'employee' | 'manager' | 'hr';
+        sequence: number;
+        status: 'pending' | 'submitted';
+        submittedByMembershipId: string | null;
+        submittedAt: string | null;
+      }>;
+      versionToken: string;
       finalScore: number | null;
       finalScoreBand: {
         id: string;
@@ -74,12 +85,8 @@ type PerformanceReviewRecordShellProps = {
   ownerPath: 'hr' | 'manager';
 };
 
-const getFlagClassName = (value: boolean | 'na') =>
-  value === 'na'
-    ? 'status-pill-warning'
-    : value
-      ? 'status-pill-success'
-      : 'status-pill-neutral';
+const getFlagLabel = (value: 'na' | 'pending' | 'complete') =>
+  value === 'na' ? 'NA' : value === 'complete' ? 'Complete' : 'Pending';
 
 const getCellToneClassName = (input: {
   isEditableForCurrentActor: boolean;
@@ -128,57 +135,21 @@ export function PerformanceReviewRecordShell({
         />
         <StatCard
           label="Filled by employee"
-          value={
-            detail.review.completion.filledByEmployee === 'na'
-              ? 'NA'
-              : detail.review.completion.filledByEmployee
-                ? 'Yes'
-                : 'No'
-          }
+          value={getFlagLabel(detail.review.completion.filledByEmployee)}
           hint="Derived from actual employee-owned saved values."
-          tone={
-            detail.review.completion.filledByEmployee === 'na'
-              ? 'warning'
-              : detail.review.completion.filledByEmployee
-                ? 'success'
-                : 'neutral'
-          }
+          tone={detail.review.completion.filledByEmployee === 'na' ? 'warning' : detail.review.completion.filledByEmployee === 'complete' ? 'success' : 'neutral'}
         />
         <StatCard
           label="Filled by manager"
-          value={
-            detail.review.completion.filledByManager === 'na'
-              ? 'NA'
-              : detail.review.completion.filledByManager
-                ? 'Yes'
-                : 'No'
-          }
+          value={getFlagLabel(detail.review.completion.filledByManager)}
           hint="Derived from actual manager-owned saved values."
-          tone={
-            detail.review.completion.filledByManager === 'na'
-              ? 'warning'
-              : detail.review.completion.filledByManager
-                ? 'success'
-                : 'neutral'
-          }
+          tone={detail.review.completion.filledByManager === 'na' ? 'warning' : detail.review.completion.filledByManager === 'complete' ? 'success' : 'neutral'}
         />
         <StatCard
           label="Filled by HR"
-          value={
-            detail.review.completion.filledByHr === 'na'
-              ? 'NA'
-              : detail.review.completion.filledByHr
-                ? 'Yes'
-                : 'No'
-          }
+          value={getFlagLabel(detail.review.completion.filledByHr)}
           hint="Derived from actual HR-owned saved values."
-          tone={
-            detail.review.completion.filledByHr === 'na'
-              ? 'warning'
-              : detail.review.completion.filledByHr
-                ? 'success'
-                : 'neutral'
-          }
+          tone={detail.review.completion.filledByHr === 'na' ? 'warning' : detail.review.completion.filledByHr === 'complete' ? 'success' : 'neutral'}
         />
         <StatCard
           label="Final score"
@@ -261,7 +232,9 @@ export function PerformanceReviewRecordShell({
                             className={
                               cell.isEditableForCurrentActor
                                 ? 'status-pill-warning'
-                                : getFlagClassName(cell.source === 'template')
+                                : cell.source === 'template'
+                                  ? 'status-pill-success'
+                                  : 'status-pill-neutral'
                             }
                           >
                             {cell.isEditableForCurrentActor

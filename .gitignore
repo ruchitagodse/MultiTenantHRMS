@@ -21,3 +21,4 @@ tmp_*.py
 test-results/
 public/sw.js
 public/workbox-*.js
+tsconfig.tsbuildinfo

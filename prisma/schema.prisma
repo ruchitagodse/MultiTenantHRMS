@@ -544,6 +544,29 @@ enum PerformanceReviewTemplateStatus {
 enum PerformanceReviewFinalScoreAggregation {
   sum
   average
+  weighted_average
+}
+
+enum PerformanceReviewRoleCompletionStatus {
+  na
+  pending
+  complete
+}
+
+enum PerformanceReviewWorkflowStatus {
+  in_progress
+  finalized
+}
+
+enum PerformanceReviewWorkflowRole {
+  employee
+  manager
+  hr
+}
+
+enum PerformanceReviewWorkflowStageStatus {
+  pending
+  submitted
 }
 
 enum BirthdayVisibilityMode {
@@ -566,101 +589,104 @@ model Tenant {
   createdAt DateTime     @default(now()) @map("created_at")
   updatedAt DateTime     @updatedAt @map("updated_at")
 
-  memberships                          Membership[]
-  employees                            Employee[]
-  settings                             TenantSettings?
-  onboardingInvite                     TenantOnboardingInvite?
-  departments                          Department[]
-  offices                              Office[]
-  jobTitles                            JobTitle[]
-  workSchedules                        WorkSchedule[]
-  workScheduleAssignments              WorkScheduleAssignment[]
-  holidays                             Holiday[]
-  attendanceDays                       AttendanceDay[]
-  attendanceCorrectionRequests         AttendanceCorrectionRequest[]
-  leaveRequests                        LeaveRequest[]
-  leavePolicySettings                  LeavePolicySettings?
-  leavePolicyAccrualSlabs              LeavePolicyAccrualSlab[]
-  leaveTypes                           LeaveType[]
-  leaveBalanceSnapshots                LeaveBalanceSnapshot[]
-  leaveBalanceLedger                   LeaveBalanceLedger[]
-  leaveRequestAllocations              LeaveRequestAllocation[]
-  leaveAccrualRuns                     LeaveAccrualRun[]
-  emailTemplates                       EmailTemplate[]
-  employeeStatutoryDetails             EmployeeStatutoryDetails[]
-  employeeBankDetails                  EmployeeBankDetails[]
-  employeeExitDetails                  EmployeeExitDetails[]
-  employeeDocumentCategories           EmployeeDocumentCategory[]
-  employeeDocuments                    EmployeeDocument[]
-  employeeDocumentAttachments          EmployeeDocumentAttachment[]
-  employeeDocumentEvents               EmployeeDocumentEvent[]
-  employeePayslips                     EmployeePayslip[]
-  payrollPeriods                       PayrollPeriod[]
-  salaryComponents                     SalaryComponent[]
-  salaryStructures                     SalaryStructure[]
-  employeeSalaryAssignments            EmployeeSalaryAssignment[]
-  payrollRuns                          PayrollRun[]
-  payrollRunEmployees                  PayrollRunEmployee[]
-  payrollInputs                        PayrollInput[]
-  payslips                             Payslip[]
-  tenantDocuments                      TenantDocument[]
-  tenantDocumentVersions               TenantDocumentVersion[]
-  vendors                              Vendor[]
-  assets                               Asset[]
-  inventoryItems                       InventoryItem[]
-  inventoryTransactions                InventoryTransaction[]
-  assetCategories                      AssetCategory[]
-  assetImages                          AssetImage[]
-  employeeAssetAllocations             EmployeeAssetAllocation[]
-  employeeAssetEvents                  EmployeeAssetEvent[]
-  employeeAssetEventImages             EmployeeAssetEventImage[]
-  assetSpaces                          AssetSpace[]
-  assetSpaceAllocations                AssetSpaceAllocation[]
-  assetMaintenanceEvents               AssetMaintenanceEvent[]
-  assetMaintenanceEventImages          AssetMaintenanceEventImage[]
-  assetRentalContracts                 AssetRentalContract[]
-  assetAmcContracts                    AssetAmcContract[]
-  assetDisposals                       AssetDisposal[]
-  assetDisposalImages                  AssetDisposalImage[]
-  notifications                        Notification[]
-  notificationRecipients               NotificationRecipient[]
-  notificationPreferences              NotificationPreference[]
-  birthdayWishes                       BirthdayWish[]
-  announcements                        Announcement[]
-  announcementAttachments              AnnouncementAttachment[]
-  announcementAudiences                AnnouncementAudience[]
-  announcementReadStatuses             AnnouncementReadStatus[]
-  announcementActivities               AnnouncementActivity[]
-  helpdeskSettings                     HelpdeskSettings?
-  helpdeskCategories                   HelpdeskCategory[]
-  helpdeskTickets                      HelpdeskTicket[]
-  helpdeskTicketReplies                HelpdeskTicketReply[]
-  helpdeskTicketAttachments            HelpdeskTicketAttachment[]
-  helpdeskTicketActivities             HelpdeskTicketActivity[]
-  performanceReviewDefinitions         PerformanceReviewDefinition[]
-  performanceReviewDefinitionColumns   PerformanceReviewDefinitionColumn[]
-  performanceReviewColumnSources       PerformanceReviewColumnSource[]
-  performanceReviewTemplates           PerformanceReviewTemplate[]
-  performanceReviewTemplateRows        PerformanceReviewTemplateRow[]
-  performanceReviewTemplateCells       PerformanceReviewTemplateCell[]
-  performanceReviewTemplateAssignments PerformanceReviewTemplateAssignment[]
-  performanceReviewScoreBands          PerformanceReviewScoreBand[]
-  employeePerformanceReviews           EmployeePerformanceReview[]
-  employeePerformanceReviewRows        EmployeePerformanceReviewRow[]
-  employeePerformanceReviewCells       EmployeePerformanceReviewCell[]
-  scrumSettings                        ScrumSettings?
-  scrumProjects                        ScrumProject[]
-  scrumProjectMembers                  ScrumProjectMember[]
-  scrumEpics                           ScrumEpic[]
-  scrumSprints                         ScrumSprint[]
-  scrumStories                         ScrumStory[]
-  scrumStoryAttachments                ScrumStoryAttachment[]
-  scrumTasks                           ScrumTask[]
-  scrumStoryComments                   ScrumStoryComment[]
-  scrumTaskComments                    ScrumTaskComment[]
-  scrumTaskLinks                       ScrumTaskLink[]
-  scrumTimeLogs                        ScrumTimeLog[]
-  scrumActivityEvents                  ScrumActivityEvent[]
+  memberships                            Membership[]
+  employees                              Employee[]
+  settings                               TenantSettings?
+  onboardingInvite                       TenantOnboardingInvite?
+  departments                            Department[]
+  offices                                Office[]
+  jobTitles                              JobTitle[]
+  workSchedules                          WorkSchedule[]
+  workScheduleAssignments                WorkScheduleAssignment[]
+  holidays                               Holiday[]
+  attendanceDays                         AttendanceDay[]
+  attendanceCorrectionRequests           AttendanceCorrectionRequest[]
+  leaveRequests                          LeaveRequest[]
+  leavePolicySettings                    LeavePolicySettings?
+  leavePolicyAccrualSlabs                LeavePolicyAccrualSlab[]
+  leaveTypes                             LeaveType[]
+  leaveBalanceSnapshots                  LeaveBalanceSnapshot[]
+  leaveBalanceLedger                     LeaveBalanceLedger[]
+  leaveRequestAllocations                LeaveRequestAllocation[]
+  leaveAccrualRuns                       LeaveAccrualRun[]
+  emailTemplates                         EmailTemplate[]
+  employeeStatutoryDetails               EmployeeStatutoryDetails[]
+  employeeBankDetails                    EmployeeBankDetails[]
+  employeeExitDetails                    EmployeeExitDetails[]
+  employeeDocumentCategories             EmployeeDocumentCategory[]
+  employeeDocuments                      EmployeeDocument[]
+  employeeDocumentAttachments            EmployeeDocumentAttachment[]
+  employeeDocumentEvents                 EmployeeDocumentEvent[]
+  employeePayslips                       EmployeePayslip[]
+  payrollPeriods                         PayrollPeriod[]
+  salaryComponents                       SalaryComponent[]
+  salaryStructures                       SalaryStructure[]
+  employeeSalaryAssignments              EmployeeSalaryAssignment[]
+  payrollRuns                            PayrollRun[]
+  payrollRunEmployees                    PayrollRunEmployee[]
+  payrollInputs                          PayrollInput[]
+  payslips                               Payslip[]
+  tenantDocuments                        TenantDocument[]
+  tenantDocumentVersions                 TenantDocumentVersion[]
+  vendors                                Vendor[]
+  assets                                 Asset[]
+  inventoryItems                         InventoryItem[]
+  inventoryTransactions                  InventoryTransaction[]
+  assetCategories                        AssetCategory[]
+  assetImages                            AssetImage[]
+  employeeAssetAllocations               EmployeeAssetAllocation[]
+  employeeAssetEvents                    EmployeeAssetEvent[]
+  employeeAssetEventImages               EmployeeAssetEventImage[]
+  assetSpaces                            AssetSpace[]
+  assetSpaceAllocations                  AssetSpaceAllocation[]
+  assetMaintenanceEvents                 AssetMaintenanceEvent[]
+  assetMaintenanceEventImages            AssetMaintenanceEventImage[]
+  assetRentalContracts                   AssetRentalContract[]
+  assetAmcContracts                      AssetAmcContract[]
+  assetDisposals                         AssetDisposal[]
+  assetDisposalImages                    AssetDisposalImage[]
+  notifications                          Notification[]
+  notificationRecipients                 NotificationRecipient[]
+  notificationPreferences                NotificationPreference[]
+  birthdayWishes                         BirthdayWish[]
+  announcements                          Announcement[]
+  announcementAttachments                AnnouncementAttachment[]
+  announcementAudiences                  AnnouncementAudience[]
+  announcementReadStatuses               AnnouncementReadStatus[]
+  announcementActivities                 AnnouncementActivity[]
+  helpdeskSettings                       HelpdeskSettings?
+  helpdeskCategories                     HelpdeskCategory[]
+  helpdeskTickets                        HelpdeskTicket[]
+  helpdeskTicketReplies                  HelpdeskTicketReply[]
+  helpdeskTicketAttachments              HelpdeskTicketAttachment[]
+  helpdeskTicketActivities               HelpdeskTicketActivity[]
+  performanceReviewDefinitions           PerformanceReviewDefinition[]
+  performanceReviewDefinitionColumns     PerformanceReviewDefinitionColumn[]
+  performanceReviewColumnSources         PerformanceReviewColumnSource[]
+  performanceReviewTemplates             PerformanceReviewTemplate[]
+  performanceReviewTemplateColumns       PerformanceReviewTemplateColumn[]
+  performanceReviewTemplateColumnSources PerformanceReviewTemplateColumnSource[]
+  performanceReviewTemplateRows          PerformanceReviewTemplateRow[]
+  performanceReviewTemplateCells         PerformanceReviewTemplateCell[]
+  performanceReviewTemplateAssignments   PerformanceReviewTemplateAssignment[]
+  performanceReviewScoreBands            PerformanceReviewScoreBand[]
+  employeePerformanceReviews             EmployeePerformanceReview[]
+  employeePerformanceReviewStages        EmployeePerformanceReviewStage[]
+  employeePerformanceReviewRows          EmployeePerformanceReviewRow[]
+  employeePerformanceReviewCells         EmployeePerformanceReviewCell[]
+  scrumSettings                          ScrumSettings?
+  scrumProjects                          ScrumProject[]
+  scrumProjectMembers                    ScrumProjectMember[]
+  scrumEpics                             ScrumEpic[]
+  scrumSprints                           ScrumSprint[]
+  scrumStories                           ScrumStory[]
+  scrumStoryAttachments                  ScrumStoryAttachment[]
+  scrumTasks                             ScrumTask[]
+  scrumStoryComments                     ScrumStoryComment[]
+  scrumTaskComments                      ScrumTaskComment[]
+  scrumTaskLinks                         ScrumTaskLink[]
+  scrumTimeLogs                          ScrumTimeLog[]
+  scrumActivityEvents                    ScrumActivityEvent[]
 
   @@map("tenants")
 }
@@ -718,6 +744,7 @@ model PerformanceReviewDefinition {
   ownedBy               PerformanceReviewOwner                  @map("owned_by")
   finalScoreEnabled     Boolean                                 @default(false) @map("final_score_enabled")
   finalScoreColumnId    String?                                 @map("final_score_column_id")
+  finalScoreWeightColumnId String?                              @map("final_score_weight_column_id")
   finalScoreAggregation PerformanceReviewFinalScoreAggregation? @map("final_score_aggregation")
   createdAt             DateTime                                @default(now()) @map("created_at")
   updatedAt             DateTime                                @updatedAt @map("updated_at")
@@ -725,6 +752,7 @@ model PerformanceReviewDefinition {
   tenant                     Tenant                              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   columns                    PerformanceReviewDefinitionColumn[]
   finalScoreColumn           PerformanceReviewDefinitionColumn?  @relation("PerformanceReviewDefinitionFinalScoreColumn", fields: [finalScoreColumnId], references: [id], onDelete: SetNull)
+  finalScoreWeightColumn     PerformanceReviewDefinitionColumn?  @relation("PerformanceReviewDefinitionFinalScoreWeightColumn", fields: [finalScoreWeightColumnId], references: [id], onDelete: SetNull)
   templates                  PerformanceReviewTemplate[]
   employeePerformanceReviews EmployeePerformanceReview[]
 
@@ -732,6 +760,7 @@ model PerformanceReviewDefinition {
   @@index([tenantId, ownedBy, name])
   @@index([tenantId, finalScoreEnabled], map: "performance_review_definitions_final_score_enabled_idx")
   @@index([tenantId, finalScoreColumnId], map: "performance_review_definitions_final_score_column_idx")
+  @@index([tenantId, finalScoreWeightColumnId], map: "performance_review_definitions_final_score_weight_column_idx")
   @@map("performance_review_definitions")
 }
 
@@ -758,6 +787,7 @@ model PerformanceReviewTemplate {
   parentTemplate              PerformanceReviewTemplate?            @relation("PerformanceReviewTemplateSeriesLineage", fields: [parentTemplateId], references: [id], onDelete: SetNull)
   successorTemplates          PerformanceReviewTemplate[]           @relation("PerformanceReviewTemplateSeriesLineage")
   rows                        PerformanceReviewTemplateRow[]
+  templateColumns             PerformanceReviewTemplateColumn[]
   cells                       PerformanceReviewTemplateCell[]       @relation("PerformanceReviewTemplatePreparedCells")
   assignments                 PerformanceReviewTemplateAssignment[]
   employeePerformanceReviews  EmployeePerformanceReview[]
@@ -851,6 +881,7 @@ model PerformanceReviewDefinitionColumn {
   tenant                      Tenant                          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   performanceReviewDefinition PerformanceReviewDefinition     @relation(fields: [performanceReviewDefinitionId], references: [id], onDelete: Cascade)
   finalScoreForDefinitions    PerformanceReviewDefinition[]   @relation("PerformanceReviewDefinitionFinalScoreColumn")
+  finalScoreWeightForDefinitions PerformanceReviewDefinition[] @relation("PerformanceReviewDefinitionFinalScoreWeightColumn")
   computedSources             PerformanceReviewColumnSource[] @relation("PerformanceReviewComputedColumnSources")
   sourceForComputedColumns    PerformanceReviewColumnSource[] @relation("PerformanceReviewSourceColumnReferences")
   templateCells               PerformanceReviewTemplateCell[]
@@ -863,17 +894,22 @@ model PerformanceReviewDefinitionColumn {
 }
 
 model EmployeePerformanceReview {
-  id                                    String    @id @default(cuid())
-  tenantId                              String    @map("tenant_id")
-  performanceReviewTemplateId           String    @map("performance_review_template_id")
-  performanceReviewDefinitionId         String    @map("performance_review_definition_id")
-  performanceReviewTemplateAssignmentId String    @unique @map("performance_review_template_assignment_id")
-  employeeId                            String    @map("employee_id")
-  finalScore                            Decimal?  @map("final_score") @db.Decimal(12, 2)
-  finalScoreBandId                      String?   @map("final_score_band_id")
-  finalScoreComputedAt                  DateTime? @map("final_score_computed_at")
-  createdAt                             DateTime  @default(now()) @map("created_at")
-  updatedAt                             DateTime  @updatedAt @map("updated_at")
+  id                                    String                                @id @default(cuid())
+  tenantId                              String                                @map("tenant_id")
+  performanceReviewTemplateId           String                                @map("performance_review_template_id")
+  performanceReviewDefinitionId         String                                @map("performance_review_definition_id")
+  performanceReviewTemplateAssignmentId String                                @unique @map("performance_review_template_assignment_id")
+  employeeId                            String                                @map("employee_id")
+  employeeCompletion                    PerformanceReviewRoleCompletionStatus @default(na) @map("employee_completion")
+  managerCompletion                     PerformanceReviewRoleCompletionStatus @default(na) @map("manager_completion")
+  hrCompletion                          PerformanceReviewRoleCompletionStatus @default(na) @map("hr_completion")
+  workflowStatus                        PerformanceReviewWorkflowStatus       @default(in_progress) @map("workflow_status")
+  currentStageRole                      PerformanceReviewWorkflowRole?        @map("current_stage_role")
+  finalScore                            Decimal?                              @map("final_score") @db.Decimal(12, 2)
+  finalScoreBandId                      String?                               @map("final_score_band_id")
+  finalScoreComputedAt                  DateTime?                             @map("final_score_computed_at")
+  createdAt                             DateTime                              @default(now()) @map("created_at")
+  updatedAt                             DateTime                              @updatedAt @map("updated_at")
 
   tenant                              Tenant                              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   performanceReviewTemplate           PerformanceReviewTemplate           @relation(fields: [performanceReviewTemplateId], references: [id], onDelete: Cascade)
@@ -881,6 +917,7 @@ model EmployeePerformanceReview {
   performanceReviewTemplateAssignment PerformanceReviewTemplateAssignment @relation(fields: [performanceReviewTemplateAssignmentId], references: [id], onDelete: Cascade)
   employee                            Employee                            @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   finalScoreBand                      PerformanceReviewScoreBand?         @relation(fields: [finalScoreBandId], references: [id], onDelete: SetNull)
+  stages                              EmployeePerformanceReviewStage[]
   rows                                EmployeePerformanceReviewRow[]
   cells                               EmployeePerformanceReviewCell[]     @relation("EmployeePerformanceReviewCells")
 
@@ -888,6 +925,7 @@ model EmployeePerformanceReview {
   @@index([tenantId, performanceReviewTemplateId], map: "employee_performance_reviews_template_idx")
   @@index([tenantId, employeeId], map: "employee_performance_reviews_employee_idx")
   @@index([tenantId, finalScoreBandId], map: "employee_performance_reviews_final_score_band_idx")
+  @@index([tenantId, workflowStatus, currentStageRole], map: "employee_performance_reviews_workflow_idx")
   @@map("employee_performance_reviews")
 }
 
@@ -908,6 +946,27 @@ model PerformanceReviewScoreBand {
   @@unique([tenantId, displayOrder], map: "performance_review_score_bands_order_key")
   @@index([tenantId, displayOrder], map: "performance_review_score_bands_tenant_order_idx")
   @@map("performance_review_score_bands")
+}
+
+model EmployeePerformanceReviewStage {
+  id                          String                               @id @default(cuid())
+  tenantId                    String                               @map("tenant_id")
+  employeePerformanceReviewId String                               @map("employee_performance_review_id")
+  role                        PerformanceReviewWorkflowRole        @map("role")
+  sequence                    Int                                  @map("sequence")
+  status                      PerformanceReviewWorkflowStageStatus @default(pending)
+  submittedByMembershipId     String?                              @map("submitted_by_membership_id")
+  submittedAt                 DateTime?                            @map("submitted_at")
+  createdAt                   DateTime                             @default(now()) @map("created_at")
+  updatedAt                   DateTime                             @updatedAt @map("updated_at")
+
+  tenant                    Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employeePerformanceReview EmployeePerformanceReview @relation(fields: [employeePerformanceReviewId], references: [id], onDelete: Cascade)
+  submittedByMembership     Membership?               @relation("PerformanceReviewStageSubmittedByMembership", fields: [submittedByMembershipId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, employeePerformanceReviewId, role], map: "employee_performance_review_stages_role_key")
+  @@index([tenantId, employeePerformanceReviewId, sequence], map: "employee_performance_review_stages_review_sequence_idx")
+  @@map("employee_performance_review_stages")
 }
 
 model EmployeePerformanceReviewRow {
@@ -973,6 +1032,53 @@ model PerformanceReviewColumnSource {
   @@map("performance_review_column_sources")
 }
 
+model PerformanceReviewTemplateColumn {
+  id                          String                          @id @default(cuid())
+  tenantId                    String                          @map("tenant_id")
+  performanceReviewTemplateId String                          @map("performance_review_template_id")
+  definitionColumnId          String                          @map("definition_column_id")
+  columnName                  String                          @map("column_name")
+  dataType                    PerformanceReviewColumnDataType @map("data_type")
+  filledBy                    PerformanceReviewColumnFilledBy @map("filled_by")
+  columnType                  PerformanceReviewColumnType     @map("column_type")
+  displayOrder                Int                             @map("display_order")
+  ratingMin                   Int?                            @map("rating_min")
+  ratingMax                   Int?                            @map("rating_max")
+  computedOperation           String?                         @map("computed_operation")
+  computedScope               PerformanceReviewComputedScope? @map("computed_scope")
+  createdAt                   DateTime                        @default(now()) @map("created_at")
+  updatedAt                   DateTime                        @updatedAt @map("updated_at")
+
+  tenant                    Tenant                                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  performanceReviewTemplate PerformanceReviewTemplate               @relation(fields: [performanceReviewTemplateId], references: [id], onDelete: Cascade)
+  computedSources           PerformanceReviewTemplateColumnSource[] @relation("PerformanceReviewTemplateComputedColumnSources")
+  sourceForComputedColumns  PerformanceReviewTemplateColumnSource[] @relation("PerformanceReviewTemplateSourceColumnReferences")
+
+  @@unique([tenantId, performanceReviewTemplateId, definitionColumnId], map: "performance_review_template_columns_definition_key")
+  @@unique([tenantId, performanceReviewTemplateId, displayOrder], map: "performance_review_template_columns_order_key")
+  @@index([tenantId, performanceReviewTemplateId, displayOrder])
+  @@map("performance_review_template_columns")
+}
+
+model PerformanceReviewTemplateColumnSource {
+  id               String   @id @default(cuid())
+  tenantId         String   @map("tenant_id")
+  computedColumnId String   @map("computed_column_id")
+  sourceColumnId   String   @map("source_column_id")
+  sortOrder        Int      @default(0) @map("sort_order")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  tenant         Tenant                          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  computedColumn PerformanceReviewTemplateColumn @relation("PerformanceReviewTemplateComputedColumnSources", fields: [computedColumnId], references: [id], onDelete: Cascade)
+  sourceColumn   PerformanceReviewTemplateColumn @relation("PerformanceReviewTemplateSourceColumnReferences", fields: [sourceColumnId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, computedColumnId, sourceColumnId])
+  @@index([tenantId, computedColumnId, sortOrder])
+  @@index([tenantId, sourceColumnId])
+  @@map("performance_review_template_column_sources")
+}
+
 model User {
   id          String   @id @default(cuid())
   firebaseUid String   @unique @map("firebase_uid")
@@ -1019,55 +1125,56 @@ model Membership {
   createdAt DateTime         @default(now()) @map("created_at")
   updatedAt DateTime         @updatedAt @map("updated_at")
 
-  tenant                         Tenant                        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user                           User                          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  employee                       Employee?
-  reviewedLeaveRequests          LeaveRequest[]                @relation("LeaveRequestReviewedByMembership")
-  managerReviewedLeaveRequests   LeaveRequest[]                @relation("LeaveRequestManagerReviewedByMembership")
-  hrReviewedLeaveRequests        LeaveRequest[]                @relation("LeaveRequestHrReviewedByMembership")
-  cancelledLeaveRequests         LeaveRequest[]                @relation("LeaveRequestCancelledByMembership")
-  updatedEmailTemplates          EmailTemplate[]
-  notificationRecipients         NotificationRecipient[]
-  birthdayWishesSent             BirthdayWish[]
-  createdAnnouncements           Announcement[]                @relation("AnnouncementCreatedByMembership")
-  updatedAnnouncements           Announcement[]                @relation("AnnouncementUpdatedByMembership")
-  announcementAttachments        AnnouncementAttachment[]      @relation("AnnouncementAttachmentUploadedByMembership")
-  announcementReadStatuses       AnnouncementReadStatus[]
-  announcementActivities         AnnouncementActivity[]        @relation("AnnouncementActivityActorMembership")
-  employeeDocumentEvents         EmployeeDocumentEvent[]
-  createdPayrollRuns             PayrollRun[]                  @relation("PayrollRunCreatedByMembership")
-  reviewedPayrollRuns            PayrollRun[]                  @relation("PayrollRunReviewedByMembership")
-  finalizedPayrollRuns           PayrollRun[]                  @relation("PayrollRunFinalizedByMembership")
-  createdHelpdeskTickets         HelpdeskTicket[]              @relation("HelpdeskTicketCreatedByMembership")
-  lineManagedHelpdeskTickets     HelpdeskTicket[]              @relation("HelpdeskTicketLineManagerMembership")
-  closedHelpdeskTickets          HelpdeskTicket[]              @relation("HelpdeskTicketClosedByMembership")
-  helpdeskTicketReplies          HelpdeskTicketReply[]         @relation("HelpdeskTicketReplyAuthorMembership")
-  helpdeskTicketAttachments      HelpdeskTicketAttachment[]    @relation("HelpdeskTicketAttachmentUploadedByMembership")
-  helpdeskTicketActivities       HelpdeskTicketActivity[]      @relation("HelpdeskTicketActivityActorMembership")
-  createdTenantDocuments         TenantDocument[]              @relation("TenantDocumentCreatedByMembership")
-  createdTenantDocumentVersions  TenantDocumentVersion[]       @relation("TenantDocumentVersionCreatedByMembership")
-  assetAllocations               EmployeeAssetAllocation[]     @relation("EmployeeAssetAllocationAllocatedByMembership")
-  assetSpaceAllocations          AssetSpaceAllocation[]        @relation("AssetSpaceAllocationAllocatedByMembership")
-  assetEvents                    EmployeeAssetEvent[]          @relation("EmployeeAssetEventActorMembership")
-  assetEventImages               EmployeeAssetEventImage[]     @relation("EmployeeAssetEventImageUploadedByMembership")
-  assetMaintenanceEvents         AssetMaintenanceEvent[]       @relation("AssetMaintenanceEventActorMembership")
-  assetMaintenanceEventImages    AssetMaintenanceEventImage[]  @relation("AssetMaintenanceEventImageUploadedByMembership")
-  approvedAssetDisposals         AssetDisposal[]               @relation("AssetDisposalApprovedByMembership")
-  assetDisposalImages            AssetDisposalImage[]          @relation("AssetDisposalImageUploadedByMembership")
-  inventoryTransactionsCreated   InventoryTransaction[]        @relation("InventoryTransactionActorMembership")
-  createdScrumProjects           ScrumProject[]                @relation("ScrumProjectCreatedByMembership")
-  scrumProjectMembers            ScrumProjectMember[]
-  createdScrumStories            ScrumStory[]                  @relation("ScrumStoryCreatedByMembership")
-  scrumStoryAttachments          ScrumStoryAttachment[]        @relation("ScrumStoryAttachmentUploadedByMembership")
-  createdScrumTasks              ScrumTask[]                   @relation("ScrumTaskCreatedByMembership")
-  scrumStoryComments             ScrumStoryComment[]
-  scrumTaskComments              ScrumTaskComment[]
-  scrumTimeLogs                  ScrumTimeLog[]
-  scrumActivityEvents            ScrumActivityEvent[]
-  submittedAttendanceCorrections AttendanceCorrectionRequest[] @relation("AttendanceCorrectionSubmittedByMembership")
-  approvedAttendanceCorrections  AttendanceCorrectionRequest[] @relation("AttendanceCorrectionApprovedByMembership")
-  rejectedAttendanceCorrections  AttendanceCorrectionRequest[] @relation("AttendanceCorrectionRejectedByMembership")
-  createdLeaveRequests           LeaveRequest[]                @relation("LeaveRequestCreatedByMembership")
+  tenant                           Tenant                           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user                             User                             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  employee                         Employee?
+  reviewedLeaveRequests            LeaveRequest[]                   @relation("LeaveRequestReviewedByMembership")
+  managerReviewedLeaveRequests     LeaveRequest[]                   @relation("LeaveRequestManagerReviewedByMembership")
+  hrReviewedLeaveRequests          LeaveRequest[]                   @relation("LeaveRequestHrReviewedByMembership")
+  cancelledLeaveRequests           LeaveRequest[]                   @relation("LeaveRequestCancelledByMembership")
+  updatedEmailTemplates            EmailTemplate[]
+  notificationRecipients           NotificationRecipient[]
+  birthdayWishesSent               BirthdayWish[]
+  createdAnnouncements             Announcement[]                   @relation("AnnouncementCreatedByMembership")
+  updatedAnnouncements             Announcement[]                   @relation("AnnouncementUpdatedByMembership")
+  announcementAttachments          AnnouncementAttachment[]         @relation("AnnouncementAttachmentUploadedByMembership")
+  announcementReadStatuses         AnnouncementReadStatus[]
+  announcementActivities           AnnouncementActivity[]           @relation("AnnouncementActivityActorMembership")
+  employeeDocumentEvents           EmployeeDocumentEvent[]
+  createdPayrollRuns               PayrollRun[]                     @relation("PayrollRunCreatedByMembership")
+  reviewedPayrollRuns              PayrollRun[]                     @relation("PayrollRunReviewedByMembership")
+  finalizedPayrollRuns             PayrollRun[]                     @relation("PayrollRunFinalizedByMembership")
+  createdHelpdeskTickets           HelpdeskTicket[]                 @relation("HelpdeskTicketCreatedByMembership")
+  lineManagedHelpdeskTickets       HelpdeskTicket[]                 @relation("HelpdeskTicketLineManagerMembership")
+  closedHelpdeskTickets            HelpdeskTicket[]                 @relation("HelpdeskTicketClosedByMembership")
+  helpdeskTicketReplies            HelpdeskTicketReply[]            @relation("HelpdeskTicketReplyAuthorMembership")
+  helpdeskTicketAttachments        HelpdeskTicketAttachment[]       @relation("HelpdeskTicketAttachmentUploadedByMembership")
+  helpdeskTicketActivities         HelpdeskTicketActivity[]         @relation("HelpdeskTicketActivityActorMembership")
+  createdTenantDocuments           TenantDocument[]                 @relation("TenantDocumentCreatedByMembership")
+  createdTenantDocumentVersions    TenantDocumentVersion[]          @relation("TenantDocumentVersionCreatedByMembership")
+  assetAllocations                 EmployeeAssetAllocation[]        @relation("EmployeeAssetAllocationAllocatedByMembership")
+  assetSpaceAllocations            AssetSpaceAllocation[]           @relation("AssetSpaceAllocationAllocatedByMembership")
+  assetEvents                      EmployeeAssetEvent[]             @relation("EmployeeAssetEventActorMembership")
+  assetEventImages                 EmployeeAssetEventImage[]        @relation("EmployeeAssetEventImageUploadedByMembership")
+  assetMaintenanceEvents           AssetMaintenanceEvent[]          @relation("AssetMaintenanceEventActorMembership")
+  assetMaintenanceEventImages      AssetMaintenanceEventImage[]     @relation("AssetMaintenanceEventImageUploadedByMembership")
+  approvedAssetDisposals           AssetDisposal[]                  @relation("AssetDisposalApprovedByMembership")
+  assetDisposalImages              AssetDisposalImage[]             @relation("AssetDisposalImageUploadedByMembership")
+  inventoryTransactionsCreated     InventoryTransaction[]           @relation("InventoryTransactionActorMembership")
+  createdScrumProjects             ScrumProject[]                   @relation("ScrumProjectCreatedByMembership")
+  scrumProjectMembers              ScrumProjectMember[]
+  createdScrumStories              ScrumStory[]                     @relation("ScrumStoryCreatedByMembership")
+  scrumStoryAttachments            ScrumStoryAttachment[]           @relation("ScrumStoryAttachmentUploadedByMembership")
+  createdScrumTasks                ScrumTask[]                      @relation("ScrumTaskCreatedByMembership")
+  scrumStoryComments               ScrumStoryComment[]
+  scrumTaskComments                ScrumTaskComment[]
+  scrumTimeLogs                    ScrumTimeLog[]
+  scrumActivityEvents              ScrumActivityEvent[]
+  submittedAttendanceCorrections   AttendanceCorrectionRequest[]    @relation("AttendanceCorrectionSubmittedByMembership")
+  approvedAttendanceCorrections    AttendanceCorrectionRequest[]    @relation("AttendanceCorrectionApprovedByMembership")
+  rejectedAttendanceCorrections    AttendanceCorrectionRequest[]    @relation("AttendanceCorrectionRejectedByMembership")
+  createdLeaveRequests             LeaveRequest[]                   @relation("LeaveRequestCreatedByMembership")
+  submittedPerformanceReviewStages EmployeePerformanceReviewStage[] @relation("PerformanceReviewStageSubmittedByMembership")
 
   @@unique([tenantId, userId])
   @@index([tenantId])
@@ -1101,6 +1208,9 @@ model Employee {
   employeeCode                  String?               @map("employee_code")
   displayName                   String                @map("display_name")
   email                         String
+  profilePhotoUrl               String?               @map("profile_photo_url")
+  profilePhotoStoragePath       String?               @map("profile_photo_storage_path")
+  profilePhotoUpdatedAt         DateTime?             @map("profile_photo_updated_at")
   dateOfBirth                   DateTime?             @map("date_of_birth")
   gender                        EmployeeGender?       @map("gender")
   joiningCompanyName            String?               @map("joining_company_name")
@@ -3119,6 +3229,8 @@ model WorkSchedule {
   effectiveFrom              DateTime           @map("effective_from")
   timezone                   String             @default("Asia/Kolkata")
   standardHoursPerDayMinutes Int                @map("standard_hours_per_day_minutes")
+  fullDayMinimumMinutes      Int                @default(420) @map("full_day_minimum_minutes")
+  halfDayMinimumMinutes      Int                @default(240) @map("half_day_minimum_minutes")
   scheduleType               WorkScheduleType   @map("schedule_type")
   isDefault                  Boolean            @default(false) @map("is_default")
   status                     WorkScheduleStatus @default(active)

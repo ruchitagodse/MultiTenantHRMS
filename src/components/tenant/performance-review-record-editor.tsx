@@ -22,6 +22,10 @@ type ReviewRowCell = {
   source: 'template' | 'employee_review' | 'empty';
 };
 
+type CompletionStatus = 'na' | 'pending' | 'complete';
+type WorkflowStatus = 'in_progress' | 'finalized';
+type WorkflowRole = 'employee' | 'manager' | 'hr';
+
 type ReviewDetailPayload = {
   review: {
     id: string;
@@ -38,10 +42,21 @@ type ReviewDetailPayload = {
       designation: string | null;
     };
     completion: {
-      filledByEmployee: boolean | 'na';
-      filledByManager: boolean | 'na';
-      filledByHr: boolean | 'na';
+      filledByEmployee: CompletionStatus;
+      filledByManager: CompletionStatus;
+      filledByHr: CompletionStatus;
     };
+    workflowStatus: WorkflowStatus;
+    currentStageRole: WorkflowRole | null;
+    stages: Array<{
+      id: string;
+      role: WorkflowRole;
+      sequence: number;
+      status: 'pending' | 'submitted';
+      submittedByMembershipId: string | null;
+      submittedAt: string | null;
+    }>;
+    versionToken: string;
     finalScore: number | null;
     finalScoreBand: {
       id: string;
@@ -126,6 +141,22 @@ const getCellPlaceholder = (column: ReviewColumn) => {
   }
 };
 
+const getCompletionLabel = (value: CompletionStatus) =>
+  value === 'na' ? 'NA' : value === 'complete' ? 'Complete' : 'Pending';
+
+const getCompletionTone = (value: CompletionStatus) =>
+  value === 'na' ? 'warning' : value === 'complete' ? 'success' : 'neutral';
+
+const getWorkflowLabel = (value: WorkflowStatus) =>
+  value === 'finalized' ? 'Finalized' : 'In progress';
+
+const getWorkflowHint = (detail: ReviewDetailPayload) =>
+  detail.review.workflowStatus === 'finalized'
+    ? 'All participating roles have submitted this Performance Review.'
+    : detail.review.currentStageRole
+      ? `Current turn: ${detail.review.currentStageRole}.`
+      : 'No active workflow turn is available.';
+
 const renderEditableInput = (input: {
   column: ReviewColumn;
   value: string;
@@ -185,6 +216,9 @@ export function PerformanceReviewRecordEditor({
 }: PerformanceReviewRecordEditorProps) {
   const [detail, setDetail] = useState(initialDetail);
   const [rows, setRows] = useState(initialDetail.rows);
+  const [sendBackTargetRole, setSendBackTargetRole] = useState<'employee' | 'manager' | 'hr'>(
+    initialDetail.review.stages[0]?.role ?? 'employee'
+  );
   const [requestError, setRequestError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -195,6 +229,25 @@ export function PerformanceReviewRecordEditor({
       : `/ess/performance/${detail.template.id}/reviews`;
   const ownerLabel = ownerPath === 'hr' ? 'Work' : 'Reporting Manager';
   const roleLabel = ownerPath === 'hr' ? 'HR' : 'MANAGER';
+  const canSubmit =
+    detail.review.workflowStatus !== 'finalized' &&
+    detail.review.currentStageRole === detail.review.currentActor;
+  const canSave =
+    detail.review.workflowStatus !== 'finalized' &&
+    detail.review.currentStageRole === detail.review.currentActor &&
+    rows.some((row) => row.cells.some((cell) => cell.isEditableForCurrentActor));
+  const sendBackOptions =
+    detail.review.workflowStatus === 'finalized'
+      ? detail.review.stages
+      : detail.review.currentStageRole === detail.review.currentActor
+        ? detail.review.stages.filter((stage) => {
+            const currentStage = detail.review.stages.find(
+              (candidate) => candidate.role === detail.review.currentStageRole
+            );
+
+            return currentStage ? stage.sequence < currentStage.sequence : false;
+          })
+        : [];
 
   const updateCellValue = (
     rowOrder: number,
@@ -242,6 +295,7 @@ export function PerformanceReviewRecordEditor({
             body: JSON.stringify({
               ownerPath,
               performanceReviewTemplateId: detail.template.id,
+              versionToken: detail.review.versionToken,
               cells: editableCells
             })
           }
@@ -253,6 +307,67 @@ export function PerformanceReviewRecordEditor({
       } catch (saveError) {
         setRequestError(
           saveError instanceof Error ? saveError.message : 'Unable to save Performance Review'
+        );
+      }
+    });
+  };
+
+  const submitReview = () => {
+    startTransition(async () => {
+      try {
+        setRequestError(null);
+        setStatusMessage(null);
+        const response = await requestJson<{ review: ReviewDetailPayload }>(
+          `/api/tenant/performance-reviews/${detail.review.id}/submit`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              ownerPath,
+              performanceReviewTemplateId: detail.template.id,
+              versionToken: detail.review.versionToken
+            })
+          }
+        );
+
+        setDetail(response.review);
+        setRows(response.review.rows);
+        setStatusMessage('Performance Review submitted.');
+      } catch (submitError) {
+        setRequestError(
+          submitError instanceof Error
+            ? submitError.message
+            : 'Unable to submit Performance Review'
+        );
+      }
+    });
+  };
+
+  const sendBackReview = () => {
+    startTransition(async () => {
+      try {
+        setRequestError(null);
+        setStatusMessage(null);
+        const response = await requestJson<{ review: ReviewDetailPayload }>(
+          `/api/tenant/performance-reviews/${detail.review.id}/send-back`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              ownerPath,
+              performanceReviewTemplateId: detail.template.id,
+              targetRole: sendBackTargetRole,
+              versionToken: detail.review.versionToken
+            })
+          }
+        );
+
+        setDetail(response.review);
+        setRows(response.review.rows);
+        setStatusMessage('Performance Review sent back.');
+      } catch (sendBackError) {
+        setRequestError(
+          sendBackError instanceof Error
+            ? sendBackError.message
+            : 'Unable to send back Performance Review'
         );
       }
     });
@@ -280,71 +395,27 @@ export function PerformanceReviewRecordEditor({
         />
         <StatCard
           label="Filled by employee"
-          value={
-            detail.review.completion.filledByEmployee === 'na'
-              ? 'NA'
-              : detail.review.completion.filledByEmployee
-                ? 'Yes'
-                : 'No'
-          }
+          value={getCompletionLabel(detail.review.completion.filledByEmployee)}
           hint="Derived from actual employee-owned saved values."
-          tone={
-            detail.review.completion.filledByEmployee === 'na'
-              ? 'warning'
-              : detail.review.completion.filledByEmployee
-                ? 'success'
-                : 'neutral'
-          }
+          tone={getCompletionTone(detail.review.completion.filledByEmployee)}
         />
         <StatCard
           label="Filled by manager"
-          value={
-            detail.review.completion.filledByManager === 'na'
-              ? 'NA'
-              : detail.review.completion.filledByManager
-                ? 'Yes'
-                : 'No'
-          }
+          value={getCompletionLabel(detail.review.completion.filledByManager)}
           hint="Derived from actual manager-owned saved values."
-          tone={
-            detail.review.completion.filledByManager === 'na'
-              ? 'warning'
-              : detail.review.completion.filledByManager
-                ? 'success'
-                : 'neutral'
-          }
+          tone={getCompletionTone(detail.review.completion.filledByManager)}
         />
         <StatCard
           label="Filled by HR"
-          value={
-            detail.review.completion.filledByHr === 'na'
-              ? 'NA'
-              : detail.review.completion.filledByHr
-                ? 'Yes'
-                : 'No'
-          }
+          value={getCompletionLabel(detail.review.completion.filledByHr)}
           hint="Derived from actual HR-owned saved values."
-          tone={
-            detail.review.completion.filledByHr === 'na'
-              ? 'warning'
-              : detail.review.completion.filledByHr
-                ? 'success'
-                : 'neutral'
-          }
+          tone={getCompletionTone(detail.review.completion.filledByHr)}
         />
         <StatCard
-          label="Final score"
-          value={
-            detail.review.finalScoreBand
-              ? (detail.review.finalScore?.toFixed(2) ?? 'NA')
-              : 'NA'
-          }
-          hint={
-            detail.review.finalScoreBand
-              ? `Band: ${detail.review.finalScoreBand.label}`
-              : 'No final score is configured yet for this Performance Review.'
-          }
-          tone={detail.review.finalScoreBand ? 'success' : 'neutral'}
+          label="Workflow"
+          value={getWorkflowLabel(detail.review.workflowStatus)}
+          hint={getWorkflowHint(detail)}
+          tone={detail.review.workflowStatus === 'finalized' ? 'success' : 'brand'}
         />
       </section>
 
@@ -352,9 +423,56 @@ export function PerformanceReviewRecordEditor({
         title="Performance Review form"
         description={`Employee: ${detail.review.employee.displayName}. Cycle: ${detail.template.cycleName}. Period: ${detail.template.periodStart} to ${detail.template.periodEnd}.`}
         actions={
-          <button type="button" onClick={saveReview} className="btn-primary" disabled={pending}>
-            {pending ? 'Saving...' : 'Save input'}
-          </button>
+          <div className="flex min-w-[18rem] flex-col items-end gap-3 pr-2 md:pr-3">
+            {sendBackOptions.length > 0 ? (
+              <div className="flex w-full flex-wrap items-center justify-end gap-3 sm:flex-nowrap">
+                <select
+                  value={sendBackTargetRole}
+                  onChange={(event) => {
+                    setSendBackTargetRole(event.target.value as 'employee' | 'manager' | 'hr');
+                  }}
+                  className="control-input min-w-[16rem] flex-1"
+                  disabled={pending}
+                >
+                  {sendBackOptions.map((stage) => (
+                    <option key={stage.id} value={stage.role}>
+                      Send back to {stage.role}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={sendBackReview}
+                  className="btn-secondary shrink-0"
+                  disabled={pending}
+                >
+                  Send back
+                </button>
+              </div>
+            ) : null}
+            <div className="flex w-full flex-wrap items-center justify-end gap-3">
+              {canSave ? (
+                <button
+                  type="button"
+                  onClick={saveReview}
+                  className="btn-primary"
+                  disabled={pending}
+                >
+                  {pending ? 'Saving...' : 'Save input'}
+                </button>
+              ) : null}
+              {canSubmit ? (
+                <button
+                  type="button"
+                  onClick={submitReview}
+                  className="btn-secondary"
+                  disabled={pending}
+                >
+                  Submit
+                </button>
+              ) : null}
+            </div>
+          </div>
         }
       >
         {requestError ? <p className="feedback-error mb-4">{requestError}</p> : null}

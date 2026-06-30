@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/workspace-primitives';
 import type { EssProfileData } from '@/modules/ess-portal';
 import { formatDisplayDate } from '@/shared/config/date-display';
+import { EmployeePhotoUploader } from '@/components/shared/employee-photo-uploader';
 
 export type EssAssetAllocation = {
   id: string;
@@ -377,12 +378,18 @@ export function ProfileOverviewTab({
   profile,
   currentAddress,
   commuteAddress,
-  commuteSameAsCurrent
+  commuteSameAsCurrent,
+  pending,
+  onPhotoUpload,
+  onPhotoRemove
 }: {
   profile: EssProfileData['profile'];
   currentAddress: EssProfileData['profile']['currentAddress'];
   commuteAddress: EssProfileData['profile']['commuteAddress'];
   commuteSameAsCurrent: boolean;
+  pending: boolean;
+  onPhotoUpload: (file: File) => void;
+  onPhotoRemove: () => void;
 }) {
   return (
     <SplitPanel
@@ -481,6 +488,13 @@ export function ProfileOverviewTab({
         <div className="space-y-6">
           <SectionCard title={profile.displayName} description={valueOrFallback(profile.designation)}>
             <div className="space-y-4">
+              <EmployeePhotoUploader
+                displayName={profile.displayName}
+                profilePhotoUrl={profile.profilePhotoUrl}
+                pending={pending}
+                onFileSelected={onPhotoUpload}
+                onRemove={onPhotoRemove}
+              />
               <div className="flex flex-wrap items-center gap-3">
                 <span className="status-pill-success">{profile.employeeStatus}</span>
                 <span className="status-pill-neutral">{profile.employmentStatus}</span>
@@ -498,8 +512,8 @@ export function ProfileOverviewTab({
           </SectionCard>
 
           <InfoCard label="Editable in profile">
-            Your profile is read-only on ESS. Contact HR for changes to phone, address, name,
-            email, job details, or work schedule.
+            You can update your profile photo here. Contact HR for changes to phone, address,
+            name, email, job details, or work schedule.
           </InfoCard>
         </div>
       }

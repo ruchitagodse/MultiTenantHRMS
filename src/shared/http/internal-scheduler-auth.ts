@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import type { NextRequest } from 'next/server';
 import { InternalError, UnauthorizedError } from '@/shared/errors';
 
@@ -29,7 +30,17 @@ export const assertInternalSchedulerRequest = (request: NextRequest) => {
     : null;
   const providedSecret = bearerSecret || xSchedulerSecret;
 
-  if (!providedSecret || providedSecret !== expectedSecret) {
+  if (!providedSecret) {
+    throw new UnauthorizedError('Valid scheduler secret required');
+  }
+
+  const expectedBuffer = Buffer.from(expectedSecret);
+  const providedBuffer = Buffer.from(providedSecret);
+
+  if (
+    expectedBuffer.length !== providedBuffer.length ||
+    !timingSafeEqual(expectedBuffer, providedBuffer)
+  ) {
     throw new UnauthorizedError('Valid scheduler secret required');
   }
 };

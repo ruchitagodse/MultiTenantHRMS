@@ -1,8 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { SectionCard } from '@/components/ui/workspace-primitives';
 
 type PerformanceReviewDefinition = {
   id: string;
@@ -42,6 +42,14 @@ type PerformanceTemplatesWorkspaceProps = {
   initialPerformanceReviews: PerformanceReviewDefinition[];
   initialTemplates: PerformanceReviewTemplate[];
   ownerPath: 'hr' | 'manager';
+};
+
+type TemplateStatusFilter = 'all' | 'draft' | 'active' | 'closed';
+
+type TemplateAction = {
+  key: string;
+  label: string;
+  onClick: () => void;
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -96,6 +104,91 @@ const EMPTY_TEMPLATE_FILTERS = {
   periodEndTo: ''
 };
 
+const getTemplateStatusLabel = (status: PerformanceReviewTemplate['status']) => {
+  switch (status) {
+    case 'draft':
+      return 'Draft';
+    case 'ready':
+      return 'Ready';
+    case 'active':
+      return 'Active';
+    case 'closed':
+      return 'Closed';
+    default:
+      return status;
+  }
+};
+
+const getTemplateStatusClassName = (status: PerformanceReviewTemplate['status']) => {
+  switch (status) {
+    case 'active':
+      return 'status-pill-success';
+    case 'closed':
+      return 'status-pill-neutral';
+    case 'ready':
+      return 'status-pill-brand';
+    case 'draft':
+    default:
+      return 'status-pill-warning';
+  }
+};
+
+const getCadenceLabel = (cadence: PerformanceReviewTemplate['cadence']) =>
+  CADENCE_OPTIONS.find((option) => option.value === cadence)?.label ?? cadence;
+
+type StatTileProps = {
+  label: string;
+  value: string | number;
+  tone?: 'brand' | 'muted';
+};
+
+function StatTile({ label, value, tone = 'muted' }: StatTileProps) {
+  return (
+    <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-white px-4 py-3">
+      <p className="text-xs font-medium text-[color:var(--text-muted)]">{label}</p>
+      <p
+        className={`mt-1 text-2xl font-semibold tracking-tight ${
+          tone === 'brand' ? 'text-[color:var(--brand)]' : 'text-slate-900'
+        }`}
+      >
+        {value}
+      </p>
+    </div>
+  );
+}
+
+type MoreMenuProps = {
+  items: TemplateAction[];
+  disabled: boolean;
+};
+
+function MoreMenu({ items, disabled }: MoreMenuProps) {
+  if (!items.length) {
+    return null;
+  }
+
+  return (
+    <details className="group relative [&_summary]:list-none">
+      <summary className="btn-secondary !px-3 !py-2 cursor-pointer select-none [&::-webkit-details-marker]:hidden">
+        More
+      </summary>
+      <div className="absolute right-0 z-20 mt-2 w-52 rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-white p-1 shadow-xl">
+        {items.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            onClick={item.onClick}
+            disabled={disabled}
+            className="block w-full rounded-md px-3 py-2 text-left text-sm text-slate-700 transition hover:bg-[color:var(--surface-muted)] disabled:opacity-50"
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 export function PerformanceTemplatesWorkspace({
   initialPerformanceReviews,
   initialTemplates,
@@ -103,12 +196,13 @@ export function PerformanceTemplatesWorkspace({
 }: PerformanceTemplatesWorkspaceProps) {
   const TEMPLATE_SUCCESS_CLOSE_DELAY_MS = 1800;
   const ownerLabel = ownerPath === 'hr' ? 'HR' : 'Manager';
-  const ownerRouteLabel =
-    ownerPath === 'hr' ? 'Work' : 'Reporting Manager';
   const router = useRouter();
   const [performanceReviews] = useState(initialPerformanceReviews);
   const [templates, setTemplates] = useState(initialTemplates);
   const [templateFilters, setTemplateFilters] = useState(EMPTY_TEMPLATE_FILTERS);
+  const [statusFilter, setStatusFilter] = useState<TemplateStatusFilter>('all');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
   const [templateDrawerOpen, setTemplateDrawerOpen] = useState(false);
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
   const [templateGuideOpen, setTemplateGuideOpen] = useState(false);
@@ -127,35 +221,6 @@ export function PerformanceTemplatesWorkspace({
     ownerPath === 'hr'
       ? performanceReviews.filter((performanceReview) => performanceReview.ownedBy === 'hr')
       : performanceReviews.filter((performanceReview) => performanceReview.ownedBy === 'manager');
-
-  const getTemplateStatusLabel = (status: PerformanceReviewTemplate['status']) => {
-    switch (status) {
-      case 'draft':
-        return 'Draft';
-      case 'ready':
-        return 'Ready';
-      case 'active':
-        return 'Active';
-      case 'closed':
-        return 'Closed';
-      default:
-        return status;
-    }
-  };
-
-  const getTemplateStatusClassName = (status: PerformanceReviewTemplate['status']) => {
-    switch (status) {
-      case 'active':
-        return 'status-pill-success';
-      case 'closed':
-        return 'status-pill-neutral';
-      case 'ready':
-        return 'status-pill-brand';
-      case 'draft':
-      default:
-        return 'status-pill-warning';
-    }
-  };
 
   const isTemplateOwnerForCurrentView = (template: PerformanceReviewTemplate) =>
     template.performanceReviewOwnedBy === ownerPath;
@@ -422,9 +487,7 @@ export function PerformanceTemplatesWorkspace({
         setTemplates((current) =>
           current.map((item) => (item.id === template.id ? response.template : item))
         );
-        setTemplateActionMessage(
-          `${template.templateName} is now closed.`
-        );
+        setTemplateActionMessage(`${template.templateName} is now closed.`);
       } catch (statusError) {
         setTemplateListError(
           statusError instanceof Error
@@ -505,26 +568,130 @@ export function PerformanceTemplatesWorkspace({
     });
   };
 
+  const statusCounts = useMemo(() => {
+    const counts = { all: templates.length, draft: 0, active: 0, closed: 0 };
+    templates.forEach((template) => {
+      if (template.status === 'draft') {
+        counts.draft += 1;
+      } else if (template.status === 'active') {
+        counts.active += 1;
+      } else if (template.status === 'closed') {
+        counts.closed += 1;
+      }
+    });
+    return counts;
+  }, [templates]);
+
+  const visibleTemplates = useMemo(() => {
+    const search = searchTerm.trim().toLowerCase();
+    return templates.filter((template) => {
+      if (statusFilter !== 'all' && template.status !== statusFilter) {
+        return false;
+      }
+      if (!search) {
+        return true;
+      }
+      return (
+        template.templateName.toLowerCase().includes(search) ||
+        template.cycleName.toLowerCase().includes(search) ||
+        template.performanceReviewName.toLowerCase().includes(search)
+      );
+    });
+  }, [templates, statusFilter, searchTerm]);
+
+  const buildTemplateActions = (template: PerformanceReviewTemplate): TemplateAction[] => {
+    const isOwner = isTemplateOwnerForCurrentView(template);
+    const actions: TemplateAction[] = [];
+    const busyLabel = (key: string, idle: string, busy: string) =>
+      activeTemplateAction === key ? busy : idle;
+
+    if (template.hasAssignedEmployees) {
+      actions.push({
+        key: 'view',
+        label: 'View Performance Review',
+        onClick: () => {
+          openTemplateActionEntry('View Performance Review', template);
+        }
+      });
+    }
+
+    if (template.status === 'draft' && isOwner) {
+      actions.push({
+        key: 'prepare',
+        label: 'Prepare',
+        onClick: () => {
+          openTemplateActionEntry('Prepare', template);
+        }
+      });
+    }
+
+    if (isOwner && template.status === 'active') {
+      actions.push({
+        key: 'assign',
+        label: 'Assign',
+        onClick: () => {
+          openTemplateActionEntry('Assign', template);
+        }
+      });
+      actions.push({
+        key: 'prepare-edit',
+        label: 'Edit Prepare',
+        onClick: () => {
+          openTemplateActionEntry('Prepare', template);
+        }
+      });
+    }
+
+    if (isOwner && template.status !== 'draft') {
+      actions.push({
+        key: 'clone',
+        label: busyLabel(`${template.id}:clone-forward`, 'Clone next period', 'Cloning...'),
+        onClick: () => {
+          cloneTemplateForward(template);
+        }
+      });
+    }
+
+    if (isOwner) {
+      actions.push({
+        key: 'edit',
+        label: 'Edit',
+        onClick: () => {
+          openEditTemplateDrawer(template);
+        }
+      });
+    }
+
+    if (isOwner && template.status === 'active') {
+      actions.push({
+        key: 'close',
+        label: busyLabel(`${template.id}:closed`, 'Close', 'Closing...'),
+        onClick: () => {
+          changeTemplateStatus(template, 'closed');
+        }
+      });
+    }
+
+    if (isOwner && !template.hasAssignedEmployees && template.status !== 'closed') {
+      actions.push({
+        key: 'delete',
+        label: busyLabel(`${template.id}:delete`, 'Delete', 'Deleting...'),
+        onClick: () => {
+          deleteTemplate(template);
+        }
+      });
+    }
+
+    return actions;
+  };
+
   return (
     <div className="space-y-6">
-      <section className="grid gap-4 md:grid-cols-3">
-        <StatCard
-          label={`${ownerLabel} Performance Reviews`}
-          value={performanceReviews.length}
-          hint={`Only ${ownerLabel.toLowerCase()}-owned Performance Reviews can create templates from this ${ownerRouteLabel} surface.`}
-        />
-        <StatCard
-          label="Templates"
-          value={templates.length}
-          hint={`Reusable Performance Review templates currently visible for the active ${ownerLabel.toLowerCase()} filters.`}
-          tone="success"
-        />
-        <StatCard
-          label="Draft Templates"
-          value={templates.filter((template) => template.status === 'draft').length}
-          hint="New templates start in draft and move to active automatically after Prepare is complete."
-          tone="warning"
-        />
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatTile label={`${ownerLabel} Performance Reviews`} value={performanceReviews.length} />
+        <StatTile label="Templates" value={templates.length} tone="brand" />
+        <StatTile label="Active" value={statusCounts.active} />
+        <StatTile label="Draft" value={statusCounts.draft} />
       </section>
 
       <SectionCard
@@ -565,327 +732,286 @@ export function PerformanceTemplatesWorkspace({
           </div>
         ) : null}
 
-        <div className="space-y-4">
-          <div className="grid gap-4 lg:grid-cols-6">
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)] lg:col-span-2">
-              Performance review name
-              <select
-                value={templateFilters.performanceReviewDefinitionId}
-                onChange={(event) => {
-                  setTemplateFilters((current) => ({
-                    ...current,
-                    performanceReviewDefinitionId: event.target.value
-                  }));
-                }}
-                className="control-input"
-              >
-                <option value="">
-                  {ownerPath === 'hr'
-                    ? 'All visible performance reviews'
-                    : `All ${ownerLabel}-owned performance reviews`}
-                </option>
-                {performanceReviews.map((performanceReview) => (
-                  <option key={performanceReview.id} value={performanceReview.id}>
-                    {performanceReview.name}
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            value={searchTerm}
+            onChange={(event) => {
+              setSearchTerm(event.target.value);
+            }}
+            className="control-input max-w-xs flex-1"
+            placeholder="Search template, cycle, or review"
+            aria-label="Search templates"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setMoreFiltersOpen((current) => !current);
+            }}
+            className="btn-secondary"
+          >
+            {moreFiltersOpen ? 'Hide filters' : 'More filters'}
+          </button>
+        </div>
+
+        <div className="mt-4 flex flex-wrap gap-2">
+          {(
+            [
+              { key: 'all', label: 'All', count: statusCounts.all },
+              { key: 'active', label: 'Active', count: statusCounts.active },
+              { key: 'draft', label: 'Draft', count: statusCounts.draft },
+              { key: 'closed', label: 'Closed', count: statusCounts.closed }
+            ] as Array<{ key: TemplateStatusFilter; label: string; count: number }>
+          ).map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              onClick={() => {
+                setStatusFilter(chip.key);
+              }}
+              className={`rounded-full border px-4 py-1.5 text-sm font-medium transition ${
+                statusFilter === chip.key
+                  ? 'border-[color:var(--brand)] bg-[color:var(--brand)] text-white'
+                  : 'border-[color:var(--border)] text-[color:var(--text-muted)] hover:bg-[color:var(--surface-muted)]'
+              }`}
+            >
+              {chip.label}
+              <span className="ml-1 opacity-70">{chip.count}</span>
+            </button>
+          ))}
+        </div>
+
+        {moreFiltersOpen ? (
+          <div className="mt-5 space-y-4 rounded-[var(--radius-xl)] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+            <div className="grid gap-4 lg:grid-cols-6">
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)] lg:col-span-2">
+                Performance review name
+                <select
+                  value={templateFilters.performanceReviewDefinitionId}
+                  onChange={(event) => {
+                    setTemplateFilters((current) => ({
+                      ...current,
+                      performanceReviewDefinitionId: event.target.value
+                    }));
+                  }}
+                  className="control-input"
+                >
+                  <option value="">
                     {ownerPath === 'hr'
-                      ? ` (${performanceReview.ownedBy === 'hr' ? 'HR' : 'Manager'})`
-                      : ''}
+                      ? 'All visible performance reviews'
+                      : `All ${ownerLabel}-owned performance reviews`}
                   </option>
-                ))}
-              </select>
-            </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Template name
-              <input
-                value={templateFilters.templateName}
-                onChange={(event) => {
-                  setTemplateFilters((current) => ({
-                    ...current,
-                    templateName: event.target.value
-                  }));
-                }}
-                className="control-input"
-                placeholder="Search template"
-              />
-            </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Cycle name
-              <input
-                value={templateFilters.cycleName}
-                onChange={(event) => {
-                  setTemplateFilters((current) => ({
-                    ...current,
-                    cycleName: event.target.value
-                  }));
-                }}
-                className="control-input"
-                placeholder="Search cycle"
-              />
-            </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Cadence
-              <select
-                value={templateFilters.cadence}
-                onChange={(event) => {
-                  setTemplateFilters((current) => ({
-                    ...current,
-                    cadence: event.target.value as '' | PerformanceReviewTemplate['cadence']
-                  }));
-                }}
-                className="control-input"
-              >
-                <option value="">All cadence</option>
-                {CADENCE_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="flex items-end gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  loadTemplates(templateFilters);
-                }}
-                className="btn-secondary"
-              >
-                Apply filters
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setTemplateFilters(EMPTY_TEMPLATE_FILTERS);
-                  loadTemplates(EMPTY_TEMPLATE_FILTERS);
-                }}
-                className="btn-secondary"
-              >
-                Reset
-              </button>
+                  {performanceReviews.map((performanceReview) => (
+                    <option key={performanceReview.id} value={performanceReview.id}>
+                      {performanceReview.name}
+                      {ownerPath === 'hr'
+                        ? ` (${performanceReview.ownedBy === 'hr' ? 'HR' : 'Manager'})`
+                        : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Template name
+                <input
+                  value={templateFilters.templateName}
+                  onChange={(event) => {
+                    setTemplateFilters((current) => ({
+                      ...current,
+                      templateName: event.target.value
+                    }));
+                  }}
+                  className="control-input"
+                  placeholder="Search template"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Cycle name
+                <input
+                  value={templateFilters.cycleName}
+                  onChange={(event) => {
+                    setTemplateFilters((current) => ({
+                      ...current,
+                      cycleName: event.target.value
+                    }));
+                  }}
+                  className="control-input"
+                  placeholder="Search cycle"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Cadence
+                <select
+                  value={templateFilters.cadence}
+                  onChange={(event) => {
+                    setTemplateFilters((current) => ({
+                      ...current,
+                      cadence: event.target.value as '' | PerformanceReviewTemplate['cadence']
+                    }));
+                  }}
+                  className="control-input"
+                >
+                  <option value="">All cadence</option>
+                  {CADENCE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="flex items-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    loadTemplates(templateFilters);
+                  }}
+                  className="btn-secondary"
+                >
+                  Apply filters
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTemplateFilters(EMPTY_TEMPLATE_FILTERS);
+                    loadTemplates(EMPTY_TEMPLATE_FILTERS);
+                  }}
+                  className="btn-secondary"
+                >
+                  Reset
+                </button>
+              </div>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Period from
+                <input
+                  type="date"
+                  value={templateFilters.periodStartFrom}
+                  onChange={(event) => {
+                    setTemplateFilters((current) => ({
+                      ...current,
+                      periodStartFrom: event.target.value
+                    }));
+                  }}
+                  className="control-input"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Period to
+                <input
+                  type="date"
+                  value={templateFilters.periodEndTo}
+                  onChange={(event) => {
+                    setTemplateFilters((current) => ({
+                      ...current,
+                      periodEndTo: event.target.value
+                    }));
+                  }}
+                  className="control-input"
+                />
+              </label>
             </div>
           </div>
+        ) : null}
 
-          <div className="grid gap-4 md:grid-cols-2">
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Period from
-              <input
-                type="date"
-                value={templateFilters.periodStartFrom}
-                onChange={(event) => {
-                  setTemplateFilters((current) => ({
-                    ...current,
-                    periodStartFrom: event.target.value
-                  }));
-                }}
-                className="control-input"
-              />
-            </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Period to
-              <input
-                type="date"
-                value={templateFilters.periodEndTo}
-                onChange={(event) => {
-                  setTemplateFilters((current) => ({
-                    ...current,
-                    periodEndTo: event.target.value
-                  }));
-                }}
-                className="control-input"
-              />
-            </label>
-          </div>
+        {templateListError ? <p className="feedback-error mt-4">{templateListError}</p> : null}
+        {pending ? (
+          <p className="mt-4 text-sm text-[color:var(--text-muted)]">Working...</p>
+        ) : null}
 
-          <div className="overflow-x-auto rounded-[var(--radius-xl)] border border-[color:var(--border)]">
-            <table className="min-w-full divide-y divide-[color:var(--border)] text-sm">
-              <thead className="bg-[color:var(--surface-muted)] text-left text-[color:var(--text-muted)]">
-                <tr>
-                  <th className="px-4 py-3 font-semibold">Template name</th>
-                  <th className="px-4 py-3 font-semibold">Description</th>
-                  <th className="px-4 py-3 font-semibold">Cycle name</th>
-                  <th className="px-4 py-3 font-semibold">Cadence</th>
-                  <th className="px-4 py-3 font-semibold">Status</th>
-                  <th className="px-4 py-3 font-semibold">Period start</th>
-                  <th className="px-4 py-3 font-semibold">Period end</th>
-                  <th className="px-4 py-3 font-semibold">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[color:var(--border)] bg-white">
-                {templates.length ? (
-                  templates.map((template) => {
-                    const isOwnerTemplate = isTemplateOwnerForCurrentView(template);
+        <div className="mt-6 space-y-3">
+          {visibleTemplates.length ? (
+            visibleTemplates.map((template) => {
+              const isOwner = isTemplateOwnerForCurrentView(template);
+              const actions = buildTemplateActions(template);
+              const primaryAction = actions.at(0);
+              const secondaryActions = actions.slice(1);
 
-                    return (
-                    <tr key={template.id}>
-                      <td className="px-4 py-4 align-top">
-                        <p className="font-semibold text-slate-900">{template.templateName}</p>
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-                          <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-                            {template.performanceReviewName}
-                          </p>
-                          <span className="status-pill-neutral">
-                            {template.isSeriesHead ? 'Series head' : 'Series continuation'}
-                          </span>
-                          <span
-                            className={
-                              template.performanceReviewOwnedBy === 'hr'
-                                ? 'status-pill-success'
-                                : 'status-pill-warning'
-                            }
-                          >
-                            {template.performanceReviewOwnedBy === 'hr'
-                              ? 'HR owned'
-                              : 'Manager owned'}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-4 align-top text-[color:var(--text-muted)]">
-                        {template.description?.trim() || 'No description'}
-                      </td>
-                      <td className="px-4 py-4 align-top text-[color:var(--text-muted)]">
-                        {template.cycleName}
-                      </td>
-                      <td className="px-4 py-4 align-top text-[color:var(--text-muted)]">
-                        {CADENCE_OPTIONS.find((option) => option.value === template.cadence)?.label ??
-                          template.cadence}
-                      </td>
-                      <td className="px-4 py-4 align-top">
-                        <span className={getTemplateStatusClassName(template.status)}>
-                          {getTemplateStatusLabel(template.status)}
+              return (
+                <article
+                  key={template.id}
+                  className="rounded-[var(--radius-xl)] border border-[color:var(--border)] bg-white p-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900">{template.templateName}</p>
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                        <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                          {template.performanceReviewName}
                         </span>
-                      </td>
-                      <td className="px-4 py-4 align-top text-[color:var(--text-muted)]">
-                        {template.periodStart}
-                      </td>
-                      <td className="px-4 py-4 align-top text-[color:var(--text-muted)]">
-                        {template.periodEnd}
-                      </td>
-                      <td className="px-4 py-4 align-top">
-                        <div className="flex flex-wrap gap-2">
-                          {isOwnerTemplate ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                openEditTemplateDrawer(template);
-                              }}
-                              className="btn-secondary !px-3 !py-2"
-                              disabled={activeTemplateAction !== null}
-                            >
-                              Edit
-                            </button>
-                          ) : null}
-                          {isOwnerTemplate &&
-                          (template.status === 'draft' || template.status === 'active') ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                openTemplateActionEntry('Prepare', template);
-                              }}
-                              className="btn-secondary !px-3 !py-2"
-                              disabled={activeTemplateAction !== null}
-                            >
-                              {template.status === 'active' ? 'Edit Prepare' : 'Prepare'}
-                            </button>
-                          ) : null}
-                          {isOwnerTemplate && template.status === 'active' ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                changeTemplateStatus(template, 'closed');
-                              }}
-                            className="btn-secondary !px-3 !py-2"
-                            disabled={activeTemplateAction !== null}
-                          >
-                              {activeTemplateAction === `${template.id}:closed`
-                                ? 'Closing...'
-                                : 'Close'}
-                            </button>
-                          ) : null}
-                          {isOwnerTemplate && template.status === 'active' ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                openTemplateActionEntry('Assign', template);
-                              }}
-                              className="btn-secondary !px-3 !py-2"
-                            disabled={activeTemplateAction !== null}
-                          >
-                              Assign
-                            </button>
-                          ) : null}
-                          {isOwnerTemplate && template.status !== 'draft' ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                cloneTemplateForward(template);
-                              }}
-                              className="btn-secondary !px-3 !py-2"
-                              disabled={activeTemplateAction !== null}
-                            >
-                              {activeTemplateAction === `${template.id}:clone-forward`
-                                ? 'Cloning...'
-                                : 'Clone next period'}
-                            </button>
-                          ) : null}
-                          {template.hasAssignedEmployees ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                openTemplateActionEntry('View Performance Review', template);
-                              }}
-                              className="btn-secondary !px-3 !py-2"
-                              disabled={activeTemplateAction !== null}
-                            >
-                              View Performance Review
-                            </button>
-                          ) : null}
-                          {isOwnerTemplate &&
-                          !template.hasAssignedEmployees &&
-                          template.status !== 'closed' ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                deleteTemplate(template);
-                              }}
-                              className="btn-secondary !px-3 !py-2"
-                              disabled={activeTemplateAction !== null}
-                            >
-                              {activeTemplateAction === `${template.id}:delete`
-                                ? 'Deleting...'
-                                : 'Delete'}
-                            </button>
-                          ) : null}
-                          {!isOwnerTemplate && !template.hasAssignedEmployees ? (
-                            <span className="text-xs text-[color:var(--text-soft)]">
-                              View access only
-                            </span>
-                          ) : null}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-                ) : (
-                  <tr>
-                    <td
-                      colSpan={8}
-                      className="px-4 py-6 text-sm text-[color:var(--text-muted)]"
-                    >
-                      No templates match the current HR filters.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+                        <span className="status-pill-neutral">
+                          {template.isSeriesHead ? 'Series head' : 'Series continuation'}
+                        </span>
+                        <span
+                          className={
+                            template.performanceReviewOwnedBy === 'hr'
+                              ? 'status-pill-success'
+                              : 'status-pill-warning'
+                          }
+                        >
+                          {template.performanceReviewOwnedBy === 'hr' ? 'HR owned' : 'Manager owned'}
+                        </span>
+                      </div>
+                    </div>
+                    <span className={getTemplateStatusClassName(template.status)}>
+                      {getTemplateStatusLabel(template.status)}
+                    </span>
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[color:var(--text-muted)]">
+                    <span>{template.cycleName}</span>
+                    <span aria-hidden="true">&middot;</span>
+                    <span>{getCadenceLabel(template.cadence)}</span>
+                    <span aria-hidden="true">&middot;</span>
+                    <span>
+                      {template.periodStart} &rarr; {template.periodEnd}
+                    </span>
+                    {template.assignmentCount > 0 ? (
+                      <>
+                        <span aria-hidden="true">&middot;</span>
+                        <span>{String(template.assignmentCount)} assigned</span>
+                      </>
+                    ) : null}
+                  </div>
+
+                  {template.description?.trim() ? (
+                    <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                      {template.description.trim()}
+                    </p>
+                  ) : null}
+
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    {primaryAction ? (
+                      <button
+                        type="button"
+                        onClick={primaryAction.onClick}
+                        className="btn-primary !px-4 !py-2"
+                        disabled={activeTemplateAction !== null}
+                      >
+                        {primaryAction.label}
+                      </button>
+                    ) : null}
+                    <MoreMenu items={secondaryActions} disabled={activeTemplateAction !== null} />
+                    {!actions.length && !isOwner ? (
+                      <span className="text-xs text-[color:var(--text-soft)]">
+                        View access only
+                      </span>
+                    ) : null}
+                  </div>
+                </article>
+              );
+            })
+          ) : (
+            <p className="rounded-[var(--radius-xl)] border border-[color:var(--border)] bg-white p-6 text-sm text-[color:var(--text-muted)]">
+              No templates match the current filters.
+            </p>
+          )}
         </div>
       </SectionCard>
 
-      {templateListError ? <p className="feedback-error">{templateListError}</p> : null}
       {templateActionMessage ? (
         <p className="text-sm text-[color:var(--text-muted)]">{templateActionMessage}</p>
       ) : null}
-      {pending ? <p className="text-sm text-[color:var(--text-muted)]">Saving changes...</p> : null}
 
       {templateDrawerOpen ? (
         <>
@@ -1034,7 +1160,9 @@ export function PerformanceTemplatesWorkspace({
                 </label>
               </div>
               {templateFormError ? <p className="feedback-error">{templateFormError}</p> : null}
-              {templateStatusMessage ? <p className="feedback-success">{templateStatusMessage}</p> : null}
+              {templateStatusMessage ? (
+                <p className="feedback-success">{templateStatusMessage}</p>
+              ) : null}
               {templateRequestError ? <p className="feedback-error">{templateRequestError}</p> : null}
               <div className="flex flex-wrap gap-3">
                 <button type="button" onClick={saveTemplate} className="btn-primary">

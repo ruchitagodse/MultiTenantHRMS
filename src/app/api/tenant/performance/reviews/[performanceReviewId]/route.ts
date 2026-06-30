@@ -19,6 +19,9 @@ type UpdatePerformanceReviewBody = {
   name?: string;
   ownedBy?: 'hr' | 'manager';
   finalScoreEnabled?: boolean;
+  finalScoreMethod?: PerformanceReviewFinalScoreAggregation | null;
+  finalScoreValueColumnId?: string | null;
+  finalScoreWeightColumnId?: string | null;
   finalScoreColumnId?: string | null;
   finalScoreAggregation?: PerformanceReviewFinalScoreAggregation | null;
 };
@@ -41,8 +44,10 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         name: body.name,
         ownedBy: body.ownedBy,
         finalScoreEnabled: body.finalScoreEnabled,
-        finalScoreColumnId: body.finalScoreColumnId,
-        finalScoreAggregation: body.finalScoreAggregation
+        finalScoreValueColumnId:
+          body.finalScoreValueColumnId ?? body.finalScoreColumnId,
+        finalScoreWeightColumnId: body.finalScoreWeightColumnId,
+        finalScoreMethod: body.finalScoreMethod ?? body.finalScoreAggregation
       },
       session
     );

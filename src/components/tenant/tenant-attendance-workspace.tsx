@@ -191,6 +191,18 @@ const formatAttendanceStateLabel = (state: AttendanceReport['attendanceState']) 
     return 'Loggedin';
   }
 
+  if (state === 'full_day') {
+    return 'Full day';
+  }
+
+  if (state === 'half_day') {
+    return 'Half day';
+  }
+
+  if (state === 'short_day') {
+    return 'Short day';
+  }
+
   return state.replaceAll('_', ' ');
 };
 
@@ -1008,8 +1020,16 @@ export function TenantAttendanceWorkspace({
       return 'status-pill-brand';
     }
 
-    if (report.attendanceState === 'present') {
+    if (report.attendanceState === 'present' || report.attendanceState === 'full_day') {
       return 'status-pill-success';
+    }
+
+    if (report.attendanceState === 'half_day') {
+      return 'status-pill-brand';
+    }
+
+    if (report.attendanceState === 'short_day') {
+      return 'status-pill-warning';
     }
 
     if (
@@ -1029,6 +1049,9 @@ export function TenantAttendanceWorkspace({
   const canOpenDetail = (report: AttendanceReport) =>
     report.attendanceState === 'missed' ||
     report.attendanceState === 'present' ||
+    report.attendanceState === 'full_day' ||
+    report.attendanceState === 'half_day' ||
+    report.attendanceState === 'short_day' ||
     report.attendanceState === 'attendance_not_marked' ||
     report.attendanceState === 'logged_in';
 

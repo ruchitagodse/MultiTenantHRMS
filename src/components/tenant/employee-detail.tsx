@@ -19,6 +19,7 @@ import {
   parseStoredPhoneNumber,
   type InternationalPhoneInputValue
 } from '@/shared/phone-number';
+import { EmployeePhotoUploader } from '@/components/shared/employee-photo-uploader';
 
 type DepartmentOption = {
   id: string;
@@ -167,6 +168,7 @@ type GeneralTabData = {
   firstName: string | null;
   lastName: string | null;
   displayName: string;
+  profilePhotoUrl: string | null;
   workEmail: string;
   phone: string | null;
   dateOfBirth: string | null;
@@ -357,6 +359,7 @@ export type EmployeeDetailInitialData = {
   shell: {
     id: string;
     displayName: string;
+    profilePhotoUrl: string | null;
   };
   general: GeneralTabData;
 };
@@ -1384,6 +1387,69 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     [employeeId, finishEditingTab, loadTab, updateTabState]
   );
 
+  const uploadProfilePhoto = useCallback(
+    (file: File) => {
+      setStatusMessage(null);
+
+      startTransition(async () => {
+        try {
+          const formData = new FormData();
+          formData.set('file', file);
+          const response = await requestForm<{
+            employee: {
+              profilePhotoUrl: string | null;
+            };
+          }>(`/api/tenant/employees/${employeeId}/photo`, formData);
+
+          setEmployeeShell((current) =>
+            current
+              ? {
+                  ...current,
+                  profilePhotoUrl: response.employee.profilePhotoUrl
+                }
+              : current
+          );
+          setStatusMessage('Profile photo updated.');
+        } catch (error) {
+          updateTabState(activeTab, {
+            error: error instanceof Error ? error.message : 'Unable to upload profile photo'
+          });
+        }
+      });
+    },
+    [activeTab, employeeId, updateTabState]
+  );
+
+  const removeProfilePhoto = useCallback(() => {
+    setStatusMessage(null);
+
+    startTransition(async () => {
+      try {
+        const response = await requestJson<{
+          employee: {
+            profilePhotoUrl: string | null;
+          };
+        }>(`/api/tenant/employees/${employeeId}/photo`, {
+          method: 'DELETE'
+        });
+
+        setEmployeeShell((current) =>
+          current
+            ? {
+                ...current,
+                profilePhotoUrl: response.employee.profilePhotoUrl
+              }
+            : current
+        );
+        setStatusMessage('Profile photo removed.');
+      } catch (error) {
+        updateTabState(activeTab, {
+          error: error instanceof Error ? error.message : 'Unable to remove profile photo'
+        });
+      }
+    });
+  }, [activeTab, employeeId, updateTabState]);
+
   const saveBankingSection = useCallback(() => {
     updateTabState('banking', { error: null });
     setStatusMessage(null);
@@ -1831,6 +1897,15 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
             Back to Employees
           </Link>
         }
+      />
+
+      <EmployeePhotoUploader
+        displayName={employeeShell.displayName}
+        profilePhotoUrl={employeeShell.profilePhotoUrl}
+        pending={pending}
+        onFileSelected={uploadProfilePhoto}
+        onRemove={removeProfilePhoto}
+        helperText="Visible in ESS profile, HR records, and celebration cards. JPG, PNG, or WebP up to 5 MB."
       />
 
       <div className="border-b border-[color:var(--border)]">

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatDateKeyInTimeZone,
+  parseTimeZoneDateKey,
   parseTimeZoneDateTimeLocalValue,
   toTimeZoneDateTimeLocalValue
 } from '@/shared/config/timezone-date-time';
@@ -29,5 +31,17 @@ describe('timezone-date-time', () => {
     expect(() =>
       parseTimeZoneDateTimeLocalValue('2026/05/23 14:30', 'Asia/Kolkata')
     ).toThrow('Date and time value is invalid');
+  });
+
+  it('formats a date key in the requested timezone', () => {
+    expect(
+      formatDateKeyInTimeZone(new Date('2026-06-30T20:00:00.000Z'), 'Asia/Kolkata')
+    ).toBe('2026-07-01');
+  });
+
+  it('parses a timezone date key as local midnight', () => {
+    expect(parseTimeZoneDateKey('2026-07-01', 'Asia/Kolkata')).toBe(
+      '2026-06-30T18:30:00.000Z'
+    );
   });
 });

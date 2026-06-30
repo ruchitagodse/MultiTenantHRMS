@@ -53,6 +53,13 @@ type EmployeePersonalFields = {
   medicalNotes: string | null;
 };
 
+const MAX_PROFILE_PHOTO_SIZE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_PROFILE_PHOTO_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp'
+]);
+
 const employeeStatusSchema = z.enum([
   'active',
   'onboarding',
@@ -395,6 +402,19 @@ const normalizeValue = (value: string | null | undefined) => {
   return trimmed ? trimmed : null;
 };
 
+const deleteEmployeeProfilePhotoStoragePath = async (storagePath: string | null) => {
+  if (!storagePath) {
+    return;
+  }
+
+  await getFirebaseAdminStorage()
+    .bucket()
+    .file(storagePath)
+    .delete({
+      ignoreNotFound: true
+    });
+};
+
 const DEFAULT_PHONE_COUNTRY: CountryCode = 'IN';
 
 const normalizePhoneValue = (value: string | null | undefined) => {
@@ -673,6 +693,7 @@ const employeeDetailSelect = {
   firstName: true,
   lastName: true,
   displayName: true,
+  profilePhotoUrl: true,
   email: true,
   designation: true,
   office: true,
@@ -746,6 +767,7 @@ const employeeSummarySelect = {
   firstName: true,
   lastName: true,
   displayName: true,
+  profilePhotoUrl: true,
   email: true,
   designation: true,
   office: true,
@@ -797,12 +819,14 @@ type EmployeeSummaryRecord = Prisma.EmployeeGetPayload<{
 
 const employeeShellSelect = {
   id: true,
-  displayName: true
+  displayName: true,
+  profilePhotoUrl: true
 } as const;
 
 const employeeGeneralSelect = {
   id: true,
   displayName: true,
+  profilePhotoUrl: true,
   email: true,
   phone: true,
   dateOfBirth: true,
@@ -830,6 +854,7 @@ const employeeGeneralSelect = {
 const employeePersonalSelect = {
   id: true,
   displayName: true,
+  profilePhotoUrl: true,
   parentGuardianName: true,
   parentGuardianPhone: true,
   secondParentGuardianName: true,
@@ -857,6 +882,7 @@ const employeePersonalSelect = {
 const employeeEmploymentSelect = {
   id: true,
   displayName: true,
+  profilePhotoUrl: true,
   employeeCode: true,
   joinDate: true,
   joiningCompanyName: true,
@@ -889,6 +915,7 @@ const employeeEmploymentSelect = {
 const employeeLeaveSelect = {
   id: true,
   displayName: true,
+  profilePhotoUrl: true,
   joinDate: true,
   plannedConfirmationDate: true,
   actualConfirmationDate: true,
@@ -899,6 +926,7 @@ const employeeLeaveSelect = {
 const employeeComplianceSelect = {
   id: true,
   displayName: true,
+  profilePhotoUrl: true,
   statutoryDetails: {
     select: {
       panNumber: true,
@@ -912,6 +940,7 @@ const employeeComplianceSelect = {
 const employeeBankingSelect = {
   id: true,
   displayName: true,
+  profilePhotoUrl: true,
   bankDetails: {
     select: {
       bankName: true,
@@ -931,6 +960,7 @@ const employeeBankingSelect = {
 const employeeExitSelect = {
   id: true,
   displayName: true,
+  profilePhotoUrl: true,
   employmentStatus: true,
   exitDetails: {
     select: {
@@ -946,6 +976,7 @@ const employeeExitSelect = {
 const employeeSettingsSelect = {
   id: true,
   displayName: true,
+  profilePhotoUrl: true,
   email: true,
   timezone: true,
   accessRole: true,
@@ -1034,6 +1065,7 @@ const formatEmployeeSummary = (
     firstName: employee.firstName,
     lastName: employee.lastName,
     displayName: employee.displayName,
+    profilePhotoUrl: employee.profilePhotoUrl,
     email: employee.email,
     designation: employee.designation,
     office: employee.office,
@@ -1080,13 +1112,15 @@ const formatEmployeeSummary = (
 
 const formatEmployeeShell = (employee: EmployeeShellRecord) => ({
   id: employee.id,
-  displayName: employee.displayName
+  displayName: employee.displayName,
+  profilePhotoUrl: employee.profilePhotoUrl
 });
 
 const formatEmployeeGeneral = (employee: EmployeeGeneralRecord) => ({
   firstName: employee.firstName,
   lastName: employee.lastName,
   displayName: employee.displayName,
+  profilePhotoUrl: employee.profilePhotoUrl,
   workEmail: employee.email,
   phone: employee.phone,
   dateOfBirth: formatDate(employee.dateOfBirth),
@@ -3009,6 +3043,195 @@ export const changeEmploymentStatus = async (
     },
     ctx
   );
+
+const getProfilePhotoEmployee = async (employeeId: string, tenantId: string) => {
+  const employee = await prisma.employee.findFirst({
+    where: {
+      id: employeeId,
+      tenantId
+    },
+    select: {
+      id: true,
+      tenantId: true,
+      membershipId: true,
+      displayName: true,
+      profilePhotoStoragePath: true
+    }
+  });
+
+  if (!employee) {
+    throw new NotFoundError('Employee', employeeId);
+  }
+
+  return employee;
+};
+
+const uploadProfilePhotoForEmployee = async ({
+  employeeId,
+  tenantId,
+  file
+}: {
+  employeeId: string;
+  tenantId: string;
+  file: File;
+}) => {
+  if (!(file instanceof File)) {
+    throw new ValidationError('Profile photo file is required');
+  }
+
+  if (file.size <= 0) {
+    throw new ValidationError('Uploaded profile photo is empty');
+  }
+
+  if (file.size > MAX_PROFILE_PHOTO_SIZE_BYTES) {
+    throw new ValidationError('Profile photo size exceeds 5 MB limit');
+  }
+
+  if (!ALLOWED_PROFILE_PHOTO_MIME_TYPES.has(file.type)) {
+    throw new ValidationError('Profile photo must be JPEG, PNG, or WebP');
+  }
+
+  const employee = await getProfilePhotoEmployee(employeeId, tenantId);
+  const originalName = file.name || 'profile-photo';
+  const safeName = sanitizeFileName(originalName) || 'profile-photo';
+  const storagePath = `tenants/${tenantId}/employees/${employeeId}/profile-photo/${String(Date.now())}-${safeName}`;
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const bucket = getFirebaseAdminStorage().bucket();
+  const storageFile = bucket.file(storagePath);
+
+  await storageFile.save(buffer, {
+    resumable: false,
+    metadata: {
+      contentType: file.type || 'application/octet-stream'
+    }
+  });
+
+  const [profilePhotoUrl] = await storageFile.getSignedUrl({
+    action: 'read',
+    expires: '03-01-2500'
+  });
+
+  const updatedEmployee = await prisma.employee.update({
+    where: {
+      id: employee.id
+    },
+    data: {
+      profilePhotoUrl,
+      profilePhotoStoragePath: storagePath,
+      profilePhotoUpdatedAt: new Date()
+    },
+    select: employeeShellSelect
+  });
+
+  await deleteEmployeeProfilePhotoStoragePath(employee.profilePhotoStoragePath).catch(
+    () => undefined
+  );
+
+  return formatEmployeeShell(updatedEmployee);
+};
+
+export const uploadTenantEmployeeProfilePhoto = async (
+  input: {
+    tenantId: string;
+    employeeId: string;
+    file: File;
+  },
+  ctx: EmployeeContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+  return uploadProfilePhotoForEmployee(input);
+};
+
+export const removeTenantEmployeeProfilePhoto = async (
+  input: {
+    tenantId: string;
+    employeeId: string;
+  },
+  ctx: EmployeeContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+  const employee = await getProfilePhotoEmployee(input.employeeId, input.tenantId);
+
+  const updatedEmployee = await prisma.employee.update({
+    where: {
+      id: employee.id
+    },
+    data: {
+      profilePhotoUrl: null,
+      profilePhotoStoragePath: null,
+      profilePhotoUpdatedAt: null
+    },
+    select: employeeShellSelect
+  });
+
+  await deleteEmployeeProfilePhotoStoragePath(employee.profilePhotoStoragePath).catch(
+    () => undefined
+  );
+
+  return formatEmployeeShell(updatedEmployee);
+};
+
+const getSessionEmployeeForPhoto = async (ctx: TenantScopedSession) => {
+  const employee = await prisma.employee.findFirst({
+    where: {
+      tenantId: ctx.tenantId,
+      membershipId: ctx.membershipId
+    },
+    select: {
+      id: true
+    }
+  });
+
+  if (!employee) {
+    throw new NotFoundError('Employee');
+  }
+
+  return employee;
+};
+
+export const uploadOwnEmployeeProfilePhoto = async (
+  file: File,
+  ctx: TenantScopedSession
+) => {
+  if (ctx.role !== 'employee') {
+    throw new ForbiddenError('Employee session required');
+  }
+
+  const employee = await getSessionEmployeeForPhoto(ctx);
+  return uploadProfilePhotoForEmployee({
+    tenantId: ctx.tenantId,
+    employeeId: employee.id,
+    file
+  });
+};
+
+export const removeOwnEmployeeProfilePhoto = async (ctx: TenantScopedSession) => {
+  if (ctx.role !== 'employee') {
+    throw new ForbiddenError('Employee session required');
+  }
+
+  const employee = await getSessionEmployeeForPhoto(ctx);
+  const currentEmployee = await getProfilePhotoEmployee(employee.id, ctx.tenantId);
+  const updatedEmployee = await prisma.employee.update({
+    where: {
+      id: currentEmployee.id
+    },
+    data: {
+      profilePhotoUrl: null,
+      profilePhotoStoragePath: null,
+      profilePhotoUpdatedAt: null
+    },
+    select: employeeShellSelect
+  });
+
+  await deleteEmployeeProfilePhotoStoragePath(currentEmployee.profilePhotoStoragePath).catch(
+    () => undefined
+  );
+
+  return formatEmployeeShell(updatedEmployee);
+};
 
 export const employeeUtils = {
   normalizeEmail,

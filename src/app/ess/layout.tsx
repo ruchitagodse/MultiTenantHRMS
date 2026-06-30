@@ -58,6 +58,7 @@ export default async function EssLayout({ children }: EssLayoutProps) {
         user={{
           displayName: portalContext.displayName,
           email: portalContext.email,
+          profilePhotoUrl: portalContext.profilePhotoUrl,
           designation: portalContext.designation,
           isManager: portalContext.isManager,
           directReportsCount: portalContext.directReportsCount,

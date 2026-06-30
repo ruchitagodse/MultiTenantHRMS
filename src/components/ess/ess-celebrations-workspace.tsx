@@ -7,6 +7,7 @@ import {
   StatCard
 } from '@/components/ui/workspace-primitives';
 import type { BirthdayRecord, BirthdaySummary } from '@/modules/birthdays';
+import { EmployeeAvatar } from '@/components/shared/employee-photo-uploader';
 
 type EssCelebrationsWorkspaceProps = {
   birthdays: BirthdaySummary;
@@ -257,13 +258,20 @@ export function EssCelebrationsWorkspace({
                 return (
                   <article key={birthday.employeeId} className="surface-muted border border-[color:var(--border)] p-5">
                     <div className="flex items-start justify-between gap-4">
-                      <div className="min-w-0">
-                        <h3 className="truncate text-xl font-semibold text-slate-900">
-                          {birthday.displayName}
-                        </h3>
-                        <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                          {[birthday.department?.name, birthday.office].filter(Boolean).join(' / ') || 'Team member'}
-                        </p>
+                      <div className="flex min-w-0 items-center gap-3">
+                        <EmployeeAvatar
+                          displayName={birthday.displayName}
+                          profilePhotoUrl={birthday.profilePhotoUrl}
+                          className="h-12 w-12 text-sm"
+                        />
+                        <div className="min-w-0">
+                          <h3 className="truncate text-xl font-semibold text-slate-900">
+                            {birthday.displayName}
+                          </h3>
+                          <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                            {[birthday.department?.name, birthday.office].filter(Boolean).join(' / ') || 'Team member'}
+                          </p>
+                        </div>
                       </div>
                       {isSelf ? <span className="status-pill-warning">You</span> : null}
                     </div>
@@ -300,15 +308,22 @@ export function EssCelebrationsWorkspace({
                   return (
                     <article key={anniversary.employeeId} className="surface-muted border border-[color:var(--border)] p-5">
                       <div className="flex items-start justify-between gap-4">
-                        <div className="min-w-0">
-                          <h3 className="truncate text-xl font-semibold text-slate-900">
-                            {anniversary.displayName}
-                          </h3>
-                          <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                            {anniversary.yearsCompleted
-                              ? `${String(anniversary.yearsCompleted)} year${anniversary.yearsCompleted === 1 ? '' : 's'} completed`
-                              : 'Work anniversary'}
-                          </p>
+                        <div className="flex min-w-0 items-center gap-3">
+                          <EmployeeAvatar
+                            displayName={anniversary.displayName}
+                            profilePhotoUrl={anniversary.profilePhotoUrl}
+                            className="h-12 w-12 text-sm"
+                          />
+                          <div className="min-w-0">
+                            <h3 className="truncate text-xl font-semibold text-slate-900">
+                              {anniversary.displayName}
+                            </h3>
+                            <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                              {anniversary.yearsCompleted
+                                ? `${String(anniversary.yearsCompleted)} year${anniversary.yearsCompleted === 1 ? '' : 's'} completed`
+                                : 'Work anniversary'}
+                            </p>
+                          </div>
                         </div>
                         {isSelf ? <span className="status-pill-warning">You</span> : null}
                       </div>
@@ -401,16 +416,23 @@ export function EssCelebrationsWorkspace({
             {birthdays.upcoming.map((birthday) => (
               <article key={birthday.employeeId} className="surface-muted border border-[color:var(--border)] p-4">
                 <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <h3 className="truncate text-base font-semibold text-slate-900">
-                      {birthday.displayName}
-                    </h3>
-                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                      Birthday
-                      {[birthday.department?.name, birthday.office].filter(Boolean).length > 0
-                        ? ` - ${[birthday.department?.name, birthday.office].filter(Boolean).join(' / ')}`
-                        : ''}
-                    </p>
+                  <div className="flex min-w-0 items-center gap-3">
+                    <EmployeeAvatar
+                      displayName={birthday.displayName}
+                      profilePhotoUrl={birthday.profilePhotoUrl}
+                      className="h-10 w-10 text-xs"
+                    />
+                    <div className="min-w-0">
+                      <h3 className="truncate text-base font-semibold text-slate-900">
+                        {birthday.displayName}
+                      </h3>
+                      <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                        Birthday
+                        {[birthday.department?.name, birthday.office].filter(Boolean).length > 0
+                          ? ` - ${[birthday.department?.name, birthday.office].filter(Boolean).join(' / ')}`
+                          : ''}
+                      </p>
+                    </div>
                   </div>
                   <span className="shrink-0 text-sm font-semibold text-[color:var(--brand)]">
                     {birthday.birthdayLabel}
@@ -421,15 +443,22 @@ export function EssCelebrationsWorkspace({
             {birthdays.anniversariesUpcoming.map((anniversary) => (
               <article key={`anniversary-${anniversary.employeeId}`} className="surface-muted border border-[color:var(--border)] p-4">
                 <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <h3 className="truncate text-base font-semibold text-slate-900">
-                      {anniversary.displayName}
-                    </h3>
-                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                      {anniversary.yearsCompleted
-                        ? `${String(anniversary.yearsCompleted)} year${anniversary.yearsCompleted === 1 ? '' : 's'} anniversary`
-                        : 'Work anniversary'}
-                    </p>
+                  <div className="flex min-w-0 items-center gap-3">
+                    <EmployeeAvatar
+                      displayName={anniversary.displayName}
+                      profilePhotoUrl={anniversary.profilePhotoUrl}
+                      className="h-10 w-10 text-xs"
+                    />
+                    <div className="min-w-0">
+                      <h3 className="truncate text-base font-semibold text-slate-900">
+                        {anniversary.displayName}
+                      </h3>
+                      <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                        {anniversary.yearsCompleted
+                          ? `${String(anniversary.yearsCompleted)} year${anniversary.yearsCompleted === 1 ? '' : 's'} anniversary`
+                          : 'Work anniversary'}
+                      </p>
+                    </div>
                   </div>
                   <span className="shrink-0 text-sm font-semibold text-[color:var(--brand)]">
                     {anniversary.birthdayLabel}

@@ -106,3 +106,21 @@ export const parseTimeZoneDateTimeLocalValue = (value: string, timeZone: string)
 
   return new Date(instant).toISOString();
 };
+
+export const formatDateKeyInTimeZone = (value: Date, timeZone: string) => {
+  const wallClock = getWallClockPartsInTimezone(value, timeZone, false);
+
+  return [
+    String(wallClock.year).padStart(4, '0'),
+    String(wallClock.month).padStart(2, '0'),
+    String(wallClock.day).padStart(2, '0')
+  ].join('-');
+};
+
+export const parseTimeZoneDateKey = (value: string, timeZone: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new Error('Date value is invalid');
+  }
+
+  return parseTimeZoneDateTimeLocalValue(`${value}T00:00`, timeZone);
+};

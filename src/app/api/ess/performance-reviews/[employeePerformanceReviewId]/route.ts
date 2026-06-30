@@ -12,6 +12,7 @@ import { ValidationError } from '@/shared/errors';
 import { toErrorResponse } from '@/shared/http/error-response';
 
 type SaveEmployeePerformanceReviewBody = {
+  versionToken?: string;
   cells?: Array<{
     rowOrder: number;
     performanceReviewColumnId: string;
@@ -64,6 +65,7 @@ export async function PATCH(
       {
         tenantId: tenant.tenantId,
         employeePerformanceReviewId,
+        versionToken: body.versionToken ?? '',
         cells: body.cells ?? []
       },
       session

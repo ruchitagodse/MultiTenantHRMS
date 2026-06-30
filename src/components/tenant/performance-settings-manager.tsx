@@ -10,9 +10,10 @@ type PerformanceReviewDefinition = {
   ownedBy: 'hr' | 'manager';
   finalScoreConfig: {
     enabled: boolean;
-    aggregation: 'sum' | 'average' | null;
-    sourceColumnId: string | null;
-    sourceColumn: {
+    method: 'sum' | 'average' | 'weighted_average' | null;
+    valueColumnId: string | null;
+    weightColumnId: string | null;
+    valueColumn: {
       id: string;
       columnName: string;
       dataType: PerformanceReviewColumn['dataType'];
@@ -99,8 +100,9 @@ type PerformanceReviewScoreBand = {
 type ReviewColumnComputedScopeOption = 'per_row' | 'down_rows';
 type FinalScoreFormState = {
   enabled: boolean;
-  sourceColumnId: string;
-  aggregation: 'sum' | 'average';
+  valueColumnId: string;
+  weightColumnId: string;
+  method: 'sum' | 'average' | 'weighted_average';
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -181,9 +183,16 @@ const EMPTY_REVIEW_COLUMN_FORM = {
 
 const EMPTY_FINAL_SCORE_FORM: FinalScoreFormState = {
   enabled: false,
-  sourceColumnId: '',
-  aggregation: 'average'
+  valueColumnId: '',
+  weightColumnId: '',
+  method: 'average'
 };
+
+const FINAL_SCORE_PREVIEW_EXAMPLES = {
+  average: '(4 + 5 + 4 + 3) / 4 = 4.00',
+  sum: '20 + 20 + 12 + 6 = 58',
+  weighted_average: '(4×5 + 5×4 + 4×3 + 3×2) / (5+4+3+2) = 4.14'
+} as const;
 
 const CADENCE_OPTIONS = [
   { value: 'monthly', label: 'Monthly' },
@@ -293,8 +302,9 @@ export function PerformanceSettingsManager({
     return (
       finalScoreForms[selectedPerformanceReview.id] ?? {
         enabled: selectedPerformanceReview.finalScoreConfig?.enabled ?? false,
-        sourceColumnId: selectedPerformanceReview.finalScoreConfig?.sourceColumnId ?? '',
-        aggregation: selectedPerformanceReview.finalScoreConfig?.aggregation ?? 'average'
+        valueColumnId: selectedPerformanceReview.finalScoreConfig?.valueColumnId ?? '',
+        weightColumnId: selectedPerformanceReview.finalScoreConfig?.weightColumnId ?? '',
+        method: selectedPerformanceReview.finalScoreConfig?.method ?? 'average'
       }
     );
   }, [finalScoreForms, selectedPerformanceReview]);
@@ -322,6 +332,81 @@ export function PerformanceSettingsManager({
     () => selectedReviewColumns.filter((reviewColumn) => reviewColumn.isScorable),
     [selectedReviewColumns]
   );
+
+  const weightedScoreColumns = useMemo(
+    () =>
+      scorableColumns.filter(
+        (reviewColumn) =>
+          reviewColumn.dataType !== 'computed' ||
+          reviewColumn.computedConfig?.scope !== 'down_rows'
+      ),
+    [scorableColumns]
+  );
+
+  const weightedScoreWeightColumns = useMemo(
+    () =>
+      selectedReviewColumns.filter(
+        (reviewColumn) =>
+          (reviewColumn.dataType === 'rating' ||
+            reviewColumn.dataType === 'number' ||
+            reviewColumn.dataType === 'computed') &&
+          (reviewColumn.dataType !== 'computed' ||
+            reviewColumn.computedConfig?.scope !== 'down_rows')
+      ),
+    [selectedReviewColumns]
+  );
+
+  const finalScorePreview = useMemo(() => {
+    if (!finalScoreForm.enabled) {
+      return null;
+    }
+
+    const valueColumn = selectedReviewColumns.find(
+      (reviewColumn) => reviewColumn.id === finalScoreForm.valueColumnId
+    );
+    const weightColumn = selectedReviewColumns.find(
+      (reviewColumn) => reviewColumn.id === finalScoreForm.weightColumnId
+    );
+
+    if (!valueColumn) {
+      return {
+        formula: 'Choose a value column to preview the final-score formula.',
+        example: null
+      };
+    }
+
+    if (finalScoreForm.method === 'weighted_average' && !weightColumn) {
+      return {
+        formula: `Formula: sum(${valueColumn.columnName} × Weight column) / sum(Weight column)`,
+        example: 'Choose a weight column to preview the weighted-average example.'
+      };
+    }
+
+    switch (finalScoreForm.method) {
+      case 'sum':
+        return {
+          formula: `Formula: sum(${valueColumn.columnName} across used rows)`,
+          example: `Example: ${FINAL_SCORE_PREVIEW_EXAMPLES.sum}`
+        };
+      case 'weighted_average':
+        return {
+          formula: `Formula: sum(${valueColumn.columnName} × ${weightColumn?.columnName}) / sum(${weightColumn?.columnName})`,
+          example: `Example: ${FINAL_SCORE_PREVIEW_EXAMPLES.weighted_average}`
+        };
+      case 'average':
+      default:
+        return {
+          formula: `Formula: average(${valueColumn.columnName} across used rows)`,
+          example: `Example: ${FINAL_SCORE_PREVIEW_EXAMPLES.average}`
+        };
+    }
+  }, [
+    finalScoreForm.enabled,
+    finalScoreForm.method,
+    finalScoreForm.valueColumnId,
+    finalScoreForm.weightColumnId,
+    selectedReviewColumns
+  ]);
 
   const computedOperationOptions = useMemo(
     () =>
@@ -437,8 +522,17 @@ export function PerformanceSettingsManager({
       return;
     }
 
-    if (finalScoreForm.enabled && !finalScoreForm.sourceColumnId) {
-      setFinalScoreError('Choose the source column for the final score.');
+    if (finalScoreForm.enabled && !finalScoreForm.valueColumnId) {
+      setFinalScoreError('Choose the value column for the final score.');
+      return;
+    }
+
+    if (
+      finalScoreForm.enabled &&
+      finalScoreForm.method === 'weighted_average' &&
+      !finalScoreForm.weightColumnId
+    ) {
+      setFinalScoreError('Choose the weight column for weighted average.');
       return;
     }
 
@@ -447,20 +541,50 @@ export function PerformanceSettingsManager({
         setFinalScoreError(null);
         setFinalScoreStatusMessage(null);
 
-        await requestJson<{ performanceReview: PerformanceReviewDefinition }>(
+        const requestedConfig = {
+          enabled: finalScoreForm.enabled,
+          method: finalScoreForm.enabled ? finalScoreForm.method : null,
+          valueColumnId: finalScoreForm.enabled ? finalScoreForm.valueColumnId : null,
+          weightColumnId:
+            finalScoreForm.enabled && finalScoreForm.method === 'weighted_average'
+              ? finalScoreForm.weightColumnId
+              : null
+        };
+
+        const response = await requestJson<{ performanceReview: PerformanceReviewDefinition }>(
           `/api/tenant/performance/reviews/${selectedPerformanceReview.id}`,
           {
             method: 'PATCH',
             body: JSON.stringify({
-              finalScoreEnabled: finalScoreForm.enabled,
-              finalScoreColumnId: finalScoreForm.enabled
-                ? finalScoreForm.sourceColumnId
-                : null,
-              finalScoreAggregation: finalScoreForm.enabled
-                ? finalScoreForm.aggregation
-                : null
+              finalScoreEnabled: requestedConfig.enabled,
+              finalScoreMethod: requestedConfig.method,
+              finalScoreValueColumnId: requestedConfig.valueColumnId,
+              finalScoreWeightColumnId: requestedConfig.weightColumnId
             })
           }
+        );
+
+        const persistedConfig = response.performanceReview.finalScoreConfig;
+        const didPersist =
+          requestedConfig.enabled === false
+            ? persistedConfig?.enabled !== true
+            : persistedConfig?.enabled === true &&
+              persistedConfig.valueColumnId === requestedConfig.valueColumnId &&
+              persistedConfig.weightColumnId === requestedConfig.weightColumnId &&
+              persistedConfig.method === requestedConfig.method;
+
+        if (!didPersist) {
+          throw new Error(
+            'Final score configuration was not persisted. Reload the page and try again.'
+          );
+        }
+
+        setPerformanceReviews((current) =>
+          current.map((performanceReview) =>
+            performanceReview.id === response.performanceReview.id
+              ? response.performanceReview
+              : performanceReview
+          )
         );
 
         setFinalScoreForms((current) => {
@@ -471,7 +595,6 @@ export function PerformanceSettingsManager({
           );
         });
         setFinalScoreStatusMessage('Final score configuration updated.');
-        loadPerformanceReviews();
       } catch (saveError) {
         setFinalScoreError(
           saveError instanceof Error
@@ -1052,8 +1175,9 @@ export function PerformanceSettingsManager({
       [selectedPerformanceReview.id]: updater(
         current[selectedPerformanceReview.id] ?? {
           enabled: selectedPerformanceReview.finalScoreConfig?.enabled ?? false,
-          sourceColumnId: selectedPerformanceReview.finalScoreConfig?.sourceColumnId ?? '',
-          aggregation: selectedPerformanceReview.finalScoreConfig?.aggregation ?? 'average'
+          valueColumnId: selectedPerformanceReview.finalScoreConfig?.valueColumnId ?? '',
+          weightColumnId: selectedPerformanceReview.finalScoreConfig?.weightColumnId ?? '',
+          method: selectedPerformanceReview.finalScoreConfig?.method ?? 'average'
         }
       )
     }));
@@ -1401,46 +1525,89 @@ export function PerformanceSettingsManager({
             </label>
 
             {finalScoreForm.enabled ? (
-              <div className="grid gap-4 md:grid-cols-2">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Source column
-                  <select
-                    value={finalScoreForm.sourceColumnId}
-                    onChange={(event) => {
-                      updateActiveFinalScoreForm((current) => ({
-                        ...current,
-                        sourceColumnId: event.target.value
-                      }));
-                    }}
-                    className="control-input"
-                  >
-                    <option value="" disabled>
-                      Select scorable column
-                    </option>
-                    {scorableColumns.map((reviewColumn) => (
-                      <option key={reviewColumn.id} value={reviewColumn.id}>
-                        {reviewColumn.columnName} ({reviewColumn.dataType})
+              <>
+                <div className="grid gap-4 md:grid-cols-3">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Value column
+                    <select
+                      value={finalScoreForm.valueColumnId}
+                      onChange={(event) => {
+                        updateActiveFinalScoreForm((current) => ({
+                          ...current,
+                          valueColumnId: event.target.value
+                        }));
+                      }}
+                      className="control-input"
+                    >
+                      <option value="" disabled>
+                        Select scorable column
                       </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Aggregation
-                  <select
-                    value={finalScoreForm.aggregation}
-                    onChange={(event) => {
-                      updateActiveFinalScoreForm((current) => ({
-                        ...current,
-                        aggregation: event.target.value as 'sum' | 'average'
-                      }));
-                    }}
-                    className="control-input"
-                  >
-                    <option value="average">Average</option>
-                    <option value="sum">Sum</option>
-                  </select>
-                </label>
-              </div>
+                      {(finalScoreForm.method === 'weighted_average'
+                        ? weightedScoreColumns
+                        : scorableColumns
+                      ).map((reviewColumn) => (
+                        <option key={reviewColumn.id} value={reviewColumn.id}>
+                          {reviewColumn.columnName} ({reviewColumn.dataType})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Final score method
+                    <select
+                      value={finalScoreForm.method}
+                      onChange={(event) => {
+                        updateActiveFinalScoreForm((current) => ({
+                          ...current,
+                          method: event.target.value as 'sum' | 'average' | 'weighted_average',
+                          weightColumnId:
+                            event.target.value === 'weighted_average' ? current.weightColumnId : ''
+                        }));
+                      }}
+                      className="control-input"
+                    >
+                      <option value="average">Average</option>
+                      <option value="sum">Sum</option>
+                      <option value="weighted_average">Weighted average</option>
+                    </select>
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Weight column
+                    <select
+                      value={finalScoreForm.weightColumnId}
+                      onChange={(event) => {
+                        updateActiveFinalScoreForm((current) => ({
+                          ...current,
+                          weightColumnId: event.target.value
+                        }));
+                      }}
+                      className="control-input"
+                      disabled={finalScoreForm.method !== 'weighted_average'}
+                    >
+                      <option value="" disabled>
+                        {finalScoreForm.method === 'weighted_average'
+                          ? 'Select numeric weight column'
+                          : 'Weight column not required'}
+                      </option>
+                      {weightedScoreWeightColumns.map((reviewColumn) => (
+                        <option key={reviewColumn.id} value={reviewColumn.id}>
+                          {reviewColumn.columnName} ({reviewColumn.dataType})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                {finalScorePreview ? (
+                  <div className="rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+                    <p className="font-medium text-slate-900">{finalScorePreview.formula}</p>
+                    {finalScorePreview.example ? (
+                      <p className="mt-1 text-[color:var(--text-muted)]">
+                        {finalScorePreview.example}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </>
             ) : (
               <p className="text-sm text-[color:var(--text-muted)]">
                 Comment-only Performance Reviews can keep final scoring disabled.

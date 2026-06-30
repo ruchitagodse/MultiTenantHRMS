@@ -36,7 +36,7 @@ const navigationGroups = [
           { label: 'Performance Review', href: '/app/work/performance', icon: 'folder' as const },
           { label: 'Payroll', href: '/app/payroll', icon: 'grid' as const },
           { label: 'Announcement', href: '/app/announcements', icon: 'layers' as const },
-          { label: 'Helpdesk', href: '/app/helpdesk', icon: 'bell' as const },
+          { label: 'Helpdesk', href: '/app/helpdesk', icon: 'message' as const },
           { label: 'Scrum Governance', href: '/app/scrum', icon: 'layers' as const }
         ]
       }
@@ -67,7 +67,7 @@ const navigationGroups = [
           { label: 'Performance Review Setup', href: '/app/settings/performance', icon: 'folder' as const },
           { label: 'Salary Components', href: '/app/settings/payroll-components', icon: 'grid' as const },
           { label: 'Salary Structures', href: '/app/settings/payroll-structures', icon: 'layers' as const },
-          { label: 'Helpdesk', href: '/app/settings/helpdesk', icon: 'bell' as const },
+          { label: 'Helpdesk', href: '/app/settings/helpdesk', icon: 'message' as const },
           { label: 'Notifications', href: '/app/settings/notifications', icon: 'bell' as const },
           { label: 'Templates', href: '/app/settings/templates', icon: 'layers' as const },
           { label: 'Inventory', href: '/app/settings/inventory', icon: 'grid' as const },
