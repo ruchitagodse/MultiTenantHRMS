@@ -1,5 +1,4 @@
 import { HolidayScope, HolidayType } from '@prisma/client';
-import { parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js';
 import { prisma } from '@/shared/db/prisma';
 import { ForbiddenError, NotFoundError } from '@/shared/errors';
 import type { TenantScopedSession } from '@/modules/auth-session/types';
@@ -174,8 +173,6 @@ const calculateTenure = (joinDate: Date | null) => {
   }`;
 };
 
-const DEFAULT_PHONE_COUNTRY: CountryCode = 'IN';
-
 const emptyBirthdaySummary: BirthdaySummary = {
   settings: {
     enabled: false,
@@ -196,38 +193,11 @@ const emptyBirthdaySummary: BirthdaySummary = {
   receivedAnniversaryWishes: []
 };
 
-const normalizePhoneValue = (value: string | null | undefined) => {
-  const trimmed = value?.trim();
-  if (!trimmed) {
-    return null;
-  }
 
-  const parsedPhoneNumber = trimmed.startsWith('+')
-    ? parsePhoneNumberFromString(trimmed)
-    : parsePhoneNumberFromString(trimmed, DEFAULT_PHONE_COUNTRY);
 
-  if (!parsedPhoneNumber || !parsedPhoneNumber.isValid()) {
-    throw new ForbiddenError('Phone number must include a valid country code and number');
-  }
 
-  return parsedPhoneNumber.number;
-};
 
-const parseAddressText = (value: string | null | undefined) => {
-  const parts = (value ?? '')
-    .split(',')
-    .map((part) => part.trim())
-    .filter(Boolean);
 
-  return {
-    streetName: parts[0] ?? null,
-    landmark: parts[1] ?? null,
-    city: parts[2] ?? null,
-    state: parts[3] ?? null,
-    postalCode: parts[4] ?? null,
-    country: parts[5] ?? null
-  };
-};
 
 const formatAddressParts  = (fields: {
   streetName: string | null;

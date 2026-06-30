@@ -109,6 +109,14 @@ enum EmploymentStatus {
   absconding
 }
 
+enum EmploymentType {
+  full_time
+  part_time
+  temporary
+  contractual
+  inter
+}
+
 enum EmployeeProfileStatus {
   active
   onboarding
@@ -1113,6 +1121,7 @@ model Employee {
   designation                   String?               @map("designation")
   employeeStatus                EmployeeProfileStatus @default(active) @map("employee_status")
   employmentStatus              EmploymentStatus      @default(active) @map("employment_status")
+  employmentType                EmploymentType        @default(full_time) @map("employment_type")
   joinDate                      DateTime?             @map("join_date")
   workMode                      EmployeeWorkMode?     @map("work_mode")
   standardWorkingDays           Int?                  @map("standard_working_days")
@@ -1142,8 +1151,16 @@ model Employee {
   commuteAddressSameAsCurrent   Boolean               @default(true) @map("commute_address_same_as_current")
   parentGuardianName            String?               @map("parent_guardian_name")
   parentGuardianPhone           String?               @map("parent_guardian_phone")
+  parentGuardianDateOfBirth     DateTime?             @map("parent_guardian_date_of_birth")
   secondParentGuardianName      String?               @map("second_parent_guardian_name")
   secondParentGuardianPhone     String?               @map("second_parent_guardian_phone")
+  secondParentGuardianDateOfBirth DateTime?            @map("second_parent_guardian_date_of_birth")
+  maritalStatus                 String?               @map("marital_status")
+  spouseName                    String?               @map("spouse_name")
+  spouseContactNumber           String?               @map("spouse_contact_number")
+  spouseDateOfBirth             DateTime?             @map("spouse_date_of_birth")
+  marriageAnniversaryDate       DateTime?             @map("marriage_anniversary_date")
+  professionalReferences       Json?                 @map("professional_references")
   bloodGroup                    String?               @map("blood_group")
   medicalContactPersonName      String?               @map("medical_contact_person_name")
   emergencyMedicalContactNumber String?               @map("emergency_medical_contact_number")
@@ -3345,3 +3362,6 @@ model AttendanceBreak {
   @@index([breakEndAt])
   @@map("attendance_breaks")
 }
+
+
+

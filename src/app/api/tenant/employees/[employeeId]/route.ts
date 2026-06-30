@@ -20,6 +20,13 @@ type RouteParams = {
 };
 
 type UpdateEmployeeBody = {
+  professionalReferences?: Array<{
+    name?: string | null;
+    contactNumber?: string | null;
+    email?: string | null;
+    designation?: string | null;
+    organizationName?: string | null;
+  }> | null;
   namePrefix?: 'mr' | 'mrs' | null;
   firstName?: string;
   lastName?: string;
@@ -31,6 +38,7 @@ type UpdateEmployeeBody = {
   employeeCode?: string | null;
   email?: string;
   designation?: string | null;
+  employmentType?: 'full_time' | 'part_time' | 'temporary' | 'contractual' | 'inter';
   office?: string | null;
   managerEmployeeId?: string | null;
   lineManagerName?: string | null;
@@ -44,8 +52,15 @@ type UpdateEmployeeBody = {
   timezone?: string | null;
   parentGuardianName?: string | null;
   parentGuardianPhone?: string | null;
+  parentGuardianDateOfBirth?: string | null;
   secondParentGuardianName?: string | null;
   secondParentGuardianPhone?: string | null;
+  secondParentGuardianDateOfBirth?: string | null;
+  maritalStatus?: string | null;
+  spouseName?: string | null;
+  spouseContactNumber?: string | null;
+  spouseDateOfBirth?: string | null;
+  marriageAnniversaryDate?: string | null;
   bloodGroup?: string | null;
   medicalContactPersonName?: string | null;
   emergencyMedicalContactNumber?: string | null;
@@ -187,6 +202,7 @@ export async function PATCH(
       {
         employeeId,
         tenantId: tenant.tenantId,
+        professionalReferences: body.professionalReferences,
         firstName: body.firstName,
         lastName: body.lastName,
         namePrefix: body.namePrefix,
@@ -198,6 +214,7 @@ export async function PATCH(
         employeeCode: body.employeeCode,
         email: body.email,
         designation: body.designation,
+        employmentType: body.employmentType,
         office: body.office,
         managerEmployeeId: body.managerEmployeeId,
         lineManagerName: body.lineManagerName,
@@ -211,8 +228,15 @@ export async function PATCH(
         timezone: body.timezone,
         parentGuardianName: body.parentGuardianName,
         parentGuardianPhone: body.parentGuardianPhone,
+        parentGuardianDateOfBirth: body.parentGuardianDateOfBirth,
         secondParentGuardianName: body.secondParentGuardianName,
         secondParentGuardianPhone: body.secondParentGuardianPhone,
+        secondParentGuardianDateOfBirth: body.secondParentGuardianDateOfBirth,
+        maritalStatus: body.maritalStatus,
+        spouseName: body.spouseName,
+        spouseContactNumber: body.spouseContactNumber,
+        spouseDateOfBirth: body.spouseDateOfBirth,
+        marriageAnniversaryDate: body.marriageAnniversaryDate,
         bloodGroup: body.bloodGroup,
         medicalContactPersonName: body.medicalContactPersonName,
         emergencyMedicalContactNumber: body.emergencyMedicalContactNumber,
@@ -281,3 +305,4 @@ export async function PATCH(
     return toErrorResponse(error);
   }
 }
+

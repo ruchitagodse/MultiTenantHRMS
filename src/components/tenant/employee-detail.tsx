@@ -43,6 +43,35 @@ type JobTitleOption = {
   status: 'active' | 'archived';
 };
 
+type EmploymentType = 'full_time' | 'part_time' | 'temporary' | 'contractual' | 'inter';
+
+type EmploymentTypeOption = {
+  value: EmploymentType;
+  label: string;
+};
+
+const EMPLOYMENT_TYPE_OPTIONS: EmploymentTypeOption[] = [
+  { value: 'full_time', label: 'Full-Time' },
+  { value: 'part_time', label: 'Part-Time' },
+  { value: 'temporary', label: 'Temporary' },
+  { value: 'contractual', label: 'Contractual' },
+  { value: 'inter', label: 'Inter' }
+];
+
+const normalizeEmploymentOptions = (
+  options: Partial<EmployeeEditorOptions> | null | undefined,
+  currentEmployeeId?: string
+): EmployeeEditorOptions => ({
+  departments: options?.departments ?? [],
+  offices: options?.offices ?? [],
+  jobTitles: options?.jobTitles ?? [],
+  managers: (options?.managers ?? []).filter((manager) => manager.id !== currentEmployeeId),
+  employmentTypes:
+    options?.employmentTypes && options.employmentTypes.length > 0
+      ? options.employmentTypes
+      : EMPLOYMENT_TYPE_OPTIONS
+});
+
 type ManagerOption = {
   id: string;
   displayName: string;
@@ -165,8 +194,17 @@ type EmployeeStatus =
 type EmployeeGender = 'male' | 'female' | 'transgender' | 'prefer_not_to_say' | null;
 type EmployeeNamePrefix = 'mr' | 'mrs' | null;
 
+type ProfessionalReferenceFormData = {
+  name?: string | null;
+  contactNumber?: string | null;
+  email?: string | null;
+  designation?: string | null;
+  organizationName?: string | null;
+};
+
 type GeneralTabData = {
   namePrefix: EmployeeNamePrefix;
+  professionalReferences: ProfessionalReferenceFormData[];
   firstName: string | null;
   lastName: string | null;
   displayName: string;
@@ -181,10 +219,18 @@ type GeneralTabData = {
 };
 
 type PersonalTabData = {
+  professionalReferences: ProfessionalReferenceFormData[];
   parentGuardianName: string | null;
   parentGuardianPhone: string | null;
+  parentGuardianDateOfBirth: string | null;
   secondParentGuardianName: string | null;
   secondParentGuardianPhone: string | null;
+  secondParentGuardianDateOfBirth: string | null;
+  maritalStatus: string | null;
+  spouseName: string | null;
+  spouseContactNumber: string | null;
+  spouseDateOfBirth: string | null;
+  marriageAnniversaryDate: string | null;
   bloodGroup: string | null;
   medicalContactPersonName: string | null;
   emergencyMedicalContactNumber: string | null;
@@ -213,6 +259,7 @@ type EmploymentTabData = {
   designation: string | null;
   office: string | null;
   workMode: 'wfo' | 'wfh' | 'hybrid' | null;
+  employmentType: EmploymentType;
   standardWorkingDays: number | null;
   plannedConfirmationDate: string | null;
   actualConfirmationDate: string | null;
@@ -355,6 +402,7 @@ type EmployeeEditorOptions = {
   offices: OfficeOption[];
   jobTitles: JobTitleOption[];
   managers: ManagerOption[];
+  employmentTypes: EmploymentTypeOption[];
 };
 
 export type EmployeeDetailInitialData = {
@@ -503,10 +551,29 @@ const createEmptyPhoneField = (): InternationalPhoneInputValue =>
 const normalizePhoneField = (value: string | null | undefined): InternationalPhoneInputValue =>
   parseStoredPhoneNumber(value);
 
+const createEmptyProfessionalReferenceForm = (): ProfessionalReferenceForm => ({
+  name: '',
+  contactNumber: createEmptyPhoneField(),
+  email: '',
+  designation: '',
+  organizationName: ''
+});
+
+const normalizeProfessionalReferenceForm = (
+  value: ProfessionalReferenceFormData
+): ProfessionalReferenceForm => ({
+  name: value.name ?? '',
+  contactNumber: normalizePhoneField(value.contactNumber),
+  email: value.email ?? '',
+  designation: value.designation ?? '',
+  organizationName: value.organizationName ?? ''
+});
+
 type AddressSectionForm = StructuredAddressParts;
 
 type GeneralForm = {
   namePrefix: '' | Exclude<EmployeeNamePrefix, null>;
+  professionalReferences: ProfessionalReferenceForm[];
   firstName: string;
   lastName: string;
   email: string;
@@ -528,6 +595,7 @@ type EmploymentForm = {
   managerEmployeeId: string;
   lineManagerName: string;
   workMode: '' | 'wfo' | 'wfh' | 'hybrid';
+  employmentType: '' | EmploymentType;
   standardWorkingDays: string;
   plannedConfirmationDate: string;
   actualConfirmationDate: string;
@@ -537,10 +605,18 @@ type EmploymentForm = {
 };
 
 type PersonalForm = {
+  professionalReferences: ProfessionalReferenceForm[];
   parentGuardianName: string;
   parentGuardianPhone: InternationalPhoneInputValue;
+  parentGuardianDateOfBirth: string;
   secondParentGuardianName: string;
   secondParentGuardianPhone: InternationalPhoneInputValue;
+  secondParentGuardianDateOfBirth: string;
+  maritalStatus: string;
+  spouseName: string;
+  spouseContactNumber: InternationalPhoneInputValue;
+  spouseDateOfBirth: string;
+  marriageAnniversaryDate: string;
   bloodGroup: string;
   medicalContactPersonName: string;
   emergencyMedicalContactNumber: InternationalPhoneInputValue;
@@ -559,6 +635,14 @@ type PersonalForm = {
   wakeUpTime: string;
   sleepTime: string;
   medicalNotes: string;
+};
+
+type ProfessionalReferenceForm = {
+  name: string;
+  contactNumber: InternationalPhoneInputValue;
+  email: string;
+  designation: string;
+  organizationName: string;
 };
 
 type ComplianceForm = {
@@ -883,7 +967,8 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     departments: [],
     offices: [],
     jobTitles: [],
-    managers: []
+    managers: [],
+    employmentTypes: EMPLOYMENT_TYPE_OPTIONS
   });
   const [editingTabs, setEditingTabs] = useState<Record<EditControlledTab, boolean>>(
     createInitialEditState
@@ -912,6 +997,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
 
   const [generalForm, setGeneralForm] = useState<GeneralForm>({
     namePrefix: (initialGeneral?.namePrefix ?? ''),
+    professionalReferences: [],
     firstName: initialGeneral?.firstName ?? '',
     lastName: initialGeneral?.lastName ?? '',
     email: initialGeneral?.workEmail ?? '',
@@ -923,10 +1009,18 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     commuteSameAsCurrent: initialGeneral?.commuteSameAsCurrent ?? true
   });
   const [personalForm, setPersonalForm] = useState<PersonalForm>({
+    professionalReferences: [],
     parentGuardianName: '',
     parentGuardianPhone: createEmptyPhoneField(),
+    parentGuardianDateOfBirth: '',
     secondParentGuardianName: '',
     secondParentGuardianPhone: createEmptyPhoneField(),
+    secondParentGuardianDateOfBirth: '',
+    maritalStatus: '',
+    spouseName: '',
+    spouseContactNumber: createEmptyPhoneField(),
+    spouseDateOfBirth: '',
+    marriageAnniversaryDate: '',
     bloodGroup: '',
     medicalContactPersonName: '',
     emergencyMedicalContactNumber: createEmptyPhoneField(),
@@ -956,6 +1050,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     managerEmployeeId: '',
     lineManagerName: '',
     workMode: '',
+    employmentType: '',
     standardWorkingDays: '',
     plannedConfirmationDate: '',
     actualConfirmationDate: '',
@@ -1144,6 +1239,8 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           if (tab === 'general' && response.general) {
             setGeneralForm({
               namePrefix: (response.general.namePrefix ?? ''),
+              professionalReferences:
+                response.general.professionalReferences.map(normalizeProfessionalReferenceForm),
               firstName: response.general.firstName ?? '',
               lastName: response.general.lastName ?? '',
               email: response.general.workEmail,
@@ -1158,12 +1255,24 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
 
           if (tab === 'personal' && response.personal) {
             setPersonalForm({
+              professionalReferences:
+                response.personal.professionalReferences.map(normalizeProfessionalReferenceForm),
               parentGuardianName: response.personal.parentGuardianName ?? '',
               parentGuardianPhone: normalizePhoneField(response.personal.parentGuardianPhone),
+              parentGuardianDateOfBirth:
+                response.personal.parentGuardianDateOfBirth?.slice(0, 10) ?? '',
               secondParentGuardianName: response.personal.secondParentGuardianName ?? '',
               secondParentGuardianPhone: normalizePhoneField(
                 response.personal.secondParentGuardianPhone
               ),
+              secondParentGuardianDateOfBirth:
+                response.personal.secondParentGuardianDateOfBirth?.slice(0, 10) ?? '',
+              maritalStatus: response.personal.maritalStatus ?? '',
+              spouseName: response.personal.spouseName ?? '',
+              spouseContactNumber: normalizePhoneField(response.personal.spouseContactNumber),
+              spouseDateOfBirth: response.personal.spouseDateOfBirth?.slice(0, 10) ?? '',
+              marriageAnniversaryDate:
+                response.personal.marriageAnniversaryDate?.slice(0, 10) ?? '',
               bloodGroup: response.personal.bloodGroup ?? '',
               medicalContactPersonName: response.personal.medicalContactPersonName ?? '',
               emergencyMedicalContactNumber:
@@ -1198,6 +1307,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
               managerEmployeeId: response.manager?.id ?? '',
               lineManagerName: response.employment.lineManagerName ?? '',
               workMode: response.employment.workMode ?? '',
+              employmentType: response.employment.employmentType,
               standardWorkingDays:
                 response.employment.standardWorkingDays?.toString() ?? '',
               plannedConfirmationDate:
@@ -1212,14 +1322,9 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
             });
 
             if (response.options) {
-              setEmploymentOptions({
-                departments: response.options.departments,
-                offices: response.options.offices,
-                jobTitles: response.options.jobTitles,
-                managers: response.options.managers.filter(
-                  (manager) => manager.id !== response.shell.id
-                )
-              });
+              setEmploymentOptions(
+                normalizeEmploymentOptions(response.options, response.shell.id)
+              );
             }
           }
 
@@ -1927,6 +2032,13 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                   'general',
                   {
                     namePrefix: generalForm.namePrefix || null,
+                    professionalReferences: generalForm.professionalReferences.map((reference) => ({
+                      name: reference.name || null,
+                      contactNumber: normalizeInternationalPhoneInput(reference.contactNumber),
+                      email: reference.email || null,
+                      designation: reference.designation || null,
+                      organizationName: reference.organizationName || null
+                    })),
                     firstName: generalForm.firstName,
                     lastName: generalForm.lastName,
                     email: generalForm.email,
@@ -1993,6 +2105,9 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
               const secondParentGuardianPhone = normalizeInternationalPhoneInput(
                 personalForm.secondParentGuardianPhone
               );
+              const spouseContactNumber = normalizeInternationalPhoneInput(
+                personalForm.spouseContactNumber
+              );
               const emergencyMedicalContactNumber = normalizeInternationalPhoneInput(
                 personalForm.emergencyMedicalContactNumber
               );
@@ -2007,8 +2122,16 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                   {
                     parentGuardianName: personalForm.parentGuardianName || null,
                     parentGuardianPhone,
+                    parentGuardianDateOfBirth: personalForm.parentGuardianDateOfBirth || null,
                     secondParentGuardianName: personalForm.secondParentGuardianName || null,
                     secondParentGuardianPhone,
+                    secondParentGuardianDateOfBirth:
+                      personalForm.secondParentGuardianDateOfBirth || null,
+                    maritalStatus: personalForm.maritalStatus || null,
+                    spouseName: personalForm.spouseName || null,
+                    spouseContactNumber,
+                    spouseDateOfBirth: personalForm.spouseDateOfBirth || null,
+                    marriageAnniversaryDate: personalForm.marriageAnniversaryDate || null,
                     bloodGroup: personalForm.bloodGroup || null,
                     medicalContactPersonName: personalForm.medicalContactPersonName || null,
                     emergencyMedicalContactNumber,
@@ -2071,6 +2194,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                     managerEmployeeId: employmentForm.managerEmployeeId || null,
                     lineManagerName: employmentForm.lineManagerName || null,
                     workMode: employmentForm.workMode || null,
+                    employmentType: employmentForm.employmentType || null,
                     standardWorkingDays: employmentForm.standardWorkingDays
                       ? Number(employmentForm.standardWorkingDays)
                       : null,
@@ -2441,6 +2565,34 @@ function GeneralTab({
   onCancelEdit,
   onSave
 }: GeneralTabProps) {
+  const updateProfessionalReference = (
+    index: number,
+    patch: Partial<ProfessionalReferenceForm>
+  ) => {
+    onChange({
+      professionalReferences: form.professionalReferences.map((reference, referenceIndex) =>
+        referenceIndex === index ? { ...reference, ...patch } : reference
+      )
+    });
+  };
+
+  const addProfessionalReference = () => {
+    onChange({
+      professionalReferences: [
+        ...form.professionalReferences,
+        createEmptyProfessionalReferenceForm()
+      ]
+    });
+  };
+
+  const removeProfessionalReference = (index: number) => {
+    onChange({
+      professionalReferences: form.professionalReferences.filter(
+        (_, referenceIndex) => referenceIndex !== index
+      )
+    });
+  };
+
   const updateCurrentAddress = (patch: Partial<AddressSectionForm>) => {
     const nextCurrentAddress = { ...form.currentAddress, ...patch };
     onChange({
@@ -2727,6 +2879,114 @@ function GeneralTab({
                 </label>
               </div>
             </div>
+
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="section-label">Professional references</p>
+                {isEditing ? (
+                  <button
+                    type="button"
+                    onClick={addProfessionalReference}
+                    className="btn-secondary"
+                  >
+                    Add reference
+                  </button>
+                ) : null}
+              </div>
+              <div className="mt-3 space-y-4">
+                {form.professionalReferences.length === 0 ? (
+                  <div className="rounded-[var(--radius-lg)] border border-dashed border-[color:var(--border)] bg-slate-50/60 p-4 text-sm text-[color:var(--text-muted)]">
+                    No professional references added yet.
+                  </div>
+                ) : (
+                  form.professionalReferences.map((reference, index) => (
+                    <div
+                      key={`professional-reference-${String(index)}`}
+                      className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
+                    >
+                      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                        <p className="text-sm font-semibold text-slate-900">
+                          Reference {index + 1}
+                        </p>
+                        {isEditing ? (
+                          <button
+                            type="button"
+                            onClick={() => { removeProfessionalReference(index); }}
+                            className="btn-secondary"
+                          >
+                            Remove
+                          </button>
+                        ) : null}
+                      </div>
+                      <div className="grid gap-4 md:grid-cols-2">
+                        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                          Name
+                          <input
+                            value={reference.name}
+                            onChange={(event) =>
+                              { updateProfessionalReference(index, { name: event.target.value }); }
+                            }
+                            className="control-input"
+                            placeholder="e.g. John Doe"
+                          />
+                        </label>
+                        <InternationalPhoneInput
+                          label="Contact"
+                          value={reference.contactNumber}
+                          onChange={(nextValue) =>
+                            { updateProfessionalReference(index, { contactNumber: nextValue }); }
+                          }
+                          placeholder="Enter national number"
+                          hint="Stored in international format when provided."
+                        />
+                        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                          Email ID
+                          <input
+                            type="email"
+                            value={reference.email}
+                            onChange={(event) =>
+                              { updateProfessionalReference(index, { email: event.target.value }); }
+                            }
+                            className="control-input"
+                            placeholder="e.g. john@example.com"
+                          />
+                        </label>
+                        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                          Designation
+                          <input
+                            value={reference.designation}
+                            onChange={(event) =>
+                              {
+                                updateProfessionalReference(index, {
+                                  designation: event.target.value
+                                });
+                              }
+                            }
+                            className="control-input"
+                            placeholder="e.g. HR Manager"
+                          />
+                        </label>
+                        <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                          Organisation name
+                          <input
+                            value={reference.organizationName}
+                            onChange={(event) =>
+                              {
+                                updateProfessionalReference(index, {
+                                  organizationName: event.target.value
+                                });
+                              }
+                            }
+                            className="control-input"
+                            placeholder="e.g. ABC Pvt Ltd"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
           </div>
 
           </fieldset>
@@ -2786,7 +3046,7 @@ function PersonalTab({
               <p className="section-label">Parent info</p>
               <div className="mt-3 grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Parent / guardian name
+                  Father / guardian name name
                   <input
                     value={form.parentGuardianName}
                     onChange={(event) => { onChange({ parentGuardianName: event.target.value }); }}
@@ -2795,14 +3055,25 @@ function PersonalTab({
                   />
                 </label>
                 <InternationalPhoneInput
-                  label="Parent / guardian phone number"
+                  label="Father / guardian name phone number"
                   value={form.parentGuardianPhone}
                   onChange={(nextValue) => { onChange({ parentGuardianPhone: nextValue }); }}
                   placeholder="Enter national number"
                   hint="Use the guardian's own country code if it differs from the employee."
                 />
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Second parent / guardian name
+                  Father / guardian name birthday
+                  <input
+                    type="date"
+                    value={form.parentGuardianDateOfBirth}
+                    onChange={(event) =>
+                      { onChange({ parentGuardianDateOfBirth: event.target.value }); }
+                    }
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Mother / guardian name
                   <input
                     value={form.secondParentGuardianName}
                     onChange={(event) =>
@@ -2813,12 +3084,83 @@ function PersonalTab({
                   />
                 </label>
                 <InternationalPhoneInput
-                  label="Second parent / guardian phone number"
+                  label="Mother / guardian phone number"
                   value={form.secondParentGuardianPhone}
                   onChange={(nextValue) => { onChange({ secondParentGuardianPhone: nextValue }); }}
                   placeholder="Enter national number"
                   hint="Add a second emergency family contact if needed."
                 />
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Mother / guardian birthday
+                  <input
+                    type="date"
+                    value={form.secondParentGuardianDateOfBirth}
+                    onChange={(event) =>
+                      { onChange({ secondParentGuardianDateOfBirth: event.target.value }); }
+                    }
+                    className="control-input"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div>
+              <p className="section-label">Marriage details</p>
+              <div className="mt-3 grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Married
+                  <select
+                    value={form.maritalStatus}
+                    onChange={(event) => { onChange({ maritalStatus: event.target.value }); }}
+                    className="control-input"
+                  >
+                    <option value="">Not set</option>
+                    <option value="No">No</option>
+                    <option value="Yes">Yes</option>
+                  </select>
+                </label>
+                {form.maritalStatus === 'Yes' ? (
+                  <>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Spouse name
+                      <input
+                        value={form.spouseName}
+                        onChange={(event) => { onChange({ spouseName: event.target.value }); }}
+                        className="control-input"
+                        placeholder="e.g. Neha Kumar"
+                      />
+                    </label>
+                    <InternationalPhoneInput
+                      label="Spouse contact number"
+                      value={form.spouseContactNumber}
+                      onChange={(nextValue) => { onChange({ spouseContactNumber: nextValue }); }}
+                      placeholder="Enter national number"
+                      hint="Stored in international format when provided."
+                    />
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Spouse birth date
+                      <input
+                        type="date"
+                        value={form.spouseDateOfBirth}
+                        onChange={(event) =>
+                          { onChange({ spouseDateOfBirth: event.target.value }); }
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Marriage anniversary date
+                      <input
+                        type="date"
+                        value={form.marriageAnniversaryDate}
+                        onChange={(event) =>
+                          { onChange({ marriageAnniversaryDate: event.target.value }); }
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                  </>
+                ) : null}
               </div>
             </div>
 
@@ -3111,6 +3453,23 @@ function EmploymentTab({
               </select>
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Employment type
+              <select
+                value={form.employmentType}
+                onChange={(event) =>
+                  { onChange({ employmentType: event.target.value as EmploymentForm['employmentType'] }); }
+                }
+                className="control-input"
+              >
+                <option value="">Not set</option>
+                {normalizeEmploymentOptions(options).employmentTypes.map((employmentType) => (
+                  <option key={employmentType.value} value={employmentType.value}>
+                    {employmentType.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Job title
               <select
                 value={form.designation}
@@ -3118,7 +3477,7 @@ function EmploymentTab({
                 className="control-input"
               >
                 <option value="">No job title linked</option>
-                {options.jobTitles.map((jobTitle) => (
+                {normalizeEmploymentOptions(options).jobTitles.map((jobTitle) => (
                   <option key={jobTitle.id} value={jobTitle.title}>
                     {jobTitle.title}
                   </option>
@@ -3133,7 +3492,7 @@ function EmploymentTab({
                 className="control-input"
               >
                 <option value="">No department linked</option>
-                {options.departments.map((department) => (
+                {normalizeEmploymentOptions(options).departments.map((department) => (
                   <option key={department.id} value={department.id}>
                     {department.name}
                   </option>
@@ -3148,7 +3507,7 @@ function EmploymentTab({
                 className="control-input"
               >
                 <option value="">No office linked</option>
-                {options.offices.map((office) => (
+                {normalizeEmploymentOptions(options).offices.map((office) => (
                   <option key={office.id} value={office.name}>
                     {office.name}
                   </option>
@@ -3163,14 +3522,16 @@ function EmploymentTab({
                   { onChange({
                     managerEmployeeId: event.target.value,
                     lineManagerName:
-                      options.managers.find((manager) => manager.id === event.target.value)
+                      normalizeEmploymentOptions(options).managers.find(
+                        (manager) => manager.id === event.target.value
+                      )
                         ?.displayName ?? ''
                   }); }
                 }
                 className="control-input"
               >
                 <option value="">No manager linked</option>
-                {options.managers.map((manager) => (
+                {normalizeEmploymentOptions(options).managers.map((manager) => (
                   <option key={manager.id} value={manager.id}>
                     {manager.displayName}
                   </option>
@@ -5387,3 +5748,8 @@ function ScheduleOverrideTab({
     </SectionCard>
   );
 }
+
+
+
+
+

@@ -4,6 +4,7 @@ import { AnnouncementStatus, AnnouncementType } from '@prisma/client';
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { AnnouncementRichTextEditor } from '@/components/tenant/announcement-rich-text-editor';
 import { SectionCard } from '@/components/ui/workspace-primitives';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { formatDisplayDateTime } from '@/shared/config/date-display';
 
 type Audience = {
@@ -115,9 +116,22 @@ type EmployeeOption = {
   departmentId?: string | null;
   designation?: string | null;
   office?: string | null;
+  manager?: {
+    id: string;
+    displayName: string;
+    email: string;
+  } | null;
 };
 
 type AudienceMode = 'all' | 'targeted';
+type DrawerConfirmAction =
+  | {
+      kind: 'submit';
+      mode: 'create' | 'update';
+    }
+  | {
+      kind: 'close';
+    };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
@@ -205,28 +219,15 @@ const defaultForm = {
   selectedEmployeeIds: [] as string[]
 };
 
-const buildAudiences = (form: typeof defaultForm): Audience[] => {
+const buildAudiences = (form: typeof defaultForm, employeeIds: string[]): Audience[] => {
   if (form.audienceMode === 'all') {
     return [{ audienceType: 'all_employees' }];
   }
 
-  const audiences: Audience[] = [];
-  form.selectedDepartmentIds.forEach((departmentId) => {
-    audiences.push({ audienceType: 'department', departmentId });
-  });
-  form.selectedJobTitleIds.forEach((jobTitleId) => {
-    audiences.push({ audienceType: 'designation', jobTitleId });
-  });
-  form.selectedManagerEmployeeIds.forEach((managerEmployeeId) => {
-    audiences.push({ audienceType: 'team', managerEmployeeId });
-  });
-  form.selectedOfficeIds.forEach((officeId) => {
-    audiences.push({ audienceType: 'location', officeId });
-  });
-  form.selectedEmployeeIds.forEach((employeeId) => {
-    audiences.push({ audienceType: 'selected_employee', employeeId });
-  });
-  return audiences;
+  return employeeIds.map((employeeId) => ({
+    audienceType: 'selected_employee',
+    employeeId
+  }));
 };
 
 const stripHtml = (value: string) => value.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -373,7 +374,11 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
   const [jobTitlePickerValue, setJobTitlePickerValue] = useState('');
   const [officePickerValue, setOfficePickerValue] = useState('');
   const [managerPickerValue, setManagerPickerValue] = useState('');
+  const [managerSearchQuery, setManagerSearchQuery] = useState('');
   const [employeePickerValue, setEmployeePickerValue] = useState('');
+  const [recipientListExpanded, setRecipientListExpanded] = useState(false);
+  const [excludedEmployeeIds, setExcludedEmployeeIds] = useState<string[]>([]);
+  const [drawerConfirmAction, setDrawerConfirmAction] = useState<DrawerConfirmAction | null>(null);
   const [formErrors, setFormErrors] = useState<FormValidationErrors>({});
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -505,6 +510,36 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
     setDetailOpen(false);
   };
 
+  const closeFormDrawer = () => {
+    setFormDrawerOpen(false);
+    setError(null);
+    setDrawerConfirmAction(null);
+  };
+
+  const requestCloseFormDrawer = () => {
+    setDrawerConfirmAction({ kind: 'close' });
+  };
+
+  const requestSubmitForm = (mode: 'create' | 'update') => {
+    setDrawerConfirmAction({ kind: 'submit', mode });
+  };
+
+  const confirmDrawerAction = () => {
+    if (!drawerConfirmAction) {
+      return;
+    }
+
+    const action = drawerConfirmAction;
+    setDrawerConfirmAction(null);
+
+    if (action.kind === 'close') {
+      closeFormDrawer();
+      return;
+    }
+
+    createOrUpdate(action.mode);
+  };
+
   const openCreateDrawer = () => {
     resetForm();
     setFormMode('create');
@@ -515,22 +550,20 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
     setStatusMessage(null);
   };
 
-  const closeFormDrawer = () => {
-    setFormDrawerOpen(false);
-    setError(null);
-  };
-
   const resetForm = () => {
     setForm(defaultForm);
     setFormErrors({});
     setAttachments(null);
     setBannerImage(null);
     setReplaceAttachments(false);
+    setExcludedEmployeeIds([]);
     setDepartmentPickerValue('');
     setJobTitlePickerValue('');
     setOfficePickerValue('');
     setManagerPickerValue('');
+    setManagerSearchQuery('');
     setEmployeePickerValue('');
+    setRecipientListExpanded(false);
   };
 
   const createOrUpdate = (mode: 'create' | 'update') => {
@@ -540,7 +573,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
       setFormErrors({});
       try {
         const validationErrors = validateAnnouncementForm(form);
-        const audiences = buildAudiences(form);
+        const audiences = buildAudiences(form, resolvedAudienceEmployeeRows.map((employee) => employee.id));
         if (audiences.length === 0) {
           validationErrors.audience = 'At least one audience target is required.';
         }
@@ -752,7 +785,10 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
     setJobTitlePickerValue('');
     setOfficePickerValue('');
     setManagerPickerValue('');
+    setManagerSearchQuery('');
     setEmployeePickerValue('');
+    setExcludedEmployeeIds([]);
+    setRecipientListExpanded(false);
     setFormErrors({});
     setFormMode('update');
     setFormDrawerOpen(true);
@@ -872,12 +908,30 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
   const selectedEmployeeOptionRows = availableEmployeeOptions.filter((employee) =>
     form.selectedEmployeeIds.includes(employee.id)
   );
-  const audienceSpecificEmployeePreview = useMemo(() => {
+  const filteredManagerOptions = useMemo(() => {
+    const search = managerSearchQuery.trim().toLowerCase();
+    if (!search) {
+      return availableManagerOptions;
+    }
+    return availableManagerOptions.filter((manager) => {
+      const displayName = manager.displayName.toLowerCase();
+      const email = manager.email.toLowerCase();
+      return displayName.includes(search) || email.includes(search);
+    });
+  }, [availableManagerOptions, managerSearchQuery]);
+  const resolvedAudienceEmployeeRows = useMemo(() => {
+    if (form.audienceMode === 'all') {
+      return employeeOptions;
+    }
+
     const preview = new Map<string, EmployeeOption>();
     const selectedDepartmentIdSet = new Set(form.selectedDepartmentIds);
     const selectedJobTitleLabelSet = new Set(
       form.selectedJobTitleIds
-        .map((jobTitleId) => availableJobTitleOptions.find((jobTitle) => jobTitle.id === jobTitleId)?.title)
+        .map(
+          (jobTitleId) =>
+            availableJobTitleOptions.find((jobTitle) => jobTitle.id === jobTitleId)?.title
+        )
         .filter((value): value is string => Boolean(value))
     );
     const selectedManagerIdSet = new Set(form.selectedManagerEmployeeIds);
@@ -894,7 +948,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
         Boolean(employee.designation?.trim()) &&
         selectedJobTitleLabelSet.has(employee.designation?.trim() ?? '');
       const matchesManager =
-        selectedManagerIdSet.size > 0 && Boolean(employee.id) && selectedManagerIdSet.has(employee.id);
+        selectedManagerIdSet.size > 0 &&
+        Boolean(employee.manager?.id) &&
+        selectedManagerIdSet.has(employee.manager?.id ?? '');
       const matchesOffice =
         selectedOfficeIdSet.size > 0 &&
         Boolean(employee.office?.trim()) &&
@@ -914,17 +970,23 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
       }
     });
 
-    return Array.from(preview.values());
+    return Array.from(preview.values()).filter(
+      (employee) => !excludedEmployeeIds.includes(employee.id)
+    );
   }, [
     availableJobTitleOptions,
     availableOfficeOptions,
     employeeOptions,
+    excludedEmployeeIds,
+    form.audienceMode,
     form.selectedDepartmentIds,
     form.selectedEmployeeIds,
     form.selectedJobTitleIds,
     form.selectedManagerEmployeeIds,
     form.selectedOfficeIds
   ]);
+  const previewEmployeeRows = resolvedAudienceEmployeeRows.slice(0, 6);
+  const hasMorePreviewEmployees = resolvedAudienceEmployeeRows.length > 6;
   const selectedAudienceCounts = {
     departments: form.selectedDepartmentIds.length,
     jobTitles: form.selectedJobTitleIds.length,
@@ -935,9 +997,23 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
   const estimatedAudienceLabel =
     form.audienceMode === 'all'
       ? `${String(employeeOptions.length)} employee${employeeOptions.length === 1 ? '' : 's'}`
-      : `${String(audienceSpecificEmployeePreview.length)} employee${
-          audienceSpecificEmployeePreview.length === 1 ? '' : 's'
+      : `${String(resolvedAudienceEmployeeRows.length)} employee${
+          resolvedAudienceEmployeeRows.length === 1 ? '' : 's'
         }`;
+  const removeResolvedRecipient = (employeeId: string) => {
+    if (form.audienceMode === 'all') {
+      return;
+    }
+
+    setExcludedEmployeeIds((current) =>
+      current.includes(employeeId) ? current : [...current, employeeId]
+    );
+    setForm((current) => ({
+      ...current,
+      selectedEmployeeIds: current.selectedEmployeeIds.filter((id) => id !== employeeId)
+    }));
+    setRecipientListExpanded(true);
+  };
   const fieldClass = (baseClassName: string, hasError: boolean) =>
     hasError ? `${baseClassName} !border-red-500 !ring-1 !ring-red-200` : baseClassName;
   const pressableButtonClass = 'active:scale-[0.98] active:brightness-95 transition-transform';
@@ -1187,7 +1263,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
             aria-label="Close announcement form drawer"
             className="app-drawer-backdrop"
             onClick={() => {
-              closeFormDrawer();
+              requestCloseFormDrawer();
             }}
           />
           <aside className="app-drawer-panel">
@@ -1202,7 +1278,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 type="button"
                 className={`btn-secondary ${pressableButtonClass}`}
                 onClick={() => {
-                  closeFormDrawer();
+                  requestCloseFormDrawer();
                 }}
               >
                 Close
@@ -1214,7 +1290,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 type="button"
                 className={`btn-primary ${pressableButtonClass}`}
                 onClick={() => {
-                  createOrUpdate('create');
+                  requestSubmitForm('create');
                 }}
                 disabled={pending}
               >
@@ -1224,7 +1300,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 type="button"
                 className={`btn-secondary ${pressableButtonClass}`}
                 onClick={() => {
-                  createOrUpdate('update');
+                  requestSubmitForm('update');
                 }}
                 disabled={!selectedId || pending}
               >
@@ -1409,7 +1485,14 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                   : 'Use the selectors below to build the recipient list. The preview will show the matched employees at the end.'}
               </p>
 
-              <fieldset disabled={form.audienceMode === 'all'} className={form.audienceMode === 'all' ? 'mt-4 opacity-60' : 'mt-4'}>
+              <fieldset
+                disabled={form.audienceMode === 'all'}
+                className={
+                  form.audienceMode === 'all'
+                    ? 'mt-4 cursor-not-allowed opacity-60'
+                    : 'mt-4'
+                }
+              >
                 <div className="grid gap-3">
                   <div className="space-y-2">
                     <label className="text-sm text-[color:var(--text-muted)]">
@@ -1560,13 +1643,21 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                     )}
                   </div>
 
-                  <div className="space-y-2">
-                    <label className="text-sm text-[color:var(--text-muted)]">Team Managers</label>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        className="control-input"
-                        value={managerPickerValue}
-                        onChange={(event) => {
+                <div className="space-y-2">
+                  <label className="text-sm text-[color:var(--text-muted)]">Team Managers</label>
+                  <input
+                    className="control-input"
+                    value={managerSearchQuery}
+                    placeholder="Search managers"
+                    onChange={(event) => {
+                      setManagerSearchQuery(event.target.value);
+                    }}
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      className="control-input"
+                      value={managerPickerValue}
+                      onChange={(event) => {
                           const nextId = event.target.value;
                           setManagerPickerValue(nextId);
                           if (!nextId) {
@@ -1589,7 +1680,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                         }}
                       >
                         <option value="">Select manager</option>
-                        {availableManagerOptions.map((manager) => (
+                        {filteredManagerOptions.map((manager) => (
                           <option key={manager.id} value={manager.id}>
                             {manager.displayName} ({manager.email})
                           </option>
@@ -1599,6 +1690,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                         type="button"
                         className="btn-secondary !px-3 !py-2"
                         onClick={() => {
+                          setManagerSearchQuery('');
                           setForm((current) => ({
                             ...current,
                             selectedManagerEmployeeIds: []
@@ -1629,6 +1721,10 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                           </button>
                         ))}
                       </div>
+                    ) : filteredManagerOptions.length === 0 && managerSearchQuery.trim() ? (
+                      <p className="text-xs text-[color:var(--text-soft)]">
+                        No managers match the current search.
+                      </p>
                     ) : (
                       <p className="text-xs text-[color:var(--text-soft)]">No managers selected.</p>
                     )}
@@ -1727,6 +1823,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                               selectedEmployeeIds: [...current.selectedEmployeeIds, nextId]
                             };
                           });
+                          setExcludedEmployeeIds((current) => current.filter((id) => id !== nextId));
                           setEmployeePickerValue('');
                         }}
                       >
@@ -1806,17 +1903,67 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                       <p>Offices selected: {String(selectedAudienceCounts.offices)}</p>
                     </div>
                     <p>Selected employees: {String(selectedAudienceCounts.employees)}</p>
-                    {audienceSpecificEmployeePreview.length > 0 ? (
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        {audienceSpecificEmployeePreview.slice(0, 6).map((employee) => (
-                          <span key={employee.id} className="status-pill-neutral">
-                            {employee.displayName}
-                          </span>
-                        ))}
-                        {audienceSpecificEmployeePreview.length > 6 ? (
-                          <span className="status-pill-neutral">
-                            +{String(audienceSpecificEmployeePreview.length - 6)} more
-                          </span>
+                    {resolvedAudienceEmployeeRows.length > 0 ? (
+                      <div className="space-y-3 pt-1">
+                        <div className="flex flex-wrap gap-2">
+                          {previewEmployeeRows.map((employee) => (
+                            <span key={employee.id} className="status-pill-neutral">
+                              {employee.displayName}
+                            </span>
+                          ))}
+                          {hasMorePreviewEmployees || recipientListExpanded ? (
+                            <button
+                              type="button"
+                              className="status-pill-brand"
+                              onClick={() => {
+                                setRecipientListExpanded((current) => !current);
+                              }}
+                            >
+                              {recipientListExpanded ? 'Hide list' : 'See all employees'}
+                            </button>
+                          ) : null}
+                        </div>
+
+                        {recipientListExpanded ? (
+                          <div className="rounded-2xl border border-[color:var(--border)] bg-white p-3">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <div>
+                                <p className="text-sm font-semibold text-slate-900">Full recipient list</p>
+                                <p className="text-xs text-[color:var(--text-soft)]">
+                                  Remove someone here and they will be excluded from the final announcement audience.
+                                </p>
+                              </div>
+                              <span className="status-pill-brand">
+                                {String(resolvedAudienceEmployeeRows.length)} total
+                              </span>
+                            </div>
+                            <div className="mt-3 max-h-72 space-y-2 overflow-y-auto pr-1">
+                              {resolvedAudienceEmployeeRows.map((employee) => (
+                                <div
+                                  key={employee.id}
+                                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-50 px-3 py-2"
+                                >
+                                  <div>
+                                    <p className="text-sm font-medium text-slate-900">
+                                      {employee.displayName}
+                                    </p>
+                                    <p className="text-xs text-[color:var(--text-soft)]">
+                                      {employee.email}
+                                    </p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    className="btn-secondary !px-3 !py-2"
+                                    onClick={() => {
+                                      removeResolvedRecipient(employee.id);
+                                    }}
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
                         ) : null}
                       </div>
                     ) : (
@@ -1868,6 +2015,51 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
           </aside>
         </>
       ) : null}
+
+      <ConfirmModal
+        open={drawerConfirmAction !== null}
+        title={
+          drawerConfirmAction?.kind === 'close'
+            ? 'Discard announcement changes?'
+            : formMode === 'create'
+              ? 'Create this announcement?'
+              : 'Update this announcement?'
+        }
+        message={
+          drawerConfirmAction?.kind === 'close' ? (
+            <>
+              This will close the announcement drawer and any unsaved changes will be lost.
+            </>
+          ) : (
+            <>
+              {form.audienceMode === 'all' ? (
+                <>
+                  This announcement is set to <strong className="text-slate-900">All employees</strong>.
+                  Please confirm that you want to send it to the full active employee list.
+                </>
+              ) : (
+                <>
+                  Please confirm that you want to save this announcement for the currently matched
+                  audience.
+                </>
+              )}
+            </>
+          )
+        }
+        confirmLabel={
+          drawerConfirmAction?.kind === 'close'
+            ? 'Discard changes'
+            : formMode === 'create'
+              ? 'Create announcement'
+              : 'Update announcement'
+        }
+        confirmButtonClassName="btn-primary"
+        pending={pending}
+        onConfirm={confirmDrawerAction}
+        onCancel={() => {
+          setDrawerConfirmAction(null);
+        }}
+      />
 
       {!formDrawerOpen && statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {!formDrawerOpen && error ? <p className="feedback-error">{error}</p> : null}

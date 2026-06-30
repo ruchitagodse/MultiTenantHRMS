@@ -50,7 +50,9 @@ Employee module supports:
 - employee-profile document upload/list flows for employee-specific files
 - employee-profile document multi-attachment edit, remove-attachment, archive, and history-log flows as an additive extension to the existing upload/list experience
 - employee personal tab stores primary and secondary guardian contacts plus medical contact person name for emergency reachability
+- employee personal tab stores guardian birth dates, marital status, and spouse contact details when married
 - employee personal tab also stores structured medical-history fields for chronic conditions, medications, procedures, mental health, immunizations, tobacco, alcohol, exercise, wake-up time, sleep time, allergies, and medical notes
+- employee general tab stores professional references as a repeatable typed JSON array so future references can be added without adding new columns or tables
 - employee general address fields include structured current and commute addresses with street, landmark, city, district, state, postal code, and country
 
 Future-ready but deferred:
@@ -84,6 +86,7 @@ Minimum fields:
 - `phone`
 - `timezone`
 - `address`
+- `professional_references` as a JSON array of typed reference objects
 - `created_at`
 - `updated_at`
 
@@ -232,3 +235,9 @@ Employee HR record code must follow this contract and remain distinct from ident
 - employee `Documents` tab lifecycle extensions added later must preserve the existing records and flows while layering on edit, replace, archive, attachment management, and history-only access for archived versions
 - employee `Documents` tab attachment extensions must keep the parent document as the primary record while allowing multiple attachment rows, legacy backfill, and read-only archive history
 - `Payroll` on the employee detail page is an active employee-admin surface, not a placeholder, and must stay aligned with the payroll module SSOT
+- professional references are stored as a JSON array on the employee record, exposed through the General tab, and each item must validate to the typed reference shape before save:
+  - `name`
+  - `contactNumber`
+  - `email`
+  - `designation`
+  - `organizationName`
