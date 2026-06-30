@@ -815,6 +815,7 @@ const employeeDetailSelect = {
   tenantId: true,
   membershipId: true,
   departmentId: true,
+  officeId: true,
   employeeCode: true,
   namePrefix: true,
   firstName: true,
@@ -892,6 +893,7 @@ const employeeSummarySelect = {
   tenantId: true,
   membershipId: true,
   departmentId: true,
+  officeId: true,
   employeeCode: true,
   firstName: true,
   lastName: true,
@@ -1021,6 +1023,7 @@ const employeeEmploymentSelect = {
   id: true,
   displayName: true,
   profilePhotoUrl: true,
+  officeId: true,
   employeeCode: true,
   joinDate: true,
   joiningCompanyName: true,
@@ -1201,6 +1204,7 @@ const formatEmployeeSummary = (
     tenantId: employee.tenantId,
     membershipId: employee.membershipId,
     departmentId: employee.departmentId,
+    officeId: employee.officeId,
     employeeCode: employee.employeeCode,
     firstName: employee.firstName,
     lastName: employee.lastName,
@@ -1327,6 +1331,7 @@ const formatEmployeeEmployment = (employee: EmployeeEmploymentRecord) => ({
   tenureLabel: calculateTenure(employee.joinDate),
   joiningCompanyName: employee.joiningCompanyName,
   designation: employee.designation,
+  officeId: employee.officeId,
   office: employee.office,
   workMode: employee.workMode,
   standardWorkingDays: employee.standardWorkingDays,
@@ -2426,6 +2431,7 @@ export const createEmployee = async (
     data: {
       tenantId: parsedInput.tenantId,
       departmentId: department?.id ?? null,
+      officeId: office?.id ?? null,
       accessRole: parsedInput.loginAccessEnabled
         ? parsedInput.loginRole ?? 'employee'
         : null,
@@ -2691,10 +2697,18 @@ export const updateEmployee = async (
     parsedInput.employmentType === undefined
       ? existingEmployee.employmentType
       : parsedInput.employmentType;
+  const resolvedNextOffice =
+    parsedInput.office === undefined
+      ? null
+      : await resolveOffice(parsedInput.office, parsedInput.tenantId);
   const nextOffice =
     parsedInput.office === undefined
       ? existingEmployee.office
-      : (await resolveOffice(parsedInput.office, parsedInput.tenantId))?.name ?? null;
+      : resolvedNextOffice?.name ?? null;
+  const nextOfficeId =
+    parsedInput.office === undefined
+      ? existingEmployee.officeId
+      : resolvedNextOffice?.id ?? null;
   const nextLineManagerName =
     parsedInput.lineManagerName === undefined
       ? existingEmployee.lineManagerName
@@ -3065,6 +3079,7 @@ export const updateEmployee = async (
     data: {
       membershipId: nextMembershipId,
       departmentId: department?.id ?? null,
+      officeId: nextOfficeId,
       accessRole: nextAccessRole,
       allowPasswordLogin: allowedLoginMethods.allowPasswordLogin,
       allowGoogleLogin: allowedLoginMethods.allowGoogleLogin,

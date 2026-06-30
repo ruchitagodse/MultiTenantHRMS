@@ -1212,6 +1212,8 @@ model Employee {
   tenantId                      String                @map("tenant_id")
   membershipId                  String?               @unique @map("membership_id")
   departmentId                  String?               @map("department_id")
+  officeId                      String?               @map("office_id")
+  jobTitleId                    String?               @map("job_title_id")
   accessRole                    MembershipRole?       @map("access_role")
   allowPasswordLogin            Boolean               @default(false) @map("allow_password_login")
   allowGoogleLogin              Boolean               @default(false) @map("allow_google_login")
@@ -1296,6 +1298,8 @@ model Employee {
   tenant                               Tenant                                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   membership                           Membership?                           @relation(fields: [membershipId], references: [id], onDelete: SetNull)
   department                           Department?                           @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  officeRecord                         Office?                               @relation(fields: [officeId], references: [id], onDelete: SetNull)
+  jobTitleRecord                       JobTitle?                             @relation(fields: [jobTitleId], references: [id], onDelete: SetNull)
   manager                              Employee?                             @relation("EmployeeManager", fields: [managerEmployeeId], references: [id], onDelete: SetNull)
   directReports                        Employee[]                            @relation("EmployeeManager")
   attendanceDays                       AttendanceDay[]
@@ -1338,6 +1342,8 @@ model Employee {
   @@index([tenantId])
   @@index([tenantId, employmentStatus, employeeStatus, dateOfBirth])
   @@index([departmentId])
+  @@index([officeId])
+  @@index([jobTitleId])
   @@index([managerEmployeeId])
   @@map("employees")
 }
@@ -3222,6 +3228,7 @@ model Office {
   updatedAt     DateTime     @updatedAt @map("updated_at")
 
   tenant                Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employees             Employee[]
   announcementAudiences AnnouncementAudience[]
 
   @@unique([tenantId, name])
@@ -3239,6 +3246,7 @@ model JobTitle {
   updatedAt   DateTime       @updatedAt @map("updated_at")
 
   tenant                Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employees             Employee[]
   announcementAudiences AnnouncementAudience[]
 
   @@unique([tenantId, title])
