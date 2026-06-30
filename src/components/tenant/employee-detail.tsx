@@ -19,6 +19,7 @@ import {
   parseStoredPhoneNumber,
   type InternationalPhoneInputValue
 } from '@/shared/phone-number';
+import { EmployeePhotoUploader } from '@/components/shared/employee-photo-uploader';
 
 type DepartmentOption = {
   id: string;
@@ -167,6 +168,7 @@ type GeneralTabData = {
   firstName: string | null;
   lastName: string | null;
   displayName: string;
+  profilePhotoUrl: string | null;
   workEmail: string;
   phone: string | null;
   dateOfBirth: string | null;
@@ -187,6 +189,18 @@ type PersonalTabData = {
   emergencyMedicalContactNumber: string | null;
   medicalConditions: string | null;
   allergies: string | null;
+  currentMedicationsOrSupplements: string | null;
+  pastSurgeriesOrProcedures: string | null;
+  mentalHealthHistory: string | null;
+  immunizationStatus: string | null;
+  tobaccoUse: string | null;
+  tobaccoFrequencyType: string | null;
+  alcoholUse: string | null;
+  alcoholFrequencyQuantity: string | null;
+  exerciseFrequency: string | null;
+  exerciseRoutineDetails: string | null;
+  wakeUpTime: string | null;
+  sleepTime: string | null;
   medicalNotes: string | null;
 };
 
@@ -345,6 +359,7 @@ export type EmployeeDetailInitialData = {
   shell: {
     id: string;
     displayName: string;
+    profilePhotoUrl: string | null;
   };
   general: GeneralTabData;
 };
@@ -453,6 +468,7 @@ type StructuredAddressParts = {
   streetName: string;
   landmark: string;
   city: string;
+  district: string;
   state: string;
   postalCode: string;
   country: string;
@@ -462,6 +478,7 @@ type AddressSectionData = {
   streetName: string | null;
   landmark: string | null;
   city: string | null;
+  district: string | null;
   state: string | null;
   postalCode: string | null;
   country: string | null;
@@ -473,6 +490,7 @@ const normalizeStructuredAddress = (
   streetName: value?.streetName ?? '',
   landmark: value?.landmark ?? '',
   city: value?.city ?? '',
+  district: value?.district ?? '',
   state: value?.state ?? '',
   postalCode: value?.postalCode ?? '',
   country: value?.country ?? ''
@@ -526,6 +544,18 @@ type PersonalForm = {
   emergencyMedicalContactNumber: InternationalPhoneInputValue;
   medicalConditions: string;
   allergies: string;
+  currentMedicationsOrSupplements: string;
+  pastSurgeriesOrProcedures: string;
+  mentalHealthHistory: string;
+  immunizationStatus: string;
+  tobaccoUse: string;
+  tobaccoFrequencyType: string;
+  alcoholUse: string;
+  alcoholFrequencyQuantity: string;
+  exerciseFrequency: string;
+  exerciseRoutineDetails: string;
+  wakeUpTime: string;
+  sleepTime: string;
   medicalNotes: string;
 };
 
@@ -698,6 +728,31 @@ const tabs = [
 
 type EmployeeTab = (typeof tabs)[number]['value'];
 
+type EditControlledTab =
+  | 'general'
+  | 'personal'
+  | 'employment'
+  | 'compliance'
+  | 'banking'
+  | 'leave'
+  | 'payroll'
+  | 'exit'
+  | 'settings'
+  | 'scheduleOverride';
+
+const createInitialEditState = (): Record<EditControlledTab, boolean> => ({
+  general: false,
+  personal: false,
+  employment: false,
+  compliance: false,
+  banking: false,
+  leave: false,
+  payroll: false,
+  exit: false,
+  settings: false,
+  scheduleOverride: false
+});
+
 type EmployeeDetailProps = {
   employeeId: string;
   initialData?: EmployeeDetailInitialData | null;
@@ -716,10 +771,51 @@ const renderSavingOverlay = (saving: boolean, label: string) =>
     </div>
   ) : null;
 
-const getSavingClass = (saving: boolean) =>
-  saving
-    ? 'pointer-events-none opacity-45 transition-opacity duration-150'
-    : 'transition-opacity duration-150';
+const renderEditModeActions = ({
+  isEditing,
+  saving,
+  onStartEdit,
+  onCancelEdit
+}: {
+  isEditing: boolean;
+  saving: boolean;
+  onStartEdit: () => void;
+  onCancelEdit: () => void;
+}) =>
+  isEditing ? (
+    <button
+      type="button"
+      onClick={onCancelEdit}
+      disabled={saving}
+      className="btn-secondary disabled:cursor-not-allowed disabled:opacity-60"
+    >
+      Cancel
+    </button>
+  ) : (
+    <button type="button" onClick={onStartEdit} className="btn-secondary">
+      Edit
+    </button>
+  );
+
+const getSectionInteractionClass = (saving: boolean, isEditing = true) => {
+  if (saving) {
+    return 'pointer-events-none opacity-45 transition-opacity duration-150';
+  }
+
+  if (!isEditing) {
+    return 'opacity-60 transition-opacity duration-150';
+  }
+
+  return 'transition-opacity duration-150';
+};
+
+const renderReadOnlyOverlay = (isEditing: boolean, saving: boolean) =>
+  !isEditing && !saving ? (
+    <div
+      aria-hidden="true"
+      className="absolute inset-0 z-10 cursor-not-allowed rounded-[1.25rem] bg-transparent"
+    />
+  ) : null;
 
 const renderTabFeedback = (error: string | null) =>
   error ? <p className="feedback-error">{error}</p> : null;
@@ -778,6 +874,9 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     jobTitles: [],
     managers: []
   });
+  const [editingTabs, setEditingTabs] = useState<Record<EditControlledTab, boolean>>(
+    createInitialEditState
+  );
   const [tabState, setTabState] = useState<Record<EmployeeTab, TabState>>({
     general: {
       loaded: Boolean(initialGeneral),
@@ -818,6 +917,18 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     emergencyMedicalContactNumber: createEmptyPhoneField(),
     medicalConditions: '',
     allergies: '',
+    currentMedicationsOrSupplements: '',
+    pastSurgeriesOrProcedures: '',
+    mentalHealthHistory: '',
+    immunizationStatus: '',
+    tobaccoUse: '',
+    tobaccoFrequencyType: '',
+    alcoholUse: '',
+    alcoholFrequencyQuantity: '',
+    exerciseFrequency: '',
+    exerciseRoutineDetails: '',
+    wakeUpTime: '',
+    sleepTime: '',
     medicalNotes: ''
   });
   const [employmentForm, setEmploymentForm] = useState<EmploymentForm>({
@@ -1042,6 +1153,19 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                 normalizePhoneField(response.personal.emergencyMedicalContactNumber),
               medicalConditions: response.personal.medicalConditions ?? '',
               allergies: response.personal.allergies ?? '',
+              currentMedicationsOrSupplements:
+                response.personal.currentMedicationsOrSupplements ?? '',
+              pastSurgeriesOrProcedures: response.personal.pastSurgeriesOrProcedures ?? '',
+              mentalHealthHistory: response.personal.mentalHealthHistory ?? '',
+              immunizationStatus: response.personal.immunizationStatus ?? '',
+              tobaccoUse: response.personal.tobaccoUse ?? '',
+              tobaccoFrequencyType: response.personal.tobaccoFrequencyType ?? '',
+              alcoholUse: response.personal.alcoholUse ?? '',
+              alcoholFrequencyQuantity: response.personal.alcoholFrequencyQuantity ?? '',
+              exerciseFrequency: response.personal.exerciseFrequency ?? '',
+              exerciseRoutineDetails: response.personal.exerciseRoutineDetails ?? '',
+              wakeUpTime: response.personal.wakeUpTime ?? '',
+              sleepTime: response.personal.sleepTime ?? '',
               medicalNotes: response.personal.medicalNotes ?? ''
             });
           }
@@ -1174,6 +1298,46 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     return () => { window.clearTimeout(timeoutId); };
   }, []);
 
+  const startEditingTab = useCallback((tab: EditControlledTab) => {
+    setStatusMessage(null);
+    updateTabState(tab, { error: null });
+    setEditingTabs((current) => ({
+      ...createInitialEditState(),
+      ...current,
+      [tab]: true
+    }));
+  }, [updateTabState]);
+
+  const finishEditingTab = useCallback((tab: EditControlledTab) => {
+    setEditingTabs((current) => ({
+      ...current,
+      [tab]: false
+    }));
+  }, []);
+
+  const cancelEditingTab = useCallback(
+    async (tab: EditControlledTab) => {
+      finishEditingTab(tab);
+      setStatusMessage(null);
+      updateTabState(tab, { error: null });
+
+      if (tab === 'banking') {
+        setCancelledChequeFile(null);
+      }
+
+      await loadTab(tab, true);
+    },
+    [finishEditingTab, loadTab, updateTabState]
+  );
+
+  const confirmSave = useCallback((message: string, onConfirm: () => void) => {
+    if (!window.confirm(message)) {
+      return;
+    }
+
+    onConfirm();
+  }, []);
+
   const saveSection = useCallback(
     (
       tab: Exclude<EmployeeTab, 'documents' | 'payroll' | 'assets' | 'scheduleOverride'>,
@@ -1206,6 +1370,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           }
 
           setStatusMessage(successMessage);
+          finishEditingTab(tab);
           await loadTab(tab, true);
         } catch (error) {
           updateTabState(tab, {
@@ -1219,8 +1384,71 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         }
       });
     },
-    [employeeId, loadTab, updateTabState]
+    [employeeId, finishEditingTab, loadTab, updateTabState]
   );
+
+  const uploadProfilePhoto = useCallback(
+    (file: File) => {
+      setStatusMessage(null);
+
+      startTransition(async () => {
+        try {
+          const formData = new FormData();
+          formData.set('file', file);
+          const response = await requestForm<{
+            employee: {
+              profilePhotoUrl: string | null;
+            };
+          }>(`/api/tenant/employees/${employeeId}/photo`, formData);
+
+          setEmployeeShell((current) =>
+            current
+              ? {
+                  ...current,
+                  profilePhotoUrl: response.employee.profilePhotoUrl
+                }
+              : current
+          );
+          setStatusMessage('Profile photo updated.');
+        } catch (error) {
+          updateTabState(activeTab, {
+            error: error instanceof Error ? error.message : 'Unable to upload profile photo'
+          });
+        }
+      });
+    },
+    [activeTab, employeeId, updateTabState]
+  );
+
+  const removeProfilePhoto = useCallback(() => {
+    setStatusMessage(null);
+
+    startTransition(async () => {
+      try {
+        const response = await requestJson<{
+          employee: {
+            profilePhotoUrl: string | null;
+          };
+        }>(`/api/tenant/employees/${employeeId}/photo`, {
+          method: 'DELETE'
+        });
+
+        setEmployeeShell((current) =>
+          current
+            ? {
+                ...current,
+                profilePhotoUrl: response.employee.profilePhotoUrl
+              }
+            : current
+        );
+        setStatusMessage('Profile photo removed.');
+      } catch (error) {
+        updateTabState(activeTab, {
+          error: error instanceof Error ? error.message : 'Unable to remove profile photo'
+        });
+      }
+    });
+  }, [activeTab, employeeId, updateTabState]);
 
   const saveBankingSection = useCallback(() => {
     updateTabState('banking', { error: null });
@@ -1256,6 +1484,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         }
 
         setStatusMessage('Banking details updated.');
+        finishEditingTab('banking');
         await loadTab('banking', true);
       } catch (error) {
         updateTabState('banking', {
@@ -1268,7 +1497,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         setSavingSection(null);
       }
     });
-  }, [bankingForm, cancelledChequeFile, employeeId, loadTab, updateTabState]);
+  }, [bankingForm, cancelledChequeFile, employeeId, finishEditingTab, loadTab, updateTabState]);
 
   const saveEmployeeScheduleOverride = useCallback(
     (endExisting = false) => {
@@ -1307,6 +1536,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
             setStatusMessage('Employee schedule override created.');
           }
 
+          finishEditingTab('scheduleOverride');
           await loadTab('scheduleOverride', true);
         } catch (error) {
           updateTabState('scheduleOverride', {
@@ -1320,7 +1550,15 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         }
       });
     },
-    [employeeId, loadTab, resolvedWorkSchedule, scheduleForm.effectiveFrom, scheduleForm.workScheduleId, updateTabState]
+    [
+      employeeId,
+      finishEditingTab,
+      loadTab,
+      resolvedWorkSchedule,
+      scheduleForm.effectiveFrom,
+      scheduleForm.workScheduleId,
+      updateTabState
+    ]
   );
 
   const openCreateDocumentForm = useCallback(() => {
@@ -1535,6 +1773,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           monthlyCtc: ''
         }));
         setStatusMessage('Payroll assignment saved.');
+        finishEditingTab('payroll');
         await loadTab('payroll', true);
       } catch (error) {
         updateTabState('payroll', {
@@ -1544,7 +1783,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         setSavingSection(null);
       }
     });
-  }, [employeeId, loadTab, payrollForm, updateTabState]);
+  }, [employeeId, finishEditingTab, loadTab, payrollForm, updateTabState]);
 
   const deletePayrollAssignment = useCallback(
     (assignment: PayrollAssignment) => {
@@ -1600,6 +1839,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         });
 
         setStatusMessage('Opening balance updated.');
+        finishEditingTab('leave');
         await loadTab('leave', true);
       } catch (error) {
         updateTabState('leave', {
@@ -1609,7 +1849,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         setSavingSection(null);
       }
     });
-  }, [employeeId, leaveOpeningBalanceForm, loadTab, updateTabState]);
+  }, [employeeId, finishEditingTab, leaveOpeningBalanceForm, loadTab, updateTabState]);
 
   const runLeaveAccrual = useCallback(() => {
     updateTabState('leave', { error: null });
@@ -1659,6 +1899,15 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         }
       />
 
+      <EmployeePhotoUploader
+        displayName={employeeShell.displayName}
+        profilePhotoUrl={employeeShell.profilePhotoUrl}
+        pending={pending}
+        onFileSelected={uploadProfilePhoto}
+        onRemove={removeProfilePhoto}
+        helperText="Visible in ESS profile, HR records, and celebration cards. JPG, PNG, or WebP up to 5 MB."
+      />
+
       <div className="border-b border-[color:var(--border)]">
         <div className="flex flex-wrap gap-6">
           {tabs.map((tab) => (
@@ -1689,49 +1938,57 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         <GeneralTab
           error={tabState.general.error}
           form={generalForm}
+          isEditing={editingTabs.general}
           saving={savingSection === 'general'}
           onChange={(patch) => { setGeneralForm((current) => ({ ...current, ...patch })); }}
+          onStartEdit={() => { startEditingTab('general'); }}
+          onCancelEdit={() => { void cancelEditingTab('general'); }}
           onSave={() => {
             try {
               const normalizedPhone = normalizeInternationalPhoneInput(generalForm.phone);
-
-              saveSection(
-                'general',
-                {
-                  firstName: generalForm.firstName,
-                  lastName: generalForm.lastName,
-                  email: generalForm.email,
-                  phone: normalizedPhone,
-                  dateOfBirth: generalForm.dateOfBirth || null,
-                  gender: generalForm.gender || null,
-                  currentAddressStreetName: generalForm.currentAddress.streetName || null,
-                  currentAddressLandmark: generalForm.currentAddress.landmark || null,
-                  currentAddressCity: generalForm.currentAddress.city || null,
-                  currentAddressState: generalForm.currentAddress.state || null,
-                  currentAddressPostalCode: generalForm.currentAddress.postalCode || null,
-                  currentAddressCountry: generalForm.currentAddress.country || null,
-                  commuteAddressStreetName: generalForm.commuteSameAsCurrent
-                    ? generalForm.currentAddress.streetName || null
-                    : generalForm.commuteAddress.streetName || null,
-                  commuteAddressLandmark: generalForm.commuteSameAsCurrent
-                    ? generalForm.currentAddress.landmark || null
-                    : generalForm.commuteAddress.landmark || null,
-                  commuteAddressCity: generalForm.commuteSameAsCurrent
-                    ? generalForm.currentAddress.city || null
-                    : generalForm.commuteAddress.city || null,
-                  commuteAddressState: generalForm.commuteSameAsCurrent
-                    ? generalForm.currentAddress.state || null
-                    : generalForm.commuteAddress.state || null,
-                  commuteAddressPostalCode: generalForm.commuteSameAsCurrent
-                    ? generalForm.currentAddress.postalCode || null
-                    : generalForm.commuteAddress.postalCode || null,
-                  commuteAddressCountry: generalForm.commuteSameAsCurrent
-                    ? generalForm.currentAddress.country || null
-                    : generalForm.commuteAddress.country || null,
-                  commuteAddressSameAsCurrent: generalForm.commuteSameAsCurrent
-                },
-                'General details updated.'
-              );
+              confirmSave('Save changes to General details?', () => {
+                saveSection(
+                  'general',
+                  {
+                    firstName: generalForm.firstName,
+                    lastName: generalForm.lastName,
+                    email: generalForm.email,
+                    phone: normalizedPhone,
+                    dateOfBirth: generalForm.dateOfBirth || null,
+                    gender: generalForm.gender || null,
+                    currentAddressStreetName: generalForm.currentAddress.streetName || null,
+                    currentAddressLandmark: generalForm.currentAddress.landmark || null,
+                    currentAddressCity: generalForm.currentAddress.city || null,
+                    currentAddressDistrict: generalForm.currentAddress.district || null,
+                    currentAddressState: generalForm.currentAddress.state || null,
+                    currentAddressPostalCode: generalForm.currentAddress.postalCode || null,
+                    currentAddressCountry: generalForm.currentAddress.country || null,
+                    commuteAddressStreetName: generalForm.commuteSameAsCurrent
+                      ? generalForm.currentAddress.streetName || null
+                      : generalForm.commuteAddress.streetName || null,
+                    commuteAddressLandmark: generalForm.commuteSameAsCurrent
+                      ? generalForm.currentAddress.landmark || null
+                      : generalForm.commuteAddress.landmark || null,
+                    commuteAddressCity: generalForm.commuteSameAsCurrent
+                      ? generalForm.currentAddress.city || null
+                      : generalForm.commuteAddress.city || null,
+                    commuteAddressDistrict: generalForm.commuteSameAsCurrent
+                      ? generalForm.currentAddress.district || null
+                      : generalForm.commuteAddress.district || null,
+                    commuteAddressState: generalForm.commuteSameAsCurrent
+                      ? generalForm.currentAddress.state || null
+                      : generalForm.commuteAddress.state || null,
+                    commuteAddressPostalCode: generalForm.commuteSameAsCurrent
+                      ? generalForm.currentAddress.postalCode || null
+                      : generalForm.commuteAddress.postalCode || null,
+                    commuteAddressCountry: generalForm.commuteSameAsCurrent
+                      ? generalForm.currentAddress.country || null
+                      : generalForm.commuteAddress.country || null,
+                    commuteAddressSameAsCurrent: generalForm.commuteSameAsCurrent
+                  },
+                  'General details updated.'
+                );
+              });
             } catch (error) {
               updateTabState('general', {
                 error: error instanceof Error ? error.message : 'Unable to save general details'
@@ -1745,8 +2002,11 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         <PersonalTab
           error={tabState.personal.error}
           form={personalForm}
+          isEditing={editingTabs.personal}
           saving={savingSection === 'personal'}
           onChange={(patch) => { setPersonalForm((current) => ({ ...current, ...patch })); }}
+          onStartEdit={() => { startEditingTab('personal'); }}
+          onCancelEdit={() => { void cancelEditingTab('personal'); }}
           onSave={() => {
             try {
               const parentGuardianPhone = normalizeInternationalPhoneInput(
@@ -1759,22 +2019,37 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                 personalForm.emergencyMedicalContactNumber
               );
 
-              saveSection(
-                'personal',
-                {
-                  parentGuardianName: personalForm.parentGuardianName || null,
-                  parentGuardianPhone,
-                  secondParentGuardianName: personalForm.secondParentGuardianName || null,
-                  secondParentGuardianPhone,
-                  bloodGroup: personalForm.bloodGroup || null,
-                  medicalContactPersonName: personalForm.medicalContactPersonName || null,
-                  emergencyMedicalContactNumber,
-                  medicalConditions: personalForm.medicalConditions || null,
-                  allergies: personalForm.allergies || null,
-                  medicalNotes: personalForm.medicalNotes || null
-                },
-                'Personal information updated.'
-              );
+              confirmSave('Save changes to Personal information?', () => {
+                saveSection(
+                  'personal',
+                  {
+                    parentGuardianName: personalForm.parentGuardianName || null,
+                    parentGuardianPhone,
+                    secondParentGuardianName: personalForm.secondParentGuardianName || null,
+                    secondParentGuardianPhone,
+                    bloodGroup: personalForm.bloodGroup || null,
+                    medicalContactPersonName: personalForm.medicalContactPersonName || null,
+                    emergencyMedicalContactNumber,
+                    medicalConditions: personalForm.medicalConditions || null,
+                    allergies: personalForm.allergies || null,
+                    currentMedicationsOrSupplements:
+                      personalForm.currentMedicationsOrSupplements || null,
+                    pastSurgeriesOrProcedures: personalForm.pastSurgeriesOrProcedures || null,
+                    mentalHealthHistory: personalForm.mentalHealthHistory || null,
+                    immunizationStatus: personalForm.immunizationStatus || null,
+                    tobaccoUse: personalForm.tobaccoUse || null,
+                    tobaccoFrequencyType: personalForm.tobaccoFrequencyType || null,
+                    alcoholUse: personalForm.alcoholUse || null,
+                    alcoholFrequencyQuantity: personalForm.alcoholFrequencyQuantity || null,
+                    exerciseFrequency: personalForm.exerciseFrequency || null,
+                    exerciseRoutineDetails: personalForm.exerciseRoutineDetails || null,
+                    wakeUpTime: personalForm.wakeUpTime || null,
+                    sleepTime: personalForm.sleepTime || null,
+                    medicalNotes: personalForm.medicalNotes || null
+                  },
+                  'Personal information updated.'
+                );
+              });
             } catch (error) {
               updateTabState('personal', {
                 error: error instanceof Error ? error.message : 'Unable to save personal info'
@@ -1788,34 +2063,41 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         <EmploymentTab
           error={tabState.employment.error}
           form={employmentForm}
+          isEditing={editingTabs.employment}
           options={employmentOptions}
           saving={savingSection === 'employment'}
           onChange={(patch) => { setEmploymentForm((current) => ({ ...current, ...patch })); }}
+          onStartEdit={() => { startEditingTab('employment'); }}
+          onCancelEdit={() => { void cancelEditingTab('employment'); }}
           onSave={() =>
-            { saveSection(
-              'employment',
-              {
-                employeeCode: employmentForm.employeeCode || null,
-                joinDate: employmentForm.joinDate || null,
-                joiningCompanyName: employmentForm.joiningCompanyName || null,
-                designation: employmentForm.designation || null,
-                departmentId: employmentForm.departmentId || null,
-                office: employmentForm.office || null,
-                managerEmployeeId: employmentForm.managerEmployeeId || null,
-                lineManagerName: employmentForm.lineManagerName || null,
-                workMode: employmentForm.workMode || null,
-                standardWorkingDays: employmentForm.standardWorkingDays
-                  ? Number(employmentForm.standardWorkingDays)
-                  : null,
-                plannedConfirmationDate: employmentForm.plannedConfirmationDate || null,
-                actualConfirmationDate: employmentForm.actualConfirmationDate || null,
-                oneYearCompletionDate: employmentForm.oneYearCompletionDate || null,
-                oneYearSalaryRevisionDate:
-                  employmentForm.oneYearSalaryRevisionDate || null,
-                employeeStatus: employmentForm.employeeStatus
-              },
-              'Employment details updated.'
-            ); }
+            {
+              confirmSave('Save changes to Employment details?', () => {
+                saveSection(
+                  'employment',
+                  {
+                    employeeCode: employmentForm.employeeCode || null,
+                    joinDate: employmentForm.joinDate || null,
+                    joiningCompanyName: employmentForm.joiningCompanyName || null,
+                    designation: employmentForm.designation || null,
+                    departmentId: employmentForm.departmentId || null,
+                    office: employmentForm.office || null,
+                    managerEmployeeId: employmentForm.managerEmployeeId || null,
+                    lineManagerName: employmentForm.lineManagerName || null,
+                    workMode: employmentForm.workMode || null,
+                    standardWorkingDays: employmentForm.standardWorkingDays
+                      ? Number(employmentForm.standardWorkingDays)
+                      : null,
+                    plannedConfirmationDate: employmentForm.plannedConfirmationDate || null,
+                    actualConfirmationDate: employmentForm.actualConfirmationDate || null,
+                    oneYearCompletionDate: employmentForm.oneYearCompletionDate || null,
+                    oneYearSalaryRevisionDate:
+                      employmentForm.oneYearSalaryRevisionDate || null,
+                    employeeStatus: employmentForm.employeeStatus
+                  },
+                  'Employment details updated.'
+                );
+              });
+            }
           }
         />
       ) : null}
@@ -1824,6 +2106,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         <ComplianceTab
           error={tabState.compliance.error}
           form={complianceForm}
+          isEditing={editingTabs.compliance}
           saving={savingSection === 'compliance'}
           onChange={(patch) => {
             setComplianceForm((current) => {
@@ -1840,6 +2123,8 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
               return nextForm;
             });
           }}
+          onStartEdit={() => { startEditingTab('compliance'); }}
+          onCancelEdit={() => { void cancelEditingTab('compliance'); }}
           onSave={() =>
             {
               const normalizedPanNumber = normalizePanNumberInput(complianceForm.panNumber);
@@ -1861,16 +2146,18 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                 return;
               }
 
-              saveSection(
-                'compliance',
-                {
-                  panNumber: normalizedPanNumber || null,
-                  aadhaarNumber: formattedAadhaarNumber || null,
-                  uanNumber: complianceForm.uanNumber || null,
-                  epsAccountNumber: complianceForm.epsAccountNumber || null
-                },
-                'Compliance details updated.'
-              );
+              confirmSave('Save changes to Compliance details?', () => {
+                saveSection(
+                  'compliance',
+                  {
+                    panNumber: normalizedPanNumber || null,
+                    aadhaarNumber: formattedAadhaarNumber || null,
+                    uanNumber: complianceForm.uanNumber || null,
+                    epsAccountNumber: complianceForm.epsAccountNumber || null
+                  },
+                  'Compliance details updated.'
+                );
+              });
             }
           }
         />
@@ -1882,10 +2169,13 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           form={bankingForm}
           details={bankingDetails}
           cancelledChequeFile={cancelledChequeFile}
+          isEditing={editingTabs.banking}
           saving={savingSection === 'banking'}
           onChange={(patch) => { setBankingForm((current) => ({ ...current, ...patch })); }}
           onCancelledChequeFileChange={setCancelledChequeFile}
-          onSave={saveBankingSection}
+          onStartEdit={() => { startEditingTab('banking'); }}
+          onCancelEdit={() => { void cancelEditingTab('banking'); }}
+          onSave={() => { confirmSave('Save changes to Banking details?', saveBankingSection); }}
         />
       ) : null}
 
@@ -1895,11 +2185,16 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           error={tabState.leave.error}
           data={leaveData}
           openingBalanceForm={leaveOpeningBalanceForm}
+          isEditing={editingTabs.leave}
           saving={savingSection === 'leave'}
           onChangeOpeningBalance={(patch) => {
             setLeaveOpeningBalanceForm((current) => ({ ...current, ...patch }));
           }}
-          onSaveOpeningBalance={saveLeaveOpeningBalance}
+          onStartEdit={() => { startEditingTab('leave'); }}
+          onCancelEdit={() => { void cancelEditingTab('leave'); }}
+          onSaveOpeningBalance={() => {
+            confirmSave('Save the Leave opening balance changes?', saveLeaveOpeningBalance);
+          }}
           onRunAccrual={runLeaveAccrual}
           onImportCompleted={async () => {
             setStatusMessage('Leave import completed.');
@@ -1951,9 +2246,14 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           salaryStructures={payrollStructures}
           legacyPayslips={legacyPayslips}
           form={payrollForm}
+          isEditing={editingTabs.payroll}
           saving={savingSection === 'payroll'}
           onChange={(patch) => { setPayrollForm((current) => ({ ...current, ...patch })); }}
-          onSave={savePayrollAssignment}
+          onStartEdit={() => { startEditingTab('payroll'); }}
+          onCancelEdit={() => { void cancelEditingTab('payroll'); }}
+          onSave={() => {
+            confirmSave('Save the Payroll assignment changes?', savePayrollAssignment);
+          }}
           onDeleteAssignment={deletePayrollAssignment}
           expandedGeneratedPayslipId={expandedGeneratedPayslipId}
           onToggleGeneratedPayslip={(payslipId) => {
@@ -1966,23 +2266,30 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         <ExitTab
           error={tabState.exit.error}
           form={exitForm}
+          isEditing={editingTabs.exit}
           saving={savingSection === 'exit'}
           onChange={(patch) => { setExitForm((current) => ({ ...current, ...patch })); }}
+          onStartEdit={() => { startEditingTab('exit'); }}
+          onCancelEdit={() => { void cancelEditingTab('exit'); }}
           onSave={() =>
-            { saveSection(
-              'exit',
-              {
-                employmentStatus: exitForm.employmentStatus,
-                resignationDate: exitForm.resignationDate || null,
-                lastWorkingDay: exitForm.lastWorkingDay || null,
-                fullAndFinalSettlementDate: exitForm.fullAndFinalSettlementDate || null,
-                experienceLetterSerialNumber:
-                  exitForm.experienceLetterSerialNumber || null,
-                relievingLetterSerialNumber:
-                  exitForm.relievingLetterSerialNumber || null
-              },
-              'Exit details updated.'
-            ); }
+            {
+              confirmSave('Save changes to Exit details?', () => {
+                saveSection(
+                  'exit',
+                  {
+                    employmentStatus: exitForm.employmentStatus,
+                    resignationDate: exitForm.resignationDate || null,
+                    lastWorkingDay: exitForm.lastWorkingDay || null,
+                    fullAndFinalSettlementDate: exitForm.fullAndFinalSettlementDate || null,
+                    experienceLetterSerialNumber:
+                      exitForm.experienceLetterSerialNumber || null,
+                    relievingLetterSerialNumber:
+                      exitForm.relievingLetterSerialNumber || null
+                  },
+                  'Exit details updated.'
+                );
+              });
+            }
           }
         />
       ) : null}
@@ -1992,33 +2299,40 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           accountStateLabel={settingsAccountStateLabel}
           error={tabState.settings.error}
           form={settingsForm}
+          isEditing={editingTabs.settings}
           saving={savingSection === 'settings'}
           timezoneOptions={timezoneOptions}
           onChange={(patch) => { setSettingsForm((current) => ({ ...current, ...patch })); }}
+          onStartEdit={() => { startEditingTab('settings'); }}
+          onCancelEdit={() => { void cancelEditingTab('settings'); }}
           onSave={() =>
-            { saveSection(
-              'settings',
-              {
-                loginAccessEnabled: settingsForm.loginAccessEnabled,
-                loginEmail: settingsForm.loginAccessEnabled
-                  ? settingsForm.loginEmail || generalForm.email
-                  : null,
-                loginRole:
-                  settingsForm.loginRole === 'tenant_admin' ? 'tenant_admin' : 'employee',
-                allowPasswordLogin: settingsForm.loginAccessEnabled
-                  ? settingsForm.allowPasswordLogin
-                  : false,
-                allowGoogleLogin: settingsForm.loginAccessEnabled
-                  ? settingsForm.allowGoogleLogin
-                  : false,
-                allowMicrosoftLogin: settingsForm.loginAccessEnabled
-                  ? settingsForm.allowMicrosoftLogin
-                  : false,
-                loginPassword: settingsForm.loginPassword || undefined,
-                timezone: settingsForm.timezone || null
-              },
-              'Settings updated.'
-            ); }
+            {
+              confirmSave('Save changes to Settings?', () => {
+                saveSection(
+                  'settings',
+                  {
+                    loginAccessEnabled: settingsForm.loginAccessEnabled,
+                    loginEmail: settingsForm.loginAccessEnabled
+                      ? settingsForm.loginEmail || generalForm.email
+                      : null,
+                    loginRole:
+                      settingsForm.loginRole === 'tenant_admin' ? 'tenant_admin' : 'employee',
+                    allowPasswordLogin: settingsForm.loginAccessEnabled
+                      ? settingsForm.allowPasswordLogin
+                      : false,
+                    allowGoogleLogin: settingsForm.loginAccessEnabled
+                      ? settingsForm.allowGoogleLogin
+                      : false,
+                    allowMicrosoftLogin: settingsForm.loginAccessEnabled
+                      ? settingsForm.allowMicrosoftLogin
+                      : false,
+                    loginPassword: settingsForm.loginPassword || undefined,
+                    timezone: settingsForm.timezone || null
+                  },
+                  'Settings updated.'
+                );
+              });
+            }
           }
         />
       ) : null}
@@ -2027,12 +2341,23 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         <ScheduleOverrideTab
           error={tabState.scheduleOverride.error}
           form={scheduleForm}
+          isEditing={editingTabs.scheduleOverride}
           resolvedWorkSchedule={resolvedWorkSchedule}
           saving={savingSection === 'scheduleOverride'}
           workSchedules={workSchedules}
           onChange={(patch) => { setScheduleForm((current) => ({ ...current, ...patch })); }}
-          onEndOverride={() => { saveEmployeeScheduleOverride(true); }}
-          onSave={() => { saveEmployeeScheduleOverride(false); }}
+          onStartEdit={() => { startEditingTab('scheduleOverride'); }}
+          onCancelEdit={() => { void cancelEditingTab('scheduleOverride'); }}
+          onEndOverride={() => {
+            confirmSave('End the current schedule override?', () => {
+              saveEmployeeScheduleOverride(true);
+            });
+          }}
+          onSave={() => {
+            confirmSave('Save the schedule override changes?', () => {
+              saveEmployeeScheduleOverride(false);
+            });
+          }}
         />
       ) : null}
 
@@ -2048,12 +2373,24 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
 type GeneralTabProps = {
   error: string | null;
   form: GeneralForm;
+  isEditing: boolean;
   saving: boolean;
   onChange: (patch: Partial<GeneralForm>) => void;
+  onStartEdit: () => void;
+  onCancelEdit: () => void;
   onSave: () => void;
 };
 
-function GeneralTab({ error, form, saving, onChange, onSave }: GeneralTabProps) {
+function GeneralTab({
+  error,
+  form,
+  isEditing,
+  saving,
+  onChange,
+  onStartEdit,
+  onCancelEdit,
+  onSave
+}: GeneralTabProps) {
   const updateCurrentAddress = (patch: Partial<AddressSectionForm>) => {
     const nextCurrentAddress = { ...form.currentAddress, ...patch };
     onChange({
@@ -2076,11 +2413,14 @@ function GeneralTab({ error, form, saving, onChange, onSave }: GeneralTabProps) 
     <SectionCard
       title="Personal and contact info"
       description="Capture identity and contact data."
+      actions={renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
     >
       {renderTabFeedback(error)}
       <div className="relative">
         {renderSavingOverlay(saving, 'Saving general details...')}
-        <div className={getSavingClass(saving)}>
+        {renderReadOnlyOverlay(isEditing, saving)}
+        <div className={getSectionInteractionClass(saving, isEditing)}>
+          <fieldset disabled={!isEditing || saving} className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               First name
@@ -2179,6 +2519,17 @@ function GeneralTab({ error, form, saving, onChange, onSave }: GeneralTabProps) 
                   />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  District
+                  <input
+                    value={form.currentAddress.district}
+                    onChange={(event) =>
+                      { updateCurrentAddress({ district: event.target.value }); }
+                    }
+                    className="control-input"
+                    placeholder="e.g. Bengaluru Urban"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   State / province / region
                   <input
                     value={form.currentAddress.state}
@@ -2267,6 +2618,18 @@ function GeneralTab({ error, form, saving, onChange, onSave }: GeneralTabProps) 
                   />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  District
+                  <input
+                    value={form.commuteAddress.district}
+                    onChange={(event) =>
+                      { updateCommuteAddress({ district: event.target.value }); }
+                    }
+                    disabled={form.commuteSameAsCurrent}
+                    className="control-input"
+                    placeholder="e.g. Central London"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   State / province / region
                   <input
                     value={form.commuteAddress.state}
@@ -2302,16 +2665,19 @@ function GeneralTab({ error, form, saving, onChange, onSave }: GeneralTabProps) 
             </div>
           </div>
 
-          <div className="mt-4">
-            <button
-              type="button"
-              onClick={onSave}
-              disabled={saving}
-              className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {saving ? 'Saving...' : 'Save General'}
-            </button>
-          </div>
+          </fieldset>
+          {isEditing ? (
+            <div className="mt-4 flex justify-end">
+              <button
+                type="button"
+                onClick={onSave}
+                disabled={saving}
+                className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {saving ? 'Saving...' : 'Save General'}
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
     </SectionCard>
@@ -2321,144 +2687,284 @@ function GeneralTab({ error, form, saving, onChange, onSave }: GeneralTabProps) 
 type PersonalTabProps = {
   error: string | null;
   form: PersonalForm;
+  isEditing: boolean;
   saving: boolean;
   onChange: (patch: Partial<PersonalForm>) => void;
+  onStartEdit: () => void;
+  onCancelEdit: () => void;
   onSave: () => void;
 };
 
-function PersonalTab({ error, form, saving, onChange, onSave }: PersonalTabProps) {
+function PersonalTab({
+  error,
+  form,
+  isEditing,
+  saving,
+  onChange,
+  onStartEdit,
+  onCancelEdit,
+  onSave
+}: PersonalTabProps) {
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        {renderTabFeedback(error)}
-        <button
-          type="button"
-          onClick={onSave}
-          disabled={saving}
-          className="btn-primary ml-auto disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {saving ? 'Saving...' : 'Save Personal Information'}
-        </button>
+    <SectionCard
+      title="Personal and medical history"
+      description="Add family contacts and keep medical history in one place."
+      actions={renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
+    >
+      {renderTabFeedback(error)}
+      <div className="relative">
+        {renderSavingOverlay(saving, 'Saving personal information...')}
+        {renderReadOnlyOverlay(isEditing, saving)}
+        <div className={getSectionInteractionClass(saving, isEditing)}>
+          <fieldset disabled={!isEditing || saving} className="space-y-8">
+          <div className="space-y-8">
+            <div>
+              <p className="section-label">Parent info</p>
+              <div className="mt-3 grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Parent / guardian name
+                  <input
+                    value={form.parentGuardianName}
+                    onChange={(event) => { onChange({ parentGuardianName: event.target.value }); }}
+                    className="control-input"
+                    placeholder="e.g. Ramesh Kumar"
+                  />
+                </label>
+                <InternationalPhoneInput
+                  label="Parent / guardian phone number"
+                  value={form.parentGuardianPhone}
+                  onChange={(nextValue) => { onChange({ parentGuardianPhone: nextValue }); }}
+                  placeholder="Enter national number"
+                  hint="Use the guardian's own country code if it differs from the employee."
+                />
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Second parent / guardian name
+                  <input
+                    value={form.secondParentGuardianName}
+                    onChange={(event) =>
+                      { onChange({ secondParentGuardianName: event.target.value }); }
+                    }
+                    className="control-input"
+                    placeholder="e.g. Suresh Kumar"
+                  />
+                </label>
+                <InternationalPhoneInput
+                  label="Second parent / guardian phone number"
+                  value={form.secondParentGuardianPhone}
+                  onChange={(nextValue) => { onChange({ secondParentGuardianPhone: nextValue }); }}
+                  placeholder="Enter national number"
+                  hint="Add a second emergency family contact if needed."
+                />
+              </div>
+            </div>
+
+            <div>
+              <p className="section-label">Medical history</p>
+              <div className="mt-3 grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Blood group
+                  <input
+                    value={form.bloodGroup}
+                    onChange={(event) => { onChange({ bloodGroup: event.target.value }); }}
+                    className="control-input"
+                    placeholder="e.g. O+"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                  Chronic conditions
+                  <textarea
+                    value={form.medicalConditions}
+                    onChange={(event) => { onChange({ medicalConditions: event.target.value }); }}
+                    className="control-textarea"
+                    placeholder="e.g. Asthma, Hypertension"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Medical contact person name
+                  <input
+                    value={form.medicalContactPersonName}
+                    onChange={(event) =>
+                      { onChange({ medicalContactPersonName: event.target.value }); }
+                    }
+                    className="control-input"
+                    placeholder="e.g. Anjali Sharma"
+                  />
+                </label>
+                <InternationalPhoneInput
+                  label="Emergency medical contact number"
+                  value={form.emergencyMedicalContactNumber}
+                  onChange={(nextValue) =>
+                    { onChange({ emergencyMedicalContactNumber: nextValue }); }
+                  }
+                  placeholder="Enter national number"
+                  hint="This number is also stored in international format."
+                />
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                  Allergies
+                  <textarea
+                    value={form.allergies}
+                    onChange={(event) => { onChange({ allergies: event.target.value }); }}
+                    className="control-textarea"
+                    placeholder="e.g. Peanuts, Penicillin"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                  Current medications or supplements
+                  <textarea
+                    value={form.currentMedicationsOrSupplements}
+                    onChange={(event) =>
+                      { onChange({ currentMedicationsOrSupplements: event.target.value }); }
+                    }
+                    className="control-textarea"
+                    placeholder="e.g. Multivitamin, daily blood pressure tablet"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                  Past surgeries or major procedures
+                  <textarea
+                    value={form.pastSurgeriesOrProcedures}
+                    onChange={(event) =>
+                      { onChange({ pastSurgeriesOrProcedures: event.target.value }); }
+                    }
+                    className="control-textarea"
+                    placeholder="Include procedure names and dates"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                  Mental health history
+                  <textarea
+                    value={form.mentalHealthHistory}
+                    onChange={(event) => { onChange({ mentalHealthHistory: event.target.value }); }}
+                    className="control-textarea"
+                    placeholder="e.g. Anxiety treatment in 2023"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                  Immunization status
+                  <textarea
+                    value={form.immunizationStatus}
+                    onChange={(event) => { onChange({ immunizationStatus: event.target.value }); }}
+                    className="control-textarea"
+                    placeholder="e.g. Vaccinations up to date, COVID booster pending"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Tobacco use
+                  <select
+                    value={form.tobaccoUse}
+                    onChange={(event) => { onChange({ tobaccoUse: event.target.value }); }}
+                    className="control-input"
+                  >
+                    <option value="">Not set</option>
+                    <option value="No">No</option>
+                    <option value="Yes">Yes</option>
+                  </select>
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Tobacco frequency / type
+                  <input
+                    value={form.tobaccoFrequencyType}
+                    onChange={(event) =>
+                      { onChange({ tobaccoFrequencyType: event.target.value }); }
+                    }
+                    className="control-input"
+                    placeholder="e.g. Occasionally, cigarettes"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Alcohol use
+                  <select
+                    value={form.alcoholUse}
+                    onChange={(event) => { onChange({ alcoholUse: event.target.value }); }}
+                    className="control-input"
+                  >
+                    <option value="">Not set</option>
+                    <option value="No">No</option>
+                    <option value="Yes">Yes</option>
+                  </select>
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Alcohol frequency / quantity
+                  <input
+                    value={form.alcoholFrequencyQuantity}
+                    onChange={(event) =>
+                      { onChange({ alcoholFrequencyQuantity: event.target.value }); }
+                    }
+                    className="control-input"
+                    placeholder="e.g. Once a week, 2 drinks"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Exercise frequency
+                  <select
+                    value={form.exerciseFrequency}
+                    onChange={(event) => { onChange({ exerciseFrequency: event.target.value }); }}
+                    className="control-input"
+                  >
+                    <option value="">Not set</option>
+                    <option value="Daily">Daily</option>
+                    <option value="2-3 times a week">2-3 times a week</option>
+                    <option value="2-3 times a month">2-3 times a month</option>
+                    <option value="Rarely">Rarely</option>
+                  </select>
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                  Exercise routine details
+                  <textarea
+                    value={form.exerciseRoutineDetails}
+                    onChange={(event) =>
+                      { onChange({ exerciseRoutineDetails: event.target.value }); }
+                    }
+                    className="control-textarea"
+                    placeholder="e.g. Walking in the evening, gym on weekends"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Wake-up time
+                  <input
+                    type="time"
+                    value={form.wakeUpTime}
+                    onChange={(event) => { onChange({ wakeUpTime: event.target.value }); }}
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Sleeping time
+                  <input
+                    type="time"
+                    value={form.sleepTime}
+                    onChange={(event) => { onChange({ sleepTime: event.target.value }); }}
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                  Medical notes
+                  <textarea
+                    value={form.medicalNotes}
+                    onChange={(event) => { onChange({ medicalNotes: event.target.value }); }}
+                    className="control-textarea"
+                    placeholder="Additional health notes or context"
+                  />
+                </label>
+              </div>
+            </div>
+          </div>
+          </fieldset>
+          {isEditing ? (
+            <div className="mt-6 flex justify-end">
+              <button
+                type="button"
+                onClick={onSave}
+                disabled={saving}
+                className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {saving ? 'Saving...' : 'Save Personal Information'}
+              </button>
+            </div>
+          ) : null}
+        </div>
       </div>
-
-      <SectionCard
-        title="Parent info"
-        description="Add the parent or guardian contact details."
-      >
-          <div className="relative">
-          {renderSavingOverlay(saving, 'Saving personal information...')}
-          <div className={getSavingClass(saving)}>
-            <div className="grid gap-4 md:grid-cols-2">
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Parent / guardian name
-                <input
-                  value={form.parentGuardianName}
-                  onChange={(event) => { onChange({ parentGuardianName: event.target.value }); }}
-                  className="control-input"
-                  placeholder="e.g. Ramesh Kumar"
-                />
-              </label>
-              <InternationalPhoneInput
-                label="Parent / guardian phone number"
-                value={form.parentGuardianPhone}
-                onChange={(nextValue) => { onChange({ parentGuardianPhone: nextValue }); }}
-                placeholder="Enter national number"
-                hint="Use the guardian's own country code if it differs from the employee."
-              />
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Second parent / guardian name
-                <input
-                  value={form.secondParentGuardianName}
-                  onChange={(event) =>
-                    { onChange({ secondParentGuardianName: event.target.value }); }
-                  }
-                  className="control-input"
-                  placeholder="e.g. Suresh Kumar"
-                />
-              </label>
-              <InternationalPhoneInput
-                label="Second parent / guardian phone number"
-                value={form.secondParentGuardianPhone}
-                onChange={(nextValue) => { onChange({ secondParentGuardianPhone: nextValue }); }}
-                placeholder="Enter national number"
-                hint="Add a second emergency family contact if needed."
-              />
-            </div>
-          </div>
-        </div>
-      </SectionCard>
-
-      <SectionCard
-        title="Medical conditions"
-        description="Keep basic medical details and emergency notes in one place."
-      >
-        <div className="relative">
-          {renderSavingOverlay(saving, 'Saving personal information...')}
-          <div className={getSavingClass(saving)}>
-            <div className="grid gap-4 md:grid-cols-2">
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Blood group
-                <input
-                  value={form.bloodGroup}
-                  onChange={(event) => { onChange({ bloodGroup: event.target.value }); }}
-                  className="control-input"
-                  placeholder="e.g. O+"
-                />
-              </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Medical contact person name
-                <input
-                  value={form.medicalContactPersonName}
-                  onChange={(event) =>
-                    { onChange({ medicalContactPersonName: event.target.value }); }
-                  }
-                  className="control-input"
-                  placeholder="e.g. Anjali Sharma"
-                />
-              </label>
-              <InternationalPhoneInput
-                label="Emergency medical contact number"
-                value={form.emergencyMedicalContactNumber}
-                onChange={(nextValue) =>
-                  { onChange({ emergencyMedicalContactNumber: nextValue }); }
-                }
-                placeholder="Enter national number"
-                hint="This number is also stored in international format."
-              />
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Allergies
-                <input
-                  value={form.allergies}
-                  onChange={(event) => { onChange({ allergies: event.target.value }); }}
-                  className="control-input"
-                  placeholder="e.g. Peanuts, Penicillin"
-                />
-              </label>
-            </div>
-
-            <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Medical conditions
-              <textarea
-                value={form.medicalConditions}
-                onChange={(event) => { onChange({ medicalConditions: event.target.value }); }}
-                className="control-textarea"
-                placeholder="e.g. Asthma, Hypertension (Optional)"
-              />
-            </label>
-
-            <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Medical notes
-              <textarea
-                value={form.medicalNotes}
-                onChange={(event) => { onChange({ medicalNotes: event.target.value }); }}
-                className="control-textarea"
-                placeholder="e.g. Takes daily prescription for blood pressure (Optional)"
-              />
-            </label>
-          </div>
-        </div>
-      </SectionCard>
-    </div>
+    </SectionCard>
   );
 }
 
@@ -2466,8 +2972,11 @@ type EmploymentTabProps = {
   error: string | null;
   form: EmploymentForm;
   options: EmployeeEditorOptions;
+  isEditing: boolean;
   saving: boolean;
   onChange: (patch: Partial<EmploymentForm>) => void;
+  onStartEdit: () => void;
+  onCancelEdit: () => void;
   onSave: () => void;
 };
 
@@ -2475,19 +2984,25 @@ function EmploymentTab({
   error,
   form,
   options,
+  isEditing,
   saving,
   onChange,
+  onStartEdit,
+  onCancelEdit,
   onSave
 }: EmploymentTabProps) {
   return (
     <SectionCard
       title="Employment and assignment"
       description="Track assignment, lifecycle milestones, and core employment context."
+      actions={renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
     >
       {renderTabFeedback(error)}
       <div className="relative">
         {renderSavingOverlay(saving, 'Saving employment details...')}
-        <div className={getSavingClass(saving)}>
+        {renderReadOnlyOverlay(isEditing, saving)}
+        <div className={getSectionInteractionClass(saving, isEditing)}>
+          <fieldset disabled={!isEditing || saving} className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Employee code
@@ -2667,17 +3182,19 @@ function EmploymentTab({
               />
             </label>
           </div>
-
-          <div className="mt-4">
-            <button
-              type="button"
-              onClick={onSave}
-              disabled={saving}
-              className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {saving ? 'Saving...' : 'Save Employment'}
-            </button>
-          </div>
+          </fieldset>
+          {isEditing ? (
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={onSave}
+                disabled={saving}
+                className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {saving ? 'Saving...' : 'Save Employment'}
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
     </SectionCard>
@@ -2687,21 +3204,36 @@ function EmploymentTab({
 type ComplianceTabProps = {
   error: string | null;
   form: ComplianceForm;
+  isEditing: boolean;
   saving: boolean;
   onChange: (patch: Partial<ComplianceForm>) => void;
+  onStartEdit: () => void;
+  onCancelEdit: () => void;
   onSave: () => void;
 };
 
-function ComplianceTab({ error, form, saving, onChange, onSave }: ComplianceTabProps) {
+function ComplianceTab({
+  error,
+  form,
+  isEditing,
+  saving,
+  onChange,
+  onStartEdit,
+  onCancelEdit,
+  onSave
+}: ComplianceTabProps) {
   return (
     <SectionCard
       title="Statutory and compliance details"
       description="Store statutory identifiers separately from the basic HR profile."
+      actions={renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
     >
       {renderTabFeedback(error)}
       <div className="relative">
         {renderSavingOverlay(saving, 'Saving compliance details...')}
-        <div className={getSavingClass(saving)}>
+        {renderReadOnlyOverlay(isEditing, saving)}
+        <div className={getSectionInteractionClass(saving, isEditing)}>
+          <fieldset disabled={!isEditing || saving} className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               PAN number
@@ -2740,17 +3272,19 @@ function ComplianceTab({ error, form, saving, onChange, onSave }: ComplianceTabP
               />
             </label>
           </div>
-
-          <div className="mt-4">
-            <button
-              type="button"
-              onClick={onSave}
-              disabled={saving}
-              className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {saving ? 'Saving...' : 'Save Compliance'}
-            </button>
-          </div>
+          </fieldset>
+          {isEditing ? (
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={onSave}
+                disabled={saving}
+                className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {saving ? 'Saving...' : 'Save Compliance'}
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
     </SectionCard>
@@ -2762,9 +3296,12 @@ type BankingTabProps = {
   form: BankingForm;
   details: BankingTabData | null;
   cancelledChequeFile: File | null;
+  isEditing: boolean;
   saving: boolean;
   onChange: (patch: Partial<BankingForm>) => void;
   onCancelledChequeFileChange: (file: File | null) => void;
+  onStartEdit: () => void;
+  onCancelEdit: () => void;
   onSave: () => void;
 };
 
@@ -2773,20 +3310,26 @@ function BankingTab({
   form,
   details,
   cancelledChequeFile,
+  isEditing,
   saving,
   onChange,
   onCancelledChequeFileChange,
+  onStartEdit,
+  onCancelEdit,
   onSave
 }: BankingTabProps) {
   return (
     <SectionCard
       title="Banking details"
       description="Keep payroll-facing bank fields in a dedicated section."
+      actions={renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
     >
       {renderTabFeedback(error)}
       <div className="relative">
         {renderSavingOverlay(saving, 'Saving banking details...')}
-        <div className={getSavingClass(saving)}>
+        {renderReadOnlyOverlay(isEditing, saving)}
+        <div className={getSectionInteractionClass(saving, isEditing)}>
+          <fieldset disabled={!isEditing || saving} className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Bank name
@@ -2881,17 +3424,19 @@ function BankingTab({
               )}
             </div>
           </div>
-
-          <div className="mt-4">
-            <button
-              type="button"
-              onClick={onSave}
-              disabled={saving}
-              className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {saving ? 'Saving...' : 'Save Banking'}
-            </button>
-          </div>
+          </fieldset>
+          {isEditing ? (
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={onSave}
+                disabled={saving}
+                className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {saving ? 'Saving...' : 'Save Banking'}
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
     </SectionCard>
@@ -2903,8 +3448,11 @@ type LeaveTabProps = {
   error: string | null;
   data: EmployeeLeaveTabData | null;
   openingBalanceForm: LeaveOpeningBalanceForm;
+  isEditing: boolean;
   saving: boolean;
   onChangeOpeningBalance: (patch: Partial<LeaveOpeningBalanceForm>) => void;
+  onStartEdit: () => void;
+  onCancelEdit: () => void;
   onSaveOpeningBalance: () => void;
   onRunAccrual: () => void;
   onImportCompleted: () => Promise<void> | void;
@@ -3030,8 +3578,11 @@ function LeaveTab({
   error,
   data,
   openingBalanceForm,
+  isEditing,
   saving,
   onChangeOpeningBalance,
+  onStartEdit,
+  onCancelEdit,
   onSaveOpeningBalance,
   onRunAccrual,
   onImportCompleted
@@ -3083,14 +3634,17 @@ function LeaveTab({
       title="Leave ledger"
       description="This section shows the employee balance snapshot and the underlying leave ledger rows."
       actions={
-        <button
-          type="button"
-          onClick={onRunAccrual}
-          disabled={saving}
-          className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {saving ? 'Running...' : 'Run accrual'}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
+          <button
+            type="button"
+            onClick={onRunAccrual}
+            disabled={saving}
+            className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {saving ? 'Running...' : 'Run accrual'}
+          </button>
+        </div>
       }
     >
       {renderTabFeedback(error)}
@@ -3102,7 +3656,14 @@ function LeaveTab({
         <div className="space-y-6">
           <LeaveImportPanel employeeId={employeeId} onImported={onImportCompleted} />
 
-          <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+          <div className="relative">
+            {renderReadOnlyOverlay(isEditing, saving)}
+            <div
+              className={`rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4 ${getSectionInteractionClass(
+                saving,
+                isEditing
+              )}`}
+            >
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="section-label">Opening balance</p>
@@ -3114,7 +3675,7 @@ function LeaveTab({
               <span className="status-pill-brand">Admin only</span>
             </div>
 
-            <div className="grid gap-4 md:grid-cols-2">
+            <fieldset disabled={!isEditing || saving} className="grid gap-4 md:grid-cols-2">
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 Opening balance
                 <input
@@ -3144,21 +3705,24 @@ function LeaveTab({
                   placeholder="e.g. Legacy carry forward / migration note"
                 />
               </label>
-            </div>
+            </fieldset>
 
             <div className="mt-4 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={onSaveOpeningBalance}
-                disabled={saving}
-                className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {saving ? 'Saving...' : 'Save Opening Balance'}
-              </button>
+              {isEditing ? (
+                <button
+                  type="button"
+                  onClick={onSaveOpeningBalance}
+                  disabled={saving}
+                  className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {saving ? 'Saving...' : 'Save Opening Balance'}
+                </button>
+              ) : null}
               <p className="text-xs text-[color:var(--text-soft)]">
                 This value will be stored as an opening balance adjustment and reflected in the
                 employee leave ledger.
               </p>
+            </div>
             </div>
           </div>
 
@@ -3566,7 +4130,7 @@ function DocumentsTab({
       {renderTabFeedback(error)}
       <div className="relative">
         {renderSavingOverlay(saving, 'Saving document changes...')}
-        <div className={getSavingClass(saving)}>
+        <div className={getSectionInteractionClass(saving)}>
           {showAddDocumentForm ? (
             <>
               <button
@@ -3977,8 +4541,11 @@ type PayrollTabProps = {
   salaryStructures: PayrollStructureOption[];
   legacyPayslips: EmployeePayslip[];
   expandedGeneratedPayslipId: string | null;
+  isEditing: boolean;
   saving: boolean;
   onChange: (patch: Partial<PayrollAssignmentForm>) => void;
+  onStartEdit: () => void;
+  onCancelEdit: () => void;
   onSave: () => void;
   onDeleteAssignment: (assignment: PayrollAssignment) => void;
   onToggleGeneratedPayslip: (payslipId: string) => void;
@@ -3992,8 +4559,11 @@ function PayrollTab({
   salaryStructures,
   legacyPayslips,
   expandedGeneratedPayslipId,
+  isEditing,
   saving,
   onChange,
+  onStartEdit,
+  onCancelEdit,
   onSave,
   onDeleteAssignment,
   onToggleGeneratedPayslip
@@ -4002,12 +4572,20 @@ function PayrollTab({
     <SectionCard
       title="Employee payroll"
       description="Assign salary structures by effective date and review legacy manually uploaded payslips during the transition."
+      actions={renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
     >
       {renderTabFeedback(error)}
       <div className="relative">
         {renderSavingOverlay(saving, 'Saving payroll assignment...')}
-        <div className={getSavingClass(saving)}>
-          <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+        {renderReadOnlyOverlay(isEditing, saving)}
+        <div className={getSectionInteractionClass(saving, isEditing)}>
+          <div
+            className={`rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4 ${getSectionInteractionClass(
+              saving,
+              isEditing
+            )}`}
+          >
+            <fieldset disabled={!isEditing || saving} className="space-y-4">
             <div className="grid gap-4 md:grid-cols-2">
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 Salary structure
@@ -4068,16 +4646,19 @@ function PayrollTab({
               </label>
             </div>
 
-            <div className="mt-4">
-              <button
-                type="button"
-                onClick={onSave}
-                disabled={saving || !form.salaryStructureId || !form.monthlyGross}
-                className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {saving ? 'Saving...' : 'Save Payroll Assignment'}
-              </button>
-            </div>
+            {isEditing ? (
+              <div className="mt-4">
+                <button
+                  type="button"
+                  onClick={onSave}
+                  disabled={saving || !form.salaryStructureId || !form.monthlyGross}
+                  className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {saving ? 'Saving...' : 'Save Payroll Assignment'}
+                </button>
+              </div>
+            ) : null}
+            </fieldset>
           </div>
 
           <div className="mt-6 space-y-3">
@@ -4331,21 +4912,36 @@ function PayrollTab({
 type ExitTabProps = {
   error: string | null;
   form: ExitForm;
+  isEditing: boolean;
   saving: boolean;
   onChange: (patch: Partial<ExitForm>) => void;
+  onStartEdit: () => void;
+  onCancelEdit: () => void;
   onSave: () => void;
 };
 
-function ExitTab({ error, form, saving, onChange, onSave }: ExitTabProps) {
+function ExitTab({
+  error,
+  form,
+  isEditing,
+  saving,
+  onChange,
+  onStartEdit,
+  onCancelEdit,
+  onSave
+}: ExitTabProps) {
   return (
     <SectionCard
       title="Exit details"
       description="Keep resignation and settlement fields isolated from active employment data."
+      actions={renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
     >
       {renderTabFeedback(error)}
       <div className="relative">
         {renderSavingOverlay(saving, 'Saving exit details...')}
-        <div className={getSavingClass(saving)}>
+        {renderReadOnlyOverlay(isEditing, saving)}
+        <div className={getSectionInteractionClass(saving, isEditing)}>
+          <fieldset disabled={!isEditing || saving} className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Employment status
@@ -4415,19 +5011,21 @@ function ExitTab({ error, form, saving, onChange, onSave }: ExitTabProps) {
               />
             </label>
           </div>
-
-          <div className="mt-4">
-            <button
-              type="button"
-              onClick={onSave}
-              disabled={saving}
-              className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {saving ? 'Saving...' : 'Save Exit'}
-            </button>
-          </div>
+          </fieldset>
+          {isEditing ? (
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={onSave}
+                disabled={saving}
+                className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {saving ? 'Saving...' : 'Save Exit'}
+              </button>
+            </div>
+          ) : null}
         </div>
-      </div>
+          </div>
     </SectionCard>
   );
 }
@@ -4436,9 +5034,12 @@ type SettingsTabProps = {
   accountStateLabel: string;
   error: string | null;
   form: SettingsForm;
+  isEditing: boolean;
   saving: boolean;
   timezoneOptions: string[];
   onChange: (patch: Partial<SettingsForm>) => void;
+  onStartEdit: () => void;
+  onCancelEdit: () => void;
   onSave: () => void;
 };
 
@@ -4446,20 +5047,26 @@ function SettingsTab({
   accountStateLabel,
   error,
   form,
+  isEditing,
   saving,
   timezoneOptions,
   onChange,
+  onStartEdit,
+  onCancelEdit,
   onSave
 }: SettingsTabProps) {
   return (
     <SectionCard
       title="Account and access settings"
       description="Keep access state separate from employment and schedule data."
+      actions={renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
     >
       {renderTabFeedback(error)}
       <div className="relative">
         {renderSavingOverlay(saving, 'Saving access settings...')}
-        <div className={getSavingClass(saving)}>
+        {renderReadOnlyOverlay(isEditing, saving)}
+        <div className={getSectionInteractionClass(saving, isEditing)}>
+          <fieldset disabled={!isEditing || saving} className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Employee timezone
@@ -4573,16 +5180,19 @@ function SettingsTab({
             </div>
           ) : null}
 
-          <div className="mt-4">
-            <button
-              type="button"
-              onClick={onSave}
-              disabled={saving}
-              className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {saving ? 'Saving...' : 'Save Settings'}
-            </button>
-          </div>
+          </fieldset>
+          {isEditing ? (
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={onSave}
+                disabled={saving}
+                className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {saving ? 'Saving...' : 'Save Settings'}
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
     </SectionCard>
@@ -4593,9 +5203,12 @@ type ScheduleOverrideTabProps = {
   error: string | null;
   form: ScheduleOverrideForm;
   resolvedWorkSchedule: ResolvedWorkSchedule;
+  isEditing: boolean;
   saving: boolean;
   workSchedules: WorkScheduleOption[];
   onChange: (patch: Partial<ScheduleOverrideForm>) => void;
+  onStartEdit: () => void;
+  onCancelEdit: () => void;
   onEndOverride: () => void;
   onSave: () => void;
 };
@@ -4604,9 +5217,12 @@ function ScheduleOverrideTab({
   error,
   form,
   resolvedWorkSchedule,
+  isEditing,
   saving,
   workSchedules,
   onChange,
+  onStartEdit,
+  onCancelEdit,
   onEndOverride,
   onSave
 }: ScheduleOverrideTabProps) {
@@ -4614,11 +5230,13 @@ function ScheduleOverrideTab({
     <SectionCard
       title="Employee schedule override"
       description="Load and manage schedule resolution only when this tab is opened."
+      actions={renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
     >
       {renderTabFeedback(error)}
       <div className="relative">
         {renderSavingOverlay(saving, 'Saving schedule override...')}
-        <div className={getSavingClass(saving)}>
+        {renderReadOnlyOverlay(isEditing, saving)}
+        <div className={getSectionInteractionClass(saving, isEditing)}>
           {resolvedWorkSchedule ? (
             <div className="surface-muted mb-4 p-4 text-sm text-[color:var(--text-muted)]">
               <p className="font-semibold text-slate-900">
@@ -4640,6 +5258,7 @@ function ScheduleOverrideTab({
             </div>
           )}
 
+          <fieldset disabled={!isEditing || saving} className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Override schedule
@@ -4668,25 +5287,28 @@ function ScheduleOverrideTab({
           </div>
 
           <div className="mt-4 flex flex-wrap gap-3">
-            <button
-              type="button"
-              onClick={onSave}
-              disabled={saving || !form.workScheduleId}
-              className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {saving ? 'Saving...' : 'Save Override'}
-            </button>
+            {isEditing ? (
+              <button
+                type="button"
+                onClick={onSave}
+                disabled={saving || !form.workScheduleId}
+                className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {saving ? 'Saving...' : 'Save Override'}
+              </button>
+            ) : null}
             {resolvedWorkSchedule?.source === 'employee' && resolvedWorkSchedule.assignmentId ? (
               <button
                 type="button"
                 onClick={onEndOverride}
-                disabled={saving}
+                disabled={saving || !isEditing}
                 className="btn-secondary disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {saving ? 'Saving...' : 'End Current Override'}
               </button>
             ) : null}
           </div>
+          </fieldset>
         </div>
       </div>
     </SectionCard>

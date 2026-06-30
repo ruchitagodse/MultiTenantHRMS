@@ -50,6 +50,18 @@ type UpdateEmployeeBody = {
   emergencyMedicalContactNumber?: string | null;
   medicalConditions?: string | null;
   allergies?: string | null;
+  currentMedicationsOrSupplements?: string | null;
+  pastSurgeriesOrProcedures?: string | null;
+  mentalHealthHistory?: string | null;
+  immunizationStatus?: string | null;
+  tobaccoUse?: string | null;
+  tobaccoFrequencyType?: string | null;
+  alcoholUse?: string | null;
+  alcoholFrequencyQuantity?: string | null;
+  exerciseFrequency?: string | null;
+  exerciseRoutineDetails?: string | null;
+  wakeUpTime?: string | null;
+  sleepTime?: string | null;
   medicalNotes?: string | null;
   panNumber?: string | null;
   aadhaarNumber?: string | null;
@@ -68,12 +80,14 @@ type UpdateEmployeeBody = {
   currentAddressStreetName?: string | null;
   currentAddressLandmark?: string | null;
   currentAddressCity?: string | null;
+  currentAddressDistrict?: string | null;
   currentAddressState?: string | null;
   currentAddressPostalCode?: string | null;
   currentAddressCountry?: string | null;
   commuteAddressStreetName?: string | null;
   commuteAddressLandmark?: string | null;
   commuteAddressCity?: string | null;
+  commuteAddressDistrict?: string | null;
   commuteAddressState?: string | null;
   commuteAddressPostalCode?: string | null;
   commuteAddressCountry?: string | null;
@@ -201,6 +215,18 @@ export async function PATCH(
         emergencyMedicalContactNumber: body.emergencyMedicalContactNumber,
         medicalConditions: body.medicalConditions,
         allergies: body.allergies,
+        currentMedicationsOrSupplements: body.currentMedicationsOrSupplements,
+        pastSurgeriesOrProcedures: body.pastSurgeriesOrProcedures,
+        mentalHealthHistory: body.mentalHealthHistory,
+        immunizationStatus: body.immunizationStatus,
+        tobaccoUse: body.tobaccoUse,
+        tobaccoFrequencyType: body.tobaccoFrequencyType,
+        alcoholUse: body.alcoholUse,
+        alcoholFrequencyQuantity: body.alcoholFrequencyQuantity,
+        exerciseFrequency: body.exerciseFrequency,
+        exerciseRoutineDetails: body.exerciseRoutineDetails,
+        wakeUpTime: body.wakeUpTime,
+        sleepTime: body.sleepTime,
         medicalNotes: body.medicalNotes,
         panNumber: body.panNumber,
         aadhaarNumber: body.aadhaarNumber,
@@ -219,12 +245,14 @@ export async function PATCH(
         currentAddressStreetName: body.currentAddressStreetName,
         currentAddressLandmark: body.currentAddressLandmark,
         currentAddressCity: body.currentAddressCity,
+        currentAddressDistrict: body.currentAddressDistrict,
         currentAddressState: body.currentAddressState,
         currentAddressPostalCode: body.currentAddressPostalCode,
         currentAddressCountry: body.currentAddressCountry,
         commuteAddressStreetName: body.commuteAddressStreetName,
         commuteAddressLandmark: body.commuteAddressLandmark,
         commuteAddressCity: body.commuteAddressCity,
+        commuteAddressDistrict: body.commuteAddressDistrict,
         commuteAddressState: body.commuteAddressState,
         commuteAddressPostalCode: body.commuteAddressPostalCode,
         commuteAddressCountry: body.commuteAddressCountry,

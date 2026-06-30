@@ -54,6 +54,8 @@ type CreateWorkScheduleBody = {
   effectiveFrom?: string;
   timezone?: string;
   standardHoursPerDayMinutes?: number;
+  fullDayMinimumMinutes?: number;
+  halfDayMinimumMinutes?: number;
   scheduleType?: 'duration_based' | 'clock_based';
   isDefault?: boolean;
   days?: WorkScheduleDayBody[];
@@ -145,6 +147,8 @@ export async function POST(request: NextRequest) {
         effectiveFrom: body.effectiveFrom ?? new Date().toISOString(),
         timezone: body.timezone ?? 'Asia/Kolkata',
         standardHoursPerDayMinutes: body.standardHoursPerDayMinutes ?? 480,
+        fullDayMinimumMinutes: body.fullDayMinimumMinutes,
+        halfDayMinimumMinutes: body.halfDayMinimumMinutes,
         scheduleType: body.scheduleType ?? 'duration_based',
         isDefault: body.isDefault ?? false,
         days,

@@ -59,7 +59,8 @@ Live UI surfaces:
 - shared sticky status/banner region that is visible across authenticated ESS pages
 
 Cross-module ESS surfaces:
-- `/ess/profile` renders employee-owned read views for documents, payslips, and assets
+- `/ess/profile` renders employee-owned read views for profile, documents, payslips, and assets
+- `/ess/profile` profile section is read-only and must display the same structured address data as the tenant employee detail page, including district
 - asset listing/history behavior inside `/ess/profile` is owned by `asset-management`
 - ESS asset filters and image preview actions must follow `module/ssot/05_SSOT_asset-management.md`
 

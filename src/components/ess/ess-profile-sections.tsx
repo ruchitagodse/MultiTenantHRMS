@@ -9,8 +9,7 @@ import {
 } from '@/components/ui/workspace-primitives';
 import type { EssProfileData } from '@/modules/ess-portal';
 import { formatDisplayDate } from '@/shared/config/date-display';
-import { InternationalPhoneInput } from '@/components/shared/international-phone-input';
-import type { InternationalPhoneInputValue } from '@/shared/phone-number';
+import { EmployeePhotoUploader } from '@/components/shared/employee-photo-uploader';
 
 export type EssAssetAllocation = {
   id: string;
@@ -377,27 +376,27 @@ const renderAllocationAcknowledgements = ({
 
 export function ProfileOverviewTab({
   profile,
-  phone,
-  address,
+  currentAddress,
+  commuteAddress,
+  commuteSameAsCurrent,
   pending,
-  onPhoneChange,
-  onAddressChange,
-  onSave
+  onPhotoUpload,
+  onPhotoRemove
 }: {
   profile: EssProfileData['profile'];
-  phone: InternationalPhoneInputValue;
-  address: string;
+  currentAddress: EssProfileData['profile']['currentAddress'];
+  commuteAddress: EssProfileData['profile']['commuteAddress'];
+  commuteSameAsCurrent: boolean;
   pending: boolean;
-  onPhoneChange: (value: InternationalPhoneInputValue) => void;
-  onAddressChange: (value: string) => void;
-  onSave: () => void;
+  onPhotoUpload: (file: File) => void;
+  onPhotoRemove: () => void;
 }) {
   return (
     <SplitPanel
       main={
         <SectionCard
           title="Personal details"
-          description="Keep your contact information up to date."
+          description="View your employee profile and address details."
         >
           <div className="grid gap-4 md:grid-cols-2">
             <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -422,13 +421,12 @@ export function ProfileOverviewTab({
                 {profile.email}
               </div>
             </div>
-            <InternationalPhoneInput
-              label="Phone"
-              value={phone}
-              onChange={onPhoneChange}
-              placeholder="Enter national number"
-              hint="This is saved in international format."
-            />
+            <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              <span>Phone</span>
+              <div className="surface-muted px-4 py-3 text-slate-800">
+                {valueOrFallback(profile.phone)}
+              </div>
+            </div>
             <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               <span>Date of birth</span>
               <div className="surface-muted px-4 py-3 text-slate-800">
@@ -449,24 +447,40 @@ export function ProfileOverviewTab({
             </div>
           </div>
 
-          <div className="mt-4">
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Address
-              <textarea
-                value={address}
-                onChange={(event) => {
-                  onAddressChange(event.target.value);
-                }}
-                className="control-input min-h-28"
-                placeholder="Address"
-              />
-            </label>
-          </div>
-
-          <div className="mt-4 flex flex-wrap gap-3">
-            <button type="button" onClick={onSave} disabled={pending} className="btn-primary">
-              {pending ? 'Saving...' : 'Save profile'}
-            </button>
+          <div className="mt-6 grid gap-4 lg:grid-cols-2">
+            <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-white p-4">
+              <p className="section-label">Current address</p>
+              <div className="mt-3 grid gap-3">
+                {renderRows([
+                  { label: 'Street / house / apartment', value: currentAddress.streetName },
+                  { label: 'Landmark', value: currentAddress.landmark },
+                  { label: 'City', value: currentAddress.city },
+                  { label: 'District', value: currentAddress.district },
+                  { label: 'State / province / region', value: currentAddress.state },
+                  { label: 'Postal code', value: currentAddress.postalCode },
+                  { label: 'Country', value: currentAddress.country }
+                ])}
+              </div>
+            </div>
+            <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-white p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="section-label">Commute address</p>
+                {commuteSameAsCurrent ? (
+                  <span className="status-pill-neutral">Same as current</span>
+                ) : null}
+              </div>
+              <div className="mt-3 grid gap-3">
+                {renderRows([
+                  { label: 'Street / house / apartment', value: commuteAddress.streetName },
+                  { label: 'Landmark', value: commuteAddress.landmark },
+                  { label: 'City', value: commuteAddress.city },
+                  { label: 'District', value: commuteAddress.district },
+                  { label: 'State / province / region', value: commuteAddress.state },
+                  { label: 'Postal code', value: commuteAddress.postalCode },
+                  { label: 'Country', value: commuteAddress.country }
+                ])}
+              </div>
+            </div>
           </div>
         </SectionCard>
       }
@@ -474,12 +488,20 @@ export function ProfileOverviewTab({
         <div className="space-y-6">
           <SectionCard title={profile.displayName} description={valueOrFallback(profile.designation)}>
             <div className="space-y-4">
+              <EmployeePhotoUploader
+                displayName={profile.displayName}
+                profilePhotoUrl={profile.profilePhotoUrl}
+                pending={pending}
+                onFileSelected={onPhotoUpload}
+                onRemove={onPhotoRemove}
+              />
               <div className="flex flex-wrap items-center gap-3">
                 <span className="status-pill-success">{profile.employeeStatus}</span>
                 <span className="status-pill-neutral">{profile.employmentStatus}</span>
               </div>
               {renderRows([
                 { label: 'Work email', value: profile.email },
+                { label: 'Phone', value: profile.phone },
                 { label: 'Department', value: profile.departmentName },
                 { label: 'Office', value: profile.office },
                 { label: 'Line manager', value: profile.lineManagerName },
@@ -490,8 +512,8 @@ export function ProfileOverviewTab({
           </SectionCard>
 
           <InfoCard label="Editable in profile">
-            You can update your phone number and address here. Contact HR for changes to name,
-            email, job details, or work schedule.
+            You can update your profile photo here. Contact HR for changes to phone, address,
+            name, email, job details, or work schedule.
           </InfoCard>
         </div>
       }

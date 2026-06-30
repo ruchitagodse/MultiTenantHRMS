@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState, useTransition, type CSSProperties } from 'react';
 import type { BirthdayRecord, BirthdaySummary } from '@/modules/birthdays';
+import { EmployeeAvatar } from '@/components/shared/employee-photo-uploader';
 
 type EssBirthdayCelebrationsProps = {
   birthdays: BirthdaySummary;
@@ -191,14 +192,27 @@ export function EssBirthdayCelebrations({
             <div className="relative p-5 md:p-7">
               <div className="rounded-[1.6rem] border border-white/80 bg-white/86 p-6 shadow-[0_24px_70px_rgba(148,63,50,0.18)] md:p-8">
                 <div className="mx-auto flex max-w-2xl flex-col items-center text-center">
-                  <span className={[
-                    'rounded-full border px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.18em]',
-                    currentCelebrationType === 'birthday'
-                      ? 'border-rose-200 bg-rose-50 text-rose-700'
-                      : 'border-teal-200 bg-teal-50 text-teal-700'
-                  ].join(' ')}>
-                    {currentCelebrationType === 'birthday' ? 'Birthday mode' : 'Milestone mode'}
-                  </span>
+                  {currentEmployeeCelebration.profilePhotoUrl ? (
+                    <EmployeeAvatar
+                      displayName={currentEmployeeCelebration.displayName}
+                      profilePhotoUrl={currentEmployeeCelebration.profilePhotoUrl}
+                      className={[
+                        'h-24 w-24 border-4 border-white text-2xl shadow-xl',
+                        currentCelebrationType === 'birthday'
+                          ? 'ring-4 ring-rose-100'
+                          : 'ring-4 ring-teal-100'
+                      ].join(' ')}
+                    />
+                  ) : (
+                    <span className={[
+                      'rounded-full border px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.18em]',
+                      currentCelebrationType === 'birthday'
+                        ? 'border-rose-200 bg-rose-50 text-rose-700'
+                        : 'border-teal-200 bg-teal-50 text-teal-700'
+                    ].join(' ')}>
+                      {currentCelebrationType === 'birthday' ? 'Birthday mode' : 'Milestone mode'}
+                    </span>
+                  )}
                   <h2 className="mt-5 text-4xl font-semibold tracking-tight text-slate-950 md:text-5xl">
                     {currentCelebrationType === 'birthday'
                       ? `Happy birthday, ${currentEmployeeCelebration.displayName}`
@@ -297,20 +311,27 @@ export function EssBirthdayCelebrations({
                   key={`${celebration.celebrationType ?? 'birthday'}-${celebration.employeeId}`}
                   className="flex min-w-0 items-center justify-between gap-3 rounded-2xl border border-white bg-white/85 px-3 py-2 shadow-sm"
                 >
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium leading-6 text-slate-900">
-                      {messageText}
-                    </p>
-                    <p className="mt-1 flex flex-wrap gap-x-6 gap-y-1 text-xs leading-5 text-[color:var(--text-muted)]">
-                      <span>
-                        <strong className="font-semibold text-slate-700">Job title:</strong>{' '}
-                        {jobTitle}
-                      </span>
-                      <span>
-                        <strong className="font-semibold text-slate-700">Department:</strong>{' '}
-                        {departmentName}
-                      </span>
-                    </p>
+                  <div className="flex min-w-0 items-center gap-3">
+                    <EmployeeAvatar
+                      displayName={celebration.displayName}
+                      profilePhotoUrl={celebration.profilePhotoUrl}
+                      className="h-11 w-11 text-sm"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium leading-6 text-slate-900">
+                        {messageText}
+                      </p>
+                      <p className="mt-1 flex flex-wrap gap-x-6 gap-y-1 text-xs leading-5 text-[color:var(--text-muted)]">
+                        <span>
+                          <strong className="font-semibold text-slate-700">Job title:</strong>{' '}
+                          {jobTitle}
+                        </span>
+                        <span>
+                          <strong className="font-semibold text-slate-700">Department:</strong>{' '}
+                          {departmentName}
+                        </span>
+                      </p>
+                    </div>
                   </div>
                   {isCurrentEmployee ? null : !celebration.hasWished ? (
                     <button

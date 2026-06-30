@@ -4,11 +4,6 @@ import { useEffect, useMemo, useState, useTransition } from 'react';
 import { PageHeader } from '@/components/ui/workspace-primitives';
 import type { EssProfileData } from '@/modules/ess-portal';
 import {
-  normalizeInternationalPhoneInput,
-  parseStoredPhoneNumber,
-  type InternationalPhoneInputValue
-} from '@/shared/phone-number';
-import {
   AssetImageViewer,
   AssetsTab,
   DocumentsTab,
@@ -70,6 +65,21 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
+const requestForm = async <T,>(input: RequestInfo, formData: FormData): Promise<T> => {
+  const response = await fetch(input, {
+    method: 'POST',
+    body: formData,
+    credentials: 'include'
+  });
+  const data: unknown = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    throw new Error(getErrorMessage(data));
+  }
+
+  return data as T;
+};
+
 const filterAssetAllocations = (
   allocations: EssAssetAllocation[],
   filters: EssAssetFilterState,
@@ -103,10 +113,6 @@ const filterAssetAllocations = (
 export function EssProfileManager({ initialData, initialTab = 'profile' }: EssProfileManagerProps) {
   const [profileData, setProfileData] = useState(initialData);
   const [activeTab, setActiveTab] = useState<EssProfileTab>(initialTab);
-  const [phone, setPhone] = useState<InternationalPhoneInputValue>(
-    parseStoredPhoneNumber(initialData.profile.phone)
-  );
-  const [address, setAddress] = useState(initialData.profile.address ?? '');
   const [assets, setAssets] = useState<EssAssetAllocation[]>([]);
   const [assetHistory, setAssetHistory] = useState<EssAssetAllocation[]>([]);
   const [assetsLoaded, setAssetsLoaded] = useState(false);
@@ -128,26 +134,58 @@ export function EssProfileManager({ initialData, initialTab = 'profile' }: EssPr
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const saveProfile = () => {
+  const uploadProfilePhoto = (file: File) => {
     setStatusMessage(null);
     setError(null);
 
     startTransition(async () => {
       try {
-        const response = await requestJson<EssProfileData>('/api/ess/profile', {
-          method: 'PATCH',
-          body: JSON.stringify({
-            phone: normalizeInternationalPhoneInput(phone),
-            address
-          })
+        const formData = new FormData();
+        formData.set('file', file);
+        const response = await requestForm<{
+          employee: {
+            profilePhotoUrl: string | null;
+          };
+        }>('/api/ess/profile/photo', formData);
+
+        setProfileData((current) => ({
+          ...current,
+          profile: {
+            ...current.profile,
+            profilePhotoUrl: response.employee.profilePhotoUrl
+          }
+        }));
+        setStatusMessage('Profile photo updated.');
+      } catch (uploadError) {
+        setError(uploadError instanceof Error ? uploadError.message : 'Unable to upload profile photo');
+      }
+    });
+  };
+
+  const removeProfilePhoto = () => {
+    setStatusMessage(null);
+    setError(null);
+
+    startTransition(async () => {
+      try {
+        const response = await requestJson<{
+          employee: {
+            profilePhotoUrl: string | null;
+          };
+        }>('/api/ess/profile/photo', {
+          method: 'DELETE'
         });
 
-        setProfileData(response);
-        setPhone(parseStoredPhoneNumber(response.profile.phone));
-        setAddress(response.profile.address ?? '');
-        setStatusMessage('Profile details updated.');
-      } catch (saveError) {
-        setError(saveError instanceof Error ? saveError.message : 'Unable to update profile');
+        setProfileData((current) => ({
+          ...current,
+          profile: {
+            ...current.profile,
+            profilePhotoUrl: response.employee.profilePhotoUrl
+          }
+        }));
+        setStatusMessage('Profile photo removed.');
+      } catch (removeError) {
+        setError(removeError instanceof Error ? removeError.message : 'Unable to remove profile photo');
       }
     });
   };
@@ -238,14 +276,14 @@ export function EssProfileManager({ initialData, initialTab = 'profile' }: EssPr
       </div>
 
       {activeTab === 'profile' ? (
-          <ProfileOverviewTab
-            profile={profile}
-            phone={phone}
-          address={address}
+        <ProfileOverviewTab
+          profile={profile}
+          currentAddress={profile.currentAddress}
+          commuteAddress={profile.commuteAddress}
+          commuteSameAsCurrent={profile.commuteSameAsCurrent}
           pending={pending}
-          onPhoneChange={setPhone}
-          onAddressChange={setAddress}
-          onSave={saveProfile}
+          onPhotoUpload={uploadProfilePhoto}
+          onPhotoRemove={removeProfilePhoto}
         />
       ) : null}
 

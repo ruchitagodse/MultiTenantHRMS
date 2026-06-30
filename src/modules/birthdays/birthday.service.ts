@@ -74,6 +74,7 @@ type BirthdaySettings = {
 type BirthdayEmployee = {
   id: string;
   displayName: string;
+  profilePhotoUrl: string | null;
   employeeCode: string | null;
   dateOfBirth: Date | null;
   joinDate: Date | null;
@@ -89,6 +90,7 @@ type BirthdayEmployee = {
 export type BirthdayRecord = {
   employeeId: string;
   displayName: string;
+  profilePhotoUrl?: string | null;
   employeeCode?: string | null;
   day: number;
   month: number;
@@ -228,6 +230,7 @@ const getSessionEmployee = async (tenantId: string, ctx: TenantScopedSession) =>
     select: {
       id: true,
       displayName: true,
+      profilePhotoUrl: true,
       dateOfBirth: true,
       joinDate: true
     }
@@ -375,6 +378,7 @@ const listBirthdayEmployees = async (
     select: {
       id: true,
       displayName: true,
+      profilePhotoUrl: true,
       employeeCode: true,
       dateOfBirth: true,
       joinDate: true,
@@ -408,6 +412,7 @@ const toBirthdayRecord = (
   return {
     employeeId: employee.id,
     displayName: employee.displayName,
+    profilePhotoUrl: employee.profilePhotoUrl,
     employeeCode: options.includeEmployeeCode ? employee.employeeCode : undefined,
     day: employee.dateOfBirth.getUTCDate(),
     month: employee.dateOfBirth.getUTCMonth() + 1,
@@ -444,6 +449,7 @@ const toAnniversaryRecord = (
   return {
     employeeId: employee.id,
     displayName: employee.displayName,
+    profilePhotoUrl: employee.profilePhotoUrl,
     employeeCode: options.includeEmployeeCode ? employee.employeeCode : undefined,
     day: employee.joinDate.getUTCDate(),
     month: employee.joinDate.getUTCMonth() + 1,

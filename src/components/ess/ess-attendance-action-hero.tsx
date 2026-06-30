@@ -25,6 +25,13 @@ type LogoutBreakForm = {
   breakStartAt: string;
   breakEndAt: string;
 };
+type LogoutDayCountPreview = {
+  result: 'full_day' | 'half_day' | 'short_day' | 'not_marked';
+  label: string;
+  workedLabel: string;
+  className: string;
+  message: string;
+};
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
@@ -153,6 +160,80 @@ const calculateSessionWorkedSeconds = (
     Math.floor((sessionEnd.getTime() - loginAt.getTime()) / 1000)
   );
   return Math.max(0, durationSeconds - calculateSessionBreakSeconds(session, now));
+};
+
+const calculateSubmittedBreakSeconds = (breaks: LogoutBreakForm[]) =>
+  breaks.reduce((sum, attendanceBreak) => {
+    if (!attendanceBreak.breakStartAt || !attendanceBreak.breakEndAt) {
+      return sum;
+    }
+
+    const breakStartAt = new Date(attendanceBreak.breakStartAt);
+    const breakEndAt = new Date(attendanceBreak.breakEndAt);
+
+    if (
+      Number.isNaN(breakStartAt.getTime()) ||
+      Number.isNaN(breakEndAt.getTime()) ||
+      breakEndAt <= breakStartAt
+    ) {
+      return sum;
+    }
+
+    return sum + Math.floor((breakEndAt.getTime() - breakStartAt.getTime()) / 1000);
+  }, 0);
+
+const getLogoutDayCountPreview = (
+  today: AttendanceEntry,
+  logoutAt: Date,
+  submittedBreaks: LogoutBreakForm[] = []
+): LogoutDayCountPreview => {
+  const workedSeconds = Math.max(
+    0,
+    today.sessions.reduce(
+      (sum, session) => sum + calculateSessionWorkedSeconds(session, logoutAt),
+      0
+    ) - calculateSubmittedBreakSeconds(submittedBreaks)
+  );
+  const workedMinutes = Math.round(workedSeconds / 60);
+  const workedLabel = formatDuration(workedMinutes * 60);
+
+  if (workedMinutes >= today.fullDayMinimumMinutes) {
+    return {
+      result: 'full_day',
+      label: 'Full day',
+      workedLabel,
+      className: 'border-emerald-200 bg-emerald-50 text-emerald-900',
+      message: `If you logout now, today will be marked as Full day. Worked time: ${workedLabel}.`
+    };
+  }
+
+  if (workedMinutes >= today.halfDayMinimumMinutes) {
+    return {
+      result: 'half_day',
+      label: 'Half day',
+      workedLabel,
+      className: 'border-amber-200 bg-amber-50 text-amber-950',
+      message: `If you logout now, today will be marked as Half day. Worked time: ${workedLabel}.`
+    };
+  }
+
+  if (workedMinutes > 0) {
+    return {
+      result: 'short_day',
+      label: 'Short day',
+      workedLabel,
+      className: 'border-red-200 bg-red-50 text-red-950',
+      message: `If you logout now, today will be marked as Short day. Worked time: ${workedLabel}.`
+    };
+  }
+
+  return {
+    result: 'not_marked',
+    label: 'Not marked',
+    workedLabel,
+    className: 'border-slate-200 bg-slate-50 text-slate-800',
+    message: 'If you logout now, no worked time will be counted for today.'
+  };
 };
 
 const buildMissingLogoutBreakRows = (
@@ -307,7 +388,7 @@ export function EssAttendanceActionHero({
   };
 
   const runLogout = (breaks: LogoutBreakForm[]) => {
-    runAction('/api/tenant/attendance/logout', 'Checked out successfully.', {
+    runAction('/api/tenant/attendance/logout', 'Logged out successfully.', {
       body: JSON.stringify({
         breaks: breaks.map((attendanceBreak) => ({
           breakStartAt: parseDateTimeLocalInput(attendanceBreak.breakStartAt),
@@ -347,6 +428,8 @@ export function EssAttendanceActionHero({
       current.filter((attendanceBreak) => attendanceBreak.id !== breakId)
     );
   };
+  const checkoutDayCountPreview = getLogoutDayCountPreview(today, currentTime);
+  const applyBreakDayCountPreview = getLogoutDayCountPreview(today, currentTime, logoutBreaks);
 
   const anniversaryYears = celebrationGreeting?.yearsCompleted ?? 1;
   const heroGreeting =
@@ -391,13 +474,13 @@ export function EssAttendanceActionHero({
                           : 'bg-emerald-400'
                     }`}
                   />
-                  {today.state === 'not_marked' ? 'Not in' : 'Checked in'}
+                  {today.state === 'not_marked' ? 'Not logged in' : 'Logged in'}
                 </div>
               </div>
 
               <div className="rounded-xl border border-white/14 bg-white/8 p-3">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/45">
-                  Check in
+                  Login
                 </p>
                 <p className="mt-2 text-base font-semibold leading-tight text-white">
                   {today.state === 'not_marked'
@@ -432,12 +515,12 @@ export function EssAttendanceActionHero({
               <button
                 type="button"
                 onClick={() => {
-                  runAction('/api/tenant/attendance/login', 'Checked in successfully.');
+                  runAction('/api/tenant/attendance/login', 'Logged in successfully.');
                 }}
                 disabled={pending || today.state !== 'not_marked'}
                 className="min-w-[15rem] rounded-2xl border border-emerald-200/55 bg-gradient-to-r from-emerald-400 to-emerald-500 px-5 py-3 text-lg font-semibold text-slate-950 shadow-[0_10px_24px_rgba(16,185,129,0.22)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:border-white/8 disabled:from-white/35 disabled:to-white/35 disabled:text-white/55 disabled:shadow-none"
               >
-                {pending ? 'Updating...' : today.state === 'not_marked' ? 'Clock In' : 'Clocked In'}
+                {pending ? 'Updating...' : today.state === 'not_marked' ? 'Login' : 'Logged In'}
                 {today.state !== 'not_marked' ? (
                   <span className="ml-3 rounded-full bg-white/80 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-[0.12em] text-emerald-700">
                     active
@@ -467,7 +550,7 @@ export function EssAttendanceActionHero({
                 disabled={pending || today.state === 'not_marked' || today.state === 'completed'}
                 className="rounded-2xl border border-cyan-200/70 bg-transparent px-5 py-3 text-lg font-semibold text-cyan-50 transition hover:bg-cyan-100/10 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-white/35"
               >
-                End Day
+                Logout
               </button>
             </div>
           </div>
@@ -481,17 +564,22 @@ export function EssAttendanceActionHero({
         title="End your day?"
         message={
           <>
-            This will check you out for today and close the current attendance session.
-            You will need to clock in again to resume work.
+            This will logout for today and close the current attendance session.
+            You will need to login again to resume work.
+            <span
+              className={`mt-4 block rounded-2xl border px-4 py-3 text-sm font-semibold ${checkoutDayCountPreview.className}`}
+            >
+              {checkoutDayCountPreview.message}
+            </span>
           </>
         }
-        confirmLabel="Check out"
+        confirmLabel="Logout"
         cancelLabel="Cancel"
         confirmButtonClassName="btn-accent"
         pending={pending}
         onConfirm={() => {
           setCheckoutWarningOpen(false);
-          runAction('/api/tenant/attendance/logout', 'Checked out successfully.');
+          runAction('/api/tenant/attendance/logout', 'Logged out successfully.');
         }}
         onCancel={() => {
           setCheckoutWarningOpen(false);
@@ -517,14 +605,20 @@ export function EssAttendanceActionHero({
             aria-label="Missing scheduled break"
           >
             <section className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-[color:var(--border)] bg-white p-6 shadow-xl">
-              <p className="section-label">Attendance checkout</p>
+              <p className="section-label">Attendance logout</p>
               <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
                 Missing scheduled break
               </h2>
               <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
                 Your schedule includes the break below, but it was not recorded. Review the
-                time before checkout. You can apply it, edit the timing, add another break,
+                time before logout. You can apply it, edit the timing, add another break,
                 or skip if you did not take a break today.
+              </p>
+              <p
+                className={`mt-4 rounded-2xl border px-4 py-3 text-sm font-semibold ${applyBreakDayCountPreview.className}`}
+              >
+                Applying these break rows will mark today as {applyBreakDayCountPreview.label}.
+                Worked time after these breaks: {applyBreakDayCountPreview.workedLabel}.
               </p>
 
               <div className="mt-5 space-y-3">
