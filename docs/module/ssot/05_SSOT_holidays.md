@@ -1,5 +1,8 @@
-# SSOT - holidays Module
+# SSOT - holidays Module
 ## Status: Implemented
+
+> [!NOTE]
+> The holiday type selection box is hidden in the frontend. By default, all new and updated holiday records are automatically set to `compulsory`.
 
 **Module:** `holidays`  
 **Project:** SaaSHRMS  
