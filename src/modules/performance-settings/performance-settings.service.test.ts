@@ -1042,6 +1042,7 @@ describe('performanceSettingsUtils', () => {
             ownedBy: PerformanceReviewOwner.hr,
             finalScoreEnabled: false,
             finalScoreColumnId: null,
+            finalScoreWeightColumnId: null,
             finalScoreAggregation: null,
             columns: [
               {
@@ -1184,6 +1185,7 @@ describe('performanceSettingsUtils', () => {
             ownedBy: PerformanceReviewOwner.manager,
             finalScoreEnabled: false,
             finalScoreColumnId: null,
+            finalScoreWeightColumnId: null,
             finalScoreAggregation: null,
             columns: [
               {
@@ -1374,6 +1376,7 @@ describe('performanceSettingsUtils', () => {
           ownedBy: PerformanceReviewOwner.manager,
           finalScoreEnabled: true,
           finalScoreColumnId: 'col_total_score',
+          finalScoreWeightColumnId: null,
           finalScoreAggregation: 'sum',
           columns: [
             {
@@ -1571,6 +1574,135 @@ describe('performanceSettingsUtils', () => {
 
     expect(scoredValues).toHaveLength(1);
     expect(scoredValues[0]?.toString()).toBe('9');
+  });
+
+  it('computes weighted-average final score across used rows', () => {
+    const review = {
+      id: 'review_record_weighted',
+      tenantId: 'tenant_1',
+      performanceReviewTemplateId: 'template_weighted',
+      performanceReviewDefinitionId: 'definition_weighted',
+      performanceReviewTemplateAssignmentId: 'assignment_weighted',
+      employeeId: 'employee_1',
+      finalScore: null,
+      finalScoreBandId: null,
+      finalScoreComputedAt: null,
+      createdAt: new Date('2026-06-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-06-01T00:00:00.000Z'),
+      employee: {
+        id: 'employee_1',
+        displayName: 'Faisal',
+        employeeCode: 'EMP001',
+        email: 'faisal@example.com',
+        designation: 'Engineer'
+      },
+      employeeCompletion: 'complete',
+      managerCompletion: 'complete',
+      hrCompletion: 'na',
+      workflowStatus: 'in_progress',
+      currentStageRole: 'manager',
+      performanceReviewDefinition: {
+        id: 'definition_weighted',
+        columns: [
+          {
+            id: 'col_weightage',
+            filledBy: PerformanceReviewColumnFilledBy.owner,
+            columnType: PerformanceReviewColumnType.fixed
+          },
+          {
+            id: 'col_rating',
+            filledBy: PerformanceReviewColumnFilledBy.manager,
+            columnType: PerformanceReviewColumnType.variable
+          }
+        ]
+      },
+      performanceReviewTemplate: {
+        id: 'template_weighted',
+        tenantId: 'tenant_1',
+        performanceReviewDefinitionId: 'definition_weighted',
+        templateName: 'Weekly Performance Review',
+        description: null,
+        cycleName: 'Week 1',
+        cadence: PerformanceReviewTemplateCadence.weekly,
+        periodStart: new Date('2026-06-01T00:00:00.000Z'),
+        periodEnd: new Date('2026-06-05T00:00:00.000Z'),
+        status: PerformanceReviewTemplateStatus.active,
+        performanceReviewDefinition: {
+          id: 'definition_weighted',
+          name: 'Contribution',
+          ownedBy: PerformanceReviewOwner.manager,
+          finalScoreEnabled: true,
+          finalScoreColumnId: 'col_rating',
+          finalScoreWeightColumnId: 'col_weightage',
+          finalScoreAggregation: 'weighted_average',
+          columns: [
+            {
+              id: 'col_weightage',
+              tenantId: 'tenant_1',
+              performanceReviewDefinitionId: 'definition_weighted',
+              columnName: 'Weightage',
+              dataType: PerformanceReviewColumnDataType.number,
+              filledBy: PerformanceReviewColumnFilledBy.owner,
+              columnType: PerformanceReviewColumnType.fixed,
+              ratingMin: null,
+              ratingMax: null,
+              computedOperation: null,
+              computedScope: null,
+              displayOrder: 1,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+              computedSources: []
+            },
+            {
+              id: 'col_rating',
+              tenantId: 'tenant_1',
+              performanceReviewDefinitionId: 'definition_weighted',
+              columnName: 'Rating',
+              dataType: PerformanceReviewColumnDataType.rating,
+              filledBy: PerformanceReviewColumnFilledBy.manager,
+              columnType: PerformanceReviewColumnType.variable,
+              ratingMin: 1,
+              ratingMax: 5,
+              computedOperation: null,
+              computedScope: null,
+              displayOrder: 2,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+              computedSources: []
+            }
+          ]
+        },
+        rows: []
+      },
+      rows: [],
+      cells: [],
+      finalScoreBand: null,
+      stages: []
+    } as FormatEmployeePerformanceReviewDetailInput['review'];
+
+    const finalScore = performanceSettingsUtils.computeWeightedPerformanceReviewFinalScore({
+      review,
+      usedRowOrders: [1, 2],
+      valueColumnId: 'col_rating',
+      weightColumnId: 'col_weightage',
+      resolveValue: (rowOrder, columnId) => {
+        const values: Record<number, Record<string, string>> = {
+          1: {
+            col_rating: '4',
+            col_weightage: '5'
+          },
+          2: {
+            col_rating: '2',
+            col_weightage: '3'
+          }
+        };
+
+        const value = values[rowOrder]?.[columnId];
+        return value ? new Prisma.Decimal(value) : null;
+      }
+    });
+
+    expect(finalScore?.toString()).toBe('3.25');
   });
 
   it('validates employee Performance Review list date filters', () => {

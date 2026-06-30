@@ -78,6 +78,7 @@ type EssPerformanceReviewListProps = {
 };
 
 type QuickFilter = 'all' | 'awaiting' | 'in_review' | 'finalized';
+type ReviewStageState = 'awaiting' | 'in_review' | 'finalized' | 'closed';
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
@@ -138,20 +139,34 @@ const getTemplateStatusClassName = (
   }
 };
 
-const getReviewStageState = (review: EssPerformanceReviewSummary) => {
+const getReviewStageState = (review: EssPerformanceReviewSummary): ReviewStageState => {
   if (review.workflowStatus === 'finalized') {
-    return 'finalized' as const;
+    return 'finalized';
   }
 
   if (review.currentStageRole === 'employee') {
-    return 'awaiting' as const;
+    return 'awaiting';
   }
 
   if (review.currentStageRole === 'manager' || review.currentStageRole === 'hr') {
-    return 'in_review' as const;
+    return 'in_review';
   }
 
-  return 'closed' as const;
+  return 'closed';
+};
+
+const getPendingRoleSubmissionLabel = (
+  role: EssPerformanceReviewSummary['currentStageRole']
+) => {
+  if (role === 'hr') {
+    return 'Awaiting HR submission';
+  }
+
+  if (role === 'manager') {
+    return 'Awaiting manager submission';
+  }
+
+  return 'Awaiting submission';
 };
 
 const getWorkflowLabel = (review: EssPerformanceReviewSummary) => {
@@ -159,9 +174,9 @@ const getWorkflowLabel = (review: EssPerformanceReviewSummary) => {
     case 'finalized':
       return 'Finalized';
     case 'awaiting':
-      return 'Your turn';
+      return 'It’s your turn';
     case 'in_review':
-      return `Awaiting ${review.currentStageRole === 'hr' ? 'HR' : 'manager'}`;
+      return getPendingRoleSubmissionLabel(review.currentStageRole);
     default:
       return 'Closed';
   }
@@ -178,6 +193,50 @@ const getWorkflowPillClassName = (review: EssPerformanceReviewSummary) => {
     default:
       return 'status-pill-neutral';
   }
+};
+
+const getDashboardHeroConfig = (
+  reviews: EssPerformanceReviewSummary[]
+): {
+  review: EssPerformanceReviewSummary;
+  title: string;
+  description: string;
+  actionLabel: string;
+  className: string;
+} | null => {
+  const awaitingReview = reviews.find((review) => getReviewStageState(review) === 'awaiting');
+
+  if (awaitingReview) {
+    const extraCount = reviews.filter((review) => getReviewStageState(review) === 'awaiting').length - 1;
+
+    return {
+      review: awaitingReview,
+      title: `It’s your turn — ${awaitingReview.performanceReviewName} · ${awaitingReview.cycleName}`,
+      description: `Your input is due for the active period (${awaitingReview.periodStart} → ${awaitingReview.periodEnd}).${
+        extraCount > 0 ? ` ${String(extraCount)} more waiting on you.` : ''
+      }`,
+      actionLabel: 'Open & fill',
+      className:
+        'flex flex-wrap items-center gap-4 rounded-[var(--radius-xl)] border border-[color:var(--brand)] bg-[color:var(--brand-soft)] p-5'
+    };
+  }
+
+  const inReview = reviews.find((review) => getReviewStageState(review) === 'in_review');
+
+  if (inReview) {
+    return {
+      review: inReview,
+      title: `${getPendingRoleSubmissionLabel(inReview.currentStageRole)} — ${inReview.performanceReviewName} · ${inReview.cycleName}`,
+      description: `Your input is already submitted. This Performance Review is now waiting for ${
+        inReview.currentStageRole === 'hr' ? 'HR' : 'manager'
+      } submission for the active period (${inReview.periodStart} → ${inReview.periodEnd}).`,
+      actionLabel: 'View',
+      className:
+        'flex flex-wrap items-center gap-4 rounded-[var(--radius-xl)] border border-[color:var(--warning)] bg-[color:var(--warning-soft)] p-5'
+    };
+  }
+
+  return null;
 };
 
 type StageStepperProps = {
@@ -449,9 +508,7 @@ export function EssPerformanceReviewList({
       : null
   };
 
-  const needsYouReviews = payload.performanceReviews.filter(
-    (review) => getReviewStageState(review) === 'awaiting'
-  );
+  const dashboardHero = getDashboardHeroConfig(payload.performanceReviews);
 
   const openReview = (review: EssPerformanceReviewSummary) => {
     router.push(`/ess/performance/my/${review.id}`);
@@ -624,30 +681,25 @@ export function EssPerformanceReviewList({
 
       {activeTab === 'dashboard' ? (
         <>
-          {needsYouReviews.length ? (
-            <section className="flex flex-wrap items-center gap-4 rounded-[var(--radius-xl)] border border-[color:var(--brand)] bg-[color:var(--brand-soft)] p-5">
+          {dashboardHero ? (
+            <section className={dashboardHero.className}>
               <div className="min-w-[200px] flex-1">
                 <p className="font-semibold text-[color:var(--brand-deep)]">
-                  It&rsquo;s your turn &mdash; {needsYouReviews[0].performanceReviewName} &middot;{' '}
-                  {needsYouReviews[0].cycleName}
+                  {dashboardHero.title}
                 </p>
                 <p className="mt-1 text-sm text-[color:var(--brand-deep)]">
-                  Your input is due for the active period (
-                  {needsYouReviews[0].periodStart} &rarr; {needsYouReviews[0].periodEnd}).
-                  {needsYouReviews.length > 1
-                    ? ` ${String(needsYouReviews.length - 1)} more waiting on you.`
-                    : ''}
+                  {dashboardHero.description}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => {
-                  openReview(needsYouReviews[0]);
+                  openReview(dashboardHero.review);
                 }}
                 className="btn-primary"
                 disabled={pending}
               >
-                Open &amp; fill
+                {dashboardHero.actionLabel}
               </button>
             </section>
           ) : (

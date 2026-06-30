@@ -23,6 +23,7 @@ type PerformanceReviewDefinitionRecord = {
   ownedBy: PerformanceReviewOwner;
   finalScoreEnabled: boolean;
   finalScoreColumnId: string | null;
+  finalScoreWeightColumnId: string | null;
   finalScoreAggregation: PerformanceReviewFinalScoreAggregation | null;
   createdAt: Date;
   updatedAt: Date;
@@ -119,6 +120,7 @@ type PerformanceReviewTemplatePreparationRecord = {
     ownedBy: PerformanceReviewOwner;
     finalScoreEnabled: boolean;
     finalScoreColumnId: string | null;
+    finalScoreWeightColumnId: string | null;
     finalScoreAggregation: PerformanceReviewFinalScoreAggregation | null;
     columns: PerformanceReviewColumnRecord[];
   };
@@ -360,6 +362,7 @@ const performanceReviewTemplateInclude = {
       ownedBy: true,
       finalScoreEnabled: true,
       finalScoreColumnId: true,
+      finalScoreWeightColumnId: true,
       finalScoreAggregation: true
     }
   },
@@ -383,6 +386,7 @@ const performanceReviewTemplatePreparationInclude = {
       ownedBy: true,
       finalScoreEnabled: true,
       finalScoreColumnId: true,
+      finalScoreWeightColumnId: true,
       finalScoreAggregation: true,
       columns: {
         orderBy: [{ displayOrder: 'asc' as const }, { createdAt: 'asc' as const }],
@@ -458,6 +462,15 @@ const employeePerformanceReviewListInclude = {
 };
 
 const employeeSelfPerformanceReviewListInclude = {
+  employee: {
+    select: {
+      id: true,
+      displayName: true,
+      employeeCode: true,
+      email: true,
+      designation: true
+    }
+  },
   performanceReviewTemplate: {
     select: {
       id: true,
@@ -661,6 +674,7 @@ const createPerformanceReviewDefinition = async (input: {
   ownedBy: PerformanceReviewOwner;
   finalScoreEnabled?: boolean;
   finalScoreColumnId?: string | null;
+  finalScoreWeightColumnId?: string | null;
   finalScoreAggregation?: PerformanceReviewFinalScoreAggregation | null;
 }) =>
   prisma.performanceReviewDefinition.create({
@@ -670,6 +684,7 @@ const createPerformanceReviewDefinition = async (input: {
       ownedBy: input.ownedBy,
       finalScoreEnabled: input.finalScoreEnabled ?? false,
       finalScoreColumnId: input.finalScoreColumnId ?? null,
+      finalScoreWeightColumnId: input.finalScoreWeightColumnId ?? null,
       finalScoreAggregation: input.finalScoreAggregation ?? null
     },
     include: {
@@ -756,6 +771,7 @@ const updatePerformanceReviewDefinition = async (
     ownedBy: PerformanceReviewOwner;
     finalScoreEnabled?: boolean;
     finalScoreColumnId?: string | null;
+    finalScoreWeightColumnId?: string | null;
     finalScoreAggregation?: PerformanceReviewFinalScoreAggregation | null;
   }
 ) =>
@@ -897,7 +913,8 @@ const listPerformanceReviewColumnsByIds = async (input: {
     select: {
       id: true,
       dataType: true,
-      columnType: true
+      columnType: true,
+      computedScope: true
     }
   });
 
@@ -1933,6 +1950,9 @@ const submitEmployeePerformanceReviewStage = async (input: {
   submittedByMembershipId: string | null;
   nextWorkflowStatus: PerformanceReviewWorkflowStatus;
   nextStageRole: PerformanceReviewWorkflowRole | null;
+  finalScore?: Prisma.Decimal | null;
+  finalScoreBandId?: string | null;
+  finalScoreComputedAt?: Date | null;
 }) =>
   prisma.$transaction(async (transaction) => {
     const updateResult = await transaction.employeePerformanceReview.updateMany({
@@ -1943,7 +1963,14 @@ const submitEmployeePerformanceReviewStage = async (input: {
       },
       data: {
         workflowStatus: input.nextWorkflowStatus,
-        currentStageRole: input.nextStageRole
+        currentStageRole: input.nextStageRole,
+        ...(input.finalScore !== undefined ? { finalScore: input.finalScore } : {}),
+        ...(input.finalScoreBandId !== undefined
+          ? { finalScoreBandId: input.finalScoreBandId }
+          : {}),
+        ...(input.finalScoreComputedAt !== undefined
+          ? { finalScoreComputedAt: input.finalScoreComputedAt }
+          : {})
       }
     });
 

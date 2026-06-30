@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { ScoreTrendChart } from '@/components/ess/score-trend-chart';
 import { CategoryBarChart } from '@/components/ess/category-bar-chart';
 import type { HrPerformanceDashboardPayload } from '@/modules/performance-settings';
@@ -32,6 +33,7 @@ export function HrPerformanceDashboard({ initialPayload }: HrPerformanceDashboar
   const [seriesFilter, setSeriesFilter] = useState(
     () => initialPayload.seriesOptions[0]?.value ?? ''
   );
+  const router = useRouter();
 
   const trendSeries = useMemo(
     () =>
@@ -43,6 +45,61 @@ export function HrPerformanceDashboard({ initialPayload }: HrPerformanceDashboar
 
   return (
     <div className="space-y-6">
+      {payload.waitingOnMe.length ? (
+        <section className="rounded-[var(--radius-xl)] border border-[color:var(--brand)] bg-[color:var(--brand-soft)] p-5">
+          <p className="text-lg font-semibold text-[color:var(--brand-deep)]">
+            Waiting on me · {String(payload.waitingOnMe.length)}
+          </p>
+          <div className="mt-4 space-y-3">
+            {payload.waitingOnMe.slice(0, 3).map((review) => (
+              <article
+                key={review.employeePerformanceReviewId}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] bg-white/80 px-4 py-3"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-sm font-semibold text-[color:var(--brand)]">
+                    {review.employeeDisplayName
+                      .split(' ')
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((part) => part.charAt(0).toUpperCase())
+                      .join('') || 'PR'}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-[color:var(--brand-deep)]">
+                      {review.employeeDisplayName}
+                    </p>
+                    <p className="truncate text-sm text-[color:var(--text-muted)]">
+                      {review.performanceReviewName} · {review.cycleName} — HR input due
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    router.push(
+                      `/app/work/performance/${review.performanceReviewTemplateId}/reviews/${review.employeePerformanceReviewId}`
+                    );
+                  }}
+                  className="btn-primary !px-5 !py-2"
+                >
+                  Review
+                </button>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : (
+        <section className="flex items-center gap-3 rounded-[var(--radius-xl)] border border-[color:var(--border)] bg-white p-5">
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[color:var(--success-soft)] text-[color:var(--success)]">
+            {'✓'}
+          </span>
+          <p className="text-sm text-[color:var(--text-muted)]">
+            No Performance Reviews are waiting on your input right now.
+          </p>
+        </section>
+      )}
+
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <StatTile label="Reviews" value={payload.summary.totalReviews} />
         <StatTile label="Employees" value={payload.summary.employeesReviewed} />

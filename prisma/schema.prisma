@@ -544,6 +544,7 @@ enum PerformanceReviewTemplateStatus {
 enum PerformanceReviewFinalScoreAggregation {
   sum
   average
+  weighted_average
 }
 
 enum PerformanceReviewRoleCompletionStatus {
@@ -743,6 +744,7 @@ model PerformanceReviewDefinition {
   ownedBy               PerformanceReviewOwner                  @map("owned_by")
   finalScoreEnabled     Boolean                                 @default(false) @map("final_score_enabled")
   finalScoreColumnId    String?                                 @map("final_score_column_id")
+  finalScoreWeightColumnId String?                              @map("final_score_weight_column_id")
   finalScoreAggregation PerformanceReviewFinalScoreAggregation? @map("final_score_aggregation")
   createdAt             DateTime                                @default(now()) @map("created_at")
   updatedAt             DateTime                                @updatedAt @map("updated_at")
@@ -750,6 +752,7 @@ model PerformanceReviewDefinition {
   tenant                     Tenant                              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   columns                    PerformanceReviewDefinitionColumn[]
   finalScoreColumn           PerformanceReviewDefinitionColumn?  @relation("PerformanceReviewDefinitionFinalScoreColumn", fields: [finalScoreColumnId], references: [id], onDelete: SetNull)
+  finalScoreWeightColumn     PerformanceReviewDefinitionColumn?  @relation("PerformanceReviewDefinitionFinalScoreWeightColumn", fields: [finalScoreWeightColumnId], references: [id], onDelete: SetNull)
   templates                  PerformanceReviewTemplate[]
   employeePerformanceReviews EmployeePerformanceReview[]
 
@@ -757,6 +760,7 @@ model PerformanceReviewDefinition {
   @@index([tenantId, ownedBy, name])
   @@index([tenantId, finalScoreEnabled], map: "performance_review_definitions_final_score_enabled_idx")
   @@index([tenantId, finalScoreColumnId], map: "performance_review_definitions_final_score_column_idx")
+  @@index([tenantId, finalScoreWeightColumnId], map: "performance_review_definitions_final_score_weight_column_idx")
   @@map("performance_review_definitions")
 }
 
@@ -877,6 +881,7 @@ model PerformanceReviewDefinitionColumn {
   tenant                      Tenant                          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   performanceReviewDefinition PerformanceReviewDefinition     @relation(fields: [performanceReviewDefinitionId], references: [id], onDelete: Cascade)
   finalScoreForDefinitions    PerformanceReviewDefinition[]   @relation("PerformanceReviewDefinitionFinalScoreColumn")
+  finalScoreWeightForDefinitions PerformanceReviewDefinition[] @relation("PerformanceReviewDefinitionFinalScoreWeightColumn")
   computedSources             PerformanceReviewColumnSource[] @relation("PerformanceReviewComputedColumnSources")
   sourceForComputedColumns    PerformanceReviewColumnSource[] @relation("PerformanceReviewSourceColumnReferences")
   templateCells               PerformanceReviewTemplateCell[]

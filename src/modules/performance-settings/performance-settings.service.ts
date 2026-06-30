@@ -82,8 +82,9 @@ const performanceReviewDefinitionSchema = z.object({
     .max(120, 'Performance review name must be 120 characters or fewer'),
   ownedBy: z.nativeEnum(PerformanceReviewOwner),
   finalScoreEnabled: z.boolean().optional(),
-  finalScoreColumnId: z.string().min(1).optional().nullable(),
-  finalScoreAggregation: z.nativeEnum(PerformanceReviewFinalScoreAggregation).optional().nullable()
+  finalScoreValueColumnId: z.string().min(1).optional().nullable(),
+  finalScoreWeightColumnId: z.string().min(1).optional().nullable(),
+  finalScoreMethod: z.nativeEnum(PerformanceReviewFinalScoreAggregation).optional().nullable()
 });
 
 const updatePerformanceReviewDefinitionSchema = performanceReviewDefinitionSchema
@@ -483,9 +484,10 @@ const formatPerformanceReviewDefinition = (
   finalScoreConfig: definition.finalScoreEnabled
     ? {
         enabled: true,
-        aggregation: definition.finalScoreAggregation,
-        sourceColumnId: definition.finalScoreColumnId,
-        sourceColumn: definition.finalScoreColumn
+        method: definition.finalScoreAggregation,
+        valueColumnId: definition.finalScoreColumnId,
+        weightColumnId: definition.finalScoreWeightColumnId,
+        valueColumn: definition.finalScoreColumn
           ? {
               id: definition.finalScoreColumn.id,
               columnName: definition.finalScoreColumn.columnName,
@@ -497,9 +499,10 @@ const formatPerformanceReviewDefinition = (
       }
     : {
         enabled: false,
-        aggregation: null,
-        sourceColumnId: null,
-        sourceColumn: null
+        method: null,
+        valueColumnId: null,
+        weightColumnId: null,
+        valueColumn: null
       },
   createdAt: definition.createdAt.toISOString(),
   updatedAt: definition.updatedAt.toISOString()
@@ -1005,27 +1008,24 @@ const deriveEmployeePerformanceReviewFinalScore = async (input: {
     input.review,
     input.overrideCells
   );
-  const scoredValues = resolveFinalScoreSourceValues({
-    review: input.review,
-    sourceColumnId: definition.finalScoreColumnId,
-    usedRowOrders,
-    resolveValue
-  });
+  const finalScore =
+    definition.finalScoreAggregation === PerformanceReviewFinalScoreAggregation.weighted_average
+      ? computeWeightedPerformanceReviewFinalScore({
+          review: input.review,
+          usedRowOrders,
+          valueColumnId: definition.finalScoreColumnId,
+          weightColumnId: definition.finalScoreWeightColumnId,
+          resolveValue
+        })
+      : computeSimplePerformanceReviewFinalScore({
+          review: input.review,
+          method: definition.finalScoreAggregation,
+          valueColumnId: definition.finalScoreColumnId,
+          usedRowOrders,
+          resolveValue
+        });
 
-  if (scoredValues.length === 0) {
-    return {
-      finalScore: null,
-      finalScoreBandId: null,
-      finalScoreComputedAt: new Date()
-    };
-  }
-
-  const finalScore = computePerformanceReviewOperationValue(
-    definition.finalScoreAggregation,
-    scoredValues
-  );
-
-  if (!finalScore) {
+  if (finalScore === null) {
     return {
       finalScore: null,
       finalScoreBandId: null,
@@ -1044,6 +1044,83 @@ const deriveEmployeePerformanceReviewFinalScore = async (input: {
     finalScoreBandId: finalScoreBand.id,
     finalScoreComputedAt: new Date()
   };
+};
+
+const computeSimplePerformanceReviewFinalScore = (input: {
+  review: EmployeePerformanceReviewDetailRecord;
+  method: PerformanceReviewFinalScoreAggregation;
+  valueColumnId: string;
+  usedRowOrders: number[];
+  resolveValue: (rowOrder: number, columnId: string, path: Set<string>) => Prisma.Decimal | null;
+}) => {
+  const scoredValues = resolveFinalScoreSourceValues({
+    review: input.review,
+    sourceColumnId: input.valueColumnId,
+    usedRowOrders: input.usedRowOrders,
+    resolveValue: input.resolveValue
+  });
+
+  if (scoredValues.length === 0) {
+    return null;
+  }
+
+  return computePerformanceReviewOperationValue(input.method, scoredValues);
+};
+
+const computeWeightedPerformanceReviewFinalScore = (input: {
+  review: EmployeePerformanceReviewDetailRecord;
+  usedRowOrders: number[];
+  valueColumnId: string;
+  weightColumnId: string | null;
+  resolveValue: (rowOrder: number, columnId: string, path: Set<string>) => Prisma.Decimal | null;
+}) => {
+  if (!input.weightColumnId) {
+    return null;
+  }
+
+  const valueColumn = input.review.performanceReviewTemplate.performanceReviewDefinition.columns.find(
+    (column) => column.id === input.valueColumnId
+  );
+  const weightColumn = input.review.performanceReviewTemplate.performanceReviewDefinition.columns.find(
+    (column) => column.id === input.weightColumnId
+  );
+
+  if (
+    !valueColumn ||
+    !weightColumn ||
+    valueColumn.computedScope === PerformanceReviewComputedScope.down_rows ||
+    weightColumn.computedScope === PerformanceReviewComputedScope.down_rows
+  ) {
+    return null;
+  }
+
+  let numerator = 0;
+  let denominator = 0;
+
+  for (const rowOrder of input.usedRowOrders) {
+    const value = input.resolveValue(rowOrder, input.valueColumnId, new Set());
+    const weight = input.resolveValue(rowOrder, input.weightColumnId, new Set());
+
+    if (!value || !weight) {
+      continue;
+    }
+
+    const numericValue = Number(value.toString());
+    const numericWeight = Number(weight.toString());
+
+    if (!Number.isFinite(numericValue) || !Number.isFinite(numericWeight)) {
+      continue;
+    }
+
+    numerator += numericValue * numericWeight;
+    denominator += numericWeight;
+  }
+
+  if (denominator === 0) {
+    return null;
+  }
+
+  return new Prisma.Decimal((numerator / denominator).toFixed(2));
 };
 
 const resolveFinalScoreSourceValues = (input: {
@@ -2848,48 +2925,98 @@ const normalizePerformanceReviewFinalScoreConfig = async (input: {
   tenantId: string;
   performanceReviewDefinitionId: string;
   finalScoreEnabled?: boolean;
-  finalScoreColumnId?: string | null;
-  finalScoreAggregation?: PerformanceReviewFinalScoreAggregation | null;
+  finalScoreValueColumnId?: string | null;
+  finalScoreWeightColumnId?: string | null;
+  finalScoreMethod?: PerformanceReviewFinalScoreAggregation | null;
 }) => {
   if (!input.finalScoreEnabled) {
     return {
       finalScoreEnabled: false,
       finalScoreColumnId: null,
+      finalScoreWeightColumnId: null,
       finalScoreAggregation: null
     };
   }
 
-  if (!input.finalScoreColumnId) {
-    throw new ValidationError('Choose a final score source column');
+  if (!input.finalScoreValueColumnId) {
+    throw new ValidationError('Choose the value column for the final score');
   }
 
-  if (!input.finalScoreAggregation) {
-    throw new ValidationError('Choose a final score aggregation');
+  if (!input.finalScoreMethod) {
+    throw new ValidationError('Choose a final score method');
   }
 
   const matchingColumns = await performanceSettingsRepository.listPerformanceReviewColumnsByIds({
     tenantId: input.tenantId,
     performanceReviewDefinitionId: input.performanceReviewDefinitionId,
-    columnIds: [input.finalScoreColumnId]
+    columnIds: [
+      input.finalScoreValueColumnId,
+      ...(input.finalScoreWeightColumnId ? [input.finalScoreWeightColumnId] : [])
+    ]
   });
-  if (matchingColumns.length === 0) {
+
+  const sourceColumn = matchingColumns.find(
+    (column) => column.id === input.finalScoreValueColumnId
+  );
+
+  if (!sourceColumn) {
     throw new ValidationError(
-      'Final score source column must belong to the same Performance Review'
+      'Final score value column must belong to the same Performance Review'
     );
   }
 
-  const [sourceColumn] = matchingColumns;
-
   if (!isScorableDataType(sourceColumn.dataType)) {
     throw new ValidationError(
-      'Final score source column must be a scorable Performance Review column'
+      'Final score value column must be a scorable Performance Review column'
     );
+  }
+
+  if (
+    input.finalScoreMethod === PerformanceReviewFinalScoreAggregation.weighted_average &&
+    sourceColumn.computedScope === PerformanceReviewComputedScope.down_rows
+  ) {
+    throw new ValidationError(
+      'Weighted average requires a per-row value column, not a down-rows total column'
+    );
+  }
+
+  let weightColumnId: string | null = null;
+
+  if (input.finalScoreMethod === PerformanceReviewFinalScoreAggregation.weighted_average) {
+    if (!input.finalScoreWeightColumnId) {
+      throw new ValidationError('Choose the weight column for weighted average');
+    }
+
+    const weightColumn = matchingColumns.find(
+      (column) => column.id === input.finalScoreWeightColumnId
+    );
+
+    if (!weightColumn) {
+      throw new ValidationError(
+        'Final score weight column must belong to the same Performance Review'
+      );
+    }
+
+    if (!isNumericComputedSourceDataType(weightColumn.dataType)) {
+      throw new ValidationError(
+        'Final score weight column must be a numeric-compatible Performance Review column'
+      );
+    }
+
+    if (weightColumn.computedScope === PerformanceReviewComputedScope.down_rows) {
+      throw new ValidationError(
+        'Weighted average requires a per-row weight column, not a down-rows total column'
+      );
+    }
+
+    weightColumnId = weightColumn.id;
   }
 
   return {
     finalScoreEnabled: true,
     finalScoreColumnId: sourceColumn.id,
-    finalScoreAggregation: input.finalScoreAggregation
+    finalScoreWeightColumnId: weightColumnId,
+    finalScoreAggregation: input.finalScoreMethod
   };
 };
 
@@ -3035,6 +3162,7 @@ export const createPerformanceReviewDefinition = async (
     ownedBy: parsedInput.ownedBy,
     finalScoreEnabled: false,
     finalScoreColumnId: null,
+    finalScoreWeightColumnId: null,
     finalScoreAggregation: null
   });
 
@@ -3065,14 +3193,18 @@ export const updatePerformanceReviewDefinition = async (
     tenantId: parsedInput.tenantId,
     performanceReviewDefinitionId: definition.id,
     finalScoreEnabled: parsedInput.finalScoreEnabled ?? definition.finalScoreEnabled,
-    finalScoreColumnId:
-      parsedInput.finalScoreColumnId === undefined
+    finalScoreValueColumnId:
+      parsedInput.finalScoreValueColumnId === undefined
         ? definition.finalScoreColumnId
-        : parsedInput.finalScoreColumnId,
-    finalScoreAggregation:
-      parsedInput.finalScoreAggregation === undefined
+        : parsedInput.finalScoreValueColumnId,
+    finalScoreWeightColumnId:
+      parsedInput.finalScoreWeightColumnId === undefined
+        ? definition.finalScoreWeightColumnId
+        : parsedInput.finalScoreWeightColumnId,
+    finalScoreMethod:
+      parsedInput.finalScoreMethod === undefined
         ? definition.finalScoreAggregation
-        : parsedInput.finalScoreAggregation
+        : parsedInput.finalScoreMethod
   });
 
   const duplicate =
@@ -4427,6 +4559,17 @@ export type HrPerformanceDashboardPayload = {
     overdueRounds: number;
   };
   bandDistribution: Array<{ label: string; value: number; color: string | null }>;
+  waitingOnMe: Array<{
+    employeePerformanceReviewId: string;
+    performanceReviewTemplateId: string;
+    employeeId: string;
+    employeeDisplayName: string;
+    employeeEmail: string;
+    performanceReviewName: string;
+    cycleName: string;
+    periodStart: string;
+    periodEnd: string;
+  }>;
   overdue: Array<{
     performanceReviewTemplateId: string;
     performanceReviewName: string;
@@ -4457,6 +4600,7 @@ export const getHrPerformanceDashboard = async (
   ]);
 
   const formatted = records.map(formatEmployeeSelfPerformanceReviewSummary);
+  const reviewById = new Map(records.map((record) => [record.id, record] as const));
 
   const countByBandId = new Map<string, number>();
   for (const review of formatted) {
@@ -4496,6 +4640,25 @@ export const getHrPerformanceDashboard = async (
   const overdue = Array.from(overdueByTemplate.values()).sort((left, right) =>
     left.periodEnd.localeCompare(right.periodEnd)
   );
+  const waitingOnMe = formatted
+    .filter(
+      (review) => review.workflowStatus !== 'finalized' && review.currentStageRole === 'hr'
+    )
+    .map((review) => {
+      const record = reviewById.get(review.id);
+
+      return {
+        employeePerformanceReviewId: review.id,
+        performanceReviewTemplateId: review.performanceReviewTemplateId,
+        employeeId: record?.employeeId ?? '',
+        employeeDisplayName: record?.employee.displayName ?? 'Unknown employee',
+        employeeEmail: record?.employee.email ?? '',
+        performanceReviewName: review.performanceReviewName,
+        cycleName: review.cycleName,
+        periodStart: review.periodStart,
+        periodEnd: review.periodEnd
+      };
+    });
 
   const scoredReviews = formatted.filter((review) => review.finalScore !== null);
   const averageScore = scoredReviews.length
@@ -4521,6 +4684,7 @@ export const getHrPerformanceDashboard = async (
       overdueRounds: overdue.length
     },
     bandDistribution,
+    waitingOnMe,
     overdue,
     trendSeries: buildManagerTeamTrendSeries(formatted),
     seriesOptions: buildEssPerformanceReviewSeriesOptions(formatted)
@@ -4863,6 +5027,22 @@ const submitResolvedEmployeePerformanceReview = async (input: {
 
   const nextStage =
     input.review.stages.find((stage) => stage.sequence > currentStage.sequence) ?? null;
+  const finalScoreSnapshot =
+    nextStage === null
+      ? await deriveEmployeePerformanceReviewFinalScore({
+          review: input.review
+        })
+      : null;
+
+  if (
+    nextStage === null &&
+    input.review.performanceReviewTemplate.performanceReviewDefinition.finalScoreEnabled &&
+    finalScoreSnapshot?.finalScore === null
+  ) {
+    throw new ValidationError(
+      'This Performance Review cannot be finalized until a final score can be computed from the configured scoring setup'
+    );
+  }
 
   let savedReview;
 
@@ -4876,7 +5056,10 @@ const submitResolvedEmployeePerformanceReview = async (input: {
       nextWorkflowStatus: nextStage
         ? PerformanceReviewWorkflowStatus.in_progress
         : PerformanceReviewWorkflowStatus.finalized,
-      nextStageRole: nextStage?.role ?? null
+      nextStageRole: nextStage?.role ?? null,
+      finalScore: finalScoreSnapshot?.finalScore,
+      finalScoreBandId: finalScoreSnapshot?.finalScoreBandId,
+      finalScoreComputedAt: finalScoreSnapshot?.finalScoreComputedAt
     });
   } catch (error) {
     if (error instanceof Error && error.message === 'EMPLOYEE_PERFORMANCE_REVIEW_CONFLICT') {
@@ -5194,6 +5377,7 @@ export const performanceSettingsUtils = {
   isNumericComputedSourceDataType,
   isEditablePrepareColumn,
   formatEmployeePerformanceReviewDetail,
+  computeWeightedPerformanceReviewFinalScore,
   resolveFinalScoreSourceValues,
   normalizePrepareCellValue,
   performanceReviewColumnSchema,

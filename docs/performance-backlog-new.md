@@ -1383,14 +1383,15 @@ This story does not introduce new period math or new clone behavior; it only sch
 
 **Screen:** `/app/settings/performance` for the score-band legend and the per-performance-review final-score configuration. The final score and band are shown on the employee performance review form opened from `View` and in the `View Performance Review` list.
 
-**Goal:** Turn the per-row grid values into a single per-employee final score, map that score to a configurable score band (for example Poor to Excellent), and introduce the down-rows aggregation that the final score is built on.
+**Goal:** Turn the per-row grid values into a single per-employee final score using a configurable final-score method, map that score to a configurable score band (for example Poor to Excellent), and introduce the down-rows aggregation that the final score is built on.
 
 **Description**
 
 The settings stories established per-row computed columns but deferred any total that runs down the rows. This story introduces:
 
 - down-rows aggregation: a computed column that produces one aggregate value over a source column across the review's used rows
-- a per-performance-review final-score configuration that selects which scorable column carries the score and how it is aggregated into a single number per employee
+- a per-performance-review final-score configuration that selects which scorable column carries the score and which final-score method turns it into a single number per employee
+- a configurable final-score method that supports simple aggregation and weighted scoring without hardcoding one company's formula
 - a tenant-wide, editable score-band legend that maps score ranges to labels
 - final score and band shown on the employee performance review record and list
 
@@ -1403,54 +1404,68 @@ Because finished rounds are closed and immutable, each employee performance revi
 1. Down-rows aggregation: a computed column may aggregate one source column over the review's used rows using a supported operation: `sum`, `average`, `min`, or `max`.
 2. A down-rows source column must be a numeric-compatible scorable column (`rating`, `number`, or a compatible computed column).
 3. Final-score configuration is per performance review definition and optional. When enabled it stores:
-- a final-score source column, which must be scorable (`rating`, `number`, or `computed`)
-- an aggregation method: `sum` or `average`
+- a final-score method: `sum`, `average`, or `weighted_average`
+- a final-score value column, which must be scorable (`rating`, `number`, or `computed`)
+- an optional final-score weight column required only for `weighted_average`
 4. The final score is computed across the review's used rows only.
-5. Only scored cells contribute. `average` divides by the count of scored cells, not by all rows. If no cells are scored, the final score is null, never zero.
-6. The score-band legend is tenant-wide and editable by tenant admin. Each band stores a label, a lower bound, an upper bound, a display order, and an optional color.
-7. The legend is expressed in absolute final-score units (the same scale the final score is computed in). A default 1 to 5 legend is seeded and can be edited.
-8. Bands must be contiguous, non-overlapping, and ascending; this is validated server-side.
-9. A computed final score maps to exactly one band.
-10. Final score and band are derived and recomputed on every save; they are never manually editable.
-11. A performance review definition without final-score configuration produces no final score and no band, and is excluded from score surfaces.
-12. Each employee performance review stores the last-computed final score and band so finished rounds remain stable; active rounds recompute against the current legend and configuration.
-13. Final-score configuration, legend edits, and band-affecting recomputation are tenant-scoped; cross-tenant access returns `404`.
-14. Final-score configuration and legend edits are audited.
+5. For `sum`, the final score is the sum of scored values across used rows.
+6. For `average`, the final score is the sum of scored values divided by the count of scored rows.
+7. For `weighted_average`, the final score is `sum(value * weight) / sum(weight)` across used rows.
+8. The weight column must be numeric-compatible (`number`, `rating`, or compatible computed numeric column), but product guidance should prefer `number`.
+9. Only rows with a scored value contribute to the numerator.
+10. For `weighted_average`, only rows with both a scored value and a valid weight contribute to the denominator.
+11. If the denominator is zero, the final score is null, never zero.
+12. The system must not hardcode one organization's scoring formula; weighted scoring is expressed through configuration and stored column relationships.
+13. The score-band legend is tenant-wide and editable by tenant admin. Each band stores a label, a lower bound, an upper bound, a display order, and an optional color.
+14. The legend is expressed in absolute final-score units (the same scale the final score is computed in). A default 1 to 5 legend is seeded and can be edited.
+15. Bands must be contiguous, non-overlapping, and ascending; this is validated server-side.
+16. A computed final score maps to exactly one band.
+17. Final score and band are derived and recomputed on every save; they are never manually editable.
+18. A performance review definition without final-score configuration produces no final score and no band, and is excluded from score surfaces.
+19. Each employee performance review stores the last-computed final score and band so finished rounds remain stable; active rounds recompute against the current legend and configuration.
+20. Final-score configuration, legend edits, and band-affecting recomputation are tenant-scoped; cross-tenant access returns `404`.
+21. Final-score configuration and legend edits are audited.
 
 **Acceptance criteria**
 
 1. A computed column can be configured with down-rows scope, an operation, and a source column.
 2. Down-rows aggregation returns the correct `sum`, `average`, `min`, and `max` over the used rows.
 3. Down-rows rejects a non-numeric or non-scorable source column.
-4. `/app/settings/performance` lets tenant admin enable final-score configuration for a performance review and choose the source column and aggregation.
-5. The final-score source column must be scorable; a non-scorable selection is rejected.
-6. The final score is computed across used rows only and ignores unscored cells.
-7. `average` divides by the number of scored cells; a review with no scored cells has a null final score.
-8. `/app/settings/performance` lets tenant admin view and edit the score-band legend.
-9. A default 1 to 5 legend is seeded for a new tenant.
-10. The legend rejects overlapping, non-contiguous, or descending bands.
-11. A computed final score maps to exactly one band.
-12. A performance review with no final-score configuration shows no final score or band.
-13. Final score and band appear on the employee performance review form and in the `View Performance Review` list.
-14. Final score and band are recomputed on save and cannot be set manually.
-15. A finished (closed) round retains its stored final score and band after a later legend edit.
-16. An active round reflects the current legend and configuration on its next save.
-17. Cross-tenant configuration or legend access returns `404`.
-18. Final-score configuration and legend edits are audited.
+4. `/app/settings/performance` lets tenant admin enable final-score configuration for a performance review and choose the final-score method, value column, and weight column when the method is `weighted_average`.
+5. The final-score value column must be scorable; a non-scorable selection is rejected.
+6. `sum` computes over used rows only.
+7. `average` divides by the number of scored rows only.
+8. `weighted_average` computes `sum(value * weight) / sum(weight)` over eligible used rows only.
+9. Empty or unscored rows do not contribute.
+10. If no rows qualify, the final score is null.
+11. `weighted_average` rejects missing weight-column configuration.
+12. `weighted_average` rejects a non-numeric weight column.
+13. `/app/settings/performance` lets tenant admin view and edit the score-band legend.
+14. A default 1 to 5 legend is seeded for a new tenant.
+15. The legend rejects overlapping, non-contiguous, or descending bands.
+16. A computed final score maps to exactly one band.
+17. A performance review with no final-score configuration shows no final score or band.
+18. Final score and band appear on the employee performance review form and in the `View Performance Review` list.
+19. Final score and band are recomputed on save and cannot be set manually.
+20. A finished (closed) round retains its stored final score and band after a later legend edit.
+21. An active round reflects the current legend and configuration on its next save.
+22. Cross-tenant configuration or legend access returns `404`.
+23. Final-score configuration and legend edits are audited.
 
 **Out of scope**
 
 - dashboards, trends, and cross-period comparison (a later story)
 - per-performance-review band legends overriding the tenant legend
+- custom formula builders beyond the supported final-score methods
 - across-sheets aggregation
 - weighting one performance review against another into an organization-wide score
 
 **Suggested tables**
 
 - `performance_review_score_bands` (tenant-scoped: label, lower bound, upper bound, sort order, optional color, timestamps)
-- extend `performance_review_definitions` with `final_score_enabled`, `final_score_column_id` (nullable foreign key to a definition column), and `final_score_aggregation`
+- extend `performance_review_definitions` with `final_score_enabled`, `final_score_method`, `final_score_value_column_id` (nullable foreign key to a definition column), and `final_score_weight_column_id` (nullable foreign key to a definition column)
 - extend `employee_performance_reviews` with `final_score` (nullable), `final_score_band_id` (nullable foreign key), and `final_score_computed_at`
-- add an enum for final-score aggregation (`sum`, `average`)
+- add an enum for final-score method (`sum`, `average`, `weighted_average`)
 - down-rows reuses the existing computed scope, operation, and column-source tables
 
 Add a uniqueness rule on the band sort order per tenant and an index for tenant-scoped legend lookup.
@@ -1458,28 +1473,28 @@ Add a uniqueness rule on the band sort order per tenant and an index for tenant-
 **Tasks**
 
 - **Design scoring and band contract — 3h**
-  Finalize down-rows operations, final-score configuration fields, scoring scale and aggregation rules, legend shape and validation, stored-vs-derived behavior for closed rounds, and audit expectations.
+  Finalize down-rows operations, final-score configuration fields, method-based scoring rules, weighted-score semantics, null and denominator handling, legend shape and validation, stored-vs-derived behavior for closed rounds, and audit expectations.
 
 - **Down-rows aggregation runtime — 5h**
   Extend the computed-value runtime to resolve down-rows columns over the review's used rows, with operation whitelist and source compatibility enforcement. Reuse the existing per-row resolution where possible.
 
 - **Final-score computation service — 5h**
-  Compute the final score from the configured source column and aggregation across used rows, ignoring unscored cells, returning null when nothing is scored, and mapping the result to a band.
+  Compute the final score from the configured method, value column, and optional weight column across used rows, dispatching `sum`, `average`, and `weighted_average`, ignoring unscored cells, returning null when nothing is scored or the weighted denominator is zero, and mapping the result to a band.
 
 - **Score-band model and CRUD service — 4h**
   Add the tenant-wide legend with admin gating, contiguity and overlap validation, default seed, and audit hooks.
 
 - **Prisma schema for scoring and bands — 3h**
-  Add the band table, the definition final-score fields, the employee-review score snapshot fields, and the aggregation enum; reversible migration.
+  Add the band table, the definition final-score fields, the employee-review score snapshot fields, and the final-score method enum; reversible migration.
 
 - **Settings UI for bands and final-score config — 5h**
-  Build the legend editor and the per-performance-review final-score configuration controls.
+  Build the legend editor and the per-performance-review final-score configuration controls, including a method dropdown, a value-column selector, and a conditional weight-column selector.
 
 - **Surface final score and band — 3h**
   Show the stored final score and band on the employee performance review form and the `View Performance Review` list.
 
 - **Tests — 5h**
-  Cover down-rows operations and source validation, final-score aggregation and null handling, legend validation and seed, band mapping, exclusion of unconfigured reviews, closed-round stability, recompute-on-save, tenant scope, and cross-tenant `404`.
+  Cover down-rows operations and source validation, final-score method dispatch and null handling, weighted-score validation and denominator behavior, legend validation and seed, band mapping, exclusion of unconfigured reviews, closed-round stability, recompute-on-save, tenant scope, and cross-tenant `404`.
 
 **Estimate:** about 33h
 
@@ -1492,15 +1507,22 @@ Add a uniqueness rule on the band sort order per tenant and an index for tenant-
 - reject a non-scorable final-score source column
 - final score is computed over used rows only
 - `average` divides by scored cells and ignores empty cells
+- `weighted_average` computes correctly over used rows
+- rows with score but no weight are excluded from the weighted denominator
+- zero total weight returns a null final score
+- `weighted_average` rejects missing weight-column configuration
+- `weighted_average` rejects a non-numeric weight column
 - review with no scored cells has a null final score
 - default 1 to 5 legend is seeded for a new tenant
 - legend rejects overlapping bands
 - legend rejects non-contiguous bands
 - final score maps to exactly one band
+- final score band mapping works for weighted final score
 - review with no final-score configuration shows no final score or band
 - final score and band appear on the form and the list
 - final score and band cannot be set manually
 - closed round keeps its stored final score and band after a legend edit
+- closed round keeps its stored weighted final score after a legend edit
 - active round reflects the current legend on next save
 - cross-tenant configuration or legend access returns `404`
 - final-score configuration and legend edits are audited

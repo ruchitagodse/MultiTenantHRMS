@@ -232,6 +232,10 @@ export function PerformanceReviewRecordEditor({
   const canSubmit =
     detail.review.workflowStatus !== 'finalized' &&
     detail.review.currentStageRole === detail.review.currentActor;
+  const canSave =
+    detail.review.workflowStatus !== 'finalized' &&
+    detail.review.currentStageRole === detail.review.currentActor &&
+    rows.some((row) => row.cells.some((cell) => cell.isEditableForCurrentActor));
   const sendBackOptions =
     detail.review.workflowStatus === 'finalized'
       ? detail.review.stages
@@ -419,28 +423,15 @@ export function PerformanceReviewRecordEditor({
         title="Performance Review form"
         description={`Employee: ${detail.review.employee.displayName}. Cycle: ${detail.template.cycleName}. Period: ${detail.template.periodStart} to ${detail.template.periodEnd}.`}
         actions={
-          <div className="flex flex-wrap items-center gap-3">
-            <button type="button" onClick={saveReview} className="btn-primary" disabled={pending}>
-              {pending ? 'Saving...' : 'Save input'}
-            </button>
-            {canSubmit ? (
-              <button
-                type="button"
-                onClick={submitReview}
-                className="btn-secondary"
-                disabled={pending}
-              >
-                Submit
-              </button>
-            ) : null}
+          <div className="flex min-w-[18rem] flex-col items-end gap-3 pr-2 md:pr-3">
             {sendBackOptions.length > 0 ? (
-              <>
+              <div className="flex w-full flex-wrap items-center justify-end gap-3 sm:flex-nowrap">
                 <select
                   value={sendBackTargetRole}
                   onChange={(event) => {
                     setSendBackTargetRole(event.target.value as 'employee' | 'manager' | 'hr');
                   }}
-                  className="control-input min-w-[10rem]"
+                  className="control-input min-w-[16rem] flex-1"
                   disabled={pending}
                 >
                   {sendBackOptions.map((stage) => (
@@ -452,13 +443,35 @@ export function PerformanceReviewRecordEditor({
                 <button
                   type="button"
                   onClick={sendBackReview}
-                  className="btn-secondary"
+                  className="btn-secondary shrink-0"
                   disabled={pending}
                 >
                   Send back
                 </button>
-              </>
+              </div>
             ) : null}
+            <div className="flex w-full flex-wrap items-center justify-end gap-3">
+              {canSave ? (
+                <button
+                  type="button"
+                  onClick={saveReview}
+                  className="btn-primary"
+                  disabled={pending}
+                >
+                  {pending ? 'Saving...' : 'Save input'}
+                </button>
+              ) : null}
+              {canSubmit ? (
+                <button
+                  type="button"
+                  onClick={submitReview}
+                  className="btn-secondary"
+                  disabled={pending}
+                >
+                  Submit
+                </button>
+              ) : null}
+            </div>
           </div>
         }
       >
