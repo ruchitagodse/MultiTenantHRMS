@@ -770,42 +770,58 @@ export const updateLeaveType = async (
         : parsedInput.yearlyAllocatedDays
   });
 
-  const updatedType = await prisma.leaveType.update({
-    where: {
-      id: existingType.id
-    },
-    data: {
-      name: nextName,
-      code: nextCode,
-      description:
-        parsedInput.description === undefined
-          ? existingType.description
-          : parsedInput.description ?? null,
-      status: parsedInput.status ?? existingType.status,
-      isPaid: parsedInput.isPaid ?? existingType.isPaid,
-      countsTowardBalance:
-        parsedInput.countsTowardBalance ?? existingType.countsTowardBalance,
-      defaultColor:
-        parsedInput.defaultColor === undefined
-          ? existingTypeWithRules.defaultColor
-          : parsedInput.defaultColor ?? null,
-      yearlyAllocatedDays:
-        parsedInput.yearlyAllocatedDays === undefined
-          ? existingTypeWithRules.yearlyAllocatedDays
-          : parsedInput.yearlyAllocatedDays,
-      minDaysPerRequest:
-        parsedInput.minDaysPerRequest === undefined
-          ? existingTypeWithRules.minDaysPerRequest
-          : parsedInput.minDaysPerRequest,
-      maxDaysPerRequest:
-        parsedInput.maxDaysPerRequest === undefined
-          ? existingTypeWithRules.maxDaysPerRequest
-          : parsedInput.maxDaysPerRequest,
-      minimumAdvanceNoticeDays:
-        parsedInput.minimumAdvanceNoticeDays === undefined
-          ? existingTypeWithRules.minimumAdvanceNoticeDays
-          : parsedInput.minimumAdvanceNoticeDays
-    } as unknown as Prisma.LeaveTypeUncheckedUpdateInput
+  const updatedType = await prisma.$transaction(async (tx) => {
+    const nextType = await tx.leaveType.update({
+      where: {
+        id: existingType.id
+      },
+      data: {
+        name: nextName,
+        code: nextCode,
+        description:
+          parsedInput.description === undefined
+            ? existingType.description
+            : parsedInput.description ?? null,
+        status: parsedInput.status ?? existingType.status,
+        isPaid: parsedInput.isPaid ?? existingType.isPaid,
+        countsTowardBalance:
+          parsedInput.countsTowardBalance ?? existingType.countsTowardBalance,
+        defaultColor:
+          parsedInput.defaultColor === undefined
+            ? existingTypeWithRules.defaultColor
+            : parsedInput.defaultColor ?? null,
+        yearlyAllocatedDays:
+          parsedInput.yearlyAllocatedDays === undefined
+            ? existingTypeWithRules.yearlyAllocatedDays
+            : parsedInput.yearlyAllocatedDays,
+        minDaysPerRequest:
+          parsedInput.minDaysPerRequest === undefined
+            ? existingTypeWithRules.minDaysPerRequest
+            : parsedInput.minDaysPerRequest,
+        maxDaysPerRequest:
+          parsedInput.maxDaysPerRequest === undefined
+            ? existingTypeWithRules.maxDaysPerRequest
+            : parsedInput.maxDaysPerRequest,
+        minimumAdvanceNoticeDays:
+          parsedInput.minimumAdvanceNoticeDays === undefined
+            ? existingTypeWithRules.minimumAdvanceNoticeDays
+            : parsedInput.minimumAdvanceNoticeDays
+      } as unknown as Prisma.LeaveTypeUncheckedUpdateInput
+    });
+
+    if (nextName !== existingType.name) {
+      await tx.leaveRequest.updateMany({
+        where: {
+          tenantId: parsedInput.tenantId,
+          leaveTypeId: existingType.id
+        },
+        data: {
+          leaveType: nextName
+        }
+      });
+    }
+
+    return nextType;
   });
 
   logAuditEvent('Leave type updated', {

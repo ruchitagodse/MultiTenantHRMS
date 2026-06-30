@@ -278,7 +278,43 @@ const buildEmployeesByName = async (prisma, tenantIds) => {
   };
 };
 
-const buildModel = ({ rows, employeesByName }) => {
+const buildLeaveTypesByValue = async (prisma, tenantIds) => {
+  const leaveTypes = await prisma.leaveType.findMany({
+    where: {
+      tenantId: {
+        in: tenantIds
+      }
+    },
+    select: {
+      id: true,
+      tenantId: true,
+      name: true,
+      code: true,
+      status: true
+    }
+  });
+
+  const leaveTypesByTenantAndValue = new Map();
+  for (const leaveType of leaveTypes) {
+    for (const rawValue of [leaveType.name, leaveType.code]) {
+      const key = `${leaveType.tenantId}::${normalizeKey(rawValue)}`;
+      const list = leaveTypesByTenantAndValue.get(key) ?? [];
+
+      if (!list.some((entry) => entry.id === leaveType.id)) {
+        list.push(leaveType);
+      }
+
+      leaveTypesByTenantAndValue.set(key, list);
+    }
+  }
+
+  return {
+    leaveTypes,
+    leaveTypesByTenantAndValue
+  };
+};
+
+const buildModel = ({ rows, employeesByName, leaveTypesByTenantAndValue }) => {
   const warnings = [];
   const errors = [];
   const rejects = [];
@@ -336,11 +372,35 @@ const buildModel = ({ rows, employeesByName }) => {
     }
 
     const employee = matches[0];
+    const leaveTypeMatches =
+      leaveTypesByTenantAndValue.get(`${employee.tenantId}::${normalizeKey(leaveType)}`) ?? [];
+
+    if (leaveTypeMatches.length === 0) {
+      rejects.push({
+        rowNumber,
+        name,
+        leaveType,
+        reason: 'Leave Type was not found in tenant leave settings'
+      });
+      return;
+    }
+
+    if (leaveTypeMatches.length > 1) {
+      rejects.push({
+        rowNumber,
+        name,
+        leaveType,
+        reason: 'Leave Type matched multiple tenant leave settings rows'
+      });
+      return;
+    }
+
+    const [matchedLeaveType] = leaveTypeMatches;
     const approvals = deriveApprovalStages(status);
     const sourceKey = [
       employee.tenantId,
       employee.id,
-      leaveType,
+      matchedLeaveType.id,
       startDate.toISOString(),
       endDate.toISOString(),
       status
@@ -358,7 +418,8 @@ const buildModel = ({ rows, employeesByName }) => {
       tenantId: employee.tenantId,
       employeeId: employee.id,
       employeeName: employee.displayName,
-      leaveType,
+      leaveTypeId: matchedLeaveType.id,
+      leaveType: matchedLeaveType.name,
       startDate,
       endDate,
       status,
@@ -396,7 +457,14 @@ const applyMigration = async (prisma, requests) => {
       where: {
         tenantId: request.tenantId,
         employeeId: request.employeeId,
-        leaveType: request.leaveType,
+        OR: [
+          {
+            leaveTypeId: request.leaveTypeId
+          },
+          {
+            leaveType: request.leaveType
+          }
+        ],
         startDate: request.startDate,
         endDate: request.endDate,
         status: request.status
@@ -415,6 +483,7 @@ const applyMigration = async (prisma, requests) => {
       data: {
         tenantId: request.tenantId,
         employeeId: request.employeeId,
+        leaveTypeId: request.leaveTypeId,
         leaveType: request.leaveType,
         startDate: request.startDate,
         endDate: request.endDate,
@@ -445,13 +514,17 @@ try {
   const absoluteFilePath = path.resolve(args.filePath);
   await ensureTenantsExist(prisma, args.tenantIds);
   const { employees, employeesByName } = await buildEmployeesByName(prisma, args.tenantIds);
+  const { leaveTypes, leaveTypesByTenantAndValue } = await buildLeaveTypesByValue(
+    prisma,
+    args.tenantIds
+  );
   const rows = loadRowsFromXlsx({
     pythonPath: args.pythonPath,
     filePath: absoluteFilePath,
     sheetName: args.sheetName
   });
 
-  const model = buildModel({ rows, employeesByName });
+  const model = buildModel({ rows, employeesByName, leaveTypesByTenantAndValue });
   const applyResult = args.mode === 'apply' && model.errors.length === 0
     ? await applyMigration(prisma, model.requests)
     : { inserted: 0, skippedExisting: 0 };
@@ -468,6 +541,7 @@ try {
     },
     matchCounts: {
       totalEmployeesScoped: employees.length,
+      totalLeaveTypesScoped: leaveTypes.length,
       knownEmployeeNames: [...employeesByName.keys()].length,
       sourceDistinctNames: [...new Set(rows.map((row) => normalizeKey(row.Name ?? '')))].filter(Boolean)
         .length

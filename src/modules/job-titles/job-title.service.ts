@@ -147,23 +147,41 @@ const withEmployeeCounts = async (
   const employees = await prisma.employee.findMany({
     where: {
       tenantId,
-      designation: {
-        in: records.map((record) => record.title)
-      }
+      OR: [
+        {
+          jobTitleId: {
+            in: records.map((record) => record.id)
+          }
+        },
+        {
+          designation: {
+            in: records.map((record) => record.title)
+          }
+        }
+      ]
     },
     select: {
+      jobTitleId: true,
       designation: true
     }
   });
 
-  const counts = new Map<string, number>();
+  const countsByJobTitleId = new Map<string, number>();
+  const countsByTitle = new Map<string, number>();
   for (const employee of employees) {
-    const key = employee.designation?.toLowerCase();
-    if (!key) {
-      continue;
-    }
+    if (employee.jobTitleId) {
+      countsByJobTitleId.set(
+        employee.jobTitleId,
+        (countsByJobTitleId.get(employee.jobTitleId) ?? 0) + 1
+      );
+    } else {
+      const key = employee.designation?.toLowerCase();
+      if (!key) {
+        continue;
+      }
 
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+      countsByTitle.set(key, (countsByTitle.get(key) ?? 0) + 1);
+    }
   }
 
   return records.map((record) => ({
@@ -172,7 +190,8 @@ const withEmployeeCounts = async (
     title: record.title,
     description: record.description,
     status: record.status,
-    employeeCount: counts.get(record.title.toLowerCase()) ?? 0,
+    employeeCount:
+      countsByJobTitleId.get(record.id) ?? countsByTitle.get(record.title.toLowerCase()) ?? 0,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt
   }));
@@ -268,18 +287,34 @@ export const updateJobTitle = async (
     parsedInput.title === undefined ? existing.title : normalizeTitle(parsedInput.title);
   await ensureUniqueJobTitle(parsedInput.tenantId, nextTitle, existing.id);
 
-  const jobTitle = await prisma.jobTitle.update({
-    where: {
-      id: existing.id
-    },
-    data: {
-      title: nextTitle,
-      description:
-        parsedInput.description === undefined
-          ? existing.description
-          : normalizeOptionalString(parsedInput.description),
-      status: parsedInput.status ?? existing.status
+  const jobTitle = await prisma.$transaction(async (tx) => {
+    const updatedJobTitle = await tx.jobTitle.update({
+      where: {
+        id: existing.id
+      },
+      data: {
+        title: nextTitle,
+        description:
+          parsedInput.description === undefined
+            ? existing.description
+            : normalizeOptionalString(parsedInput.description),
+        status: parsedInput.status ?? existing.status
+      }
+    });
+
+    if (nextTitle !== existing.title) {
+      await tx.employee.updateMany({
+        where: {
+          tenantId: parsedInput.tenantId,
+          jobTitleId: existing.id
+        },
+        data: {
+          designation: nextTitle
+        }
+      });
     }
+
+    return updatedJobTitle;
   });
 
   logAuditEvent('Job title updated', {
