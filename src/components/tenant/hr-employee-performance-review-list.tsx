@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { SectionCard } from '@/components/ui/workspace-primitives';
 import type { HrEmployeePerformanceDetailPayload } from '@/modules/performance-settings';
@@ -166,9 +167,9 @@ export function HrEmployeePerformanceReviewList({
   return (
     <div className="space-y-6">
       <div>
-        <a href="/app/work/performance" className="btn-secondary">
+        <Link href="/app/work/performance/" className="btn-secondary">
           Back
-        </a>
+        </Link>
       </div>
 
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">

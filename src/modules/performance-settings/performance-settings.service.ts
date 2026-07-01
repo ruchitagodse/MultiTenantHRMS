@@ -1876,30 +1876,47 @@ const buildHrEmployeePerformanceRows = (reviews: HrEmployeePerformanceSummary[])
 const buildHrEmployeePerformanceFilterOptions = (reviews: HrEmployeePerformanceSummary[]) => ({
   departments: Array.from(
     new Map(
-      reviews
-        .filter((review) => review.employee.department)
-        .map((review) => [
-          review.employee.department!.id,
-          {
-            value: review.employee.department!.id,
-            label: review.employee.department!.name
-          }
-        ])
+      reviews.flatMap((review) => {
+        const department = review.employee.department;
+
+        if (!department) {
+          return [];
+        }
+
+        return [
+          [
+            department.id,
+            {
+              value: department.id,
+              label: department.name
+            }
+          ]
+        ];
+      })
     ).values()
   ).sort((left, right) => left.label.localeCompare(right.label)),
   managers: Array.from(
     new Map(
-      reviews
-        .filter((review) => review.employee.managerEmployeeId && review.employee.lineManagerName)
-        .map((review) => [
-          review.employee.managerEmployeeId!,
-          {
-            value: review.employee.managerEmployeeId!,
-            label: review.employee.lineManagerName!
-          }
-        ])
+      reviews.flatMap((review) => {
+        const { managerEmployeeId, lineManagerName } = review.employee;
+
+        if (!managerEmployeeId || !lineManagerName) {
+          return [];
+        }
+
+        return [
+          [
+            managerEmployeeId,
+            {
+              value: managerEmployeeId,
+              label: lineManagerName
+            }
+          ]
+        ];
+      })
     ).values()
   ).sort((left, right) => left.label.localeCompare(right.label)),
+
   performanceReviews: Array.from(
     new Map(
       reviews.map((review) => [
@@ -5229,7 +5246,6 @@ export const getHrEmployeePerformanceReviewDetail = async (
   ensureTenantScope(input.tenantId, ctx);
   ensureTenantAdmin(ctx);
   const parsedInput = hrEmployeePerformanceDetailSchema.parse(input);
-
   const [records, employees] = await Promise.all([
     performanceSettingsRepository.listTenantEmployeePerformanceReviews({
       tenantId: parsedInput.tenantId
@@ -5240,12 +5256,11 @@ export const getHrEmployeePerformanceReviewDetail = async (
     })
   ]);
 
-  const employee = employees[0];
-
-  if (!employee) {
+  if (employees.length === 0) {
     throw new NotFoundError('Employee', parsedInput.employeeId);
   }
 
+  const employee = employees[0];
   const formatted = records.map(formatHrEmployeePerformanceSummary);
   const filtered = filterHrEmployeePerformanceSummaries(
     formatted.filter((review) => review.employee.id === parsedInput.employeeId),
@@ -5286,9 +5301,11 @@ export const getHrEmployeePerformanceReviewDetail = async (
           )
         : null
     },
-    performanceReviews: filtered.map(
-      ({ employee: _employee, ...review }) => review
-    )
+    performanceReviews: filtered.map((review) => {
+      const { employee, ...reviewWithoutEmployee } = review;
+      void employee;
+      return reviewWithoutEmployee;
+    })
   };
 };
 
@@ -5995,3 +6012,4 @@ export const performanceSettingsUtils = {
   resolvePerformanceReviewLifecycleAction,
   supportedComputedOperations: SUPPORTED_COMPUTED_OPERATIONS
 };
+
