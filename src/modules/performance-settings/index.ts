@@ -9,6 +9,8 @@ export {
   getPerformancePeriodSettings,
   getEssEmployeePerformanceReview,
   getEmployeePerformanceReview,
+  getHrEmployeePerformanceReviewDetail,
+  listHrEmployeePerformanceReviews,
   getManagerDirectReportPerformanceReviews,
   getManagerTeamPerformanceDashboard,
   getHrPerformanceDashboard,
@@ -40,6 +42,8 @@ export {
 } from './performance-settings.service';
 
 export type {
+  HrEmployeePerformanceDetailPayload,
+  HrEmployeePerformanceListPayload,
   ManagerDirectReportPerformanceReviewsPayload,
   ManagerTeamPerformanceDashboardPayload,
   HrPerformanceDashboardPayload

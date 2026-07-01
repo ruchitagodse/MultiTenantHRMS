@@ -177,6 +177,13 @@ type EmployeePerformanceReviewRecord = {
     employeeCode: string | null;
     email: string;
     designation: string | null;
+    managerEmployeeId?: string | null;
+    lineManagerName?: string | null;
+    department?: {
+      id: string;
+      name: string;
+      code: string | null;
+    } | null;
   };
   performanceReviewDefinition: {
     id: string;
@@ -275,6 +282,20 @@ type EmployeeSelfPerformanceReviewRecord = {
   finalScoreComputedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+  employee: {
+    id: string;
+    displayName: string;
+    employeeCode: string | null;
+    email: string;
+    designation: string | null;
+    managerEmployeeId?: string | null;
+    lineManagerName?: string | null;
+    department?: {
+      id: string;
+      name: string;
+      code: string | null;
+    } | null;
+  };
   performanceReviewTemplate: {
     id: string;
     seriesId: string | null;
@@ -303,6 +324,12 @@ type AssignableEmployeeRecord = {
   designation: string | null;
   employmentStatus: string;
   managerEmployeeId?: string | null;
+  lineManagerName?: string | null;
+  department?: {
+    id: string;
+    name: string;
+    code: string | null;
+  } | null;
 };
 
 type PerformanceReviewScoreBandRecord = {
@@ -468,7 +495,16 @@ const employeeSelfPerformanceReviewListInclude = {
       displayName: true,
       employeeCode: true,
       email: true,
-      designation: true
+      designation: true,
+      managerEmployeeId: true,
+      lineManagerName: true,
+      department: {
+        select: {
+          id: true,
+          name: true,
+          code: true
+        }
+      }
     }
   },
   performanceReviewTemplate: {
@@ -1349,7 +1385,15 @@ const listAssignableEmployees = async (input: {
       email: true,
       designation: true,
       employmentStatus: true,
-      managerEmployeeId: true
+      managerEmployeeId: true,
+      lineManagerName: true,
+      department: {
+        select: {
+          id: true,
+          name: true,
+          code: true
+        }
+      }
     },
     orderBy: [{ displayName: 'asc' }],
     take: 25
@@ -1371,7 +1415,15 @@ const listEmployeesByIds = async (input: { tenantId: string; employeeIds: string
       email: true,
       designation: true,
       employmentStatus: true,
-      managerEmployeeId: true
+      managerEmployeeId: true,
+      lineManagerName: true,
+      department: {
+        select: {
+          id: true,
+          name: true,
+          code: true
+        }
+      }
     }
   });
 

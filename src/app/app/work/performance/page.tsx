@@ -2,6 +2,7 @@ import { HrPerformanceShell } from '@/components/tenant/hr-performance-shell';
 import { assertTenantSession } from '@/modules/auth-session';
 import { getCurrentServerSession } from '@/modules/auth-session/request';
 import {
+  listHrEmployeePerformanceReviews,
   getHrPerformanceDashboard,
   listPerformanceReviewDefinitions,
   listPerformanceReviewTemplates
@@ -9,7 +10,7 @@ import {
 
 export default async function TenantWorkPerformancePage() {
   const session = assertTenantSession(await getCurrentServerSession());
-  const [initialPerformanceReviews, initialTemplates, hrDashboard] = await Promise.all([
+  const [initialPerformanceReviews, initialTemplates, hrDashboard, employeeListPayload] = await Promise.all([
     listPerformanceReviewDefinitions(session.tenantId, session),
     listPerformanceReviewTemplates(
       {
@@ -19,12 +20,14 @@ export default async function TenantWorkPerformancePage() {
       },
       session
     ),
-    getHrPerformanceDashboard({ tenantId: session.tenantId }, session)
+    getHrPerformanceDashboard({ tenantId: session.tenantId }, session),
+    listHrEmployeePerformanceReviews({ tenantId: session.tenantId }, session)
   ]);
 
   return (
     <HrPerformanceShell
       hrDashboard={hrDashboard}
+      employeeListPayload={employeeListPayload}
       templateProps={{
         initialPerformanceReviews,
         initialTemplates,

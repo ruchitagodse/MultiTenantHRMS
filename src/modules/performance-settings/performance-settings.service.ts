@@ -293,6 +293,71 @@ const hrPerformanceDashboardFiltersSchema = z.object({
   performanceReviewName: z.string().trim().max(120).optional()
 });
 
+const hrEmployeePerformanceFiltersSchema = z
+  .object({
+    tenantId: z.string().min(1),
+    employeeName: z.string().trim().max(120).optional(),
+    employeeCode: z.string().trim().max(120).optional(),
+    departmentId: z.string().trim().min(1).max(120).optional(),
+    managerEmployeeId: z.string().trim().min(1).max(120).optional(),
+    performanceReviewName: z.string().trim().max(120).optional(),
+    cycleName: z.string().trim().max(120).optional(),
+    periodStartFrom: performanceReviewTemplateDateSchema.optional(),
+    periodEndTo: performanceReviewTemplateDateSchema.optional(),
+    status: z
+      .enum([
+        'awaiting_employee',
+        'awaiting_manager',
+        'awaiting_hr',
+        'finalized',
+        'unscored'
+      ])
+      .optional(),
+    ownedBy: z.enum(['all', 'hr', 'manager']).optional()
+  })
+  .superRefine((input, ctx) => {
+    if (input.periodStartFrom && input.periodEndTo) {
+      if (new Date(input.periodEndTo) < new Date(input.periodStartFrom)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Filter end date must be on or after filter start date',
+          path: ['periodEndTo']
+        });
+      }
+    }
+  });
+
+const hrEmployeePerformanceDetailSchema = z
+  .object({
+    tenantId: z.string().min(1),
+    employeeId: z.string().min(1),
+    performanceReviewName: z.string().trim().max(120).optional(),
+    cycleName: z.string().trim().max(120).optional(),
+    periodStartFrom: performanceReviewTemplateDateSchema.optional(),
+    periodEndTo: performanceReviewTemplateDateSchema.optional(),
+    status: z
+      .enum([
+        'awaiting_employee',
+        'awaiting_manager',
+        'awaiting_hr',
+        'finalized',
+        'unscored'
+      ])
+      .optional(),
+    ownedBy: z.enum(['all', 'hr', 'manager']).optional()
+  })
+  .superRefine((input, ctx) => {
+    if (input.periodStartFrom && input.periodEndTo) {
+      if (new Date(input.periodEndTo) < new Date(input.periodStartFrom)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Filter end date must be on or after filter start date',
+          path: ['periodEndTo']
+        });
+      }
+    }
+  });
+
 const employeeSelfPerformanceReviewDetailSchema = z.object({
   tenantId: z.string().min(1),
   employeePerformanceReviewId: z.string().min(1)
@@ -1573,6 +1638,346 @@ export type ManagerDirectReportPerformanceReviewsPayload = {
     averageScore: number | null;
   };
   performanceReviews: Array<ManagerTeamReviewSummary>;
+};
+
+type HrEmployeePerformanceFilterStatus =
+  | 'awaiting_employee'
+  | 'awaiting_manager'
+  | 'awaiting_hr'
+  | 'finalized'
+  | 'unscored';
+
+type HrEmployeePerformanceSummary = ManagerTeamReviewSummary & {
+  employee: {
+    id: string;
+    displayName: string;
+    employeeCode: string | null;
+    email: string;
+    designation: string | null;
+    managerEmployeeId: string | null;
+    lineManagerName: string | null;
+    department: {
+      id: string;
+      name: string;
+      code: string | null;
+    } | null;
+  };
+};
+
+type HrEmployeeTopPerformerCard = {
+  employeeId: string;
+  employeeName: string;
+  departmentName: string | null;
+  finalScore: number;
+  performanceReviewName: string;
+  cycleName: string;
+  tieCount: number;
+} | null;
+
+export type HrEmployeePerformanceListPayload = {
+  summary: {
+    topPerformerThisYear: HrEmployeeTopPerformerCard;
+    topPerformerThisQuarter: HrEmployeeTopPerformerCard;
+    topPerformerLastMonth: HrEmployeeTopPerformerCard;
+    topPerformerThisMonth: HrEmployeeTopPerformerCard;
+  };
+  filterOptions: {
+    departments: Array<{ value: string; label: string }>;
+    managers: Array<{ value: string; label: string }>;
+    performanceReviews: Array<{ value: string; label: string }>;
+  };
+  employees: Array<{
+    employee: {
+      id: string;
+      displayName: string;
+      employeeCode: string | null;
+      departmentName: string | null;
+      reportingManagerName: string | null;
+    };
+    latestReview: HrEmployeePerformanceSummary | null;
+  }>;
+};
+
+export type HrEmployeePerformanceDetailPayload = {
+  employee: {
+    id: string;
+    displayName: string;
+    employeeCode: string | null;
+    email: string;
+    designation: string | null;
+    departmentName: string | null;
+    reportingManagerName: string | null;
+  };
+  summary: {
+    assignedReviews: number;
+    awaitingEmployee: number;
+    awaitingManager: number;
+    awaitingHr: number;
+    finalized: number;
+    averageScore: number | null;
+  };
+  performanceReviews: Array<ManagerTeamReviewSummary>;
+};
+
+const getPerformanceReviewFilterStatus = (
+  review: Pick<ManagerTeamReviewSummary, 'workflowStatus' | 'currentStageRole' | 'finalScore'>
+): HrEmployeePerformanceFilterStatus => {
+  if (review.currentStageRole === PerformanceReviewWorkflowRole.employee) {
+    return 'awaiting_employee';
+  }
+
+  if (review.currentStageRole === PerformanceReviewWorkflowRole.manager) {
+    return 'awaiting_manager';
+  }
+
+  if (review.currentStageRole === PerformanceReviewWorkflowRole.hr) {
+    return 'awaiting_hr';
+  }
+
+  if (review.finalScore === null) {
+    return 'unscored';
+  }
+
+  return 'finalized';
+};
+
+const formatHrEmployeePerformanceSummary = (
+  review: EmployeeSelfPerformanceReviewRecord
+): HrEmployeePerformanceSummary => ({
+  ...formatEmployeeSelfPerformanceReviewSummary(review),
+  employee: {
+    id: review.employee.id,
+    displayName: review.employee.displayName,
+    employeeCode: review.employee.employeeCode,
+    email: review.employee.email,
+    designation: review.employee.designation,
+    managerEmployeeId: review.employee.managerEmployeeId ?? null,
+    lineManagerName: review.employee.lineManagerName ?? null,
+    department: review.employee.department
+      ? {
+          id: review.employee.department.id,
+          name: review.employee.department.name,
+          code: review.employee.department.code
+        }
+      : null
+  }
+});
+
+const filterHrEmployeePerformanceSummaries = (
+  reviews: HrEmployeePerformanceSummary[],
+  filters: {
+    employeeName?: string;
+    employeeCode?: string;
+    departmentId?: string;
+    managerEmployeeId?: string;
+    performanceReviewName?: string;
+    cycleName?: string;
+    periodStartFrom?: string;
+    periodEndTo?: string;
+    status?: HrEmployeePerformanceFilterStatus;
+    ownedBy?: 'all' | 'hr' | 'manager';
+  }
+) => {
+  const employeeName = filters.employeeName?.trim().toLowerCase() ?? '';
+  const employeeCode = filters.employeeCode?.trim().toLowerCase() ?? '';
+  const performanceReviewName = filters.performanceReviewName?.trim().toLowerCase() ?? '';
+  const cycleName = filters.cycleName?.trim().toLowerCase() ?? '';
+
+  return reviews.filter((review) => {
+    if (employeeName && !review.employee.displayName.toLowerCase().includes(employeeName)) {
+      return false;
+    }
+
+    if (
+      employeeCode &&
+      !(review.employee.employeeCode ?? '').toLowerCase().includes(employeeCode)
+    ) {
+      return false;
+    }
+
+    if (filters.departmentId && review.employee.department?.id !== filters.departmentId) {
+      return false;
+    }
+
+    if (
+      filters.managerEmployeeId &&
+      review.employee.managerEmployeeId !== filters.managerEmployeeId
+    ) {
+      return false;
+    }
+
+    if (
+      performanceReviewName &&
+      !review.performanceReviewName.toLowerCase().includes(performanceReviewName)
+    ) {
+      return false;
+    }
+
+    if (cycleName && !review.cycleName.toLowerCase().includes(cycleName)) {
+      return false;
+    }
+
+    if (filters.periodStartFrom && review.periodEnd < filters.periodStartFrom) {
+      return false;
+    }
+
+    if (filters.periodEndTo && review.periodStart > filters.periodEndTo) {
+      return false;
+    }
+
+    if (filters.status) {
+      if (filters.status === 'unscored') {
+        if (review.finalScore !== null) {
+          return false;
+        }
+      } else if (getPerformanceReviewFilterStatus(review) !== filters.status) {
+        return false;
+      }
+    }
+
+    if (
+      filters.ownedBy &&
+      filters.ownedBy !== 'all' &&
+      review.performanceReviewOwnedBy !== filters.ownedBy
+    ) {
+      return false;
+    }
+
+    return true;
+  });
+};
+
+const buildHrEmployeePerformanceRows = (reviews: HrEmployeePerformanceSummary[]) => {
+  const rowsByEmployee = new Map<
+    string,
+    HrEmployeePerformanceListPayload['employees'][number]
+  >();
+
+  for (const review of reviews) {
+    if (!rowsByEmployee.has(review.employee.id)) {
+      rowsByEmployee.set(review.employee.id, {
+        employee: {
+          id: review.employee.id,
+          displayName: review.employee.displayName,
+          employeeCode: review.employee.employeeCode,
+          departmentName: review.employee.department?.name ?? null,
+          reportingManagerName: review.employee.lineManagerName ?? null
+        },
+        latestReview: review
+      });
+    }
+  }
+
+  return Array.from(rowsByEmployee.values()).sort((left, right) =>
+    left.employee.displayName.localeCompare(right.employee.displayName)
+  );
+};
+
+const buildHrEmployeePerformanceFilterOptions = (reviews: HrEmployeePerformanceSummary[]) => ({
+  departments: Array.from(
+    new Map(
+      reviews
+        .filter((review) => review.employee.department)
+        .map((review) => [
+          review.employee.department!.id,
+          {
+            value: review.employee.department!.id,
+            label: review.employee.department!.name
+          }
+        ])
+    ).values()
+  ).sort((left, right) => left.label.localeCompare(right.label)),
+  managers: Array.from(
+    new Map(
+      reviews
+        .filter((review) => review.employee.managerEmployeeId && review.employee.lineManagerName)
+        .map((review) => [
+          review.employee.managerEmployeeId!,
+          {
+            value: review.employee.managerEmployeeId!,
+            label: review.employee.lineManagerName!
+          }
+        ])
+    ).values()
+  ).sort((left, right) => left.label.localeCompare(right.label)),
+  performanceReviews: Array.from(
+    new Map(
+      reviews.map((review) => [
+        review.performanceReviewName,
+        {
+          value: review.performanceReviewName,
+          label: review.performanceReviewName
+        }
+      ])
+    ).values()
+  ).sort((left, right) => left.label.localeCompare(right.label))
+});
+
+const getCalendarQuarter = (month: number) => Math.floor((month - 1) / 3) + 1;
+
+const buildHrEmployeeTopPerformerCard = (
+  reviews: HrEmployeePerformanceSummary[],
+  predicate: (periodEndParts: ReturnType<typeof getDateKeyParts>) => boolean
+): HrEmployeeTopPerformerCard => {
+  const candidates = reviews.filter(
+    (review) =>
+      review.workflowStatus === PerformanceReviewWorkflowStatus.finalized &&
+      review.finalScore !== null &&
+      predicate(getDateKeyParts(review.periodEnd))
+  );
+
+  if (!candidates.length) {
+    return null;
+  }
+
+  const maxScore = Math.max(...candidates.map((review) => review.finalScore ?? 0));
+  const tied = candidates.filter((review) => (review.finalScore ?? 0) === maxScore);
+  const winner = [...tied].sort((left, right) =>
+    left.employee.displayName.localeCompare(right.employee.displayName)
+  )[0];
+
+  return {
+    employeeId: winner.employee.id,
+    employeeName: winner.employee.displayName,
+    departmentName: winner.employee.department?.name ?? null,
+    finalScore: winner.finalScore ?? 0,
+    performanceReviewName: winner.performanceReviewName,
+    cycleName: winner.cycleName,
+    tieCount: tied.length
+  };
+};
+
+const buildHrEmployeeTopPerformerSummary = (
+  reviews: HrEmployeePerformanceSummary[],
+  anchorDateKey: string
+) => {
+  const { year, month } = getDateKeyParts(anchorDateKey);
+  const currentQuarter = getCalendarQuarter(month);
+  const previousMonth = month === 1 ? 12 : month - 1;
+  const previousMonthYear = month === 1 ? year - 1 : year;
+
+  return {
+    topPerformerThisYear: buildHrEmployeeTopPerformerCard(
+      reviews,
+      (periodEndParts) => periodEndParts.year === year
+    ),
+    topPerformerThisQuarter: buildHrEmployeeTopPerformerCard(
+      reviews,
+      (periodEndParts) =>
+        periodEndParts.year === year &&
+        getCalendarQuarter(periodEndParts.month) === currentQuarter
+    ),
+    topPerformerLastMonth: buildHrEmployeeTopPerformerCard(
+      reviews,
+      (periodEndParts) =>
+        periodEndParts.year === previousMonthYear &&
+        periodEndParts.month === previousMonth
+    ),
+    topPerformerThisMonth: buildHrEmployeeTopPerformerCard(
+      reviews,
+      (periodEndParts) => periodEndParts.year === year && periodEndParts.month === month
+    )
+  };
 };
 
 const buildManagerTeamTrendSeries = (reviews: ManagerTeamReviewSummary[]) => {
@@ -4790,6 +5195,103 @@ export const getHrPerformanceDashboard = async (
   };
 };
 
+export const listHrEmployeePerformanceReviews = async (
+  input: z.input<typeof hrEmployeePerformanceFiltersSchema>,
+  ctx: PerformanceSettingsContext
+): Promise<HrEmployeePerformanceListPayload> => {
+  ensureTenantScope(input.tenantId, ctx);
+  ensureTenantAdmin(ctx);
+  const parsedInput = hrEmployeePerformanceFiltersSchema.parse(input);
+
+  const [records, periodSettings] = await Promise.all([
+    performanceSettingsRepository.listTenantEmployeePerformanceReviews({
+      tenantId: parsedInput.tenantId
+    }),
+    performanceSettingsRepository.getPerformancePeriodSettings(parsedInput.tenantId)
+  ]);
+
+  const formatted = records.map(formatHrEmployeePerformanceSummary);
+  const filtered = filterHrEmployeePerformanceSummaries(formatted, parsedInput);
+  const timeZone = toPerformanceReviewTimezone(periodSettings.defaultTimezone);
+  const anchorDateKey = formatDateKeyInTimeZone(new Date(), timeZone);
+
+  return {
+    summary: buildHrEmployeeTopPerformerSummary(filtered, anchorDateKey),
+    filterOptions: buildHrEmployeePerformanceFilterOptions(formatted),
+    employees: buildHrEmployeePerformanceRows(filtered)
+  };
+};
+
+export const getHrEmployeePerformanceReviewDetail = async (
+  input: z.input<typeof hrEmployeePerformanceDetailSchema>,
+  ctx: PerformanceSettingsContext
+): Promise<HrEmployeePerformanceDetailPayload> => {
+  ensureTenantScope(input.tenantId, ctx);
+  ensureTenantAdmin(ctx);
+  const parsedInput = hrEmployeePerformanceDetailSchema.parse(input);
+
+  const [records, employees] = await Promise.all([
+    performanceSettingsRepository.listTenantEmployeePerformanceReviews({
+      tenantId: parsedInput.tenantId
+    }),
+    performanceSettingsRepository.listEmployeesByIds({
+      tenantId: parsedInput.tenantId,
+      employeeIds: [parsedInput.employeeId]
+    })
+  ]);
+
+  const employee = employees[0];
+
+  if (!employee) {
+    throw new NotFoundError('Employee', parsedInput.employeeId);
+  }
+
+  const formatted = records.map(formatHrEmployeePerformanceSummary);
+  const filtered = filterHrEmployeePerformanceSummaries(
+    formatted.filter((review) => review.employee.id === parsedInput.employeeId),
+    parsedInput
+  );
+  const scoredReviews = filtered.filter((review) => review.finalScore !== null);
+
+  return {
+    employee: {
+      id: employee.id,
+      displayName: employee.displayName,
+      employeeCode: employee.employeeCode,
+      email: employee.email,
+      designation: employee.designation,
+      departmentName: employee.department?.name ?? null,
+      reportingManagerName: employee.lineManagerName ?? null
+    },
+    summary: {
+      assignedReviews: filtered.length,
+      awaitingEmployee: filtered.filter(
+        (review) => review.currentStageRole === PerformanceReviewWorkflowRole.employee
+      ).length,
+      awaitingManager: filtered.filter(
+        (review) => review.currentStageRole === PerformanceReviewWorkflowRole.manager
+      ).length,
+      awaitingHr: filtered.filter(
+        (review) => review.currentStageRole === PerformanceReviewWorkflowRole.hr
+      ).length,
+      finalized: filtered.filter(
+        (review) => review.workflowStatus === PerformanceReviewWorkflowStatus.finalized
+      ).length,
+      averageScore: scoredReviews.length
+        ? Number(
+            (
+              scoredReviews.reduce((sum, review) => sum + (review.finalScore ?? 0), 0) /
+              scoredReviews.length
+            ).toFixed(2)
+          )
+        : null
+    },
+    performanceReviews: filtered.map(
+      ({ employee: _employee, ...review }) => review
+    )
+  };
+};
+
 export const getEssEmployeePerformanceReview = async (
   input: z.input<typeof employeeSelfPerformanceReviewDetailSchema>,
   ctx: PerformanceSettingsContext
@@ -5461,6 +5963,9 @@ export const performanceSettingsUtils = {
   buildEssPerformanceReviewDashboardSummary,
   buildEssPerformanceReviewSeriesOptions,
   buildEssPerformanceReviewTrendSeries,
+  buildHrEmployeePerformanceRows,
+  buildHrEmployeeTopPerformerSummary,
+  filterHrEmployeePerformanceSummaries,
   assertTemplateReadyForAssignment,
   assertTemplateOwnerAccess,
   assertTemplateViewAccess,

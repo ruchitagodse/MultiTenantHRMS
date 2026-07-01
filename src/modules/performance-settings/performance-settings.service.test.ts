@@ -1727,4 +1727,294 @@ describe('performanceSettingsUtils', () => {
       });
     }).toThrow();
   });
+
+  it('groups HR employee rows to the latest current Performance Review per employee', () => {
+    type HrEmployeeReview = Parameters<
+      typeof performanceSettingsUtils.buildHrEmployeePerformanceRows
+    >[0][number];
+
+    const reviews: HrEmployeeReview[] = [
+      {
+        id: 'review_new',
+        tenantId: 'tenant_1',
+        performanceReviewTemplateId: 'template_new',
+        performanceReviewDefinitionId: 'definition_1',
+        seriesId: 'series_1',
+        performanceReviewName: 'Contribution',
+        performanceReviewOwnedBy: 'manager',
+        templateName: 'FY26 Contribution',
+        cycleName: 'WEEK-27',
+        periodStart: '2026-06-29',
+        periodEnd: '2026-07-04',
+        templateStatus: 'active',
+        filledByEmployee: 'complete',
+        filledByManager: 'pending',
+        filledByHr: 'na',
+        workflowStatus: 'in_progress',
+        currentStageRole: 'manager',
+        finalScore: null,
+        finalScoreBand: null,
+        finalScoreComputedAt: null,
+        createdAt: '2026-06-29T00:00:00.000Z',
+        updatedAt: '2026-06-29T00:00:00.000Z',
+        employee: {
+          id: 'employee_1',
+          displayName: 'Ruchita Godse',
+          employeeCode: 'EMP-1',
+          email: 'ruchita@example.com',
+          designation: 'Engineer',
+          managerEmployeeId: 'manager_1',
+          lineManagerName: 'Faisal Ali Shaikh',
+          department: {
+            id: 'dept_eng',
+            name: 'Engineering',
+            code: 'ENG'
+          }
+        }
+      },
+      {
+        id: 'review_old',
+        tenantId: 'tenant_1',
+        performanceReviewTemplateId: 'template_old',
+        performanceReviewDefinitionId: 'definition_1',
+        seriesId: 'series_1',
+        performanceReviewName: 'Contribution',
+        performanceReviewOwnedBy: 'manager',
+        templateName: 'FY26 Contribution',
+        cycleName: 'WEEK-26',
+        periodStart: '2026-06-22',
+        periodEnd: '2026-06-28',
+        templateStatus: 'closed',
+        filledByEmployee: 'complete',
+        filledByManager: 'complete',
+        filledByHr: 'na',
+        workflowStatus: 'finalized',
+        currentStageRole: null,
+        finalScore: 3.2,
+        finalScoreBand: {
+          id: 'band_good',
+          label: 'Good',
+          color: '#16a34a'
+        },
+        finalScoreComputedAt: '2026-06-28T00:00:00.000Z',
+        createdAt: '2026-06-22T00:00:00.000Z',
+        updatedAt: '2026-06-28T00:00:00.000Z',
+        employee: {
+          id: 'employee_1',
+          displayName: 'Ruchita Godse',
+          employeeCode: 'EMP-1',
+          email: 'ruchita@example.com',
+          designation: 'Engineer',
+          managerEmployeeId: 'manager_1',
+          lineManagerName: 'Faisal Ali Shaikh',
+          department: {
+            id: 'dept_eng',
+            name: 'Engineering',
+            code: 'ENG'
+          }
+        }
+      }
+    ];
+
+    const rows = performanceSettingsUtils.buildHrEmployeePerformanceRows(reviews);
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.employee.displayName).toBe('Ruchita Godse');
+    expect(rows[0]?.latestReview?.id).toBe('review_new');
+  });
+
+  it('filters HR employee Performance Reviews by department, manager, and status', () => {
+    type HrEmployeeReview = Parameters<
+      typeof performanceSettingsUtils.filterHrEmployeePerformanceSummaries
+    >[0][number];
+
+    const reviews: HrEmployeeReview[] = [
+      {
+        id: 'review_1',
+        tenantId: 'tenant_1',
+        performanceReviewTemplateId: 'template_1',
+        performanceReviewDefinitionId: 'definition_1',
+        seriesId: 'series_1',
+        performanceReviewName: 'Contribution',
+        performanceReviewOwnedBy: 'manager',
+        templateName: 'FY26 Contribution',
+        cycleName: 'WEEK-27',
+        periodStart: '2026-06-29',
+        periodEnd: '2026-07-04',
+        templateStatus: 'active',
+        filledByEmployee: 'complete',
+        filledByManager: 'pending',
+        filledByHr: 'na',
+        workflowStatus: 'in_progress',
+        currentStageRole: 'manager',
+        finalScore: null,
+        finalScoreBand: null,
+        finalScoreComputedAt: null,
+        createdAt: '2026-06-29T00:00:00.000Z',
+        updatedAt: '2026-06-29T00:00:00.000Z',
+        employee: {
+          id: 'employee_1',
+          displayName: 'Ruchita Godse',
+          employeeCode: 'EMP-1',
+          email: 'ruchita@example.com',
+          designation: 'Engineer',
+          managerEmployeeId: 'manager_1',
+          lineManagerName: 'Faisal Ali Shaikh',
+          department: {
+            id: 'dept_eng',
+            name: 'Engineering',
+            code: 'ENG'
+          }
+        }
+      },
+      {
+        id: 'review_2',
+        tenantId: 'tenant_1',
+        performanceReviewTemplateId: 'template_2',
+        performanceReviewDefinitionId: 'definition_2',
+        seriesId: 'series_2',
+        performanceReviewName: 'Alignment',
+        performanceReviewOwnedBy: 'hr',
+        templateName: 'FY26 Alignment',
+        cycleName: 'Q1',
+        periodStart: '2026-04-01',
+        periodEnd: '2026-06-30',
+        templateStatus: 'closed',
+        filledByEmployee: 'complete',
+        filledByManager: 'complete',
+        filledByHr: 'complete',
+        workflowStatus: 'finalized',
+        currentStageRole: null,
+        finalScore: 4.2,
+        finalScoreBand: {
+          id: 'band_vg',
+          label: 'Very Good',
+          color: '#0ea5e9'
+        },
+        finalScoreComputedAt: '2026-06-30T00:00:00.000Z',
+        createdAt: '2026-04-01T00:00:00.000Z',
+        updatedAt: '2026-06-30T00:00:00.000Z',
+        employee: {
+          id: 'employee_2',
+          displayName: 'Khizar Shaikh',
+          employeeCode: 'EMP-2',
+          email: 'khizar@example.com',
+          designation: 'Designer',
+          managerEmployeeId: 'manager_2',
+          lineManagerName: 'Rajeev Kumar',
+          department: {
+            id: 'dept_design',
+            name: 'Design',
+            code: 'DSN'
+          }
+        }
+      }
+    ];
+
+    const filtered = performanceSettingsUtils.filterHrEmployeePerformanceSummaries(reviews, {
+      departmentId: 'dept_eng',
+      managerEmployeeId: 'manager_1',
+      status: 'awaiting_manager'
+    });
+
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0]?.employee.displayName).toBe('Ruchita Godse');
+  });
+
+  it('builds HR top performer cards from finalized scores only using period end windows', () => {
+    type HrEmployeeReview = Parameters<
+      typeof performanceSettingsUtils.buildHrEmployeeTopPerformerSummary
+    >[0][number];
+
+    const reviews: HrEmployeeReview[] = [
+      {
+        id: 'review_july_best',
+        tenantId: 'tenant_1',
+        performanceReviewTemplateId: 'template_1',
+        performanceReviewDefinitionId: 'definition_1',
+        seriesId: 'series_1',
+        performanceReviewName: 'Contribution',
+        performanceReviewOwnedBy: 'manager',
+        templateName: 'FY26 Contribution',
+        cycleName: 'WEEK-27',
+        periodStart: '2026-06-29',
+        periodEnd: '2026-07-04',
+        templateStatus: 'closed',
+        filledByEmployee: 'complete',
+        filledByManager: 'complete',
+        filledByHr: 'na',
+        workflowStatus: 'finalized',
+        currentStageRole: null,
+        finalScore: 4.4,
+        finalScoreBand: {
+          id: 'band_vg',
+          label: 'Very Good',
+          color: '#0ea5e9'
+        },
+        finalScoreComputedAt: '2026-07-04T00:00:00.000Z',
+        createdAt: '2026-06-29T00:00:00.000Z',
+        updatedAt: '2026-07-04T00:00:00.000Z',
+        employee: {
+          id: 'employee_1',
+          displayName: 'Ruchita Godse',
+          employeeCode: 'EMP-1',
+          email: 'ruchita@example.com',
+          designation: 'Engineer',
+          managerEmployeeId: 'manager_1',
+          lineManagerName: 'Faisal Ali Shaikh',
+          department: {
+            id: 'dept_eng',
+            name: 'Engineering',
+            code: 'ENG'
+          }
+        }
+      },
+      {
+        id: 'review_july_in_progress',
+        tenantId: 'tenant_1',
+        performanceReviewTemplateId: 'template_2',
+        performanceReviewDefinitionId: 'definition_1',
+        seriesId: 'series_1',
+        performanceReviewName: 'Contribution',
+        performanceReviewOwnedBy: 'manager',
+        templateName: 'FY26 Contribution',
+        cycleName: 'WEEK-28',
+        periodStart: '2026-07-06',
+        periodEnd: '2026-07-11',
+        templateStatus: 'active',
+        filledByEmployee: 'complete',
+        filledByManager: 'pending',
+        filledByHr: 'na',
+        workflowStatus: 'in_progress',
+        currentStageRole: 'manager',
+        finalScore: 5,
+        finalScoreBand: null,
+        finalScoreComputedAt: null,
+        createdAt: '2026-07-06T00:00:00.000Z',
+        updatedAt: '2026-07-06T00:00:00.000Z',
+        employee: {
+          id: 'employee_2',
+          displayName: 'Khizar Shaikh',
+          employeeCode: 'EMP-2',
+          email: 'khizar@example.com',
+          designation: 'Designer',
+          managerEmployeeId: 'manager_2',
+          lineManagerName: 'Rajeev Kumar',
+          department: {
+            id: 'dept_design',
+            name: 'Design',
+            code: 'DSN'
+          }
+        }
+      }
+    ];
+
+    const summary = performanceSettingsUtils.buildHrEmployeeTopPerformerSummary(
+      reviews,
+      '2026-07-15'
+    );
+
+    expect(summary.topPerformerThisMonth?.employeeName).toBe('Ruchita Godse');
+    expect(summary.topPerformerThisMonth?.finalScore).toBe(4.4);
+  });
 });
