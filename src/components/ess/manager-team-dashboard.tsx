@@ -101,8 +101,8 @@ export function ManagerTeamDashboard({ initialPayload }: ManagerTeamDashboardPro
   );
   const router = useRouter();
 
-  const openReportReview = (templateId: string, reviewId: string) => {
-    router.push(`/ess/performance/${templateId}/reviews/${reviewId}`);
+  const openEmployeeReviewList = (employeeId: string) => {
+    router.push(`/ess/performance/manage/${employeeId}`);
   };
 
   const trendSeries = useMemo(
@@ -140,7 +140,9 @@ export function ManagerTeamDashboard({ initialPayload }: ManagerTeamDashboardPro
                 <button
                   type="button"
                   onClick={() => {
-                    openReportReview(item.performanceReviewTemplateId, item.employeePerformanceReviewId);
+                    router.push(
+                      `/ess/performance/${item.performanceReviewTemplateId}/reviews/${item.employeePerformanceReviewId}`
+                    );
                   }}
                   className="btn-primary !px-4 !py-2"
                 >
@@ -291,7 +293,7 @@ export function ManagerTeamDashboard({ initialPayload }: ManagerTeamDashboardPro
                         <button
                           type="button"
                           onClick={() => {
-                            openReportReview(review.performanceReviewTemplateId, review.id);
+                            openEmployeeReviewList(report.employee.id);
                           }}
                           className={
                             review.currentStageRole === 'manager'
