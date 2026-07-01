@@ -318,6 +318,8 @@ export function EssAttendanceActionHero({
   const [checkoutWarningOpen, setCheckoutWarningOpen] = useState(false);
   const [missingBreakModalOpen, setMissingBreakModalOpen] = useState(false);
   const [logoutBreaks, setLogoutBreaks] = useState<LogoutBreakForm[]>([]);
+  const [skipBreakReason, setSkipBreakReason] = useState('');
+  const [skipBreakReasonOpen, setSkipBreakReasonOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [currentTime, setCurrentTime] = useState(() => new Date(initialNowIso));
 
@@ -380,6 +382,8 @@ export function EssAttendanceActionHero({
 
     if (missingBreaks.length) {
       setLogoutBreaks(missingBreaks);
+      setSkipBreakReason('');
+      setSkipBreakReasonOpen(false);
       setMissingBreakModalOpen(true);
       return;
     }
@@ -387,15 +391,46 @@ export function EssAttendanceActionHero({
     setCheckoutWarningOpen(true);
   };
 
-  const runLogout = (breaks: LogoutBreakForm[]) => {
+  const runLogout = (
+    breaks: LogoutBreakForm[],
+    skippedBreaks: Array<{
+      scheduledBreakId: string;
+      name: string;
+      startTime: string;
+      endTime: string;
+      reason: string;
+    }> = []
+  ) => {
     runAction('/api/tenant/attendance/logout', 'Logged out successfully.', {
       body: JSON.stringify({
         breaks: breaks.map((attendanceBreak) => ({
           breakStartAt: parseDateTimeLocalInput(attendanceBreak.breakStartAt),
           breakEndAt: parseDateTimeLocalInput(attendanceBreak.breakEndAt)
-        }))
+        })),
+        skippedScheduledBreaks: skippedBreaks
       })
     });
+  };
+
+  const runSkipBreakLogout = () => {
+    const reason = skipBreakReason.trim();
+    const skippedBreaks = logoutBreaks
+      .filter((attendanceBreak) => !attendanceBreak.id.startsWith('extra-'))
+      .map((attendanceBreak) => {
+        const startAt = new Date(attendanceBreak.breakStartAt);
+        const endAt = new Date(attendanceBreak.breakEndAt);
+
+        return {
+          scheduledBreakId: attendanceBreak.id,
+          name: attendanceBreak.name,
+          startTime: startAt.toTimeString().slice(0, 5),
+          endTime: endAt.toTimeString().slice(0, 5),
+          reason
+        };
+      });
+
+    setMissingBreakModalOpen(false);
+    runLogout([], skippedBreaks);
   };
 
   const updateLogoutBreak = (
@@ -698,11 +733,32 @@ export function EssAttendanceActionHero({
                 </button>
               </div>
 
+              {skipBreakReasonOpen ? (
+                <label className="mt-5 grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <span className="font-semibold text-slate-900">
+                    Reason for skipping scheduled break
+                  </span>
+                  <textarea
+                    value={skipBreakReason}
+                    onChange={(event) => {
+                      setSkipBreakReason(event.target.value);
+                    }}
+                    className="control-input min-h-24 resize-y"
+                    placeholder="Example: urgent client call continued through lunch"
+                  />
+                  <span className="text-xs text-[color:var(--text-soft)]">
+                    Required when you skip the scheduled break. HR can review this reason.
+                  </span>
+                </label>
+              ) : null}
+
               <div className="mt-6 flex flex-wrap gap-3">
                 <button
                   type="button"
                   onClick={() => {
                     setMissingBreakModalOpen(false);
+                    setSkipBreakReason('');
+                    setSkipBreakReasonOpen(false);
                   }}
                   disabled={pending}
                   className="btn-secondary"
@@ -712,18 +768,24 @@ export function EssAttendanceActionHero({
                 <button
                   type="button"
                   onClick={() => {
-                    setMissingBreakModalOpen(false);
-                    runLogout([]);
+                    if (!skipBreakReasonOpen) {
+                      setSkipBreakReasonOpen(true);
+                      return;
+                    }
+
+                    runSkipBreakLogout();
                   }}
-                  disabled={pending}
+                  disabled={pending || (skipBreakReasonOpen && skipBreakReason.trim().length < 3)}
                   className="btn-secondary"
                 >
-                  Skip break & logout
+                  {skipBreakReasonOpen ? 'Confirm skip & logout' : 'Skip break'}
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setMissingBreakModalOpen(false);
+                    setSkipBreakReason('');
+                    setSkipBreakReasonOpen(false);
                     runLogout(logoutBreaks);
                   }}
                   disabled={pending}

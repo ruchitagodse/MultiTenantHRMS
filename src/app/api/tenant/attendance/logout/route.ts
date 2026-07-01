@@ -8,6 +8,13 @@ type LogoutBody = {
     breakStartAt?: string | null;
     breakEndAt?: string | null;
   }>;
+  skippedScheduledBreaks?: Array<{
+    scheduledBreakId?: string | null;
+    name?: string | null;
+    startTime?: string | null;
+    endTime?: string | null;
+    reason?: string | null;
+  }>;
 };
 
 export async function POST(request: NextRequest) {
@@ -16,7 +23,10 @@ export async function POST(request: NextRequest) {
     const body = (await request.json().catch(() => ({}))) as LogoutBody;
 
     const attendance = await markAttendanceLogout(session, {
-      breaks: Array.isArray(body.breaks) ? body.breaks : []
+      breaks: Array.isArray(body.breaks) ? body.breaks : [],
+      skippedScheduledBreaks: Array.isArray(body.skippedScheduledBreaks)
+        ? body.skippedScheduledBreaks
+        : []
     });
 
     return NextResponse.json({

@@ -55,6 +55,14 @@ type AttendanceDetailResponse = {
         sourceLabel: string;
         active: boolean;
       }>;
+      skippedBreaks: Array<{
+        id: string;
+        name: string;
+        startTime: string;
+        endTime: string;
+        reason: string;
+        createdAt: string;
+      }>;
     }>;
   }>;
 };
@@ -1728,11 +1736,21 @@ export function TenantAttendanceWorkspace({
 
                               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                                 <div className="text-sm text-[color:var(--text-muted)]">
-                                  {session.breaks.length > 0
-                                    ? String(session.breaks.length) +
-                                      ' break ' +
-                                      (session.breaks.length === 1 ? 'entry' : 'entries') +
-                                      ' recorded for this session.'
+                                  {session.breaks.length > 0 || session.skippedBreaks.length > 0
+                                    ? [
+                                        session.breaks.length
+                                          ? String(session.breaks.length) +
+                                            ' break ' +
+                                            (session.breaks.length === 1 ? 'entry' : 'entries') +
+                                            ' recorded'
+                                          : null,
+                                        session.skippedBreaks.length
+                                          ? String(session.skippedBreaks.length) +
+                                            ' scheduled ' +
+                                            (session.skippedBreaks.length === 1 ? 'break' : 'breaks') +
+                                            ' skipped'
+                                          : null
+                                      ].filter(Boolean).join(' · ') + '.'
                                     : 'No breaks recorded for this session.'}
                                 </div>
                                 <button
@@ -1857,6 +1875,34 @@ export function TenantAttendanceWorkspace({
                                     </div>
                                     );
                                   })}
+                                </div>
+                              ) : null}
+
+                              {session.skippedBreaks.length > 0 ? (
+                                <div className="mt-4 space-y-2 rounded-[1rem] border border-amber-200 bg-amber-50 p-4">
+                                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-800">
+                                    Skipped scheduled breaks
+                                  </p>
+                                  {session.skippedBreaks.map((skippedBreak) => (
+                                    <div
+                                      key={skippedBreak.id}
+                                      className="rounded-[0.9rem] border border-amber-200 bg-white p-3 text-sm"
+                                    >
+                                      <div className="flex flex-wrap items-center justify-between gap-3">
+                                        <p className="font-semibold text-slate-900">
+                                          {skippedBreak.name}{' '}
+                                          <span className="font-normal text-[color:var(--text-muted)]">
+                                            {skippedBreak.startTime} - {skippedBreak.endTime}
+                                          </span>
+                                        </p>
+                                        <span className="status-pill-warning">Skipped by employee</span>
+                                      </div>
+                                      <p className="mt-2 text-[color:var(--text-muted)]">
+                                        <strong className="text-slate-800">Reason:</strong>{' '}
+                                        {skippedBreak.reason}
+                                      </p>
+                                    </div>
+                                  ))}
                                 </div>
                               ) : null}
 

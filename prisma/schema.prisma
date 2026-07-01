@@ -618,6 +618,7 @@ model Tenant {
   workScheduleAssignments              WorkScheduleAssignment[]
   holidays                             Holiday[]
   attendanceDays                       AttendanceDay[]
+  attendanceBreakSkipLogs              AttendanceBreakSkipLog[]
   attendanceCorrectionRequests         AttendanceCorrectionRequest[]
   leaveRequests                        LeaveRequest[]
   leavePolicySettings                  LeavePolicySettings?
@@ -1306,6 +1307,7 @@ model Employee {
   manager                              Employee?                             @relation("EmployeeManager", fields: [managerEmployeeId], references: [id], onDelete: SetNull)
   directReports                        Employee[]                            @relation("EmployeeManager")
   attendanceDays                       AttendanceDay[]
+  attendanceBreakSkipLogs              AttendanceBreakSkipLog[]
   attendanceCorrectionRequests         AttendanceCorrectionRequest[]
   leaveRequests                        LeaveRequest[]
   leaveBalanceSnapshots                LeaveBalanceSnapshot[]
@@ -3425,6 +3427,7 @@ model AttendanceDay {
   holiday            Holiday?                      @relation(fields: [holidayId], references: [id], onDelete: SetNull)
   sessions           AttendanceSession[]
   correctionRequests AttendanceCorrectionRequest[]
+  breakSkipLogs      AttendanceBreakSkipLog[]
 
   @@unique([tenantId, employeeId, businessDateKey])
   @@index([tenantId])
@@ -3444,6 +3447,7 @@ model AttendanceSession {
 
   attendanceDay      AttendanceDay                 @relation(fields: [attendanceDayId], references: [id], onDelete: Cascade)
   breaks             AttendanceBreak[]
+  breakSkipLogs      AttendanceBreakSkipLog[]
   correctionRequests AttendanceCorrectionRequest[]
 
   @@index([attendanceDayId])
@@ -3505,6 +3509,30 @@ model AttendanceBreak {
   @@index([attendanceSessionId])
   @@index([breakEndAt])
   @@map("attendance_breaks")
+}
+
+model AttendanceBreakSkipLog {
+  id                      String   @id @default(cuid())
+  tenantId                String   @map("tenant_id")
+  employeeId              String   @map("employee_id")
+  attendanceDayId         String   @map("attendance_day_id")
+  attendanceSessionId     String   @map("attendance_session_id")
+  businessDateKey         String   @map("business_date_key")
+  scheduledBreakName      String   @map("scheduled_break_name")
+  scheduledBreakStartTime String   @map("scheduled_break_start_time")
+  scheduledBreakEndTime   String   @map("scheduled_break_end_time")
+  reason                  String
+  createdAt               DateTime @default(now()) @map("created_at")
+
+  tenant            Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee          Employee          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  attendanceDay     AttendanceDay     @relation(fields: [attendanceDayId], references: [id], onDelete: Cascade)
+  attendanceSession AttendanceSession @relation(fields: [attendanceSessionId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, employeeId, businessDateKey])
+  @@index([attendanceDayId])
+  @@index([attendanceSessionId])
+  @@map("attendance_break_skip_logs")
 }
 
 
