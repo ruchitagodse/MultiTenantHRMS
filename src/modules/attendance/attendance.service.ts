@@ -18,6 +18,7 @@ import {
 import { logger } from '@/shared/logging/logger';
 import { measureAsync } from '@/shared/perf/timing';
 import { formatWorkSchedule, resolveWorkScheduleForEmployee } from '@/modules/work-schedules';
+import { notifyEvent } from '@/modules/notifications';
 
 type EmployeeEssSession = TenantScopedSession & {
   scope: 'tenant';
@@ -538,6 +539,8 @@ const formatMinutesAsHours = (minutes: number) => {
   const remainder = minutes % 60;
   return `${String(hours)}h ${remainder.toString().padStart(2, '0')}m`;
 };
+
+const BREAK_EXCEEDED_REMINDER_MINUTES = 60;
 
 const formatTimestamp = (value: Date | null) => (value ? value.toISOString() : null);
 
@@ -4811,6 +4814,119 @@ export const updateTenantAttendanceBreak = async (
     attendanceDayId: sessionRecord.attendanceDayId,
     breakStartAt: updatedBreak.breakStartAt.toISOString(),
     breakEndAt: updatedBreak.breakEndAt?.toISOString() ?? null
+  };
+};
+
+export const runAttendanceBreakReminderJob = async (
+  referenceNow = new Date()
+) => {
+  const cutoff = new Date(
+    referenceNow.getTime() - BREAK_EXCEEDED_REMINDER_MINUTES * 60 * 1000
+  );
+
+  const activeBreaks = await prisma.attendanceBreak.findMany({
+    where: {
+      breakEndAt: null,
+      breakExceededReminderSentAt: null,
+      breakStartAt: {
+        lte: cutoff
+      }
+    },
+    include: {
+      attendanceSession: {
+        include: {
+          attendanceDay: {
+            include: {
+              employee: {
+                select: {
+                  id: true,
+                  displayName: true,
+                  membershipId: true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    orderBy: {
+      breakStartAt: 'asc'
+    },
+    take: 200
+  });
+
+  let sentCount = 0;
+  let skippedCount = 0;
+
+  for (const activeBreak of activeBreaks) {
+    const attendanceDay = activeBreak.attendanceSession.attendanceDay;
+    const employee = attendanceDay.employee;
+
+    if (!employee.membershipId) {
+      skippedCount += 1;
+      continue;
+    }
+
+    const claimed = await prisma.attendanceBreak.updateMany({
+      where: {
+        id: activeBreak.id,
+        breakEndAt: null,
+        breakExceededReminderSentAt: null
+      },
+      data: {
+        breakExceededReminderSentAt: referenceNow
+      }
+    });
+
+    if (claimed.count === 0) {
+      skippedCount += 1;
+      continue;
+    }
+
+    const breakMinutes = Math.max(
+      BREAK_EXCEEDED_REMINDER_MINUTES,
+      Math.floor((referenceNow.getTime() - activeBreak.breakStartAt.getTime()) / 60000)
+    );
+    const breakLabel = formatMinutesAsHours(breakMinutes);
+
+    await notifyEvent({
+      tenantId: attendanceDay.tenantId,
+      eventType: 'attendance.break.exceeded',
+      actorMembershipId: null,
+      recipientMembershipIds: [employee.membershipId],
+      recipientEmployeeIds: [employee.id],
+      entityType: 'attendance_break',
+      entityId: activeBreak.id,
+      title: 'Break still active',
+      message: `Your break has been running for ${breakLabel}. Please end it if you are back.`,
+      actionUrl: '/ess/attendance',
+      metadata: {
+        attendanceDayId: attendanceDay.id,
+        attendanceSessionId: activeBreak.attendanceSessionId,
+        attendanceBreakId: activeBreak.id,
+        employeeId: employee.id,
+        employeeName: employee.displayName,
+        breakStartAt: activeBreak.breakStartAt.toISOString(),
+        breakMinutes,
+        thresholdMinutes: BREAK_EXCEEDED_REMINDER_MINUTES
+      }
+    });
+
+    sentCount += 1;
+  }
+
+  logOperationalEvent('Attendance break reminder job completed', {
+    scannedCount: activeBreaks.length,
+    sentCount,
+    skippedCount,
+    thresholdMinutes: BREAK_EXCEEDED_REMINDER_MINUTES
+  });
+
+  return {
+    scannedCount: activeBreaks.length,
+    sentCount,
+    skippedCount,
+    thresholdMinutes: BREAK_EXCEEDED_REMINDER_MINUTES
   };
 };
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
+import { PushNotificationEnabler } from '@/components/shared/push-notification-enabler';
 import { InfoCard, SectionCard, SplitPanel } from '@/components/ui/workspace-primitives';
 
 type Preference = {
@@ -119,6 +120,13 @@ export function NotificationPreferencesManager({
     <SplitPanel
       main={
         <div className="space-y-6">
+          <SectionCard
+            title="Device push notifications"
+            description="Allow this browser or installed app to receive notifications even when the SaaSHRMS tab is not active."
+          >
+            <PushNotificationEnabler />
+          </SectionCard>
+
           <SectionCard
             title="Notification channels"
             description="Configure tenant-level delivery channels per notification category."

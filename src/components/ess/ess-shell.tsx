@@ -159,7 +159,7 @@ function useEndBreakAction() {
 function EssBreakTitleManager() {
   const pathname = usePathname();
   const { attendance } = useEssAttendanceStatus();
-  const [currentTime, setCurrentTime] = useState(() => new Date());
+  const [currentTime, setCurrentTime] = useState<Date | null>(null);
   const baseTitleRef = useRef('ESS');
 
   const activeSession = attendance.sessions.find((session) => session.active) ?? null;
@@ -179,7 +179,7 @@ function EssBreakTitleManager() {
   }, []);
 
   useEffect(() => {
-    if (!activeBreak) {
+    if (!activeBreak || !currentTime) {
       baseTitleRef.current = document.title;
       return;
     }
@@ -202,7 +202,8 @@ function EssBreakTitleManager() {
 function EssFloatingEndBreakButton() {
   const { attendance } = useEssAttendanceStatus();
   const { endBreak, pending, error } = useEndBreakAction();
-  const [currentTime, setCurrentTime] = useState(() => new Date());
+  const [currentTime, setCurrentTime] = useState<Date | null>(null);
+  const breakNotificationRef = useRef<string | null>(null);
 
   const activeSession = attendance.sessions.find((session) => session.active) ?? null;
   const activeBreak = activeSession?.breaks.find((currentBreak) => currentBreak.active) ?? null;
@@ -216,14 +217,41 @@ function EssFloatingEndBreakButton() {
     };
   }, []);
 
+  const breakStartAt = activeBreak?.breakStartAt ? new Date(activeBreak.breakStartAt) : null;
+  const displayTime = currentTime ?? breakStartAt ?? new Date(0);
+  const elapsedMinutes = breakStartAt
+    ? Math.max(0, Math.floor((displayTime.getTime() - breakStartAt.getTime()) / 60000))
+    : 0;
+
+  useEffect(() => {
+    if (!activeBreak || elapsedMinutes < 60 || Notification.permission !== 'granted') {
+      return;
+    }
+
+    if (breakNotificationRef.current === activeBreak.id) {
+      return;
+    }
+
+    breakNotificationRef.current = activeBreak.id;
+    const notification = new Notification('Break still active', {
+      body: 'Your break has crossed 1 hour. Please end it if you are back.',
+      icon: '/icons/icon-192x192.png',
+      data: {
+        actionUrl: '/ess/attendance'
+      }
+    });
+
+    notification.onclick = () => {
+      window.focus();
+      window.location.assign('/ess/attendance');
+      notification.close();
+    };
+  }, [activeBreak, elapsedMinutes]);
+
   if (!activeBreak) {
     return null;
   }
 
-  const breakStartAt = activeBreak.breakStartAt ? new Date(activeBreak.breakStartAt) : null;
-  const elapsedMinutes = breakStartAt
-    ? Math.max(0, Math.floor((currentTime.getTime() - breakStartAt.getTime()) / 60000))
-    : 0;
   const isOverdue = elapsedMinutes >= 60;
   const isLongBreak = elapsedMinutes >= 45;
   const panelTone = isOverdue
@@ -256,7 +284,7 @@ function EssFloatingEndBreakButton() {
     : isLongBreak
       ? 'bg-orange-700 text-white hover:bg-orange-800'
       : 'bg-teal-700 text-white hover:bg-teal-800';
-  const counterParts = getBreakCounterParts(activeBreak.breakStartAt, currentTime);
+  const counterParts = getBreakCounterParts(activeBreak.breakStartAt, displayTime);
 
   return (
     <div

@@ -16,3 +16,8 @@ export {
   notifyLeaveReviewed,
   notifyLeaveSubmitted
 } from './notification.service';
+export {
+  disablePushDevice,
+  getPushDeviceStatus,
+  registerPushDevice
+} from './push-device.service';
