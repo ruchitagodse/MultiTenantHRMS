@@ -299,7 +299,7 @@ export const updateOffice = async (
       });
     }
 
-    return transaction.office.update({
+    const nextOffice = await transaction.office.update({
       where: {
         id: office.id
       },
@@ -318,6 +318,20 @@ export const updateOffice = async (
         isHq: parsedInput.isHq ?? office.isHq
       }
     });
+
+    if (normalizedName !== office.name) {
+      await transaction.employee.updateMany({
+        where: {
+          tenantId: parsedInput.tenantId,
+          officeId: office.id
+        },
+        data: {
+          office: normalizedName
+        }
+      });
+    }
+
+    return nextOffice;
   });
 
   logAuditEvent('Office updated', {
@@ -351,7 +365,14 @@ export const archiveOffice = async (
   const linkedEmployeeCount = await prisma.employee.count({
     where: {
       tenantId,
-      office: office.name
+      OR: [
+        {
+          officeId: office.id
+        },
+        {
+          office: office.name
+        }
+      ]
     }
   });
 

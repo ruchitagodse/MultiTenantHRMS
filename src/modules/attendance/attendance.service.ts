@@ -230,6 +230,7 @@ type EmployeeScheduleResolutionSubject = {
   id: string;
   tenantId: string;
   departmentId: string | null;
+  officeId: string | null;
   office: string | null;
 };
 
@@ -392,6 +393,7 @@ const getEmployeeBySessionCached = cache(
           id: true,
           displayName: true,
           designation: true,
+          officeId: true,
           office: true
         }
       }
@@ -899,11 +901,26 @@ const getScheduleDaySnapshot = (
 };
 
 const getEmployeeOffice = async (employee: EmployeeScheduleResolutionSubject) =>
-  employee.office
-    ? getEmployeeOfficeCached(employee.tenantId, employee.office)
-    : null;
+  employee.officeId
+    ? getEmployeeOfficeByIdCached(employee.tenantId, employee.officeId)
+    : employee.office
+      ? getEmployeeOfficeByNameCached(employee.tenantId, employee.office)
+      : null;
 
-const getEmployeeOfficeCached = cache(async (tenantId: string, officeName: string) =>
+const getEmployeeOfficeByIdCached = cache(async (tenantId: string, officeId: string) =>
+  prisma.office.findFirst({
+    where: {
+      tenantId,
+      id: officeId
+    },
+    select: {
+      id: true,
+      name: true
+    }
+  })
+);
+
+const getEmployeeOfficeByNameCached = cache(async (tenantId: string, officeName: string) =>
   prisma.office.findFirst({
     where: {
       tenantId,
@@ -1578,7 +1595,7 @@ const resolveMonthScheduleContextMap = async (
                         }
                       ]
                     : []),
-                  ...(employee.office
+                  ...(employee.officeId || employee.office
                     ? [
                         {
                           assigneeType: 'office' as const
@@ -3436,6 +3453,7 @@ export const getTenantAttendanceWorkspaceData = async (
                 id: employee.id,
                 tenantId: employee.tenantId,
                 departmentId: employee.departmentId,
+                officeId: employee.officeId,
                 office: employee.office
               },
               rangeStartCursor,
@@ -4221,6 +4239,7 @@ export const getTenantAttendanceEmployeeDetail = async (
       id: employee.id,
       tenantId: employee.tenantId,
       departmentId: employee.departmentId,
+      officeId: employee.officeId,
       office: employee.office
     },
     monthStartCursor,

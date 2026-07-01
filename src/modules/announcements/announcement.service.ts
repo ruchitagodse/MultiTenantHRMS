@@ -661,6 +661,7 @@ const resolveAudienceMembershipIds = async (
         id: { in: officeIds }
       },
       select: {
+        id: true,
         name: true
       }
     });
@@ -678,7 +679,14 @@ const resolveAudienceMembershipIds = async (
           employmentStatus: {
             not: 'terminated'
           },
-          OR: officeFilters
+          OR: [
+            {
+              officeId: {
+                in: offices.map((item) => item.id)
+              }
+            },
+            ...officeFilters
+          ]
         },
         select: {
           membershipId: true

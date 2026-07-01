@@ -613,6 +613,7 @@ export const resolveWorkScheduleForEmployee = async (
       id: true,
       tenantId: true,
       departmentId: true,
+      officeId: true,
       office: true,
       managerEmployeeId: true
     }
@@ -625,8 +626,19 @@ export const resolveWorkScheduleForEmployee = async (
   await ensureScheduleResolutionAuthority(employee, ctx);
 
   const targetDate = typeof targetDateInput === 'string' ? parseDate(targetDateInput) : targetDateInput;
-  const office = employee.office
+  const office = employee.officeId
     ? await prisma.office.findFirst({
+        where: {
+          tenantId: employee.tenantId,
+          id: employee.officeId
+        },
+        select: {
+          id: true,
+          timezone: true
+        }
+      })
+    : employee.office
+      ? await prisma.office.findFirst({
         where: {
           tenantId: employee.tenantId,
           name: {
@@ -639,7 +651,7 @@ export const resolveWorkScheduleForEmployee = async (
           timezone: true
         }
       })
-    : null;
+      : null;
 
   const layers: Array<{
     assigneeType: WorkScheduleAssigneeType;

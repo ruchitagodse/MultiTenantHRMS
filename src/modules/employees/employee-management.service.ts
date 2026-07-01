@@ -826,6 +826,11 @@ const employeeDetailSelect = {
   email: true,
   designation: true,
   office: true,
+  officeRecord: {
+    select: {
+      name: true
+    }
+  },
   lineManagerName: true,
   employeeStatus: true,
   employmentStatus: true,
@@ -904,6 +909,11 @@ const employeeSummarySelect = {
   email: true,
   designation: true,
   office: true,
+  officeRecord: {
+    select: {
+      name: true
+    }
+  },
   lineManagerName: true,
   employeeStatus: true,
   accessRole: true,
@@ -1032,6 +1042,11 @@ const employeeEmploymentSelect = {
   joiningCompanyName: true,
   designation: true,
   office: true,
+  officeRecord: {
+    select: {
+      name: true
+    }
+  },
   workMode: true,
   standardWorkingDays: true,
   plannedConfirmationDate: true,
@@ -1194,6 +1209,7 @@ const formatEmployeeSummary = (
   employee: NonNullable<EmployeeRecord | EmployeeSummaryRecord>
 ) => {
   const resolvedEmployeeStatus = employee.employeeStatus;
+  const resolvedOfficeName = employee.officeRecord?.name ?? employee.office;
 
   const accountState = resolveAccountState({
     membership: employee.membership,
@@ -1216,7 +1232,7 @@ const formatEmployeeSummary = (
     profilePhotoUrl: employee.profilePhotoUrl,
     email: employee.email,
     designation: employee.designation,
-    office: employee.office,
+    office: resolvedOfficeName,
     lineManagerName: employee.lineManagerName,
     manager: employee.manager
       ? {
@@ -1337,7 +1353,7 @@ const formatEmployeeEmployment = (employee: EmployeeEmploymentRecord) => ({
   jobTitleId: employee.jobTitleId,
   designation: employee.designation,
   officeId: employee.officeId,
-  office: employee.office,
+  office: employee.officeRecord?.name ?? employee.office,
   workMode: employee.workMode,
   standardWorkingDays: employee.standardWorkingDays,
   plannedConfirmationDate: formatDate(employee.plannedConfirmationDate),
@@ -1933,8 +1949,14 @@ const getFilterOptions = async (tenantId: string) => {
         tenantId
       },
       select: {
+        officeId: true,
         designation: true,
-        office: true
+        office: true,
+        officeRecord: {
+          select: {
+            name: true
+          }
+        }
       }
     }),
     prisma.office.findMany({
@@ -1967,7 +1989,7 @@ const getFilterOptions = async (tenantId: string) => {
 
   const activeOfficeNames = offices.map((office) => office.name);
   const employeeOfficeNames = employees
-    .map((employee) => employee.office)
+    .map((employee) => employee.officeRecord?.name ?? employee.office)
     .filter((office): office is string => Boolean(office));
   const officeValues = Array.from(
     new Set([...activeOfficeNames, ...employeeOfficeNames])
@@ -2094,6 +2116,22 @@ export const listEmployees = async (
         })
       ).map((jobTitle) => jobTitle.id)
     : [];
+  const matchingOfficeIds = parsedInput.office
+    ? (
+        await prisma.office.findMany({
+          where: {
+            tenantId: parsedInput.tenantId,
+            name: {
+              equals: parsedInput.office,
+              mode: 'insensitive'
+            }
+          },
+          select: {
+            id: true
+          }
+        })
+      ).map((office) => office.id)
+    : [];
 
   const employees = await prisma.employee.findMany({
     where: {
@@ -2110,10 +2148,23 @@ export const listEmployees = async (
         : {}),
       ...(parsedInput.office
         ? {
-            office: {
-              equals: parsedInput.office,
-              mode: 'insensitive'
-            }
+            OR: [
+              ...(matchingOfficeIds.length > 0
+                ? [
+                    {
+                      officeId: {
+                        in: matchingOfficeIds
+                      }
+                    }
+                  ]
+                : []),
+              {
+                office: {
+                  equals: parsedInput.office,
+                  mode: 'insensitive'
+                }
+              }
+            ]
           }
         : {}),
       ...(parsedInput.jobTitle
