@@ -3,7 +3,10 @@ import {
   assertTenantSession,
   getCurrentSessionFromRequest
 } from '@/modules/auth-session';
-import { listTenantBirthdays } from '@/modules/birthdays';
+import {
+  listTenantBirthdays,
+  listTenantCelebrationReadiness
+} from '@/modules/birthdays';
 import { toErrorResponse } from '@/shared/http/error-response';
 
 const toOptionalString = (value: string | null) => {
@@ -18,20 +21,22 @@ export async function GET(request: NextRequest) {
     );
     const searchParams = request.nextUrl.searchParams;
 
-    const birthdays = await listTenantBirthdays(
-      {
-        tenantId: session.tenantId,
-        from: toOptionalString(searchParams.get('from')),
-        to: toOptionalString(searchParams.get('to')),
-        departmentId: toOptionalString(searchParams.get('departmentId')),
-        office: toOptionalString(searchParams.get('office')),
-        jobTitle: toOptionalString(searchParams.get('jobTitle'))
-      },
-      session
-    );
+    const input = {
+      tenantId: session.tenantId,
+      from: toOptionalString(searchParams.get('from')),
+      to: toOptionalString(searchParams.get('to')),
+      departmentId: toOptionalString(searchParams.get('departmentId')),
+      office: toOptionalString(searchParams.get('office')),
+      jobTitle: toOptionalString(searchParams.get('jobTitle'))
+    };
+    const [birthdays, readiness] = await Promise.all([
+      listTenantBirthdays(input, session),
+      listTenantCelebrationReadiness(input, session)
+    ]);
 
     return NextResponse.json({
-      birthdays
+      birthdays,
+      readiness
     });
   } catch (error) {
     return toErrorResponse(error);
