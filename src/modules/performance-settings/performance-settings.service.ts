@@ -1551,6 +1551,30 @@ export type ManagerTeamPerformanceDashboardPayload = {
   seriesOptions: Array<{ value: string; label: string }>;
 };
 
+export type ManagerDirectReportPerformanceReviewsPayload = {
+  actorManager: {
+    id: string;
+    displayName: string;
+    employeeCode: string | null;
+    email: string;
+    designation: string | null;
+  };
+  employee: {
+    id: string;
+    displayName: string;
+    employeeCode: string | null;
+    email: string;
+    designation: string | null;
+  };
+  summary: {
+    assignedReviews: number;
+    awaitingManager: number;
+    finalized: number;
+    averageScore: number | null;
+  };
+  performanceReviews: Array<ManagerTeamReviewSummary>;
+};
+
 const buildManagerTeamTrendSeries = (reviews: ManagerTeamReviewSummary[]) => {
   const grouped = new Map<
     string,
@@ -4547,6 +4571,81 @@ export const getManagerTeamPerformanceDashboard = async (
     reports: reportsRoster,
     trendSeries: buildManagerTeamTrendSeries(rows.map((row) => row.summary)),
     seriesOptions: buildEssPerformanceReviewSeriesOptions(rows.map((row) => row.summary))
+  };
+};
+
+export const getManagerDirectReportPerformanceReviews = async (
+  input: {
+    tenantId: string;
+    employeeId: string;
+  },
+  ctx: PerformanceSettingsContext
+): Promise<ManagerDirectReportPerformanceReviewsPayload> => {
+  ensureTenantScope(input.tenantId, ctx);
+
+  const manager = await resolveActorEmployeeForManagerFlow(input.tenantId, ctx);
+  const directReports = await performanceSettingsRepository.listAssignableEmployees({
+    tenantId: input.tenantId,
+    managerEmployeeId: manager.id
+  });
+  const directReport = directReports.find((employee) => employee.id === input.employeeId);
+
+  if (!directReport) {
+    throw new NotFoundError('Employee performance review', input.employeeId);
+  }
+
+  const assignedTemplateIds =
+    await performanceSettingsRepository.listAssignedPerformanceReviewTemplateIdsForEmployee(
+      input.tenantId,
+      directReport.id
+    );
+
+  await Promise.all(
+    Array.from(new Set(assignedTemplateIds.map((item) => item.performanceReviewTemplateId))).map(
+      (performanceReviewTemplateId) =>
+        performanceSettingsRepository.ensureEmployeePerformanceReviewsForTemplate(
+          input.tenantId,
+          performanceReviewTemplateId
+        )
+    )
+  );
+
+  const records = await performanceSettingsRepository.listEmployeePerformanceReviewsForEmployees({
+    tenantId: input.tenantId,
+    employeeIds: [directReport.id]
+  });
+  const formatted = records.map(formatEmployeeSelfPerformanceReviewSummary);
+  const scoredReviews = formatted.filter((review) => review.finalScore !== null);
+
+  return {
+    actorManager: {
+      id: manager.id,
+      displayName: manager.displayName,
+      employeeCode: manager.employeeCode,
+      email: manager.email,
+      designation: manager.designation
+    },
+    employee: {
+      id: directReport.id,
+      displayName: directReport.displayName,
+      employeeCode: directReport.employeeCode,
+      email: directReport.email,
+      designation: directReport.designation
+    },
+    summary: {
+      assignedReviews: formatted.length,
+      awaitingManager: formatted.filter((review) => review.currentStageRole === 'manager').length,
+      finalized: formatted.filter((review) => review.workflowStatus === 'finalized').length,
+      averageScore: scoredReviews.length
+        ? Number(
+            (
+              scoredReviews.reduce((sum, review) => sum + (review.finalScore ?? 0), 0) /
+              scoredReviews.length
+            ).toFixed(2)
+          )
+        : null
+    },
+    performanceReviews: formatted
   };
 };
 
