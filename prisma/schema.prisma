@@ -741,6 +741,8 @@ model TenantSettings {
   panNumber                         String?                @map("pan_number")
   gstNumber                         String?                @map("gst_number")
   defaultTimezone                   String                 @default("Asia/Calcutta") @map("default_timezone")
+  dateFormat                        String                 @default("dd-mmm-yyyy") @map("date_format")
+  timeFormat                        String                 @default("12h") @map("time_format")
   performanceWeekStartsOn           Weekday                @default(monday) @map("performance_week_starts_on")
   performanceFiscalYearStartMonth   Int                    @default(4) @map("performance_fiscal_year_start_month")
   birthdayFeatureEnabled            Boolean                @default(true) @map("birthday_feature_enabled")

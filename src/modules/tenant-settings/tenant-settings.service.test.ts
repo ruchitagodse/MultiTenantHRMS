@@ -33,7 +33,9 @@ describe('tenant-settings utilities', () => {
           country: 'India'
         },
         adminMobileNumber: '9999999999',
-        defaultTimezone: 'Asia/Calcutta'
+        defaultTimezone: 'Asia/Calcutta',
+        dateFormat: 'dd-mmm-yyyy',
+        timeFormat: '12h'
       })
     ).toBe(true);
 
@@ -51,7 +53,9 @@ describe('tenant-settings utilities', () => {
           country: 'India'
         },
         adminMobileNumber: '9999999999',
-        defaultTimezone: 'Asia/Calcutta'
+        defaultTimezone: 'Asia/Calcutta',
+        dateFormat: 'dd-mmm-yyyy',
+        timeFormat: '12h'
       })
     ).toBe(false);
   });

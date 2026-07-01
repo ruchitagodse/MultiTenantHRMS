@@ -3,12 +3,23 @@
 import { useEffect, useState, useTransition } from 'react';
 import { FormLabel, InfoCard, PageHeader, SplitPanel } from '@/components/ui/workspace-primitives';
 import {
+  DISPLAY_DATE_FORMATS,
+  DISPLAY_TIME_FORMATS,
+  formatDisplayDate,
+  formatDisplayDateTimeInTimeZone,
+  type DateDisplaySettings
+} from '@/shared/config/date-display';
+import {
   DEFAULT_TIMEZONE,
   getInitialTimezoneOptions,
   getTimezoneOptions,
   mergeTimezoneOptions,
   normalizeTimezone
 } from '@/shared/config/timezones';
+
+const DEFAULT_DATE_FORMAT = 'dd-mmm-yyyy';
+const DEFAULT_TIME_FORMAT = '12h';
+const DATE_PREVIEW_SAMPLE = new Date('2026-06-30T15:45:00.000Z');
 
 const COMPANY_SIZE_OPTIONS = [
   '1-10',
@@ -39,6 +50,16 @@ const getRequestErrorMessage = (body: unknown): string => {
   return 'Request failed';
 };
 
+const normalizeDateFormat = (value: string | null | undefined) =>
+  DISPLAY_DATE_FORMATS.includes(value as (typeof DISPLAY_DATE_FORMATS)[number])
+    ? (value as (typeof DISPLAY_DATE_FORMATS)[number])
+    : DEFAULT_DATE_FORMAT;
+
+const normalizeTimeFormat = (value: string | null | undefined) =>
+  DISPLAY_TIME_FORMATS.includes(value as (typeof DISPLAY_TIME_FORMATS)[number])
+    ? (value as (typeof DISPLAY_TIME_FORMATS)[number])
+    : DEFAULT_TIME_FORMAT;
+
 type TenantSettingsState = {
   tenantId: string;
   legalCompanyName: string | null;
@@ -53,6 +74,8 @@ type TenantSettingsState = {
   panNumber: string | null;
   gstNumber: string | null;
   defaultTimezone: string;
+  dateFormat: string;
+  timeFormat: string;
   onboardingCompleted: boolean;
 };
 
@@ -116,7 +139,9 @@ export function TenantDashboard() {
         setSession(sessionResponse.session);
         setSettings({
           ...settingsResponse.settings,
-          defaultTimezone: normalizeTimezone(settingsResponse.settings.defaultTimezone) || DEFAULT_TIMEZONE
+          defaultTimezone: normalizeTimezone(settingsResponse.settings.defaultTimezone) || DEFAULT_TIMEZONE,
+          dateFormat: normalizeDateFormat(settingsResponse.settings.dateFormat),
+          timeFormat: normalizeTimeFormat(settingsResponse.settings.timeFormat)
         });
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load tenant workspace');
@@ -142,6 +167,18 @@ export function TenantDashboard() {
     setSettings((current) => (current ? { ...current, [key]: value } : current));
   };
 
+  const previewSettings: DateDisplaySettings = {
+    dateFormat: normalizeDateFormat(settings?.dateFormat),
+    timeFormat: normalizeTimeFormat(settings?.timeFormat)
+  };
+  const previewDate = formatDisplayDate(DATE_PREVIEW_SAMPLE, '--', previewSettings);
+  const previewDateTime = formatDisplayDateTimeInTimeZone(
+    DATE_PREVIEW_SAMPLE,
+    normalizeTimezone(settings?.defaultTimezone) || DEFAULT_TIMEZONE,
+    '--',
+    previewSettings
+  );
+
   const saveSettings = () => {
     if (!settings) {
       return;
@@ -165,13 +202,17 @@ export function TenantDashboard() {
             secondaryColor: settings.secondaryColor,
             panNumber: settings.panNumber,
             gstNumber: settings.gstNumber,
-            defaultTimezone: settings.defaultTimezone
+            defaultTimezone: settings.defaultTimezone,
+            dateFormat: settings.dateFormat,
+            timeFormat: settings.timeFormat
           })
         });
 
         setSettings({
           ...response.settings,
-          defaultTimezone: normalizeTimezone(response.settings.defaultTimezone) || DEFAULT_TIMEZONE
+          defaultTimezone: normalizeTimezone(response.settings.defaultTimezone) || DEFAULT_TIMEZONE,
+          dateFormat: normalizeDateFormat(response.settings.dateFormat),
+          timeFormat: normalizeTimeFormat(response.settings.timeFormat)
         });
         setStatusMessage('Tenant settings saved.');
       } catch (saveError) {
@@ -301,11 +342,11 @@ export function TenantDashboard() {
                         className="control-input"
                       />
                     </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      <FormLabel required>Business timezone</FormLabel>
-                      <select
-                        value={normalizeTimezone(settings?.defaultTimezone) || DEFAULT_TIMEZONE}
-                        onChange={(event) => {
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <FormLabel required>Business timezone</FormLabel>
+                    <select
+                      value={normalizeTimezone(settings?.defaultTimezone) || DEFAULT_TIMEZONE}
+                      onChange={(event) => {
                           updateField('defaultTimezone', event.target.value);
                         }}
                         className="control-input"
@@ -317,6 +358,46 @@ export function TenantDashboard() {
                         ))}
                       </select>
                     </label>
+                  </div>
+
+                  <div className="grid gap-4 md:grid-cols-3">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Date format</FormLabel>
+                      <select
+                        value={settings?.dateFormat ?? DEFAULT_DATE_FORMAT}
+                        onChange={(event) => {
+                          updateField('dateFormat', event.target.value);
+                        }}
+                        className="control-input"
+                      >
+                        {DISPLAY_DATE_FORMATS.map((option) => (
+                          <option key={option} value={option}>
+                            {option}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Time format</FormLabel>
+                      <select
+                        value={settings?.timeFormat ?? DEFAULT_TIME_FORMAT}
+                        onChange={(event) => {
+                          updateField('timeFormat', event.target.value);
+                        }}
+                        className="control-input"
+                      >
+                        {DISPLAY_TIME_FORMATS.map((option) => (
+                          <option key={option} value={option}>
+                            {option === '12h' ? '12-hour' : '24-hour'}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-white p-4 text-sm text-[color:var(--text-muted)]">
+                      <p className="font-medium text-slate-900">Preview</p>
+                      <p className="mt-2 text-slate-700">{previewDate}</p>
+                      <p className="text-slate-700">{previewDateTime}</p>
+                    </div>
                   </div>
                 </div>
               </section>
