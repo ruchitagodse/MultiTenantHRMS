@@ -193,7 +193,7 @@ type EmployeeStatus =
   | 'terminated'
   | 'absconding';
 type EmployeeGender = 'male' | 'female' | 'transgender' | 'prefer_not_to_say' | null;
-type EmployeeNamePrefix = 'mr' | 'mrs' | null;
+type EmployeeNamePrefix = 'mr' | 'mrs' | 'master' | 'miss' | null;
 
 type ProfessionalReferenceFormData = {
   name?: string | null;
@@ -1244,7 +1244,9 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
             setGeneralForm({
               namePrefix: (response.general.namePrefix ?? ''),
               professionalReferences:
-                response.general.professionalReferences.map(normalizeProfessionalReferenceForm),
+                (response.general.professionalReferences ?? []).map(
+                  normalizeProfessionalReferenceForm
+                ),
               firstName: response.general.firstName ?? '',
               lastName: response.general.lastName ?? '',
               email: response.general.workEmail,
@@ -1260,7 +1262,9 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           if (tab === 'personal' && response.personal) {
             setPersonalForm({
               professionalReferences:
-                response.personal.professionalReferences.map(normalizeProfessionalReferenceForm),
+                (response.personal.professionalReferences ?? []).map(
+                  normalizeProfessionalReferenceForm
+                ),
               parentGuardianName: response.personal.parentGuardianName ?? '',
               parentGuardianPhone: normalizePhoneField(response.personal.parentGuardianPhone),
               parentGuardianDateOfBirth:
@@ -2742,6 +2746,8 @@ function GeneralTab({
                 <option value="">Not set</option>
                 <option value="mr">Mr</option>
                 <option value="mrs">Mrs</option>
+                <option value="master">Master</option>
+                <option value="miss">Miss</option>
               </select>
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -3150,63 +3156,69 @@ function PersonalTab({
           <div className="space-y-8">
             <div>
               <p className="section-label">Parent info</p>
-              <div className="mt-3 grid gap-4 md:grid-cols-2">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Father / guardian name name
-                  <input
-                    value={form.parentGuardianName}
-                    onChange={(event) => { onChange({ parentGuardianName: event.target.value }); }}
-                    className="control-input"
-                    placeholder="e.g. Ramesh Kumar"
+              <div className="mt-3 grid gap-6 md:grid-cols-2">
+                <div className="space-y-4 rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+                  <p className="text-sm font-semibold text-slate-900">Father / guardian</p>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Name
+                    <input
+                      value={form.parentGuardianName}
+                      onChange={(event) => { onChange({ parentGuardianName: event.target.value }); }}
+                      className="control-input"
+                      placeholder="e.g. Ramesh Kumar"
+                    />
+                  </label>
+                  <InternationalPhoneInput
+                    label="Phone number"
+                    value={form.parentGuardianPhone}
+                    onChange={(nextValue) => { onChange({ parentGuardianPhone: nextValue }); }}
+                    placeholder="Enter national number"
+                    hint="Use the guardian's own country code if it differs from the employee."
                   />
-                </label>
-                <InternationalPhoneInput
-                  label="Father / guardian name phone number"
-                  value={form.parentGuardianPhone}
-                  onChange={(nextValue) => { onChange({ parentGuardianPhone: nextValue }); }}
-                  placeholder="Enter national number"
-                  hint="Use the guardian's own country code if it differs from the employee."
-                />
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Father / guardian name birthday
-                  <input
-                    type="date"
-                    value={form.parentGuardianDateOfBirth}
-                    onChange={(event) =>
-                      { onChange({ parentGuardianDateOfBirth: event.target.value }); }
-                    }
-                    className="control-input"
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Birth date
+                    <input
+                      type="date"
+                      value={form.parentGuardianDateOfBirth}
+                      onChange={(event) =>
+                        { onChange({ parentGuardianDateOfBirth: event.target.value }); }
+                      }
+                      className="control-input"
+                    />
+                  </label>
+                </div>
+                <div className="space-y-4 rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+                  <p className="text-sm font-semibold text-slate-900">Mother / guardian</p>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Name
+                    <input
+                      value={form.secondParentGuardianName}
+                      onChange={(event) =>
+                        { onChange({ secondParentGuardianName: event.target.value }); }
+                      }
+                      className="control-input"
+                      placeholder="e.g. Suresh Kumar"
+                    />
+                  </label>
+                  <InternationalPhoneInput
+                    label="Phone number"
+                    value={form.secondParentGuardianPhone}
+                    onChange={(nextValue) => { onChange({ secondParentGuardianPhone: nextValue }); }}
+                    placeholder="Enter national number"
+                    hint="Add a second emergency family contact if needed."
                   />
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Mother / guardian name
-                  <input
-                    value={form.secondParentGuardianName}
-                    onChange={(event) =>
-                      { onChange({ secondParentGuardianName: event.target.value }); }
-                    }
-                    className="control-input"
-                    placeholder="e.g. Suresh Kumar"
-                  />
-                </label>
-                <InternationalPhoneInput
-                  label="Mother / guardian phone number"
-                  value={form.secondParentGuardianPhone}
-                  onChange={(nextValue) => { onChange({ secondParentGuardianPhone: nextValue }); }}
-                  placeholder="Enter national number"
-                  hint="Add a second emergency family contact if needed."
-                />
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Mother / guardian birthday
-                  <input
-                    type="date"
-                    value={form.secondParentGuardianDateOfBirth}
-                    onChange={(event) =>
-                      { onChange({ secondParentGuardianDateOfBirth: event.target.value }); }
-                    }
-                    className="control-input"
-                  />
-                </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Birth date
+                    <input
+                      type="date"
+                      value={form.secondParentGuardianDateOfBirth}
+                      onChange={(event) =>
+                        { onChange({ secondParentGuardianDateOfBirth: event.target.value }); }
+                      }
+                      className="control-input"
+                    />
+                  </label>
+                </div>
               </div>
             </div>
 

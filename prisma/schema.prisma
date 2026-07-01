@@ -137,6 +137,8 @@ enum EmployeeGender {
 enum EmployeeNamePrefix {
   mr
   mrs
+  master
+  miss
 }
 
 enum EmployeeWorkMode {
@@ -2988,6 +2990,7 @@ model LeaveRequest {
   id                            String                    @id @default(cuid())
   tenantId                      String                    @map("tenant_id")
   employeeId                    String                    @map("employee_id")
+  leaveTypeId                   String?                   @map("leave_type_id")
   leaveType                     String                    @map("leave_type")
   startDate                     DateTime                  @map("start_date")
   endDate                       DateTime                  @map("end_date")
@@ -3016,6 +3019,7 @@ model LeaveRequest {
 
   tenant                      Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   employee                    Employee                 @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  leaveTypeRecord             LeaveType?               @relation(fields: [leaveTypeId], references: [id], onDelete: SetNull)
   createdByMembership         Membership?              @relation("LeaveRequestCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: SetNull)
   managerReviewedByMembership Membership?              @relation("LeaveRequestManagerReviewedByMembership", fields: [managerReviewedByMembershipId], references: [id], onDelete: SetNull)
   hrReviewedByMembership      Membership?              @relation("LeaveRequestHrReviewedByMembership", fields: [hrReviewedByMembershipId], references: [id], onDelete: SetNull)
@@ -3026,6 +3030,7 @@ model LeaveRequest {
 
   @@index([tenantId])
   @@index([employeeId])
+  @@index([leaveTypeId])
   @@index([tenantId, status])
   @@index([tenantId, employeeId, status, startDate, endDate], map: "leave_requests_attendance_month_idx")
   @@index([createdByMembershipId])
@@ -3198,7 +3203,8 @@ model LeaveType {
   createdAt                DateTime        @default(now()) @map("created_at")
   updatedAt                DateTime        @updatedAt @map("updated_at")
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  leaveRequests LeaveRequest[]
 
   @@unique([tenantId, name])
   @@unique([tenantId, code])

@@ -55,6 +55,7 @@ It does not own:
 - minimum advance notice applies to employee/self-service submissions; tenant-admin backdated entries may bypass this check only when explicitly marked as backdated
 - tenant-admin leave creation on behalf of an employee can be approved on creation when the tenant flow checkbox is enabled
 - tenant-admin leave creation on behalf of an employee may use backdated dates when explicitly marked as a backdated entry
+- tenant-admin backdated entries evaluate sandwich and advance-notice rules against the selected applied date, and the stored created_at mirrors that applied date for the tenant-recorded entry
 - ESS users must still be blocked from submitting backdated leave
 
 ## 3. Data Ownership
@@ -186,7 +187,7 @@ Tenant leave creation surfaces implemented:
 - `POST /api/tenant/leave-requests`
 - `POST /api/tenant/leave-requests/preview`
 - tenant leave creation uses a searchable employee picker instead of a plain dropdown
-- tenant leave creation exposes a backdated-entry toggle and an approve-on-creation toggle
+- tenant leave creation exposes a backdated-entry toggle, an applied-date control for backdated entries, and an approve-on-creation toggle
 
 Implemented tenant-admin leave ledger surfaces:
 - `/app/employees/[employeeId]` leave tab
