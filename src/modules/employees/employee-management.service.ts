@@ -96,7 +96,7 @@ const employeeGenderSchema = z.enum([
   'transgender',
   'prefer_not_to_say'
 ]);
-const employeeNamePrefixSchema = z.enum(['mr', 'mrs']);
+const employeeNamePrefixSchema = z.enum(['mr', 'mrs', 'master', 'miss']);
 const employeeWorkModeSchema = z.enum(['wfo', 'wfh', 'hybrid']);
 const employmentStatusSchema = z.enum([
   'active',
@@ -815,6 +815,8 @@ const employeeDetailSelect = {
   tenantId: true,
   membershipId: true,
   departmentId: true,
+  officeId: true,
+  jobTitleId: true,
   employeeCode: true,
   namePrefix: true,
   firstName: true,
@@ -892,6 +894,8 @@ const employeeSummarySelect = {
   tenantId: true,
   membershipId: true,
   departmentId: true,
+  officeId: true,
+  jobTitleId: true,
   employeeCode: true,
   firstName: true,
   lastName: true,
@@ -1021,6 +1025,8 @@ const employeeEmploymentSelect = {
   id: true,
   displayName: true,
   profilePhotoUrl: true,
+  officeId: true,
+  jobTitleId: true,
   employeeCode: true,
   joinDate: true,
   joiningCompanyName: true,
@@ -1201,6 +1207,8 @@ const formatEmployeeSummary = (
     tenantId: employee.tenantId,
     membershipId: employee.membershipId,
     departmentId: employee.departmentId,
+    officeId: employee.officeId,
+    jobTitleId: employee.jobTitleId,
     employeeCode: employee.employeeCode,
     firstName: employee.firstName,
     lastName: employee.lastName,
@@ -1326,7 +1334,9 @@ const formatEmployeeEmployment = (employee: EmployeeEmploymentRecord) => ({
   joinDate: formatDate(employee.joinDate),
   tenureLabel: calculateTenure(employee.joinDate),
   joiningCompanyName: employee.joiningCompanyName,
+  jobTitleId: employee.jobTitleId,
   designation: employee.designation,
+  officeId: employee.officeId,
   office: employee.office,
   workMode: employee.workMode,
   standardWorkingDays: employee.standardWorkingDays,
@@ -2068,6 +2078,23 @@ export const listEmployees = async (
   const parsedInput = listEmployeesFiltersSchema.parse(input);
   ensureTenantScope(parsedInput.tenantId, ctx);
 
+  const matchingJobTitleIds = parsedInput.jobTitle
+    ? (
+        await prisma.jobTitle.findMany({
+          where: {
+            tenantId: parsedInput.tenantId,
+            title: {
+              equals: parsedInput.jobTitle,
+              mode: 'insensitive'
+            }
+          },
+          select: {
+            id: true
+          }
+        })
+      ).map((jobTitle) => jobTitle.id)
+    : [];
+
   const employees = await prisma.employee.findMany({
     where: {
       tenantId: parsedInput.tenantId,
@@ -2091,10 +2118,23 @@ export const listEmployees = async (
         : {}),
       ...(parsedInput.jobTitle
         ? {
-            designation: {
-              equals: parsedInput.jobTitle,
-              mode: 'insensitive'
-            }
+            OR: [
+              ...(matchingJobTitleIds.length > 0
+                ? [
+                    {
+                      jobTitleId: {
+                        in: matchingJobTitleIds
+                      }
+                    }
+                  ]
+                : []),
+              {
+                designation: {
+                  equals: parsedInput.jobTitle,
+                  mode: 'insensitive'
+                }
+              }
+            ]
           }
         : {}),
       ...(parsedInput.employeeStatus
@@ -2426,6 +2466,8 @@ export const createEmployee = async (
     data: {
       tenantId: parsedInput.tenantId,
       departmentId: department?.id ?? null,
+      officeId: office?.id ?? null,
+      jobTitleId: jobTitle?.id ?? null,
       accessRole: parsedInput.loginAccessEnabled
         ? parsedInput.loginRole ?? 'employee'
         : null,
@@ -2683,18 +2725,34 @@ export const updateEmployee = async (
     parsedInput.joiningCompanyName === undefined
       ? existingEmployee.joiningCompanyName
       : normalizeValue(parsedInput.joiningCompanyName);
+  const resolvedNextJobTitle =
+    parsedInput.designation === undefined
+      ? null
+      : await resolveJobTitle(parsedInput.designation, parsedInput.tenantId);
+  const nextJobTitleId =
+    parsedInput.designation === undefined
+      ? existingEmployee.jobTitleId
+      : resolvedNextJobTitle?.id ?? null;
   const nextDesignation =
     parsedInput.designation === undefined
       ? existingEmployee.designation
-      : (await resolveJobTitle(parsedInput.designation, parsedInput.tenantId))?.title ?? null;
+      : resolvedNextJobTitle?.title ?? null;
   const nextEmploymentType =
     parsedInput.employmentType === undefined
       ? existingEmployee.employmentType
       : parsedInput.employmentType;
+  const resolvedNextOffice =
+    parsedInput.office === undefined
+      ? null
+      : await resolveOffice(parsedInput.office, parsedInput.tenantId);
   const nextOffice =
     parsedInput.office === undefined
       ? existingEmployee.office
-      : (await resolveOffice(parsedInput.office, parsedInput.tenantId))?.name ?? null;
+      : resolvedNextOffice?.name ?? null;
+  const nextOfficeId =
+    parsedInput.office === undefined
+      ? existingEmployee.officeId
+      : resolvedNextOffice?.id ?? null;
   const nextLineManagerName =
     parsedInput.lineManagerName === undefined
       ? existingEmployee.lineManagerName
@@ -3065,6 +3123,8 @@ export const updateEmployee = async (
     data: {
       membershipId: nextMembershipId,
       departmentId: department?.id ?? null,
+      officeId: nextOfficeId,
+      jobTitleId: nextJobTitleId,
       accessRole: nextAccessRole,
       allowPasswordLogin: allowedLoginMethods.allowPasswordLogin,
       allowGoogleLogin: allowedLoginMethods.allowGoogleLogin,
@@ -3412,6 +3472,27 @@ export const removeTenantEmployeeProfilePhoto = async (
   );
 
   return formatEmployeeShell(updatedEmployee);
+};
+
+export const getTenantEmployeeProfilePhotoDownload = async (
+  input: {
+    tenantId: string;
+    employeeId: string;
+  },
+  ctx: EmployeeContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+  const employee = await getProfilePhotoEmployee(input.employeeId, input.tenantId);
+
+  if (!employee.profilePhotoStoragePath) {
+    throw new NotFoundError('Profile photo', input.employeeId);
+  }
+
+  return {
+    displayName: employee.displayName,
+    storagePath: employee.profilePhotoStoragePath
+  };
 };
 
 const getSessionEmployeeForPhoto = async (ctx: TenantScopedSession) => {

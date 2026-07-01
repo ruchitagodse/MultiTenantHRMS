@@ -91,11 +91,21 @@ type AttendanceBreakRecord = {
   source?: AttendanceBreakSource;
 };
 
+type AttendanceBreakSkipLogRecord = {
+  id: string;
+  scheduledBreakName: string;
+  scheduledBreakStartTime: string;
+  scheduledBreakEndTime: string;
+  reason: string;
+  createdAt: Date;
+};
+
 type AttendanceSessionRecord = {
   id: string;
   loginAt: Date;
   logoutAt: Date | null;
   breaks: AttendanceBreakRecord[];
+  breakSkipLogs?: AttendanceBreakSkipLogRecord[];
 };
 
 type AttendanceDayRecord = {
@@ -1394,7 +1404,15 @@ const formatAttendanceDay = (
                     : 'Manual',
             active: attendanceBreak.breakEndAt === null
           };
-        })
+        }),
+        skippedBreaks: (session.breakSkipLogs ?? []).map((skippedBreak) => ({
+          id: skippedBreak.id,
+          name: skippedBreak.scheduledBreakName,
+          startTime: skippedBreak.scheduledBreakStartTime,
+          endTime: skippedBreak.scheduledBreakEndTime,
+          reason: skippedBreak.reason,
+          createdAt: skippedBreak.createdAt.toISOString()
+        }))
       };
     }) ?? [];
 
@@ -1825,6 +1843,11 @@ const getAttendanceDayRecord = async (
             orderBy: {
               breakStartAt: 'asc'
             }
+          },
+          breakSkipLogs: {
+            orderBy: {
+              createdAt: 'asc'
+            }
           }
         },
         orderBy: {
@@ -1986,6 +2009,11 @@ export const listAttendanceHistory = async (
           breaks: {
             orderBy: {
               breakStartAt: 'asc'
+            }
+          },
+          breakSkipLogs: {
+            orderBy: {
+              createdAt: 'asc'
             }
           }
         },
@@ -2406,6 +2434,11 @@ export const markAttendanceLogin = async (session: TenantScopedSession) => {
               orderBy: {
                 breakStartAt: 'asc'
               }
+            },
+            breakSkipLogs: {
+              orderBy: {
+                createdAt: 'asc'
+              }
             }
           },
           orderBy: {
@@ -2501,10 +2534,128 @@ const normalizeLogoutBreaks = (
   return normalizedBreaks;
 };
 
+const normalizeSkippedScheduledBreaks = ({
+  input,
+  scheduleDay,
+  activeSession,
+  logoutAt,
+  businessDateKey,
+  timezone
+}: {
+  input:
+    | Array<{
+        scheduledBreakId?: string | null;
+        name?: string | null;
+        startTime?: string | null;
+        endTime?: string | null;
+        reason?: string | null;
+      }>
+    | undefined;
+  scheduleDay: ReturnType<typeof getScheduleDaySnapshot>;
+  activeSession: AttendanceSessionRecord;
+  logoutAt: Date;
+  businessDateKey: string;
+  timezone: string;
+}) => {
+  const skippedBreaks = input ?? [];
+
+  if (!skippedBreaks.length) {
+    return [];
+  }
+
+  const seenBreakIds = new Set<string>();
+  return skippedBreaks.map((skippedBreak, index) => {
+    const reason = skippedBreak.reason?.trim() ?? '';
+
+    if (reason.length < 3) {
+      throw new ValidationError('Reason is required when skipping a scheduled break');
+    }
+
+    if (reason.length > 500) {
+      throw new ValidationError('Skip break reason must be 500 characters or fewer');
+    }
+
+    const scheduledBreak =
+      scheduleDay.breaks.find((workBreak) => workBreak.id === skippedBreak.scheduledBreakId) ??
+      scheduleDay.breaks.find(
+        (workBreak) =>
+          workBreak.name === skippedBreak.name &&
+          workBreak.startTime === skippedBreak.startTime &&
+          workBreak.endTime === skippedBreak.endTime
+      );
+
+    if (!scheduledBreak) {
+      throw new ValidationError(`Skipped break ${String(index + 1)} does not match the schedule`);
+    }
+
+    if (!scheduledBreak.autoApplyOnLogout) {
+      throw new ValidationError(
+        `Skipped break "${scheduledBreak.name}" is not configured for checkout confirmation`
+      );
+    }
+
+    if (seenBreakIds.has(scheduledBreak.id)) {
+      throw new ValidationError(`Skipped break "${scheduledBreak.name}" was submitted more than once`);
+    }
+
+    seenBreakIds.add(scheduledBreak.id);
+
+    const breakStartAt = localDateTimeToUtc(
+      businessDateKey,
+      scheduledBreak.startTime,
+      timezone
+    );
+    const breakEndAt = localDateTimeToUtc(
+      businessDateKey,
+      scheduledBreak.endTime,
+      timezone
+    );
+
+    if (breakStartAt < activeSession.loginAt || breakEndAt > logoutAt || breakEndAt <= breakStartAt) {
+      throw new ValidationError(
+        `Skipped break "${scheduledBreak.name}" must stay inside the attendance session`
+      );
+    }
+
+    const hasExistingBreak = activeSession.breaks.some((attendanceBreak) => {
+      if (!attendanceBreak.breakEndAt) {
+        return false;
+      }
+
+      return breaksOverlap(
+        breakStartAt,
+        breakEndAt,
+        attendanceBreak.breakStartAt,
+        attendanceBreak.breakEndAt
+      );
+    });
+
+    if (hasExistingBreak) {
+      throw new ConflictError(
+        `Skipped break "${scheduledBreak.name}" overlaps an already recorded break`
+      );
+    }
+
+    return {
+      scheduledBreakName: scheduledBreak.name,
+      scheduledBreakStartTime: scheduledBreak.startTime,
+      scheduledBreakEndTime: scheduledBreak.endTime,
+      reason
+    };
+  });
+};
+
 export const markAttendanceLogout = async (
   session: TenantScopedSession,
   input?: {
     breaks?: Array<{ breakStartAt?: string | null; breakEndAt?: string | null }>;
+    skippedScheduledBreaks?: Array<{
+      scheduledBreakId?: string | null;
+      name?: string | null;
+      startTime?: string | null;
+      endTime?: string | null;
+      reason?: string | null;
+    }>;
   }
 ) => {
   const employeeSession = ensureEmployeeSession(session);
@@ -2524,6 +2675,18 @@ export const markAttendanceLogout = async (
   }
 
   const logoutBreaks = normalizeLogoutBreaks(input?.breaks, activeSession, now);
+  const skippedScheduledBreaks = normalizeSkippedScheduledBreaks({
+    input: input?.skippedScheduledBreaks,
+    scheduleDay: context.scheduleDay,
+    activeSession,
+    logoutAt: now,
+    businessDateKey: context.businessDateKey,
+    timezone: day.timezone
+  });
+
+  if (logoutBreaks.length && skippedScheduledBreaks.length) {
+    throw new ValidationError('Apply breaks or skip scheduled breaks, not both');
+  }
 
   const updatedDay = await prisma.$transaction(async (transaction) => {
     if (logoutBreaks.length) {
@@ -2533,6 +2696,22 @@ export const markAttendanceLogout = async (
           breakStartAt: attendanceBreak.breakStartAt,
           breakEndAt: attendanceBreak.breakEndAt,
           source: 'auto_logout'
+        }))
+      });
+    }
+
+    if (skippedScheduledBreaks.length) {
+      await transaction.attendanceBreakSkipLog.createMany({
+        data: skippedScheduledBreaks.map((skippedBreak) => ({
+          tenantId: employee.tenantId,
+          employeeId: employee.id,
+          attendanceDayId: day.id,
+          attendanceSessionId: activeSession.id,
+          businessDateKey: context.businessDateKey,
+          scheduledBreakName: skippedBreak.scheduledBreakName,
+          scheduledBreakStartTime: skippedBreak.scheduledBreakStartTime,
+          scheduledBreakEndTime: skippedBreak.scheduledBreakEndTime,
+          reason: skippedBreak.reason
         }))
       });
     }
@@ -2556,6 +2735,11 @@ export const markAttendanceLogout = async (
             breaks: {
               orderBy: {
                 breakStartAt: 'asc'
+              }
+            },
+            breakSkipLogs: {
+              orderBy: {
+                createdAt: 'asc'
               }
             }
           },
@@ -2618,6 +2802,11 @@ export const startBreak = async (session: TenantScopedSession) => {
               orderBy: {
                 breakStartAt: 'asc'
               }
+            },
+            breakSkipLogs: {
+              orderBy: {
+                createdAt: 'asc'
+              }
             }
           },
           orderBy: {
@@ -2676,6 +2865,11 @@ export const endBreak = async (session: TenantScopedSession) => {
             breaks: {
               orderBy: {
                 breakStartAt: 'asc'
+              }
+            },
+            breakSkipLogs: {
+              orderBy: {
+                createdAt: 'asc'
               }
             }
           },
@@ -3586,6 +3780,11 @@ export const createEmployeeAttendanceCorrectionRequest = async (
             orderBy: {
               breakStartAt: 'asc'
             }
+          },
+          breakSkipLogs: {
+            orderBy: {
+              createdAt: 'asc'
+            }
           }
         },
         orderBy: {
@@ -3994,6 +4193,11 @@ export const getTenantAttendanceEmployeeDetail = async (
           breaks: {
             orderBy: {
               breakStartAt: 'asc'
+            }
+          },
+          breakSkipLogs: {
+            orderBy: {
+              createdAt: 'asc'
             }
           }
         },

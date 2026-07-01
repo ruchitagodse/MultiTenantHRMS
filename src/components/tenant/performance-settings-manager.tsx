@@ -389,8 +389,9 @@ export function PerformanceSettingsManager({
           example: `Example: ${FINAL_SCORE_PREVIEW_EXAMPLES.sum}`
         };
       case 'weighted_average':
+        const weightColumnName = weightColumn?.columnName ?? 'Weight column';
         return {
-          formula: `Formula: sum(${valueColumn.columnName} × ${weightColumn?.columnName}) / sum(${weightColumn?.columnName})`,
+          formula: `Formula: sum(${valueColumn.columnName} x ${weightColumnName}) / sum(${weightColumnName})`,
           example: `Example: ${FINAL_SCORE_PREVIEW_EXAMPLES.weighted_average}`
         };
       case 'average':
@@ -566,7 +567,7 @@ export function PerformanceSettingsManager({
 
         const persistedConfig = response.performanceReview.finalScoreConfig;
         const didPersist =
-          requestedConfig.enabled === false
+          !requestedConfig.enabled
             ? persistedConfig?.enabled !== true
             : persistedConfig?.enabled === true &&
               persistedConfig.valueColumnId === requestedConfig.valueColumnId &&

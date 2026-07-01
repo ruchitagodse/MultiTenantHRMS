@@ -857,6 +857,7 @@ const analyzeLeaveImportRows = async (
       },
       select: {
         employeeId: true,
+        leaveTypeId: true,
         leaveType: true,
         startDate: true,
         endDate: true,
@@ -973,7 +974,10 @@ const analyzeLeaveImportRows = async (
         const overlaps =
           request.startDate.getTime() <= rowEndDate.getTime() &&
           request.endDate.getTime() >= startDate.getTime();
-        const sameLeaveType = normalizeCode(request.leaveType) === normalizeCode(leaveType.name);
+        const sameLeaveType =
+          request.leaveTypeId === leaveType.id ||
+          normalizeCode(request.leaveType) === normalizeCode(leaveType.name) ||
+          normalizeCode(request.leaveType) === normalizeCode(leaveType.code);
         return overlaps && sameLeaveType && request.status !== LeaveRequestStatus.cancelled;
       });
 
@@ -1061,6 +1065,7 @@ const importLeaveRequestRow = async (
     data: {
       tenantId,
       employeeId: employee.id,
+      leaveTypeId: leaveType.id,
       leaveType: leaveType.name,
       startDate,
       endDate,
@@ -1218,7 +1223,17 @@ export const importLeaveWorkbook = async (input: {
         where: {
           tenantId: input.tenantId,
           employeeId: employee.id,
-          leaveType: leaveType.name,
+          OR: [
+            {
+              leaveTypeId: leaveType.id
+            },
+            {
+              leaveType: leaveType.name
+            },
+            {
+              leaveType: leaveType.code
+            }
+          ],
           startDate: rowStart,
           endDate: rowEnd
         },

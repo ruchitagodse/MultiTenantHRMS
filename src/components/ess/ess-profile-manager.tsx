@@ -331,8 +331,8 @@ export function EssProfileManager({ initialData, initialTab = 'profile' }: EssPr
         }}
       />
 
-      {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
+      {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
     </div>
   );
 }

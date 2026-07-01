@@ -172,10 +172,19 @@ const submitLeaveRequestSchema = z.object({
   leaveType: z.string().trim().min(2).max(80),
   startDate: z.string().trim().min(10),
   endDate: z.string().trim().min(10),
+  createdAt: z.string().trim().min(10).optional().nullable(),
   halfDayPlacement: z.enum(['none', 'start', 'end']).optional(),
   isBackdated: z.boolean().optional(),
   approveNow: z.boolean().optional(),
   reason: z.string().trim().max(500).optional().nullable()
+}).superRefine((value, ctx) => {
+  if (value.isBackdated && !value.createdAt) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['createdAt'],
+      message: 'Applied date is required for backdated entries'
+    });
+  }
 });
 
 const listTenantLeaveRequestsSchema = z.object({
@@ -342,6 +351,7 @@ const formatLeaveRequest = (request: {
   id: string;
   tenantId: string;
   employeeId: string;
+  leaveTypeId?: string | null;
   leaveType: string;
   startDate: Date;
   endDate: Date;
@@ -446,6 +456,7 @@ const formatLeaveRequest = (request: {
   id: request.id,
   tenantId: request.tenantId,
   employeeId: request.employeeId,
+  leaveTypeId: request.leaveTypeId ?? null,
   leaveType: request.leaveType,
   startDate: request.startDate.toISOString(),
   startDateKey: request.startDate.toISOString().slice(0, 10),
@@ -1083,6 +1094,47 @@ const findMatchingLeaveType = (
   );
 };
 
+const normalizeLeaveTypeValues = (leaveTypeValues: string[]) =>
+  [...new Set(leaveTypeValues.map((value) => value.trim()).filter(Boolean))];
+
+const buildLeaveTypeMatchClauses = (
+  leaveTypeIds: string[],
+  leaveTypeValues: string[]
+) => {
+  const clauses: Array<
+    | {
+        leaveTypeId: {
+          in: string[];
+        };
+      }
+    | {
+        leaveType: {
+          equals: string;
+          mode: 'insensitive';
+        };
+      }
+  > = [];
+
+  if (leaveTypeIds.length > 0) {
+    clauses.push({
+      leaveTypeId: {
+        in: leaveTypeIds
+      }
+    });
+  }
+
+  for (const value of normalizeLeaveTypeValues(leaveTypeValues)) {
+    clauses.push({
+      leaveType: {
+        equals: value,
+        mode: 'insensitive'
+      }
+    });
+  }
+
+  return clauses;
+};
+
 const formatLeaveDayCount = (value: number) => {
   const rounded = Math.round(value * 100) / 100;
   return Number.isInteger(rounded) ? String(rounded) : String(rounded).replace(/\.0+$/, '');
@@ -1091,6 +1143,7 @@ const formatLeaveDayCount = (value: number) => {
 const getYearlyLeaveTypeUsage = async (
   tenantId: string,
   employeeId: string,
+  leaveTypeIds: string[],
   leaveTypeValues: string[],
   leaveYears: number[]
 ) => {
@@ -1098,7 +1151,7 @@ const getYearlyLeaveTypeUsage = async (
     return new Map<number, number>();
   }
 
-  const requestedLeaveTypeValues = [...new Set(leaveTypeValues.map((value) => value.trim()).filter(Boolean))];
+  const leaveTypeMatchClauses = buildLeaveTypeMatchClauses(leaveTypeIds, leaveTypeValues);
 
   const allocations = await prisma.leaveRequestAllocation.findMany({
     where: {
@@ -1111,16 +1164,11 @@ const getYearlyLeaveTypeUsage = async (
         in: [LeaveRequestAllocationStatus.reserved, LeaveRequestAllocationStatus.consumed]
       },
       request:
-        requestedLeaveTypeValues.length === 0
+        leaveTypeMatchClauses.length === 0
           ? undefined
           : {
               is: {
-                OR: requestedLeaveTypeValues.map((value) => ({
-                  leaveType: {
-                    equals: value,
-                    mode: 'insensitive' as const
-                  }
-                }))
+                OR: leaveTypeMatchClauses
               }
             }
     },
@@ -1144,12 +1192,15 @@ const normalizeLeaveTypeLookupKey = (value: string) => value.trim().toLowerCase(
 const getCurrentYearLeaveTypeUsage = async (
   tenantId: string,
   employeeId: string,
-  leaveTypeValues: string[],
+  leaveTypes: ActiveLeaveType[],
   leaveYear: number
 ) => {
-  const requestedLeaveTypeValues = [...new Set(leaveTypeValues.map(normalizeLeaveTypeLookupKey).filter(Boolean))];
+  const leaveTypeMatchClauses = buildLeaveTypeMatchClauses(
+    leaveTypes.map((leaveType) => leaveType.id),
+    leaveTypes.flatMap((leaveType) => [leaveType.code, leaveType.name])
+  );
 
-  if (requestedLeaveTypeValues.length === 0) {
+  if (leaveTypeMatchClauses.length === 0) {
     return new Map<string, number>();
   }
 
@@ -1163,12 +1214,7 @@ const getCurrentYearLeaveTypeUsage = async (
       },
       request: {
         is: {
-          OR: requestedLeaveTypeValues.map((value) => ({
-            leaveType: {
-              equals: value,
-              mode: 'insensitive' as const
-            }
-          }))
+          OR: leaveTypeMatchClauses
         }
       }
     },
@@ -1176,6 +1222,7 @@ const getCurrentYearLeaveTypeUsage = async (
       totalDays: true,
       request: {
         select: {
+          leaveTypeId: true,
           leaveType: true
         }
       }
@@ -1183,7 +1230,9 @@ const getCurrentYearLeaveTypeUsage = async (
   });
 
   return allocations.reduce((usage, allocation) => {
-    const key = normalizeLeaveTypeLookupKey(allocation.request.leaveType);
+    const key = allocation.request.leaveTypeId
+      ? allocation.request.leaveTypeId
+      : normalizeLeaveTypeLookupKey(allocation.request.leaveType);
     usage.set(key, (usage.get(key) ?? 0) + toAccountingNumber(allocation.totalDays));
     return usage;
   }, new Map<string, number>());
@@ -1194,9 +1243,11 @@ const decorateLeaveTypesWithUsage = (
   usageByLeaveType: Map<string, number>
 ) =>
   leaveTypes.map((leaveType) => {
+    const idKey = leaveType.id;
     const codeKey = normalizeLeaveTypeLookupKey(leaveType.code);
     const nameKey = normalizeLeaveTypeLookupKey(leaveType.name);
     const usedDays =
+      (usageByLeaveType.get(idKey) ?? 0) +
       (usageByLeaveType.get(codeKey) ?? 0) +
       (nameKey === codeKey ? 0 : (usageByLeaveType.get(nameKey) ?? 0));
 
@@ -1242,7 +1293,7 @@ const buildEmployeeLeaveWorkspace = async (
   const leaveTypeUsage = await getCurrentYearLeaveTypeUsage(
     tenantId,
     employee.id,
-    leaveTypes.map((leaveType) => leaveType.code).concat(leaveTypes.map((leaveType) => leaveType.name)),
+    leaveTypes,
     balance.leaveYear
   );
   const leaveTypesWithUsage = decorateLeaveTypesWithUsage(leaveTypes, leaveTypeUsage);
@@ -1325,6 +1376,10 @@ const evaluateLeaveRequest = async (
   const isBackdated =
     Boolean(parsedInput.isBackdated) ||
     (ctx.scope === 'tenant' && ctx.role === 'tenant_admin' && startDate < new Date());
+  const effectiveAppliedDate =
+    isBackdated && parsedInput.createdAt
+      ? normalizeBusinessDateInput(parsedInput.createdAt).date
+      : new Date();
 
   const resolutionTargetDate = startDate;
   const departmentResolution = await resolveWorkScheduleSummaryForSource({
@@ -1413,7 +1468,7 @@ const evaluateLeaveRequest = async (
   const isOnProbation = employee.employeeStatus === 'probation';
   const requestLeadDays = Math.max(
     0,
-    Math.floor((startDate.getTime() - Date.now()) / 86_400_000)
+    Math.floor((startDate.getTime() - effectiveAppliedDate.getTime()) / 86_400_000)
   );
 
   const offDayExcludedDays = holidayEntries.filter(
@@ -1558,13 +1613,14 @@ const evaluateLeaveRequest = async (
   const yearlyUsageByLeaveYear = await getYearlyLeaveTypeUsage(
     parsedInput.tenantId,
     employee.id,
+    [leaveType.id],
     [leaveType.name, leaveType.code],
     requestedLeaveYears
   );
   const leaveTypeUsage = await getCurrentYearLeaveTypeUsage(
     parsedInput.tenantId,
     employee.id,
-    leaveTypes.map((value) => value.code).concat(leaveTypes.map((value) => value.name)),
+    leaveTypes,
     balance.leaveYear
   );
   const leaveTypesWithUsage = decorateLeaveTypesWithUsage(leaveTypes, leaveTypeUsage);
@@ -1729,6 +1785,10 @@ export const submitLeaveRequest = async (
   const isBackdated =
     Boolean(parsedInput.isBackdated) ||
     (tenantSession.role === 'tenant_admin' && startDate < new Date());
+  const effectiveAppliedDate =
+    isBackdated && parsedInput.createdAt
+      ? normalizeBusinessDateInput(parsedInput.createdAt).date
+      : new Date();
 
   const request = await prisma.$transaction(
     async (tx) => {
@@ -1770,6 +1830,7 @@ export const submitLeaveRequest = async (
       data: {
         tenantId: parsedInput.tenantId,
         employeeId: employee.id,
+        leaveTypeId: leaveType.id,
         leaveType: leaveType.name,
         startDate,
         endDate,
@@ -1780,6 +1841,7 @@ export const submitLeaveRequest = async (
           null,
         createdByMembershipId: actorMembershipId,
         isBackdated,
+        createdAt: isTenantAdminRequest && isBackdated ? effectiveAppliedDate : undefined,
         status: finalStatus,
         managerApprovalStatus: approvalStatuses.managerApprovalStatus,
         hrApprovalStatus: approvalStatuses.hrApprovalStatus,

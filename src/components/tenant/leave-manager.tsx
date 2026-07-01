@@ -90,6 +90,7 @@ type TenantLeaveCreateState = {
   leaveType: string;
   startDate: string;
   endDate: string;
+  createdAt: string;
   halfDayPlacement: 'none' | 'start' | 'end';
   reason: string;
   isBackdated: boolean;
@@ -178,6 +179,7 @@ const DEFAULT_CREATE_STATE: TenantLeaveCreateState = {
   leaveType: '',
   startDate: new Date().toISOString().slice(0, 10),
   endDate: new Date().toISOString().slice(0, 10),
+  createdAt: '',
   halfDayPlacement: 'none',
   reason: '',
   isBackdated: false,
@@ -327,59 +329,14 @@ export function LeaveManager({
     createState.endDate;
 
   useEffect(() => {
-    if (!canPreviewCreateRequest) {
-      setCreatePreview(null);
+    if (!createDrawerOpen) {
       return;
     }
 
-    const requestId = createPreviewRequestIdRef.current + 1;
-    createPreviewRequestIdRef.current = requestId;
-    const timeoutId = window.setTimeout(() => {
-      startCreatePreviewTransition(async () => {
-        try {
-          const response = await requestJson<{ preview: LeavePreview }>(
-            '/api/tenant/leave-requests/preview',
-            {
-              method: 'POST',
-              body: JSON.stringify({
-                employeeId: createState.employeeId,
-                leaveType: createState.leaveType,
-                startDate: createState.startDate,
-                endDate: createState.endDate,
-                halfDayPlacement: createState.halfDayPlacement,
-                isBackdated: createState.isBackdated,
-                reason: createState.reason || null
-              })
-            }
-          );
-
-          if (createPreviewRequestIdRef.current !== requestId) {
-            return;
-          }
-
-          setCreateError(null);
-          setCreatePreview(response.preview);
-        } catch (previewError) {
-          if (createPreviewRequestIdRef.current !== requestId) {
-            return;
-          }
-
-          setCreatePreview(null);
-          setCreateError(
-            previewError instanceof Error
-              ? previewError.message
-              : 'Unable to preview leave request'
-          );
-        }
-      });
-    }, 300);
-
-    return () => {
-      window.clearTimeout(timeoutId);
-    };
+    setCreatePreview(null);
   }, [
-    canPreviewCreateRequest,
     createDrawerOpen,
+    createState.createdAt,
     createState.employeeId,
     createState.endDate,
     createState.halfDayPlacement,
@@ -387,6 +344,69 @@ export function LeaveManager({
     createState.leaveType,
     createState.reason,
     createState.startDate
+  ]);
+
+  const runCreatePreview = useCallback(() => {
+    if (!canPreviewCreateRequest) {
+      setCreateError('Select an employee, leave type, and dates before previewing.');
+      return;
+    }
+
+    if (createState.isBackdated && !createState.createdAt) {
+      setCreateError('Applied date is required for backdated entries.');
+      return;
+    }
+
+    const requestId = createPreviewRequestIdRef.current + 1;
+    createPreviewRequestIdRef.current = requestId;
+
+    startCreatePreviewTransition(async () => {
+      try {
+        const response = await requestJson<{ preview: LeavePreview }>(
+          '/api/tenant/leave-requests/preview',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              employeeId: createState.employeeId,
+              leaveType: createState.leaveType,
+              startDate: createState.startDate,
+              endDate: createState.endDate,
+              createdAt: createState.createdAt || null,
+              halfDayPlacement: createState.halfDayPlacement,
+              isBackdated: createState.isBackdated,
+              reason: createState.reason || null
+            })
+          }
+        );
+
+        if (createPreviewRequestIdRef.current !== requestId) {
+          return;
+        }
+
+        setCreateError(null);
+        setCreatePreview(response.preview);
+      } catch (previewError) {
+        if (createPreviewRequestIdRef.current !== requestId) {
+          return;
+        }
+
+        setCreatePreview(null);
+        setCreateError(
+          previewError instanceof Error ? previewError.message : 'Unable to preview leave request'
+        );
+      }
+    });
+  }, [
+    canPreviewCreateRequest,
+    createState.createdAt,
+    createState.employeeId,
+    createState.endDate,
+    createState.halfDayPlacement,
+    createState.isBackdated,
+    createState.leaveType,
+    createState.reason,
+    createState.startDate,
+    startCreatePreviewTransition
   ]);
 
   const filteredRequests = useMemo(() => {
@@ -595,6 +615,11 @@ export function LeaveManager({
       return;
     }
 
+    if (createState.isBackdated && !createState.createdAt) {
+      setCreateError('Applied date is required for backdated entries.');
+      return;
+    }
+
     setCreateError(null);
 
     startCreateTransition(async () => {
@@ -606,6 +631,7 @@ export function LeaveManager({
             leaveType: createState.leaveType,
             startDate: createState.startDate,
             endDate: createState.endDate,
+            createdAt: createState.createdAt || null,
             halfDayPlacement: createState.halfDayPlacement,
             isBackdated: createState.isBackdated,
             approveNow: createState.approveNow,
@@ -1055,6 +1081,22 @@ export function LeaveManager({
               </label>
 
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Applied date
+                <input
+                  type="date"
+                  value={createState.createdAt}
+                  onChange={(event) => {
+                    setCreateState((current) => ({
+                      ...current,
+                      createdAt: event.target.value
+                    }));
+                  }}
+                  className="control-input"
+                  disabled={!createState.isBackdated}
+                />
+              </label>
+
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 Half day placement
                 <select
                   value={createState.halfDayPlacement}
@@ -1105,6 +1147,7 @@ export function LeaveManager({
                   <strong className="text-slate-900">Backdated entry</strong>
                   <span className="block">
                     Use this when the leave happened in the past and you are recording it now.
+                    The applied date controls timing checks for this entry.
                   </span>
                 </span>
               </label>
@@ -1166,7 +1209,7 @@ export function LeaveManager({
 
             {createPreviewPending ? (
               <div className="mt-4 inline-flex items-center rounded-full bg-[color:var(--surface-muted)] px-4 py-2 text-sm text-[color:var(--text-muted)]">
-                Updating preview...
+                Previewing...
               </div>
             ) : null}
 
@@ -1179,8 +1222,16 @@ export function LeaveManager({
             <div className="mt-6 flex flex-wrap gap-3">
               <button
                 type="button"
+                onClick={runCreatePreview}
+                disabled={createPreviewPending || !canPreviewCreateRequest}
+                className="btn-secondary"
+              >
+                {createPreviewPending ? 'Previewing...' : 'Preview'}
+              </button>
+              <button
+                type="button"
                 onClick={submitCreateLeaveRequest}
-                disabled={createPending || Boolean(createPreview?.blocks.length)}
+                disabled={createPending || !createPreview || Boolean(createPreview.blocks.length)}
                 className="btn-primary"
               >
                 {createPending ? 'Creating...' : 'Create leave'}

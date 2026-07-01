@@ -434,6 +434,7 @@ export function EssShell({ user, initialAttendance, children }: EssShellProps) {
           membershipId: user.membershipId,
           href: '/ess/notifications'
         }}
+        profileHref="/ess/profile"
       >
         {children}
       </UnifiedShell>

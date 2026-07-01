@@ -32,6 +32,7 @@ const employmentTypeSchema = z.enum([
   'contractual',
   'inter'
 ]);
+const employeeNamePrefixSchema = z.enum(['mr', 'mrs', 'master', 'miss']);
 
 const createEmployeeSchema = z.object({
   tenantId: z.string().min(1),
@@ -48,6 +49,7 @@ const createEmployeeSchema = z.object({
     .trim()
     .min(2, 'Display name must be at least 2 characters')
     .max(120, 'Display name must be 120 characters or fewer'),
+  namePrefix: employeeNamePrefixSchema.optional().nullable(),
   email: z.string().email(),
   designation: z
     .string()
@@ -84,6 +86,7 @@ const updateEmployeeSchema = z.object({
     .min(2, 'Display name must be at least 2 characters')
     .max(120, 'Display name must be 120 characters or fewer')
     .optional(),
+  namePrefix: employeeNamePrefixSchema.optional().nullable(),
   email: z.string().email().optional(),
   designation: z
     .string()
@@ -141,12 +144,13 @@ const formatEmployee = (
     tenantId: string;
     membershipId: string | null;
     departmentId: string | null;
-    employeeCode: string | null;
-    displayName: string;
-    email: string;
-    designation: string | null;
-    employmentStatus: EmploymentStatus;
-    employmentType: EmploymentType;
+  employeeCode: string | null;
+  displayName: string;
+  email: string;
+  designation: string | null;
+  namePrefix: z.infer<typeof employeeNamePrefixSchema> | null;
+  employmentStatus: EmploymentStatus;
+  employmentType: EmploymentType;
     createdAt: Date;
     updatedAt: Date;
     membership?: {
@@ -174,6 +178,7 @@ const formatEmployee = (
   displayName: employee.displayName,
   email: employee.email,
   designation: employee.designation,
+  namePrefix: employee.namePrefix,
   employmentStatus: employee.employmentStatus,
   employmentType: employee.employmentType,
   createdAt: employee.createdAt,
@@ -356,6 +361,7 @@ export const createEmployee = async (
       tenantId: parsedInput.tenantId,
       departmentId: department?.id ?? null,
       employeeCode: normalizedEmployeeCode,
+      namePrefix: parsedInput.namePrefix ?? null,
       displayName: parsedInput.displayName.trim(),
       email: normalizedEmail,
       designation: normalizedDesignation,
@@ -512,6 +518,8 @@ export const updateEmployee = async (
       membershipId: nextMembershipId,
       departmentId: department?.id ?? null,
       employeeCode: nextEmployeeCode,
+      namePrefix:
+        parsedInput.namePrefix === undefined ? existingEmployee.namePrefix : parsedInput.namePrefix,
       displayName: parsedInput.displayName?.trim() ?? existingEmployee.displayName,
       email: nextEmail,
       designation: nextDesignation,
