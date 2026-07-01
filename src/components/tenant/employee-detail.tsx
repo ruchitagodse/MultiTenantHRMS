@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { EmployeeAssetsTab } from '@/components/tenant/employee-assets-tab';
 import { InternationalPhoneInput } from '@/components/shared/international-phone-input';
 import { LeaveImportPanel } from '@/components/tenant/leave-import-panel';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
 import {
   getInitialTimezoneOptions,
@@ -42,6 +43,35 @@ type JobTitleOption = {
   description: string | null;
   status: 'active' | 'archived';
 };
+
+type EmploymentType = 'full_time' | 'part_time' | 'temporary' | 'contractual' | 'inter';
+
+type EmploymentTypeOption = {
+  value: EmploymentType;
+  label: string;
+};
+
+const EMPLOYMENT_TYPE_OPTIONS: EmploymentTypeOption[] = [
+  { value: 'full_time', label: 'Full-Time' },
+  { value: 'part_time', label: 'Part-Time' },
+  { value: 'temporary', label: 'Temporary' },
+  { value: 'contractual', label: 'Contractual' },
+  { value: 'inter', label: 'Inter' }
+];
+
+const normalizeEmploymentOptions = (
+  options: Partial<EmployeeEditorOptions> | null | undefined,
+  currentEmployeeId?: string
+): EmployeeEditorOptions => ({
+  departments: options?.departments ?? [],
+  offices: options?.offices ?? [],
+  jobTitles: options?.jobTitles ?? [],
+  managers: (options?.managers ?? []).filter((manager) => manager.id !== currentEmployeeId),
+  employmentTypes:
+    options?.employmentTypes && options.employmentTypes.length > 0
+      ? options.employmentTypes
+      : EMPLOYMENT_TYPE_OPTIONS
+});
 
 type ManagerOption = {
   id: string;
@@ -162,9 +192,20 @@ type EmployeeStatus =
   | 'resigned'
   | 'terminated'
   | 'absconding';
-type EmployeeGender = 'male' | 'female' | 'other' | 'prefer_not_to_say' | null;
+type EmployeeGender = 'male' | 'female' | 'transgender' | 'prefer_not_to_say' | null;
+type EmployeeNamePrefix = 'mr' | 'mrs' | 'master' | 'miss' | null;
+
+type ProfessionalReferenceFormData = {
+  name?: string | null;
+  contactNumber?: string | null;
+  email?: string | null;
+  designation?: string | null;
+  organizationName?: string | null;
+};
 
 type GeneralTabData = {
+  namePrefix: EmployeeNamePrefix;
+  professionalReferences: ProfessionalReferenceFormData[];
   firstName: string | null;
   lastName: string | null;
   displayName: string;
@@ -180,10 +221,18 @@ type GeneralTabData = {
 };
 
 type PersonalTabData = {
+  professionalReferences: ProfessionalReferenceFormData[];
   parentGuardianName: string | null;
   parentGuardianPhone: string | null;
+  parentGuardianDateOfBirth: string | null;
   secondParentGuardianName: string | null;
   secondParentGuardianPhone: string | null;
+  secondParentGuardianDateOfBirth: string | null;
+  maritalStatus: string | null;
+  spouseName: string | null;
+  spouseContactNumber: string | null;
+  spouseDateOfBirth: string | null;
+  marriageAnniversaryDate: string | null;
   bloodGroup: string | null;
   medicalContactPersonName: string | null;
   emergencyMedicalContactNumber: string | null;
@@ -212,6 +261,7 @@ type EmploymentTabData = {
   designation: string | null;
   office: string | null;
   workMode: 'wfo' | 'wfh' | 'hybrid' | null;
+  employmentType: EmploymentType;
   standardWorkingDays: number | null;
   plannedConfirmationDate: string | null;
   actualConfirmationDate: string | null;
@@ -295,6 +345,7 @@ type ComplianceTabData = {
   panNumber: string | null;
   aadhaarNumber: string | null;
   uanNumber: string | null;
+  esicNumber: string | null;
   epsAccountNumber: string | null;
 };
 
@@ -353,6 +404,7 @@ type EmployeeEditorOptions = {
   offices: OfficeOption[];
   jobTitles: JobTitleOption[];
   managers: ManagerOption[];
+  employmentTypes: EmploymentTypeOption[];
 };
 
 export type EmployeeDetailInitialData = {
@@ -502,9 +554,29 @@ const createEmptyPhoneField = (): InternationalPhoneInputValue =>
 const normalizePhoneField = (value: string | null | undefined): InternationalPhoneInputValue =>
   parseStoredPhoneNumber(value);
 
+const createEmptyProfessionalReferenceForm = (): ProfessionalReferenceForm => ({
+  name: '',
+  contactNumber: createEmptyPhoneField(),
+  email: '',
+  designation: '',
+  organizationName: ''
+});
+
+const normalizeProfessionalReferenceForm = (
+  value: ProfessionalReferenceFormData
+): ProfessionalReferenceForm => ({
+  name: value.name ?? '',
+  contactNumber: normalizePhoneField(value.contactNumber),
+  email: value.email ?? '',
+  designation: value.designation ?? '',
+  organizationName: value.organizationName ?? ''
+});
+
 type AddressSectionForm = StructuredAddressParts;
 
 type GeneralForm = {
+  namePrefix: '' | Exclude<EmployeeNamePrefix, null>;
+  professionalReferences: ProfessionalReferenceForm[];
   firstName: string;
   lastName: string;
   email: string;
@@ -526,6 +598,7 @@ type EmploymentForm = {
   managerEmployeeId: string;
   lineManagerName: string;
   workMode: '' | 'wfo' | 'wfh' | 'hybrid';
+  employmentType: '' | EmploymentType;
   standardWorkingDays: string;
   plannedConfirmationDate: string;
   actualConfirmationDate: string;
@@ -535,10 +608,18 @@ type EmploymentForm = {
 };
 
 type PersonalForm = {
+  professionalReferences: ProfessionalReferenceForm[];
   parentGuardianName: string;
   parentGuardianPhone: InternationalPhoneInputValue;
+  parentGuardianDateOfBirth: string;
   secondParentGuardianName: string;
   secondParentGuardianPhone: InternationalPhoneInputValue;
+  secondParentGuardianDateOfBirth: string;
+  maritalStatus: string;
+  spouseName: string;
+  spouseContactNumber: InternationalPhoneInputValue;
+  spouseDateOfBirth: string;
+  marriageAnniversaryDate: string;
   bloodGroup: string;
   medicalContactPersonName: string;
   emergencyMedicalContactNumber: InternationalPhoneInputValue;
@@ -559,10 +640,19 @@ type PersonalForm = {
   medicalNotes: string;
 };
 
+type ProfessionalReferenceForm = {
+  name: string;
+  contactNumber: InternationalPhoneInputValue;
+  email: string;
+  designation: string;
+  organizationName: string;
+};
+
 type ComplianceForm = {
   panNumber: string;
   aadhaarNumber: string;
   uanNumber: string;
+  esicNumber: string;
   epsAccountNumber: string;
 };
 
@@ -758,6 +848,14 @@ type EmployeeDetailProps = {
   initialData?: EmployeeDetailInitialData | null;
 };
 
+type PendingConfirmation = {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  confirmButtonClassName?: string;
+  onConfirm: () => void;
+};
+
 const renderSavingOverlay = (saving: boolean, label: string) =>
   saving ? (
     <div className="absolute inset-0 z-10 flex items-center justify-center rounded-[1.25rem] bg-white/60 backdrop-blur-[1px]">
@@ -864,6 +962,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
   const [activeTab, setActiveTab] = useState<EmployeeTab>('general');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [savingSection, setSavingSection] = useState<EmployeeTab | null>(null);
+  const [profilePhotoDownloadPending, setProfilePhotoDownloadPending] = useState(false);
   const [pending, startTransition] = useTransition();
   const [timezoneOptions, setTimezoneOptions] = useState<string[]>(() =>
     getInitialTimezoneOptions()
@@ -872,10 +971,14 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     departments: [],
     offices: [],
     jobTitles: [],
-    managers: []
+    managers: [],
+    employmentTypes: EMPLOYMENT_TYPE_OPTIONS
   });
   const [editingTabs, setEditingTabs] = useState<Record<EditControlledTab, boolean>>(
     createInitialEditState
+  );
+  const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(
+    null
   );
   const [tabState, setTabState] = useState<Record<EmployeeTab, TabState>>({
     general: {
@@ -897,6 +1000,8 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
   });
 
   const [generalForm, setGeneralForm] = useState<GeneralForm>({
+    namePrefix: (initialGeneral?.namePrefix ?? ''),
+    professionalReferences: [],
     firstName: initialGeneral?.firstName ?? '',
     lastName: initialGeneral?.lastName ?? '',
     email: initialGeneral?.workEmail ?? '',
@@ -908,10 +1013,18 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     commuteSameAsCurrent: initialGeneral?.commuteSameAsCurrent ?? true
   });
   const [personalForm, setPersonalForm] = useState<PersonalForm>({
+    professionalReferences: [],
     parentGuardianName: '',
     parentGuardianPhone: createEmptyPhoneField(),
+    parentGuardianDateOfBirth: '',
     secondParentGuardianName: '',
     secondParentGuardianPhone: createEmptyPhoneField(),
+    secondParentGuardianDateOfBirth: '',
+    maritalStatus: '',
+    spouseName: '',
+    spouseContactNumber: createEmptyPhoneField(),
+    spouseDateOfBirth: '',
+    marriageAnniversaryDate: '',
     bloodGroup: '',
     medicalContactPersonName: '',
     emergencyMedicalContactNumber: createEmptyPhoneField(),
@@ -941,6 +1054,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     managerEmployeeId: '',
     lineManagerName: '',
     workMode: '',
+    employmentType: '',
     standardWorkingDays: '',
     plannedConfirmationDate: '',
     actualConfirmationDate: '',
@@ -952,6 +1066,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     panNumber: '',
     aadhaarNumber: '',
     uanNumber: '',
+    esicNumber: '',
     epsAccountNumber: ''
   });
   const [bankingForm, setBankingForm] = useState<BankingForm>({
@@ -1127,6 +1242,11 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
 
           if (tab === 'general' && response.general) {
             setGeneralForm({
+              namePrefix: (response.general.namePrefix ?? ''),
+              professionalReferences:
+                (response.general.professionalReferences ?? []).map(
+                  normalizeProfessionalReferenceForm
+                ),
               firstName: response.general.firstName ?? '',
               lastName: response.general.lastName ?? '',
               email: response.general.workEmail,
@@ -1141,12 +1261,26 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
 
           if (tab === 'personal' && response.personal) {
             setPersonalForm({
+              professionalReferences:
+                (response.personal.professionalReferences ?? []).map(
+                  normalizeProfessionalReferenceForm
+                ),
               parentGuardianName: response.personal.parentGuardianName ?? '',
               parentGuardianPhone: normalizePhoneField(response.personal.parentGuardianPhone),
+              parentGuardianDateOfBirth:
+                response.personal.parentGuardianDateOfBirth?.slice(0, 10) ?? '',
               secondParentGuardianName: response.personal.secondParentGuardianName ?? '',
               secondParentGuardianPhone: normalizePhoneField(
                 response.personal.secondParentGuardianPhone
               ),
+              secondParentGuardianDateOfBirth:
+                response.personal.secondParentGuardianDateOfBirth?.slice(0, 10) ?? '',
+              maritalStatus: response.personal.maritalStatus ?? '',
+              spouseName: response.personal.spouseName ?? '',
+              spouseContactNumber: normalizePhoneField(response.personal.spouseContactNumber),
+              spouseDateOfBirth: response.personal.spouseDateOfBirth?.slice(0, 10) ?? '',
+              marriageAnniversaryDate:
+                response.personal.marriageAnniversaryDate?.slice(0, 10) ?? '',
               bloodGroup: response.personal.bloodGroup ?? '',
               medicalContactPersonName: response.personal.medicalContactPersonName ?? '',
               emergencyMedicalContactNumber:
@@ -1181,6 +1315,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
               managerEmployeeId: response.manager?.id ?? '',
               lineManagerName: response.employment.lineManagerName ?? '',
               workMode: response.employment.workMode ?? '',
+              employmentType: response.employment.employmentType,
               standardWorkingDays:
                 response.employment.standardWorkingDays?.toString() ?? '',
               plannedConfirmationDate:
@@ -1195,14 +1330,9 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
             });
 
             if (response.options) {
-              setEmploymentOptions({
-                departments: response.options.departments,
-                offices: response.options.offices,
-                jobTitles: response.options.jobTitles,
-                managers: response.options.managers.filter(
-                  (manager) => manager.id !== response.shell.id
-                )
-              });
+              setEmploymentOptions(
+                normalizeEmploymentOptions(response.options, response.shell.id)
+              );
             }
           }
 
@@ -1211,6 +1341,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
               panNumber: normalizePanNumberInput(response.compliance.panNumber ?? ''),
               aadhaarNumber: formatAadhaarNumberInput(response.compliance.aadhaarNumber ?? ''),
               uanNumber: response.compliance.uanNumber ?? '',
+              esicNumber: response.compliance.esicNumber ?? '',
               epsAccountNumber: response.compliance.epsAccountNumber ?? ''
             });
           }
@@ -1298,6 +1429,34 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     return () => { window.clearTimeout(timeoutId); };
   }, []);
 
+  const downloadProfilePhoto = useCallback(() => {
+    if (profilePhotoDownloadPending) {
+      return;
+    }
+
+    if (!employeeShell?.profilePhotoUrl) {
+      setStatusMessage('No profile photo available to download.');
+      return;
+    }
+
+    setProfilePhotoDownloadPending(true);
+    setStatusMessage(null);
+
+    const link = document.createElement('a');
+    link.href = `/api/tenant/employees/${employeeId}/photo`;
+    link.download = '';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => {
+      setProfilePhotoDownloadPending(false);
+    }, 800);
+  }, [
+    employeeId,
+    employeeShell?.profilePhotoUrl,
+    profilePhotoDownloadPending
+  ]);
+
   const startEditingTab = useCallback((tab: EditControlledTab) => {
     setStatusMessage(null);
     updateTabState(tab, { error: null });
@@ -1330,13 +1489,40 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     [finishEditingTab, loadTab, updateTabState]
   );
 
-  const confirmSave = useCallback((message: string, onConfirm: () => void) => {
-    if (!window.confirm(message)) {
+  const confirmAction = useCallback(
+    ({
+      title = 'Confirm changes',
+      message,
+      confirmLabel = 'Confirm',
+      confirmButtonClassName = 'btn-primary',
+      onConfirm
+    }: {
+      title?: string;
+      message: string;
+      confirmLabel?: string;
+      confirmButtonClassName?: string;
+      onConfirm: () => void;
+    }) => {
+      setPendingConfirmation({
+        title,
+        message,
+        confirmLabel,
+        confirmButtonClassName,
+        onConfirm
+      });
+    },
+    []
+  );
+
+  const handleConfirmAction = useCallback(() => {
+    if (!pendingConfirmation) {
       return;
     }
 
-    onConfirm();
-  }, []);
+    const action = pendingConfirmation.onConfirm;
+    setPendingConfirmation(null);
+    action();
+  }, [pendingConfirmation]);
 
   const saveSection = useCallback(
     (
@@ -1789,34 +1975,33 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     (assignment: PayrollAssignment) => {
       updateTabState('payroll', { error: null });
       setStatusMessage(null);
+      confirmAction({
+        title: 'Delete payroll assignment',
+        message: `Delete the salary assignment "${assignment.salaryStructure?.name ?? 'Unknown structure'}" starting ${assignment.effectiveFrom}? Historical payroll runs and payslips that were already generated will remain available.`,
+        confirmLabel: 'Delete assignment',
+        confirmButtonClassName: 'btn-danger',
+        onConfirm: () => {
+          setSavingSection('payroll');
 
-      const confirmed = window.confirm(
-        `Delete the salary assignment "${assignment.salaryStructure?.name ?? 'Unknown structure'}" starting ${assignment.effectiveFrom}? Historical payroll runs and payslips that were already generated will remain available.`
-      );
-
-      if (!confirmed) {
-        return;
-      }
-
-      setSavingSection('payroll');
-
-      startTransition(async () => {
-        try {
-          await requestJson(`/api/tenant/payroll/salary-assignments/${assignment.id}`, {
-            method: 'DELETE'
+          startTransition(async () => {
+            try {
+              await requestJson(`/api/tenant/payroll/salary-assignments/${assignment.id}`, {
+                method: 'DELETE'
+              });
+              setStatusMessage('Payroll assignment deleted.');
+              await loadTab('payroll', true);
+            } catch (error) {
+              updateTabState('payroll', {
+                error: error instanceof Error ? error.message : 'Unable to delete payroll assignment'
+              });
+            } finally {
+              setSavingSection(null);
+            }
           });
-          setStatusMessage('Payroll assignment deleted.');
-          await loadTab('payroll', true);
-        } catch (error) {
-          updateTabState('payroll', {
-            error: error instanceof Error ? error.message : 'Unable to delete payroll assignment'
-          });
-        } finally {
-          setSavingSection(null);
         }
       });
     },
-    [loadTab, updateTabState]
+    [confirmAction, loadTab, updateTabState]
   );
 
   const saveLeaveOpeningBalance = useCallback(() => {
@@ -1905,6 +2090,8 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         pending={pending}
         onFileSelected={uploadProfilePhoto}
         onRemove={removeProfilePhoto}
+        onDownload={downloadProfilePhoto}
+        downloadPending={profilePhotoDownloadPending}
         helperText="Visible in ESS profile, HR records, and celebration cards. JPG, PNG, or WebP up to 5 MB."
       />
 
@@ -1946,10 +2133,22 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           onSave={() => {
             try {
               const normalizedPhone = normalizeInternationalPhoneInput(generalForm.phone);
-              confirmSave('Save changes to General details?', () => {
+              confirmAction({
+                title: 'Save general details',
+                message: 'Save changes to General details?',
+                confirmLabel: 'Save changes',
+                onConfirm: () => {
                 saveSection(
                   'general',
                   {
+                    namePrefix: generalForm.namePrefix || null,
+                    professionalReferences: generalForm.professionalReferences.map((reference) => ({
+                      name: reference.name || null,
+                      contactNumber: normalizeInternationalPhoneInput(reference.contactNumber),
+                      email: reference.email || null,
+                      designation: reference.designation || null,
+                      organizationName: reference.organizationName || null
+                    })),
                     firstName: generalForm.firstName,
                     lastName: generalForm.lastName,
                     email: generalForm.email,
@@ -1988,6 +2187,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                   },
                   'General details updated.'
                 );
+                }
               });
             } catch (error) {
               updateTabState('general', {
@@ -2015,18 +2215,33 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
               const secondParentGuardianPhone = normalizeInternationalPhoneInput(
                 personalForm.secondParentGuardianPhone
               );
+              const spouseContactNumber = normalizeInternationalPhoneInput(
+                personalForm.spouseContactNumber
+              );
               const emergencyMedicalContactNumber = normalizeInternationalPhoneInput(
                 personalForm.emergencyMedicalContactNumber
               );
 
-              confirmSave('Save changes to Personal information?', () => {
+              confirmAction({
+                title: 'Save personal information',
+                message: 'Save changes to Personal information?',
+                confirmLabel: 'Save changes',
+                onConfirm: () => {
                 saveSection(
                   'personal',
                   {
                     parentGuardianName: personalForm.parentGuardianName || null,
                     parentGuardianPhone,
+                    parentGuardianDateOfBirth: personalForm.parentGuardianDateOfBirth || null,
                     secondParentGuardianName: personalForm.secondParentGuardianName || null,
                     secondParentGuardianPhone,
+                    secondParentGuardianDateOfBirth:
+                      personalForm.secondParentGuardianDateOfBirth || null,
+                    maritalStatus: personalForm.maritalStatus || null,
+                    spouseName: personalForm.spouseName || null,
+                    spouseContactNumber,
+                    spouseDateOfBirth: personalForm.spouseDateOfBirth || null,
+                    marriageAnniversaryDate: personalForm.marriageAnniversaryDate || null,
                     bloodGroup: personalForm.bloodGroup || null,
                     medicalContactPersonName: personalForm.medicalContactPersonName || null,
                     emergencyMedicalContactNumber,
@@ -2049,6 +2264,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                   },
                   'Personal information updated.'
                 );
+                }
               });
             } catch (error) {
               updateTabState('personal', {
@@ -2071,7 +2287,11 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           onCancelEdit={() => { void cancelEditingTab('employment'); }}
           onSave={() =>
             {
-              confirmSave('Save changes to Employment details?', () => {
+              confirmAction({
+                title: 'Save employment details',
+                message: 'Save changes to Employment details?',
+                confirmLabel: 'Save changes',
+                onConfirm: () => {
                 saveSection(
                   'employment',
                   {
@@ -2084,6 +2304,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                     managerEmployeeId: employmentForm.managerEmployeeId || null,
                     lineManagerName: employmentForm.lineManagerName || null,
                     workMode: employmentForm.workMode || null,
+                    employmentType: employmentForm.employmentType || null,
                     standardWorkingDays: employmentForm.standardWorkingDays
                       ? Number(employmentForm.standardWorkingDays)
                       : null,
@@ -2096,6 +2317,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                   },
                   'Employment details updated.'
                 );
+                }
               });
             }
           }
@@ -2146,17 +2368,23 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                 return;
               }
 
-              confirmSave('Save changes to Compliance details?', () => {
+              confirmAction({
+                title: 'Save compliance details',
+                message: 'Save changes to Compliance details?',
+                confirmLabel: 'Save changes',
+                onConfirm: () => {
                 saveSection(
                   'compliance',
                   {
                     panNumber: normalizedPanNumber || null,
                     aadhaarNumber: formattedAadhaarNumber || null,
                     uanNumber: complianceForm.uanNumber || null,
+                    esicNumber: complianceForm.esicNumber || null,
                     epsAccountNumber: complianceForm.epsAccountNumber || null
                   },
                   'Compliance details updated.'
                 );
+                }
               });
             }
           }
@@ -2175,7 +2403,14 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           onCancelledChequeFileChange={setCancelledChequeFile}
           onStartEdit={() => { startEditingTab('banking'); }}
           onCancelEdit={() => { void cancelEditingTab('banking'); }}
-          onSave={() => { confirmSave('Save changes to Banking details?', saveBankingSection); }}
+          onSave={() => {
+            confirmAction({
+              title: 'Save banking details',
+              message: 'Save changes to Banking details?',
+              confirmLabel: 'Save changes',
+              onConfirm: saveBankingSection
+            });
+          }}
         />
       ) : null}
 
@@ -2193,7 +2428,12 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           onStartEdit={() => { startEditingTab('leave'); }}
           onCancelEdit={() => { void cancelEditingTab('leave'); }}
           onSaveOpeningBalance={() => {
-            confirmSave('Save the Leave opening balance changes?', saveLeaveOpeningBalance);
+            confirmAction({
+              title: 'Save leave opening balance',
+              message: 'Save the Leave opening balance changes?',
+              confirmLabel: 'Save changes',
+              onConfirm: saveLeaveOpeningBalance
+            });
           }}
           onRunAccrual={runLeaveAccrual}
           onImportCompleted={async () => {
@@ -2252,7 +2492,12 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           onStartEdit={() => { startEditingTab('payroll'); }}
           onCancelEdit={() => { void cancelEditingTab('payroll'); }}
           onSave={() => {
-            confirmSave('Save the Payroll assignment changes?', savePayrollAssignment);
+            confirmAction({
+              title: 'Save payroll assignment',
+              message: 'Save the Payroll assignment changes?',
+              confirmLabel: 'Save changes',
+              onConfirm: savePayrollAssignment
+            });
           }}
           onDeleteAssignment={deletePayrollAssignment}
           expandedGeneratedPayslipId={expandedGeneratedPayslipId}
@@ -2273,7 +2518,11 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           onCancelEdit={() => { void cancelEditingTab('exit'); }}
           onSave={() =>
             {
-              confirmSave('Save changes to Exit details?', () => {
+              confirmAction({
+                title: 'Save exit details',
+                message: 'Save changes to Exit details?',
+                confirmLabel: 'Save changes',
+                onConfirm: () => {
                 saveSection(
                   'exit',
                   {
@@ -2288,6 +2537,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                   },
                   'Exit details updated.'
                 );
+                }
               });
             }
           }
@@ -2307,7 +2557,11 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           onCancelEdit={() => { void cancelEditingTab('settings'); }}
           onSave={() =>
             {
-              confirmSave('Save changes to Settings?', () => {
+              confirmAction({
+                title: 'Save settings',
+                message: 'Save changes to Settings?',
+                confirmLabel: 'Save changes',
+                onConfirm: () => {
                 saveSection(
                   'settings',
                   {
@@ -2331,6 +2585,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
                   },
                   'Settings updated.'
                 );
+                }
               });
             }
           }
@@ -2349,13 +2604,23 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           onStartEdit={() => { startEditingTab('scheduleOverride'); }}
           onCancelEdit={() => { void cancelEditingTab('scheduleOverride'); }}
           onEndOverride={() => {
-            confirmSave('End the current schedule override?', () => {
-              saveEmployeeScheduleOverride(true);
+            confirmAction({
+              title: 'End schedule override',
+              message: 'End the current schedule override?',
+              confirmLabel: 'End override',
+              onConfirm: () => {
+                saveEmployeeScheduleOverride(true);
+              }
             });
           }}
           onSave={() => {
-            confirmSave('Save the schedule override changes?', () => {
-              saveEmployeeScheduleOverride(false);
+            confirmAction({
+              title: 'Save schedule override',
+              message: 'Save the schedule override changes?',
+              confirmLabel: 'Save changes',
+              onConfirm: () => {
+                saveEmployeeScheduleOverride(false);
+              }
             });
           }}
         />
@@ -2366,6 +2631,25 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
       ) : null}
 
       {pending ? <p className="text-sm text-[color:var(--text-muted)]">Saving changes...</p> : null}
+
+      {pendingConfirmation ? (
+        <ConfirmModal
+          open={Boolean(pendingConfirmation)}
+          title={pendingConfirmation.title}
+          message={pendingConfirmation.message}
+          confirmLabel={pendingConfirmation.confirmLabel}
+          confirmButtonClassName={pendingConfirmation.confirmButtonClassName}
+          pending={Boolean(savingSection)}
+          onConfirm={handleConfirmAction}
+          onCancel={() => {
+            if (savingSection) {
+              return;
+            }
+
+            setPendingConfirmation(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -2391,6 +2675,34 @@ function GeneralTab({
   onCancelEdit,
   onSave
 }: GeneralTabProps) {
+  const updateProfessionalReference = (
+    index: number,
+    patch: Partial<ProfessionalReferenceForm>
+  ) => {
+    onChange({
+      professionalReferences: form.professionalReferences.map((reference, referenceIndex) =>
+        referenceIndex === index ? { ...reference, ...patch } : reference
+      )
+    });
+  };
+
+  const addProfessionalReference = () => {
+    onChange({
+      professionalReferences: [
+        ...form.professionalReferences,
+        createEmptyProfessionalReferenceForm()
+      ]
+    });
+  };
+
+  const removeProfessionalReference = (index: number) => {
+    onChange({
+      professionalReferences: form.professionalReferences.filter(
+        (_, referenceIndex) => referenceIndex !== index
+      )
+    });
+  };
+
   const updateCurrentAddress = (patch: Partial<AddressSectionForm>) => {
     const nextCurrentAddress = { ...form.currentAddress, ...patch };
     onChange({
@@ -2422,6 +2734,22 @@ function GeneralTab({
         <div className={getSectionInteractionClass(saving, isEditing)}>
           <fieldset disabled={!isEditing || saving} className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Prefix
+              <select
+                value={form.namePrefix}
+                onChange={(event) =>
+                  { onChange({ namePrefix: event.target.value as GeneralForm['namePrefix'] }); }
+                }
+                className="control-input"
+              >
+                <option value="">Not set</option>
+                <option value="mr">Mr</option>
+                <option value="mrs">Mrs</option>
+                <option value="master">Master</option>
+                <option value="miss">Miss</option>
+              </select>
+            </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               First name
               <input
@@ -2477,7 +2805,7 @@ function GeneralTab({
                 <option value="">Not set</option>
                 <option value="male">Male</option>
                 <option value="female">Female</option>
-                <option value="other">Other</option>
+                <option value="transgender">Transgender</option>
                 <option value="prefer_not_to_say">Prefer not to say</option>
               </select>
             </label>
@@ -2663,6 +2991,114 @@ function GeneralTab({
                 </label>
               </div>
             </div>
+
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="section-label">Professional references</p>
+                {isEditing ? (
+                  <button
+                    type="button"
+                    onClick={addProfessionalReference}
+                    className="btn-secondary"
+                  >
+                    Add reference
+                  </button>
+                ) : null}
+              </div>
+              <div className="mt-3 space-y-4">
+                {form.professionalReferences.length === 0 ? (
+                  <div className="rounded-[var(--radius-lg)] border border-dashed border-[color:var(--border)] bg-slate-50/60 p-4 text-sm text-[color:var(--text-muted)]">
+                    No professional references added yet.
+                  </div>
+                ) : (
+                  form.professionalReferences.map((reference, index) => (
+                    <div
+                      key={`professional-reference-${String(index)}`}
+                      className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
+                    >
+                      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                        <p className="text-sm font-semibold text-slate-900">
+                          Reference {index + 1}
+                        </p>
+                        {isEditing ? (
+                          <button
+                            type="button"
+                            onClick={() => { removeProfessionalReference(index); }}
+                            className="btn-secondary"
+                          >
+                            Remove
+                          </button>
+                        ) : null}
+                      </div>
+                      <div className="grid gap-4 md:grid-cols-2">
+                        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                          Name
+                          <input
+                            value={reference.name}
+                            onChange={(event) =>
+                              { updateProfessionalReference(index, { name: event.target.value }); }
+                            }
+                            className="control-input"
+                            placeholder="e.g. John Doe"
+                          />
+                        </label>
+                        <InternationalPhoneInput
+                          label="Contact"
+                          value={reference.contactNumber}
+                          onChange={(nextValue) =>
+                            { updateProfessionalReference(index, { contactNumber: nextValue }); }
+                          }
+                          placeholder="Enter national number"
+                          hint="Stored in international format when provided."
+                        />
+                        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                          Email ID
+                          <input
+                            type="email"
+                            value={reference.email}
+                            onChange={(event) =>
+                              { updateProfessionalReference(index, { email: event.target.value }); }
+                            }
+                            className="control-input"
+                            placeholder="e.g. john@example.com"
+                          />
+                        </label>
+                        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                          Designation
+                          <input
+                            value={reference.designation}
+                            onChange={(event) =>
+                              {
+                                updateProfessionalReference(index, {
+                                  designation: event.target.value
+                                });
+                              }
+                            }
+                            className="control-input"
+                            placeholder="e.g. HR Manager"
+                          />
+                        </label>
+                        <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                          Organisation name
+                          <input
+                            value={reference.organizationName}
+                            onChange={(event) =>
+                              {
+                                updateProfessionalReference(index, {
+                                  organizationName: event.target.value
+                                });
+                              }
+                            }
+                            className="control-input"
+                            placeholder="e.g. ABC Pvt Ltd"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
           </div>
 
           </fieldset>
@@ -2720,41 +3156,129 @@ function PersonalTab({
           <div className="space-y-8">
             <div>
               <p className="section-label">Parent info</p>
+              <div className="mt-3 grid gap-6 md:grid-cols-2">
+                <div className="space-y-4 rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+                  <p className="text-sm font-semibold text-slate-900">Father / guardian</p>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Name
+                    <input
+                      value={form.parentGuardianName}
+                      onChange={(event) => { onChange({ parentGuardianName: event.target.value }); }}
+                      className="control-input"
+                      placeholder="e.g. Ramesh Kumar"
+                    />
+                  </label>
+                  <InternationalPhoneInput
+                    label="Phone number"
+                    value={form.parentGuardianPhone}
+                    onChange={(nextValue) => { onChange({ parentGuardianPhone: nextValue }); }}
+                    placeholder="Enter national number"
+                    hint="Use the guardian's own country code if it differs from the employee."
+                  />
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Birth date
+                    <input
+                      type="date"
+                      value={form.parentGuardianDateOfBirth}
+                      onChange={(event) =>
+                        { onChange({ parentGuardianDateOfBirth: event.target.value }); }
+                      }
+                      className="control-input"
+                    />
+                  </label>
+                </div>
+                <div className="space-y-4 rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+                  <p className="text-sm font-semibold text-slate-900">Mother / guardian</p>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Name
+                    <input
+                      value={form.secondParentGuardianName}
+                      onChange={(event) =>
+                        { onChange({ secondParentGuardianName: event.target.value }); }
+                      }
+                      className="control-input"
+                      placeholder="e.g. Suresh Kumar"
+                    />
+                  </label>
+                  <InternationalPhoneInput
+                    label="Phone number"
+                    value={form.secondParentGuardianPhone}
+                    onChange={(nextValue) => { onChange({ secondParentGuardianPhone: nextValue }); }}
+                    placeholder="Enter national number"
+                    hint="Add a second emergency family contact if needed."
+                  />
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Birth date
+                    <input
+                      type="date"
+                      value={form.secondParentGuardianDateOfBirth}
+                      onChange={(event) =>
+                        { onChange({ secondParentGuardianDateOfBirth: event.target.value }); }
+                      }
+                      className="control-input"
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <p className="section-label">Marriage details</p>
               <div className="mt-3 grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Parent / guardian name
-                  <input
-                    value={form.parentGuardianName}
-                    onChange={(event) => { onChange({ parentGuardianName: event.target.value }); }}
+                  Married
+                  <select
+                    value={form.maritalStatus}
+                    onChange={(event) => { onChange({ maritalStatus: event.target.value }); }}
                     className="control-input"
-                    placeholder="e.g. Ramesh Kumar"
-                  />
+                  >
+                    <option value="">Not set</option>
+                    <option value="No">No</option>
+                    <option value="Yes">Yes</option>
+                  </select>
                 </label>
-                <InternationalPhoneInput
-                  label="Parent / guardian phone number"
-                  value={form.parentGuardianPhone}
-                  onChange={(nextValue) => { onChange({ parentGuardianPhone: nextValue }); }}
-                  placeholder="Enter national number"
-                  hint="Use the guardian's own country code if it differs from the employee."
-                />
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Second parent / guardian name
-                  <input
-                    value={form.secondParentGuardianName}
-                    onChange={(event) =>
-                      { onChange({ secondParentGuardianName: event.target.value }); }
-                    }
-                    className="control-input"
-                    placeholder="e.g. Suresh Kumar"
-                  />
-                </label>
-                <InternationalPhoneInput
-                  label="Second parent / guardian phone number"
-                  value={form.secondParentGuardianPhone}
-                  onChange={(nextValue) => { onChange({ secondParentGuardianPhone: nextValue }); }}
-                  placeholder="Enter national number"
-                  hint="Add a second emergency family contact if needed."
-                />
+                {form.maritalStatus === 'Yes' ? (
+                  <>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Spouse name
+                      <input
+                        value={form.spouseName}
+                        onChange={(event) => { onChange({ spouseName: event.target.value }); }}
+                        className="control-input"
+                        placeholder="e.g. Neha Kumar"
+                      />
+                    </label>
+                    <InternationalPhoneInput
+                      label="Spouse contact number"
+                      value={form.spouseContactNumber}
+                      onChange={(nextValue) => { onChange({ spouseContactNumber: nextValue }); }}
+                      placeholder="Enter national number"
+                      hint="Stored in international format when provided."
+                    />
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Spouse birth date
+                      <input
+                        type="date"
+                        value={form.spouseDateOfBirth}
+                        onChange={(event) =>
+                          { onChange({ spouseDateOfBirth: event.target.value }); }
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Marriage anniversary date
+                      <input
+                        type="date"
+                        value={form.marriageAnniversaryDate}
+                        onChange={(event) =>
+                          { onChange({ marriageAnniversaryDate: event.target.value }); }
+                        }
+                        className="control-input"
+                      />
+                    </label>
+                  </>
+                ) : null}
               </div>
             </div>
 
@@ -3047,6 +3571,23 @@ function EmploymentTab({
               </select>
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Employment type
+              <select
+                value={form.employmentType}
+                onChange={(event) =>
+                  { onChange({ employmentType: event.target.value as EmploymentForm['employmentType'] }); }
+                }
+                className="control-input"
+              >
+                <option value="">Not set</option>
+                {normalizeEmploymentOptions(options).employmentTypes.map((employmentType) => (
+                  <option key={employmentType.value} value={employmentType.value}>
+                    {employmentType.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Job title
               <select
                 value={form.designation}
@@ -3054,7 +3595,7 @@ function EmploymentTab({
                 className="control-input"
               >
                 <option value="">No job title linked</option>
-                {options.jobTitles.map((jobTitle) => (
+                {normalizeEmploymentOptions(options).jobTitles.map((jobTitle) => (
                   <option key={jobTitle.id} value={jobTitle.title}>
                     {jobTitle.title}
                   </option>
@@ -3069,7 +3610,7 @@ function EmploymentTab({
                 className="control-input"
               >
                 <option value="">No department linked</option>
-                {options.departments.map((department) => (
+                {normalizeEmploymentOptions(options).departments.map((department) => (
                   <option key={department.id} value={department.id}>
                     {department.name}
                   </option>
@@ -3084,7 +3625,7 @@ function EmploymentTab({
                 className="control-input"
               >
                 <option value="">No office linked</option>
-                {options.offices.map((office) => (
+                {normalizeEmploymentOptions(options).offices.map((office) => (
                   <option key={office.id} value={office.name}>
                     {office.name}
                   </option>
@@ -3099,14 +3640,16 @@ function EmploymentTab({
                   { onChange({
                     managerEmployeeId: event.target.value,
                     lineManagerName:
-                      options.managers.find((manager) => manager.id === event.target.value)
+                      normalizeEmploymentOptions(options).managers.find(
+                        (manager) => manager.id === event.target.value
+                      )
                         ?.displayName ?? ''
                   }); }
                 }
                 className="control-input"
               >
                 <option value="">No manager linked</option>
-                {options.managers.map((manager) => (
+                {normalizeEmploymentOptions(options).managers.map((manager) => (
                   <option key={manager.id} value={manager.id}>
                     {manager.displayName}
                   </option>
@@ -3260,6 +3803,15 @@ function ComplianceTab({
                 onChange={(event) => { onChange({ uanNumber: event.target.value }); }}
                 className="control-input"
                 placeholder="e.g. 100912345678"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              ESIC number
+              <input
+                value={form.esicNumber}
+                onChange={(event) => { onChange({ esicNumber: event.target.value }); }}
+                className="control-input"
+                placeholder="e.g. 31-00-123456-000-0001"
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -5314,3 +5866,8 @@ function ScheduleOverrideTab({
     </SectionCard>
   );
 }
+
+
+
+
+

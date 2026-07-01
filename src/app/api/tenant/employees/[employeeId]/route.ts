@@ -20,16 +20,25 @@ type RouteParams = {
 };
 
 type UpdateEmployeeBody = {
+  professionalReferences?: Array<{
+    name?: string | null;
+    contactNumber?: string | null;
+    email?: string | null;
+    designation?: string | null;
+    organizationName?: string | null;
+  }> | null;
+  namePrefix?: 'mr' | 'mrs' | 'master' | 'miss' | null;
   firstName?: string;
   lastName?: string;
   dateOfBirth?: string | null;
-  gender?: 'male' | 'female' | 'other' | 'prefer_not_to_say' | null;
+  gender?: 'male' | 'female' | 'transgender' | 'prefer_not_to_say' | null;
   joinDate?: string | null;
   joiningCompanyName?: string | null;
   departmentId?: string | null;
   employeeCode?: string | null;
   email?: string;
   designation?: string | null;
+  employmentType?: 'full_time' | 'part_time' | 'temporary' | 'contractual' | 'inter';
   office?: string | null;
   managerEmployeeId?: string | null;
   lineManagerName?: string | null;
@@ -43,8 +52,15 @@ type UpdateEmployeeBody = {
   timezone?: string | null;
   parentGuardianName?: string | null;
   parentGuardianPhone?: string | null;
+  parentGuardianDateOfBirth?: string | null;
   secondParentGuardianName?: string | null;
   secondParentGuardianPhone?: string | null;
+  secondParentGuardianDateOfBirth?: string | null;
+  maritalStatus?: string | null;
+  spouseName?: string | null;
+  spouseContactNumber?: string | null;
+  spouseDateOfBirth?: string | null;
+  marriageAnniversaryDate?: string | null;
   bloodGroup?: string | null;
   medicalContactPersonName?: string | null;
   emergencyMedicalContactNumber?: string | null;
@@ -66,6 +82,7 @@ type UpdateEmployeeBody = {
   panNumber?: string | null;
   aadhaarNumber?: string | null;
   uanNumber?: string | null;
+  esicNumber?: string | null;
   epsAccountNumber?: string | null;
   bankName?: string | null;
   bankIfscCode?: string | null;
@@ -185,8 +202,10 @@ export async function PATCH(
       {
         employeeId,
         tenantId: tenant.tenantId,
+        professionalReferences: body.professionalReferences,
         firstName: body.firstName,
         lastName: body.lastName,
+        namePrefix: body.namePrefix,
         dateOfBirth: body.dateOfBirth,
         gender: body.gender,
         joinDate: body.joinDate,
@@ -195,6 +214,7 @@ export async function PATCH(
         employeeCode: body.employeeCode,
         email: body.email,
         designation: body.designation,
+        employmentType: body.employmentType,
         office: body.office,
         managerEmployeeId: body.managerEmployeeId,
         lineManagerName: body.lineManagerName,
@@ -208,8 +228,15 @@ export async function PATCH(
         timezone: body.timezone,
         parentGuardianName: body.parentGuardianName,
         parentGuardianPhone: body.parentGuardianPhone,
+        parentGuardianDateOfBirth: body.parentGuardianDateOfBirth,
         secondParentGuardianName: body.secondParentGuardianName,
         secondParentGuardianPhone: body.secondParentGuardianPhone,
+        secondParentGuardianDateOfBirth: body.secondParentGuardianDateOfBirth,
+        maritalStatus: body.maritalStatus,
+        spouseName: body.spouseName,
+        spouseContactNumber: body.spouseContactNumber,
+        spouseDateOfBirth: body.spouseDateOfBirth,
+        marriageAnniversaryDate: body.marriageAnniversaryDate,
         bloodGroup: body.bloodGroup,
         medicalContactPersonName: body.medicalContactPersonName,
         emergencyMedicalContactNumber: body.emergencyMedicalContactNumber,
@@ -231,6 +258,7 @@ export async function PATCH(
         panNumber: body.panNumber,
         aadhaarNumber: body.aadhaarNumber,
         uanNumber: body.uanNumber,
+        esicNumber: body.esicNumber,
         epsAccountNumber: body.epsAccountNumber,
         bankName: body.bankName,
         bankIfscCode: body.bankIfscCode,
@@ -277,3 +305,4 @@ export async function PATCH(
     return toErrorResponse(error);
   }
 }
+

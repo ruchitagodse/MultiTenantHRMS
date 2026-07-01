@@ -71,6 +71,7 @@ type UnifiedShellProps = {
     membershipId: string;
     href: string;
   };
+  profileHref?: string;
   children: ReactNode;
 };
 
@@ -395,6 +396,7 @@ export function UnifiedShell({
   showWorkspaceIntro = true,
   headerActions,
   notificationContext,
+  profileHref,
   children
 }: UnifiedShellProps) {
   const router = useRouter();
@@ -1025,15 +1027,32 @@ export function UnifiedShell({
                         </p>
                       </div>
                       <div className="p-2">
-                        <button
-                          type="button"
-                          className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-medium text-[color:var(--text)] transition hover:bg-slate-50"
-                        >
-                          <span className="text-[color:var(--sidebar-muted)]">
-                            <ShellIcon icon="settings" />
-                          </span>
-                          <span>Settings</span>
-                        </button>
+                        {profileHref ? (
+                          <Link
+                            href={profileHref}
+                            onClick={() => {
+                              beginRouteNavigation(profileHref);
+                              setProfileMenuOpen(false);
+                              startNavigationFeedback(profileHref);
+                            }}
+                            className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-medium text-[color:var(--text)] no-underline transition hover:bg-slate-50"
+                          >
+                            <span className="text-[color:var(--sidebar-muted)]">
+                              <ShellIcon icon="users" />
+                            </span>
+                            <span>Profile</span>
+                          </Link>
+                        ) : (
+                          <button
+                            type="button"
+                            className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-medium text-[color:var(--text)] transition hover:bg-slate-50"
+                          >
+                            <span className="text-[color:var(--sidebar-muted)]">
+                              <ShellIcon icon="settings" />
+                            </span>
+                            <span>Settings</span>
+                          </button>
+                        )}
                         {notificationContext ? (
                           <Link
                             href={notificationContext.href}

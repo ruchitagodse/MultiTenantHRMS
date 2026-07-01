@@ -267,6 +267,7 @@ export const createHoliday = async (
   input: z.input<typeof createHolidaySchema>,
   ctx: HolidayContext
 ) => {
+  // Note: The holiday type box is hidden in the frontend, and by default, all new/updated holidays are set to compulsory.
   ensureHolidayAdmin(ctx);
   ensureTenantScope(input.tenantId, ctx);
 
@@ -292,7 +293,8 @@ export const createHoliday = async (
       name: normalizedName,
       holidayDate,
       scope: parsedInput.scope,
-      holidayType: parsedInput.holidayType,
+      // holidayType: parsedInput.holidayType,
+      holidayType: HolidayType.compulsory,
       departmentId: department?.id ?? null
     },
     include: {
@@ -318,6 +320,7 @@ export const updateHoliday = async (
   input: z.input<typeof updateHolidaySchema>,
   ctx: HolidayContext
 ) => {
+  // Note: The holiday type box is hidden in the frontend, and by default, all new/updated holidays are set to compulsory.
   ensureHolidayAdmin(ctx);
   ensureTenantScope(input.tenantId, ctx);
 
@@ -334,7 +337,8 @@ export const updateHoliday = async (
   }
 
   const scope = parsedInput.scope ?? existingHoliday.scope;
-  const holidayType = parsedInput.holidayType ?? existingHoliday.holidayType;
+  // const holidayType = parsedInput.holidayType ?? existingHoliday.holidayType;
+  const holidayType = HolidayType.compulsory;
   const normalizedName =
     parsedInput.name === undefined ? existingHoliday.name : normalizeName(parsedInput.name);
   const holidayDate =

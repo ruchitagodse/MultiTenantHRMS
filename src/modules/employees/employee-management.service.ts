@@ -28,11 +28,31 @@ import { logger } from '@/shared/logging/logger';
 
 type EmployeeContext = TenantScopedSession | PlatformAdminSession;
 
+const professionalReferenceSchema = z.object({
+  name: z.string().trim().max(120).optional().nullable(),
+  contactNumber: z.string().trim().max(32).optional().nullable(),
+  email: z.string().trim().email().max(160).optional().nullable(),
+  designation: z.string().trim().max(120).optional().nullable(),
+  organizationName: z.string().trim().max(160).optional().nullable()
+});
+
+const professionalReferencesSchema = z.array(professionalReferenceSchema).max(10);
+
+type ProfessionalReference = z.infer<typeof professionalReferenceSchema>;
+
 type EmployeePersonalFields = {
+  professionalReferences: ProfessionalReference[];
   parentGuardianName: string | null;
   parentGuardianPhone: string | null;
+  parentGuardianDateOfBirth: string | null;
   secondParentGuardianName: string | null;
   secondParentGuardianPhone: string | null;
+  secondParentGuardianDateOfBirth: string | null;
+  maritalStatus: string | null;
+  spouseName: string | null;
+  spouseContactNumber: string | null;
+  spouseDateOfBirth: string | null;
+  marriageAnniversaryDate: string | null;
   bloodGroup: string | null;
   medicalContactPersonName: string | null;
   emergencyMedicalContactNumber: string | null;
@@ -73,9 +93,10 @@ const employeeStatusSchema = z.enum([
 const employeeGenderSchema = z.enum([
   'male',
   'female',
-  'other',
+  'transgender',
   'prefer_not_to_say'
 ]);
+const employeeNamePrefixSchema = z.enum(['mr', 'mrs', 'master', 'miss']);
 const employeeWorkModeSchema = z.enum(['wfo', 'wfh', 'hybrid']);
 const employmentStatusSchema = z.enum([
   'active',
@@ -83,6 +104,13 @@ const employmentStatusSchema = z.enum([
   'resigned',
   'terminated',
   'absconding'
+]);
+const employmentTypeSchema = z.enum([
+  'full_time',
+  'part_time',
+  'temporary',
+  'contractual',
+  'inter'
 ]);
 const coreEmployeeStatusValues = ['active', 'onboarding', 'probation'] as const;
 const membershipRoleSchema = z.enum(['tenant_admin', 'employee']);
@@ -95,6 +123,8 @@ const exitEmployeeStatusValues = new Set<z.infer<typeof employmentStatusSchema>>
 
 const createEmployeeSchema = z.object({
   tenantId: z.string().min(1),
+  professionalReferences: professionalReferencesSchema.optional().nullable(),
+  namePrefix: employeeNamePrefixSchema.optional().nullable(),
   firstName: z
     .string()
     .trim()
@@ -175,8 +205,15 @@ const createEmployeeSchema = z.object({
   commuteAddressSameAsCurrent: z.boolean().default(true),
   parentGuardianName: z.string().trim().max(120).optional().nullable(),
   parentGuardianPhone: z.string().trim().max(32).optional().nullable(),
+  parentGuardianDateOfBirth: z.string().datetime().or(z.string().date()).optional().nullable(),
   secondParentGuardianName: z.string().trim().max(120).optional().nullable(),
   secondParentGuardianPhone: z.string().trim().max(32).optional().nullable(),
+  secondParentGuardianDateOfBirth: z.string().datetime().or(z.string().date()).optional().nullable(),
+  maritalStatus: z.string().trim().max(32).optional().nullable(),
+  spouseName: z.string().trim().max(120).optional().nullable(),
+  spouseContactNumber: z.string().trim().max(32).optional().nullable(),
+  spouseDateOfBirth: z.string().datetime().or(z.string().date()).optional().nullable(),
+  marriageAnniversaryDate: z.string().datetime().or(z.string().date()).optional().nullable(),
   bloodGroup: z.string().trim().max(12).optional().nullable(),
   medicalContactPersonName: z.string().trim().max(120).optional().nullable(),
   emergencyMedicalContactNumber: z.string().trim().max(32).optional().nullable(),
@@ -198,6 +235,7 @@ const createEmployeeSchema = z.object({
   panNumber: z.string().trim().max(32).optional().nullable(),
   aadhaarNumber: z.string().trim().max(32).optional().nullable(),
   uanNumber: z.string().trim().max(32).optional().nullable(),
+  esicNumber: z.string().trim().max(32).optional().nullable(),
   epsAccountNumber: z.string().trim().max(32).optional().nullable(),
   bankName: z.string().trim().max(120).optional().nullable(),
   bankIfscCode: z.string().trim().max(32).optional().nullable(),
@@ -216,6 +254,7 @@ const createEmployeeSchema = z.object({
   relievingLetterSerialNumber: z.string().trim().max(64).optional().nullable(),
   employeeStatus: employeeStatusSchema.default('active'),
   employmentStatus: employmentStatusSchema.default('active'),
+  employmentType: employmentTypeSchema.default('full_time'),
   loginAccessEnabled: z.boolean().default(false),
   loginEmail: z.string().email().optional().nullable(),
   loginRole: membershipRoleSchema.optional(),
@@ -231,6 +270,8 @@ const createEmployeeSchema = z.object({
 const updateEmployeeSchema = z.object({
   employeeId: z.string().min(1),
   tenantId: z.string().min(1),
+  professionalReferences: professionalReferencesSchema.optional().nullable(),
+  namePrefix: employeeNamePrefixSchema.optional().nullable(),
   firstName: z
     .string()
     .trim()
@@ -313,8 +354,15 @@ const updateEmployeeSchema = z.object({
   commuteAddressSameAsCurrent: z.boolean().optional(),
   parentGuardianName: z.string().trim().max(120).optional().nullable(),
   parentGuardianPhone: z.string().trim().max(32).optional().nullable(),
+  parentGuardianDateOfBirth: z.string().datetime().or(z.string().date()).optional().nullable(),
   secondParentGuardianName: z.string().trim().max(120).optional().nullable(),
   secondParentGuardianPhone: z.string().trim().max(32).optional().nullable(),
+  secondParentGuardianDateOfBirth: z.string().datetime().or(z.string().date()).optional().nullable(),
+  maritalStatus: z.string().trim().max(32).optional().nullable(),
+  spouseName: z.string().trim().max(120).optional().nullable(),
+  spouseContactNumber: z.string().trim().max(32).optional().nullable(),
+  spouseDateOfBirth: z.string().datetime().or(z.string().date()).optional().nullable(),
+  marriageAnniversaryDate: z.string().datetime().or(z.string().date()).optional().nullable(),
   bloodGroup: z.string().trim().max(12).optional().nullable(),
   medicalContactPersonName: z.string().trim().max(120).optional().nullable(),
   emergencyMedicalContactNumber: z.string().trim().max(32).optional().nullable(),
@@ -336,6 +384,7 @@ const updateEmployeeSchema = z.object({
   panNumber: z.string().trim().max(32).optional().nullable(),
   aadhaarNumber: z.string().trim().max(32).optional().nullable(),
   uanNumber: z.string().trim().max(32).optional().nullable(),
+  esicNumber: z.string().trim().max(32).optional().nullable(),
   epsAccountNumber: z.string().trim().max(32).optional().nullable(),
   bankName: z.string().trim().max(120).optional().nullable(),
   bankIfscCode: z.string().trim().max(32).optional().nullable(),
@@ -354,6 +403,7 @@ const updateEmployeeSchema = z.object({
   relievingLetterSerialNumber: z.string().trim().max(64).optional().nullable(),
   employeeStatus: employeeStatusSchema.optional(),
   employmentStatus: employmentStatusSchema.optional(),
+  employmentType: employmentTypeSchema.optional(),
   loginAccessEnabled: z.boolean().optional(),
   loginEmail: z.string().email().optional().nullable(),
   loginRole: membershipRoleSchema.optional(),
@@ -514,6 +564,65 @@ const toSentenceCase = (value: string) =>
     .join(' ');
 
 const formatDate = (value: Date | null) => (value ? value.toISOString() : null);
+
+const parseProfessionalReferences = (value: Prisma.JsonValue | null | undefined) => {
+  if (!value) {
+    return [] as ProfessionalReference[];
+  }
+
+  const parsed = professionalReferencesSchema.safeParse(value);
+  if (!parsed.success) {
+    return [] as ProfessionalReference[];
+  }
+
+  return parsed.data.map((reference) => ({
+    name: reference.name ?? null,
+    contactNumber: reference.contactNumber ?? null,
+    email: reference.email ?? null,
+    designation: reference.designation ?? null,
+    organizationName: reference.organizationName ?? null
+  }));
+};
+
+const normalizeProfessionalReferences = (
+  value: ProfessionalReference[] | null | undefined
+): Prisma.JsonArray | null => {
+  if (!value) {
+    return null;
+  }
+
+  const normalized = value
+    .map((reference) => {
+      const name = normalizeValue(reference.name);
+      const contactNumber = normalizePhoneValue(reference.contactNumber);
+      const email = reference.email?.trim().toLowerCase() || null;
+      const designation = normalizeValue(reference.designation);
+      const organizationName = normalizeValue(reference.organizationName);
+
+      const hasAnyValue = Boolean(
+        name || contactNumber || email || designation || organizationName
+      );
+
+      if (!hasAnyValue) {
+        return null;
+      }
+
+      if (!name) {
+        throw new ValidationError('Professional reference name is required when a reference row is filled.');
+      }
+
+      return {
+        name,
+        contactNumber,
+        email,
+        designation,
+        organizationName
+      };
+    })
+    .filter((reference): reference is NonNullable<typeof reference> => Boolean(reference));
+
+  return normalized.length > 0 ? (normalized as Prisma.JsonArray) : null;
+};
 const resolveAllowedLoginMethods = ({
   loginAccessEnabled,
   allowPasswordLogin,
@@ -609,6 +718,23 @@ const formatAccountStateLabel = (value: AccountState) =>
 const formatEmployeeStatusLabel = (value: z.infer<typeof employeeStatusSchema>) =>
   toSentenceCase(value);
 
+const formatEmploymentTypeLabel = (value: z.infer<typeof employmentTypeSchema>) => {
+  switch (value) {
+    case 'full_time':
+      return 'Full-Time';
+    case 'part_time':
+      return 'Part-Time';
+    case 'temporary':
+      return 'Temporary';
+    case 'contractual':
+      return 'Contractual';
+    case 'inter':
+      return 'Inter';
+  }
+
+  return value;
+};
+
 const resolveEmployeeStatusForDisplay = (
   employeeStatus: string | null | undefined,
   employmentStatus: string | null | undefined
@@ -689,7 +815,10 @@ const employeeDetailSelect = {
   tenantId: true,
   membershipId: true,
   departmentId: true,
+  officeId: true,
+  jobTitleId: true,
   employeeCode: true,
+  namePrefix: true,
   firstName: true,
   lastName: true,
   displayName: true,
@@ -700,6 +829,7 @@ const employeeDetailSelect = {
   lineManagerName: true,
   employeeStatus: true,
   employmentStatus: true,
+  employmentType: true,
   accessRole: true,
   allowPasswordLogin: true,
   allowGoogleLogin: true,
@@ -712,6 +842,7 @@ const employeeDetailSelect = {
   actualConfirmationDate: true,
   oneYearCompletionDate: true,
   oneYearSalaryRevisionDate: true,
+  professionalReferences: true,
   phone: true,
   dateOfBirth: true,
   gender: true,
@@ -763,6 +894,8 @@ const employeeSummarySelect = {
   tenantId: true,
   membershipId: true,
   departmentId: true,
+  officeId: true,
+  jobTitleId: true,
   employeeCode: true,
   firstName: true,
   lastName: true,
@@ -830,6 +963,7 @@ const employeeGeneralSelect = {
   email: true,
   phone: true,
   dateOfBirth: true,
+  namePrefix: true,
   gender: true,
   timezone: true,
   currentAddressStreetName: true,
@@ -847,6 +981,7 @@ const employeeGeneralSelect = {
   commuteAddressPostalCode: true,
   commuteAddressCountry: true,
   commuteAddressSameAsCurrent: true,
+  professionalReferences: true,
   firstName: true,
   lastName: true
 } as const;
@@ -857,8 +992,15 @@ const employeePersonalSelect = {
   profilePhotoUrl: true,
   parentGuardianName: true,
   parentGuardianPhone: true,
+  parentGuardianDateOfBirth: true,
   secondParentGuardianName: true,
   secondParentGuardianPhone: true,
+  secondParentGuardianDateOfBirth: true,
+  maritalStatus: true,
+  spouseName: true,
+  spouseContactNumber: true,
+  spouseDateOfBirth: true,
+  marriageAnniversaryDate: true,
   bloodGroup: true,
   medicalContactPersonName: true,
   emergencyMedicalContactNumber: true,
@@ -883,6 +1025,8 @@ const employeeEmploymentSelect = {
   id: true,
   displayName: true,
   profilePhotoUrl: true,
+  officeId: true,
+  jobTitleId: true,
   employeeCode: true,
   joinDate: true,
   joiningCompanyName: true,
@@ -897,6 +1041,7 @@ const employeeEmploymentSelect = {
   lineManagerName: true,
   employeeStatus: true,
   employmentStatus: true,
+  employmentType: true,
   department: {
     select: {
       id: true,
@@ -932,6 +1077,7 @@ const employeeComplianceSelect = {
       panNumber: true,
       aadhaarNumber: true,
       uanNumber: true,
+      esicNumber: true,
       epsAccountNumber: true
     }
   }
@@ -1061,6 +1207,8 @@ const formatEmployeeSummary = (
     tenantId: employee.tenantId,
     membershipId: employee.membershipId,
     departmentId: employee.departmentId,
+    officeId: employee.officeId,
+    jobTitleId: employee.jobTitleId,
     employeeCode: employee.employeeCode,
     firstName: employee.firstName,
     lastName: employee.lastName,
@@ -1117,6 +1265,8 @@ const formatEmployeeShell = (employee: EmployeeShellRecord) => ({
 });
 
 const formatEmployeeGeneral = (employee: EmployeeGeneralRecord) => ({
+  professionalReferences: parseProfessionalReferences(employee.professionalReferences),
+  namePrefix: employee.namePrefix,
   firstName: employee.firstName,
   lastName: employee.lastName,
   displayName: employee.displayName,
@@ -1150,8 +1300,15 @@ const formatEmployeeGeneral = (employee: EmployeeGeneralRecord) => ({
 const formatEmployeePersonal = (employee: EmployeePersonalRecord) => ({
   parentGuardianName: employee.parentGuardianName,
   parentGuardianPhone: employee.parentGuardianPhone,
+  parentGuardianDateOfBirth: formatDate(employee.parentGuardianDateOfBirth),
   secondParentGuardianName: employee.secondParentGuardianName,
   secondParentGuardianPhone: employee.secondParentGuardianPhone,
+  secondParentGuardianDateOfBirth: formatDate(employee.secondParentGuardianDateOfBirth),
+  maritalStatus: employee.maritalStatus,
+  spouseName: employee.spouseName,
+  spouseContactNumber: employee.spouseContactNumber,
+  spouseDateOfBirth: formatDate(employee.spouseDateOfBirth),
+  marriageAnniversaryDate: formatDate(employee.marriageAnniversaryDate),
   bloodGroup: employee.bloodGroup,
   medicalContactPersonName: employee.medicalContactPersonName,
   emergencyMedicalContactNumber: employee.emergencyMedicalContactNumber,
@@ -1177,7 +1334,9 @@ const formatEmployeeEmployment = (employee: EmployeeEmploymentRecord) => ({
   joinDate: formatDate(employee.joinDate),
   tenureLabel: calculateTenure(employee.joinDate),
   joiningCompanyName: employee.joiningCompanyName,
+  jobTitleId: employee.jobTitleId,
   designation: employee.designation,
+  officeId: employee.officeId,
   office: employee.office,
   workMode: employee.workMode,
   standardWorkingDays: employee.standardWorkingDays,
@@ -1195,7 +1354,8 @@ const formatEmployeeEmployment = (employee: EmployeeEmploymentRecord) => ({
   employeeStatus: resolveEmployeeStatusForDisplay(
     employee.employeeStatus,
     employee.employmentStatus
-  )
+  ),
+  employmentType: employee.employmentType
 });
 
 const formatEmployeeLeave = (
@@ -1222,6 +1382,7 @@ const formatEmployeeCompliance = (employee: EmployeeComplianceRecord) => ({
   panNumber: normalizePanNumber(employee.statutoryDetails?.panNumber) ?? null,
   aadhaarNumber: normalizeAadhaarNumber(employee.statutoryDetails?.aadhaarNumber),
   uanNumber: employee.statutoryDetails?.uanNumber ?? null,
+  esicNumber: employee.statutoryDetails?.esicNumber ?? null,
   epsAccountNumber: employee.statutoryDetails?.epsAccountNumber ?? null
 });
 
@@ -1484,6 +1645,7 @@ const formatEmployeeDetail = async (
     dateOfBirth: formatDate(employee.dateOfBirth),
     gender: employee.gender,
     employmentStatus: employee.employmentStatus,
+    employmentType: employee.employmentType,
     employmentStatusLabel: toSentenceCase(employee.employmentStatus),
     tenureLabel: calculateTenure(employee.joinDate),
     general: formatEmployeeGeneral(employee),
@@ -1495,6 +1657,7 @@ const formatEmployeeDetail = async (
       designation: employee.designation,
       office: employee.office,
       workMode: employee.workMode,
+      employmentType: employee.employmentType,
       standardWorkingDays: employee.standardWorkingDays,
       plannedConfirmationDate: formatDate(employee.plannedConfirmationDate),
       actualConfirmationDate: formatDate(employee.actualConfirmationDate),
@@ -1515,7 +1678,7 @@ const formatEmployeeDetail = async (
           jobTitle: employee.designation,
           lineManagerName: employee.lineManagerName,
           office: employee.office,
-          employmentType: toSentenceCase(employee.employmentStatus)
+          employmentType: formatEmploymentTypeLabel(employee.employmentType)
         }
       ]
     },
@@ -1523,6 +1686,7 @@ const formatEmployeeDetail = async (
       panNumber: employee.statutoryDetails?.panNumber ?? null,
       aadhaarNumber: employee.statutoryDetails?.aadhaarNumber ?? null,
       uanNumber: employee.statutoryDetails?.uanNumber ?? null,
+      esicNumber: employee.statutoryDetails?.esicNumber ?? null,
       epsAccountNumber: employee.statutoryDetails?.epsAccountNumber ?? null
     },
     banking: {
@@ -1818,6 +1982,10 @@ const getFilterOptions = async (tenantId: string) => {
     employeeStatuses: employeeStatusSchema.options.map((value) => ({
       value,
       label: formatEmployeeStatusLabel(value)
+    })),
+    employmentTypes: employmentTypeSchema.options.map((value) => ({
+      value,
+      label: formatEmploymentTypeLabel(value)
     }))
   };
 };
@@ -1910,6 +2078,23 @@ export const listEmployees = async (
   const parsedInput = listEmployeesFiltersSchema.parse(input);
   ensureTenantScope(parsedInput.tenantId, ctx);
 
+  const matchingJobTitleIds = parsedInput.jobTitle
+    ? (
+        await prisma.jobTitle.findMany({
+          where: {
+            tenantId: parsedInput.tenantId,
+            title: {
+              equals: parsedInput.jobTitle,
+              mode: 'insensitive'
+            }
+          },
+          select: {
+            id: true
+          }
+        })
+      ).map((jobTitle) => jobTitle.id)
+    : [];
+
   const employees = await prisma.employee.findMany({
     where: {
       tenantId: parsedInput.tenantId,
@@ -1933,10 +2118,23 @@ export const listEmployees = async (
         : {}),
       ...(parsedInput.jobTitle
         ? {
-            designation: {
-              equals: parsedInput.jobTitle,
-              mode: 'insensitive'
-            }
+            OR: [
+              ...(matchingJobTitleIds.length > 0
+                ? [
+                    {
+                      jobTitleId: {
+                        in: matchingJobTitleIds
+                      }
+                    }
+                  ]
+                : []),
+              {
+                designation: {
+                  equals: parsedInput.jobTitle,
+                  mode: 'insensitive'
+                }
+              }
+            ]
           }
         : {}),
       ...(parsedInput.employeeStatus
@@ -2158,12 +2356,26 @@ export const createEmployee = async (
   const normalizedCommuteAddressCountry = normalizeValue(parsedInput.commuteAddressCountry);
   const commuteAddressSameAsCurrent = parsedInput.commuteAddressSameAsCurrent;
   const normalizedParentGuardianName = normalizeValue(parsedInput.parentGuardianName);
+  const normalizedProfessionalReferences = normalizeProfessionalReferences(
+    parsedInput.professionalReferences
+  );
   const normalizedParentGuardianPhone = normalizePhoneValue(parsedInput.parentGuardianPhone);
+  const normalizedParentGuardianDateOfBirth = toNullableDate(parsedInput.parentGuardianDateOfBirth);
   const normalizedSecondParentGuardianName = normalizeValue(
     parsedInput.secondParentGuardianName
   );
   const normalizedSecondParentGuardianPhone = normalizePhoneValue(
     parsedInput.secondParentGuardianPhone
+  );
+  const normalizedSecondParentGuardianDateOfBirth = toNullableDate(
+    parsedInput.secondParentGuardianDateOfBirth
+  );
+  const normalizedMaritalStatus = normalizeValue(parsedInput.maritalStatus);
+  const normalizedSpouseName = normalizeValue(parsedInput.spouseName);
+  const normalizedSpouseContactNumber = normalizePhoneValue(parsedInput.spouseContactNumber);
+  const normalizedSpouseDateOfBirth = toNullableDate(parsedInput.spouseDateOfBirth);
+  const normalizedMarriageAnniversaryDate = toNullableDate(
+    parsedInput.marriageAnniversaryDate
   );
   const normalizedBloodGroup = normalizeValue(parsedInput.bloodGroup);
   const normalizedMedicalContactPersonName = normalizeValue(
@@ -2196,9 +2408,11 @@ export const createEmployee = async (
   const normalizedSleepTime = normalizeValue(parsedInput.sleepTime);
   const normalizedMedicalNotes = normalizeValue(parsedInput.medicalNotes);
   const normalizedJoiningCompanyName = normalizeValue(parsedInput.joiningCompanyName);
+  const normalizedEmploymentType = parsedInput.employmentType;
   const normalizedPanNumber = normalizePanNumber(parsedInput.panNumber);
   const normalizedAadhaarNumber = normalizeAadhaarNumber(parsedInput.aadhaarNumber);
   const normalizedUanNumber = normalizeValue(parsedInput.uanNumber);
+  const normalizedEsicNumber = normalizeValue(parsedInput.esicNumber);
   const normalizedEpsAccountNumber = normalizeValue(parsedInput.epsAccountNumber);
   const normalizedBankName = normalizeValue(parsedInput.bankName);
   const normalizedBankIfscCode = normalizeValue(parsedInput.bankIfscCode);
@@ -2252,6 +2466,8 @@ export const createEmployee = async (
     data: {
       tenantId: parsedInput.tenantId,
       departmentId: department?.id ?? null,
+      officeId: office?.id ?? null,
+      jobTitleId: jobTitle?.id ?? null,
       accessRole: parsedInput.loginAccessEnabled
         ? parsedInput.loginRole ?? 'employee'
         : null,
@@ -2259,6 +2475,8 @@ export const createEmployee = async (
       allowGoogleLogin: allowedLoginMethods.allowGoogleLogin,
       allowMicrosoftLogin: allowedLoginMethods.allowMicrosoftLogin,
       employeeCode: normalizedEmployeeCode,
+      namePrefix: parsedInput.namePrefix ?? null,
+      professionalReferences: normalizedProfessionalReferences,
       firstName: normalizedFirstName,
       lastName: normalizedLastName,
       displayName,
@@ -2268,6 +2486,7 @@ export const createEmployee = async (
       joiningCompanyName: normalizedJoiningCompanyName,
       designation: jobTitle?.title ?? null,
       office: office?.name ?? null,
+      employmentType: normalizedEmploymentType,
       workMode: parsedInput.workMode ?? null,
       standardWorkingDays: parsedInput.standardWorkingDays ?? null,
       plannedConfirmationDate: toNullableDate(parsedInput.plannedConfirmationDate),
@@ -2306,8 +2525,15 @@ export const createEmployee = async (
       commuteAddressSameAsCurrent,
       parentGuardianName: normalizedParentGuardianName,
       parentGuardianPhone: normalizedParentGuardianPhone,
+      parentGuardianDateOfBirth: normalizedParentGuardianDateOfBirth,
       secondParentGuardianName: normalizedSecondParentGuardianName,
       secondParentGuardianPhone: normalizedSecondParentGuardianPhone,
+      secondParentGuardianDateOfBirth: normalizedSecondParentGuardianDateOfBirth,
+      maritalStatus: normalizedMaritalStatus,
+      spouseName: normalizedSpouseName,
+      spouseContactNumber: normalizedSpouseContactNumber,
+      spouseDateOfBirth: normalizedSpouseDateOfBirth,
+      marriageAnniversaryDate: normalizedMarriageAnniversaryDate,
       bloodGroup: normalizedBloodGroup,
       medicalContactPersonName: normalizedMedicalContactPersonName,
       emergencyMedicalContactNumber: normalizedEmergencyMedicalContactNumber,
@@ -2339,6 +2565,7 @@ export const createEmployee = async (
     normalizedPanNumber ||
     normalizedAadhaarNumber ||
     normalizedUanNumber ||
+    normalizedEsicNumber ||
     normalizedEpsAccountNumber
       ? prisma.employeeStatutoryDetails.upsert({
           where: {
@@ -2348,6 +2575,7 @@ export const createEmployee = async (
             panNumber: normalizedPanNumber,
             aadhaarNumber: normalizedAadhaarNumber,
             uanNumber: normalizedUanNumber,
+            esicNumber: normalizedEsicNumber,
             epsAccountNumber: normalizedEpsAccountNumber
           },
           create: {
@@ -2356,6 +2584,7 @@ export const createEmployee = async (
             panNumber: normalizedPanNumber,
             aadhaarNumber: normalizedAadhaarNumber,
             uanNumber: normalizedUanNumber,
+            esicNumber: normalizedEsicNumber,
             epsAccountNumber: normalizedEpsAccountNumber
           }
         })
@@ -2486,6 +2715,8 @@ export const updateEmployee = async (
       : toNullableDate(parsedInput.dateOfBirth);
   const nextGender =
     parsedInput.gender === undefined ? existingEmployee.gender : parsedInput.gender;
+  const nextNamePrefix =
+    parsedInput.namePrefix === undefined ? existingEmployee.namePrefix : parsedInput.namePrefix;
   const nextEmployeeCode =
     parsedInput.employeeCode === undefined
       ? existingEmployee.employeeCode
@@ -2494,14 +2725,34 @@ export const updateEmployee = async (
     parsedInput.joiningCompanyName === undefined
       ? existingEmployee.joiningCompanyName
       : normalizeValue(parsedInput.joiningCompanyName);
+  const resolvedNextJobTitle =
+    parsedInput.designation === undefined
+      ? null
+      : await resolveJobTitle(parsedInput.designation, parsedInput.tenantId);
+  const nextJobTitleId =
+    parsedInput.designation === undefined
+      ? existingEmployee.jobTitleId
+      : resolvedNextJobTitle?.id ?? null;
   const nextDesignation =
     parsedInput.designation === undefined
       ? existingEmployee.designation
-      : (await resolveJobTitle(parsedInput.designation, parsedInput.tenantId))?.title ?? null;
+      : resolvedNextJobTitle?.title ?? null;
+  const nextEmploymentType =
+    parsedInput.employmentType === undefined
+      ? existingEmployee.employmentType
+      : parsedInput.employmentType;
+  const resolvedNextOffice =
+    parsedInput.office === undefined
+      ? null
+      : await resolveOffice(parsedInput.office, parsedInput.tenantId);
   const nextOffice =
     parsedInput.office === undefined
       ? existingEmployee.office
-      : (await resolveOffice(parsedInput.office, parsedInput.tenantId))?.name ?? null;
+      : resolvedNextOffice?.name ?? null;
+  const nextOfficeId =
+    parsedInput.office === undefined
+      ? existingEmployee.officeId
+      : resolvedNextOffice?.id ?? null;
   const nextLineManagerName =
     parsedInput.lineManagerName === undefined
       ? existingEmployee.lineManagerName
@@ -2608,10 +2859,18 @@ export const updateEmployee = async (
     parsedInput.parentGuardianName === undefined
       ? employeeWithPersonal.parentGuardianName ?? null
       : normalizeValue(parsedInput.parentGuardianName);
+  const nextProfessionalReferences =
+    parsedInput.professionalReferences === undefined
+      ? employeeWithPersonal.professionalReferences
+      : normalizeProfessionalReferences(parsedInput.professionalReferences);
   const nextParentGuardianPhone =
     parsedInput.parentGuardianPhone === undefined
       ? employeeWithPersonal.parentGuardianPhone ?? null
       : normalizePhoneValue(parsedInput.parentGuardianPhone);
+  const nextParentGuardianDateOfBirth =
+    parsedInput.parentGuardianDateOfBirth === undefined
+      ? employeeWithPersonal.parentGuardianDateOfBirth ?? null
+      : toNullableDate(parsedInput.parentGuardianDateOfBirth);
   const nextSecondParentGuardianName =
     parsedInput.secondParentGuardianName === undefined
       ? employeeWithPersonal.secondParentGuardianName ?? null
@@ -2620,6 +2879,30 @@ export const updateEmployee = async (
     parsedInput.secondParentGuardianPhone === undefined
       ? employeeWithPersonal.secondParentGuardianPhone ?? null
       : normalizePhoneValue(parsedInput.secondParentGuardianPhone);
+  const nextSecondParentGuardianDateOfBirth =
+    parsedInput.secondParentGuardianDateOfBirth === undefined
+      ? employeeWithPersonal.secondParentGuardianDateOfBirth ?? null
+      : toNullableDate(parsedInput.secondParentGuardianDateOfBirth);
+  const nextMaritalStatus =
+    parsedInput.maritalStatus === undefined
+      ? employeeWithPersonal.maritalStatus ?? null
+      : normalizeValue(parsedInput.maritalStatus);
+  const nextSpouseName =
+    parsedInput.spouseName === undefined
+      ? employeeWithPersonal.spouseName ?? null
+      : normalizeValue(parsedInput.spouseName);
+  const nextSpouseContactNumber =
+    parsedInput.spouseContactNumber === undefined
+      ? employeeWithPersonal.spouseContactNumber ?? null
+      : normalizePhoneValue(parsedInput.spouseContactNumber);
+  const nextSpouseDateOfBirth =
+    parsedInput.spouseDateOfBirth === undefined
+      ? employeeWithPersonal.spouseDateOfBirth ?? null
+      : toNullableDate(parsedInput.spouseDateOfBirth);
+  const nextMarriageAnniversaryDate =
+    parsedInput.marriageAnniversaryDate === undefined
+      ? employeeWithPersonal.marriageAnniversaryDate ?? null
+      : toNullableDate(parsedInput.marriageAnniversaryDate);
   const nextBloodGroup =
     parsedInput.bloodGroup === undefined
       ? employeeWithPersonal.bloodGroup ?? null
@@ -2708,6 +2991,10 @@ export const updateEmployee = async (
     parsedInput.uanNumber === undefined
       ? existingEmployee.statutoryDetails?.uanNumber ?? null
       : normalizeValue(parsedInput.uanNumber);
+  const nextEsicNumber =
+    parsedInput.esicNumber === undefined
+      ? existingEmployee.statutoryDetails?.esicNumber ?? null
+      : normalizeValue(parsedInput.esicNumber);
   const nextEpsAccountNumber =
     parsedInput.epsAccountNumber === undefined
       ? existingEmployee.statutoryDetails?.epsAccountNumber ?? null
@@ -2836,11 +3123,14 @@ export const updateEmployee = async (
     data: {
       membershipId: nextMembershipId,
       departmentId: department?.id ?? null,
+      officeId: nextOfficeId,
+      jobTitleId: nextJobTitleId,
       accessRole: nextAccessRole,
       allowPasswordLogin: allowedLoginMethods.allowPasswordLogin,
       allowGoogleLogin: allowedLoginMethods.allowGoogleLogin,
       allowMicrosoftLogin: allowedLoginMethods.allowMicrosoftLogin,
       employeeCode: nextEmployeeCode,
+      namePrefix: nextNamePrefix,
       firstName: nextFirstName,
       lastName: nextLastName,
       displayName,
@@ -2850,6 +3140,7 @@ export const updateEmployee = async (
       joiningCompanyName: nextJoiningCompanyName,
       designation: nextDesignation,
       office: nextOffice,
+      employmentType: nextEmploymentType,
       workMode: nextWorkMode,
       standardWorkingDays: nextStandardWorkingDays,
       plannedConfirmationDate: nextPlannedConfirmationDate,
@@ -2889,10 +3180,18 @@ export const updateEmployee = async (
         ? nextCurrentAddressCountry
         : nextCommuteAddressCountry,
       commuteAddressSameAsCurrent: nextCommuteAddressSameAsCurrent,
+      professionalReferences: nextProfessionalReferences,
       parentGuardianName: nextParentGuardianName,
       parentGuardianPhone: nextParentGuardianPhone,
+      parentGuardianDateOfBirth: nextParentGuardianDateOfBirth,
       secondParentGuardianName: nextSecondParentGuardianName,
       secondParentGuardianPhone: nextSecondParentGuardianPhone,
+      secondParentGuardianDateOfBirth: nextSecondParentGuardianDateOfBirth,
+      maritalStatus: nextMaritalStatus,
+      spouseName: nextSpouseName,
+      spouseContactNumber: nextSpouseContactNumber,
+      spouseDateOfBirth: nextSpouseDateOfBirth,
+      marriageAnniversaryDate: nextMarriageAnniversaryDate,
       bloodGroup: nextBloodGroup,
       medicalContactPersonName: nextMedicalContactPersonName,
       emergencyMedicalContactNumber: nextEmergencyMedicalContactNumber,
@@ -2922,7 +3221,7 @@ export const updateEmployee = async (
   });
 
   await Promise.all([
-    nextPanNumber || nextAadhaarNumber || nextUanNumber || nextEpsAccountNumber
+    nextPanNumber || nextAadhaarNumber || nextUanNumber || nextEsicNumber || nextEpsAccountNumber
       ? prisma.employeeStatutoryDetails.upsert({
           where: {
             employeeId: existingEmployee.id
@@ -2931,6 +3230,7 @@ export const updateEmployee = async (
             panNumber: nextPanNumber,
             aadhaarNumber: nextAadhaarNumber,
             uanNumber: nextUanNumber,
+            esicNumber: nextEsicNumber,
             epsAccountNumber: nextEpsAccountNumber
           },
           create: {
@@ -2939,6 +3239,7 @@ export const updateEmployee = async (
             panNumber: nextPanNumber,
             aadhaarNumber: nextAadhaarNumber,
             uanNumber: nextUanNumber,
+            esicNumber: nextEsicNumber,
             epsAccountNumber: nextEpsAccountNumber
           }
         })
@@ -3173,6 +3474,27 @@ export const removeTenantEmployeeProfilePhoto = async (
   return formatEmployeeShell(updatedEmployee);
 };
 
+export const getTenantEmployeeProfilePhotoDownload = async (
+  input: {
+    tenantId: string;
+    employeeId: string;
+  },
+  ctx: EmployeeContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+  const employee = await getProfilePhotoEmployee(input.employeeId, input.tenantId);
+
+  if (!employee.profilePhotoStoragePath) {
+    throw new NotFoundError('Profile photo', input.employeeId);
+  }
+
+  return {
+    displayName: employee.displayName,
+    storagePath: employee.profilePhotoStoragePath
+  };
+};
+
 const getSessionEmployeeForPhoto = async (ctx: TenantScopedSession) => {
   const employee = await prisma.employee.findFirst({
     where: {
@@ -3242,3 +3564,14 @@ export const employeeUtils = {
   formatEmployeeStatusLabel,
   resolveAllowedLoginMethods
 };
+
+
+
+
+
+
+
+
+
+
+

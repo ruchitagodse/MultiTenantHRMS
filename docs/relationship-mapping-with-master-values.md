@@ -126,34 +126,39 @@ It focuses on:
 **How relation works**
 
 - leave master records are created in settings
-- leave request rows do not store `leaveTypeId`
-- `leaveRequest.leaveType` stores text
-- runtime resolves selected leave by matching user input against leave master `code` or `name`
+- leave request rows now store `leaveTypeId`
+- legacy `leaveRequest.leaveType` text is still kept for backward compatibility
+- runtime resolves selected leave against active leave master and saves both the master ID and legacy text
+- usage and import flows now prefer `leaveTypeId` and fall back to text only for older rows
 
 **Join / match style**
 
-- value-based
-- risky
+- mixed during transition
+- primary path is ID-based
+- safe after backfill, with fallback logic still present for legacy compatibility
 
 **Where it happens**
 
-- Schema for master: [prisma/schema.prisma](C:/KhizarShaikh/Project/saashrms/prisma/schema.prisma:2216)
-- Schema for request text field: [prisma/schema.prisma](C:/KhizarShaikh/Project/saashrms/prisma/schema.prisma:2047)
-- Runtime matching: [src/modules/leave/leave.service.ts](C:/KhizarShaikh/Project/saashrms/src/modules/leave/leave.service.ts:958)
-- Import mapping by code: [src/modules/leave-import/leave-import.service.ts](C:/KhizarShaikh/Project/saashrms/src/modules/leave-import/leave-import.service.ts:869)
+- Leave request relation: [prisma/schema.prisma](C:/KhizarShaikh/Project/saashrms/prisma/schema.prisma)
+- Runtime save flow: [src/modules/leave/leave.service.ts](C:/KhizarShaikh/Project/saashrms/src/modules/leave/leave.service.ts)
+- Import flow: [src/modules/leave-import/leave-import.service.ts](C:/KhizarShaikh/Project/saashrms/src/modules/leave-import/leave-import.service.ts)
+- Backfill script: [backfill-leave-request-leave-type-id.mjs](C:/KhizarShaikh/Project/saashrms/scripts/backfill-leave-request-leave-type-id.mjs)
 
 **Working clause**
 
-- `leaveTypes.find((leaveType) => leaveType.code.toLowerCase() === normalized)`
-- fallback:
-  `leaveTypes.find((leaveType) => leaveType.name.toLowerCase() === normalized)`
+- save:
+  `leaveTypeId: leaveType.id`
+- compatibility text:
+  `leaveType: leaveType.name`
+- usage/read side:
+  prefer `leaveTypeId`, fall back to text only for old rows
 
 **Example**
 
 - Master row: `code = CL`, `name = Casual Leave`
 - employee submits `CL`
 - runtime maps `CL` to master record
-- saved leave request still keeps `leaveType = "CL"` or selected text, not the master ID
+- saved leave request stores `leaveTypeId = <master-id>` and also keeps `leaveType = "Casual Leave"`
 
 ### 2.4 Departments
 
@@ -216,38 +221,39 @@ It focuses on:
 **How relation works**
 
 - office audience records safely store `officeId`
-- employee record does not store `officeId`
-- employee stores office name text in `employee.office`
-- runtime later tries to remap employee office text back to office master by office name
+- employee records now store `officeId`
+- legacy `employee.office` text is still kept for backward compatibility
+- runtime now prefers `officeId` and falls back to office name only for legacy rows
 
 **Join / match style**
 
 - mixed
-- employee side is value-based and risky
+- primary path is ID-based
+- employee side was value-based and risky before migration
 - audience side is ID-based
 
 **Where it happens**
 
-- Office master: [prisma/schema.prisma](C:/KhizarShaikh/Project/saashrms/prisma/schema.prisma:2279)
-- Employee office validation: [src/modules/employees/employee-management.service.ts](C:/KhizarShaikh/Project/saashrms/src/modules/employees/employee-management.service.ts:1010)
-- Employee save as text: [src/modules/employees/employee-management.service.ts](C:/KhizarShaikh/Project/saashrms/src/modules/employees/employee-management.service.ts:1598)
-- Work-schedule office runtime match: [src/modules/work-schedules/work-schedule-assignment.service.ts](C:/KhizarShaikh/Project/saashrms/src/modules/work-schedules/work-schedule-assignment.service.ts:628)
-- Attendance office runtime match: [src/modules/attendance/attendance.service.ts](C:/KhizarShaikh/Project/saashrms/src/modules/attendance/attendance.service.ts:428)
-- Announcement audience office expansion: [src/modules/announcements/announcement.service.ts](C:/KhizarShaikh/Project/saashrms/src/modules/announcements/announcement.service.ts:584)
+- Office relation: [prisma/schema.prisma](C:/KhizarShaikh/Project/saashrms/prisma/schema.prisma)
+- Employee save flow: [src/modules/employees/employee-management.service.ts](C:/KhizarShaikh/Project/saashrms/src/modules/employees/employee-management.service.ts)
+- Backfill script: [backfill-employee-office-id.mjs](C:/KhizarShaikh/Project/saashrms/scripts/backfill-employee-office-id.mjs)
+- Announcement audience expansion: [src/modules/announcements/announcement.service.ts](C:/KhizarShaikh/Project/saashrms/src/modules/announcements/announcement.service.ts)
 
 **Working clause**
 
 - save:
+  `officeId: office?.id ?? null`
+- compatibility text:
   `office: office?.name ?? null`
-- remap:
-  `name: { equals: employee.office, mode: 'insensitive' }`
+- read side:
+  prefer `officeId`, fall back to `office` text only where legacy rows still exist
 
 **Example**
 
 - Office master row: `Mumbai`, id `off_1`
-- employee row stores `office = "Mumbai"`
-- later office row renamed to `Mumbai HO`
-- runtime match by name may fail because employee still has `Mumbai`
+- employee row now stores `officeId = off_1`
+- legacy text may still contain `office = "Mumbai"` during transition
+- rename drift risk is removed for migrated rows because business logic can use the ID
 
 ### 2.6 Job Titles
 
@@ -263,36 +269,40 @@ It focuses on:
 
 **How relation works**
 
-- employee does not store `jobTitleId`
-- employee stores designation text
-- runtime resolves designation from active job-title master at save time
-- later some modules rematch employees by comparing `employee.designation` to `jobTitle.title`
+- employee records now store `jobTitleId`
+- legacy `designation` text is still kept for backward compatibility
+- runtime resolves designation from active job-title master at save time and saves both the ID and legacy text
+- reader flows now prefer `jobTitleId` and fall back to designation text only for old rows
 
 **Join / match style**
 
 - mixed
-- employee side is value-based and risky
+- primary path is ID-based
+- employee side was value-based and risky before migration
 
 **Where it happens**
 
-- Job title master: [prisma/schema.prisma](C:/KhizarShaikh/Project/saashrms/prisma/schema.prisma:2300)
-- Employee job-title resolution: [src/modules/employees/employee-management.service.ts](C:/KhizarShaikh/Project/saashrms/src/modules/employees/employee-management.service.ts:1037)
-- Announcement designation audience expansion: [src/modules/announcements/announcement.service.ts](C:/KhizarShaikh/Project/saashrms/src/modules/announcements/announcement.service.ts:551)
-- Job-title employee counts: [src/modules/job-titles/job-title.service.ts](C:/KhizarShaikh/Project/saashrms/src/modules/job-titles/job-title.service.ts:131)
+- Job title relation: [prisma/schema.prisma](C:/KhizarShaikh/Project/saashrms/prisma/schema.prisma)
+- Employee save flow: [src/modules/employees/employee-management.service.ts](C:/KhizarShaikh/Project/saashrms/src/modules/employees/employee-management.service.ts)
+- Announcement audience expansion: [src/modules/announcements/announcement.service.ts](C:/KhizarShaikh/Project/saashrms/src/modules/announcements/announcement.service.ts)
+- Job-title counting and rename sync: [src/modules/job-titles/job-title.service.ts](C:/KhizarShaikh/Project/saashrms/src/modules/job-titles/job-title.service.ts)
+- Backfill script: [backfill-employee-job-title-id.mjs](C:/KhizarShaikh/Project/saashrms/scripts/backfill-employee-job-title-id.mjs)
 
 **Working clause**
 
 - save:
+  `jobTitleId: jobTitle?.id ?? null`
+- compatibility text:
   `designation: jobTitle?.title ?? null`
-- remap:
-  `designation: { equals: item.title, mode: 'insensitive' }`
+- read side:
+  prefer `jobTitleId`, fall back to `designation` text only for legacy rows
 
 **Example**
 
 - Job title master row: `Software Engineer`, id `jt_1`
-- employee stores `designation = "Software Engineer"`
-- announcement selects audience by `jobTitleId = jt_1`
-- recipient expansion converts it back to title text and finds employees by designation text
+- employee now stores `jobTitleId = jt_1`
+- legacy text may still keep `designation = "Software Engineer"`
+- announcement audience can use `jobTitleId = jt_1` directly, so rename drift is removed for migrated rows
 
 ### 2.7 Work Schedules
 
@@ -617,8 +627,11 @@ It focuses on:
 
 **Partly or fully value-based masters**
 
-- Leave Master
-- Offices
-- Job Titles
+- Legacy compatibility only:
+  `Leave Master`
+- Legacy compatibility only:
+  `Offices`
+- Legacy compatibility only:
+  `Job Titles`
 
-These value-based mappings are the main places where rename drift can create runtime bugs.
+These were the main rename-drift risks. After the recent migrations, the primary runtime path is ID-based, and the remaining text usage exists only as transitional fallback compatibility.

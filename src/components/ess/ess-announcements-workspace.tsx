@@ -26,6 +26,7 @@ type AnnouncementItem = {
   publishedAt: string | null;
   expiresAt: string | null;
   readAt?: string | null;
+  bannerImageUrl: string | null;
   attachments: Attachment[];
 };
 
@@ -487,6 +488,14 @@ export function EssAnnouncementsWorkspace({
                   Published: {formatDateTime(activeDetail.announcement.publishedAt)} | Expires:{' '}
                   {formatDateTime(activeDetail.announcement.expiresAt)}
                 </p>
+                {activeDetail.announcement.bannerImageUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={activeDetail.announcement.bannerImageUrl}
+                    alt="Announcement banner"
+                    className="mt-4 h-40 w-full rounded-xl object-cover"
+                  />
+                ) : null}
                 <div
                   className="prose prose-sm mt-4 max-w-none text-[color:var(--text-muted)]"
                   dangerouslySetInnerHTML={{ __html: activeDetail.announcement.contentHtml }}

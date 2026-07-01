@@ -36,6 +36,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  // Note: The holiday type box is hidden in the frontend, and by default, all new/updated holidays are set to compulsory.
   try {
     const session = assertTenantSession(await getCurrentSessionFromRequest(request));
     const tenant = await getTenantContextFromRequest(request, {
@@ -53,7 +54,8 @@ export async function POST(request: NextRequest) {
         name: body.name ?? '',
         holidayDate: body.holidayDate ?? '',
         scope: body.scope ?? 'tenant',
-        holidayType: body.holidayType ?? 'compulsory',
+        // holidayType: body.holidayType ?? 'compulsory',
+        holidayType: 'compulsory',
         departmentId: body.departmentId ?? null
       },
       session

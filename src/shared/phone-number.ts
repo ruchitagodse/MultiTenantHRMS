@@ -2,6 +2,7 @@ import {
   getCountries,
   getCountryCallingCode,
   parsePhoneNumberFromString,
+  validatePhoneNumberLength,
   type CountryCode
 } from 'libphonenumber-js';
 
@@ -15,6 +16,8 @@ export type PhoneCountryOption = {
   callingCode: string;
   label: string;
 };
+
+export type InternationalPhoneLengthStatus = 'TOO_SHORT' | 'TOO_LONG' | null;
 
 export const DEFAULT_PHONE_COUNTRY: CountryCode = 'IN';
 
@@ -32,6 +35,33 @@ const buildPhoneCountryOptions = (): PhoneCountryOption[] =>
     .sort((left, right) => left.label.localeCompare(right.label));
 
 export const PHONE_COUNTRY_OPTIONS = buildPhoneCountryOptions();
+
+const formatPhoneNumber = (countryCode: CountryCode, digits: string) =>
+  `+${getCountryCallingCode(countryCode)}${digits}`;
+
+export const getInternationalPhoneLengthStatus = (
+  value: InternationalPhoneInputValue
+): InternationalPhoneLengthStatus => {
+  const digits = value.nationalNumber.replace(/\D/g, '');
+  if (!digits) {
+    return null;
+  }
+
+  const lengthResult = validatePhoneNumberLength(
+    formatPhoneNumber(value.countryCode, digits),
+    value.countryCode
+  );
+
+  if (lengthResult === 'TOO_SHORT') {
+    return 'TOO_SHORT';
+  }
+
+  if (lengthResult === 'TOO_LONG') {
+    return 'TOO_LONG';
+  }
+
+  return null;
+};
 
 export const createEmptyPhoneInputValue = (
   countryCode: CountryCode = DEFAULT_PHONE_COUNTRY
@@ -68,13 +98,22 @@ export const parseStoredPhoneNumber = (
 export const validateInternationalPhoneInput = (
   value: InternationalPhoneInputValue
 ): string | null => {
+  const lengthStatus = getInternationalPhoneLengthStatus(value);
+  if (lengthStatus === 'TOO_SHORT') {
+    return `Enter a longer phone number for country code ${value.countryCode}.`;
+  }
+
+  if (lengthStatus === 'TOO_LONG') {
+    return `Enter a shorter phone number for country code ${value.countryCode}.`;
+  }
+
   const digits = value.nationalNumber.replace(/\D/g, '');
   if (!digits) {
     return null;
   }
 
   const parsedPhoneNumber = parsePhoneNumberFromString(
-    `+${getCountryCallingCode(value.countryCode)}${digits}`
+    formatPhoneNumber(value.countryCode, digits)
   );
 
   if (!parsedPhoneNumber || !parsedPhoneNumber.isValid()) {
@@ -87,13 +126,22 @@ export const validateInternationalPhoneInput = (
 export const normalizeInternationalPhoneInput = (
   value: InternationalPhoneInputValue
 ): string | null => {
+  const lengthStatus = getInternationalPhoneLengthStatus(value);
+  if (lengthStatus === 'TOO_SHORT') {
+    throw new Error(`Enter a longer phone number for country code ${value.countryCode}.`);
+  }
+
+  if (lengthStatus === 'TOO_LONG') {
+    throw new Error(`Enter a shorter phone number for country code ${value.countryCode}.`);
+  }
+
   const digits = value.nationalNumber.replace(/\D/g, '');
   if (!digits) {
     return null;
   }
 
   const parsedPhoneNumber = parsePhoneNumberFromString(
-    `+${getCountryCallingCode(value.countryCode)}${digits}`
+    formatPhoneNumber(value.countryCode, digits)
   );
 
   if (!parsedPhoneNumber || !parsedPhoneNumber.isValid()) {

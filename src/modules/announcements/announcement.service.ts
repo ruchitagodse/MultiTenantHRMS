@@ -145,6 +145,71 @@ const normalizeContentText = (value: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+const ANNOUNCEMENT_RICH_TEXT_ALLOWED_TAGS = new Set([
+  'p',
+  'div',
+  'br',
+  'strong',
+  'b',
+  'em',
+  'i',
+  'u',
+  'span'
+]);
+
+const ANNOUNCEMENT_RICH_TEXT_ALLOWED_FONT_SIZES = new Set([
+  '0.875rem',
+  '1rem',
+  '1.125rem',
+  '1.25rem'
+]);
+
+const sanitizeAnnouncementRichTextHtml = (value: string | null | undefined): string | null => {
+  if (value == null) {
+    return null;
+  }
+
+  const withoutDangerousBlocks = value
+    .replace(/<\s*(script|style|iframe|object|embed|link|meta)[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+    .replace(/<\s*(script|style|iframe|object|embed|link|meta)\b[^>]*\/?>/gi, '');
+
+  return withoutDangerousBlocks.replace(/<\/?\s*([a-zA-Z0-9]+)\b([^>]*)>/g, (match, rawTag, rawAttrs) => {
+    const tag = String(rawTag).toLowerCase();
+    if (!ANNOUNCEMENT_RICH_TEXT_ALLOWED_TAGS.has(tag)) {
+      return '';
+    }
+
+    if (/^<\s*\//.test(match)) {
+      return `</${tag}>`;
+    }
+
+    if (tag === 'br') {
+      return '<br>';
+    }
+
+    if (tag === 'span') {
+      const styleMatch = String(rawAttrs).match(/style\s*=\s*(["'])(.*?)\1/i);
+      if (!styleMatch) {
+        return '<span>';
+      }
+
+      const fontSizeMatch = styleMatch[2].match(/font-size\s*:\s*([^;]+)\s*;?/i);
+      if (!fontSizeMatch) {
+        return '<span>';
+      }
+
+      const fontSize = fontSizeMatch[1].trim().toLowerCase();
+      if (!ANNOUNCEMENT_RICH_TEXT_ALLOWED_FONT_SIZES.has(fontSize)) {
+        return '<span>';
+      }
+
+      return `<span style="font-size: ${fontSize}">`;
+    }
+
+    return `<${tag}>`;
+  });
+};
+
 const truncate = (value: string, max = 140) =>
   value.length <= max ? value : `${value.slice(0, max - 1)}...`;
 
@@ -554,6 +619,7 @@ const resolveAudienceMembershipIds = async (
         id: { in: jobTitleIds }
       },
       select: {
+        id: true,
         title: true
       }
     });
@@ -571,7 +637,14 @@ const resolveAudienceMembershipIds = async (
           employmentStatus: {
             not: 'terminated'
           },
-          OR: titleFilters
+          OR: [
+            {
+              jobTitleId: {
+                in: jobTitles.map((item) => item.id)
+              }
+            },
+            ...titleFilters
+          ]
         },
         select: {
           membershipId: true
@@ -1137,6 +1210,13 @@ export const createAnnouncement = async (
   const publishAt = parsed.publishAt ? new Date(parsed.publishAt) : null;
   const expiresAt = parsed.expiresAt ? new Date(parsed.expiresAt) : null;
   ensureTimelineIsValid(publishAt, expiresAt);
+  const sanitizedContentHtml = (() => {
+    const sanitized = sanitizeAnnouncementRichTextHtml(parsed.contentHtml);
+    if (!sanitized || !normalizeContentText(sanitized)) {
+      throw new ValidationError('Announcement content is required');
+    }
+    return sanitized;
+  })();
 
   const actorEmployeeId = await getActorEmployeeId(ctx);
   const now = new Date();
@@ -1152,8 +1232,8 @@ export const createAnnouncement = async (
         tenantId: parsed.tenantId,
         title: parsed.title,
         subject: parsed.subject,
-        contentHtml: parsed.contentHtml,
-        contentText: normalizeContentText(parsed.contentHtml),
+        contentHtml: sanitizedContentHtml,
+        contentText: normalizeContentText(sanitizedContentHtml),
         announcementType: parsed.announcementType,
         customTypeLabel: parsed.customTypeLabel ?? null,
         status: parsed.status,
@@ -1356,16 +1436,27 @@ export const updateAnnouncement = async (
           : null;
 
     ensureTimelineIsValid(publishAt ?? null, expiresAt ?? null);
+    const nextContentHtml =
+      parsed.contentHtml === undefined
+        ? existing.contentHtml
+        : (() => {
+            const sanitized = sanitizeAnnouncementRichTextHtml(parsed.contentHtml);
+            if (!sanitized || !normalizeContentText(sanitized)) {
+              throw new ValidationError('Announcement content is required');
+            }
+            return sanitized;
+          })();
 
     const updatedRecord = await tx.announcement.update({
       where: { id: existing.id },
       data: {
         title: parsed.title ?? existing.title,
         subject: parsed.subject ?? existing.subject,
-        contentHtml: parsed.contentHtml ?? existing.contentHtml,
-        contentText: parsed.contentHtml
-          ? normalizeContentText(parsed.contentHtml)
-          : existing.contentText,
+        contentHtml: nextContentHtml,
+        contentText:
+          parsed.contentHtml !== undefined
+            ? normalizeContentText(nextContentHtml)
+            : existing.contentText,
         announcementType: nextAnnouncementType,
         customTypeLabel: nextCustomTypeLabel ?? null,
         publishAt: publishAt ?? null,

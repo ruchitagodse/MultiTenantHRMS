@@ -13,6 +13,7 @@ It owns:
 - announcement audience targeting and audience resolution
 - announcement read/unread tracking per recipient membership
 - announcement attachment and optional banner metadata
+- announcement rich-text body capture, sanitization, and rendering
 - announcement activity timeline and change-history records
 - announcement list/detail UI contracts for `/app` and `/ess`
 
@@ -49,6 +50,7 @@ It does not own:
   - location (office)
   - selected employees
 - ESS view supports latest-first ordering, search, type filter, attachment visibility, and read tracking
+- announcement body is authored as rich text HTML with a limited allowlist of formatting tags and must be sanitized before persistence
 - announcement create/update/publish/schedule/expire events trigger notification side effects through `notifications`
 
 ## 3. Data Ownership
@@ -65,7 +67,7 @@ Minimum `announcements` fields:
 - `tenant_id`
 - `title`
 - `subject`
-- `content_html` (rich text payload)
+- `content_html` (sanitized rich text payload)
 - `content_text` (sanitized/plain preview text)
 - `announcement_type`
 - `custom_type_label` (nullable; required when type is custom)
@@ -187,7 +189,7 @@ Required UI surfaces:
 - admin split layout:
   - left pane: announcement list with search and filters
   - right pane: announcement details/editor/history
-- ESS list with latest-first ordering, unread indicator, and attachment preview
+- ESS list with latest-first ordering, unread indicator, attachment preview, and banner rendering in announcement detail
 
 ## 5. Business Rules
 - tenant isolation is mandatory for all reads and writes
@@ -226,11 +228,7 @@ Recipient contract:
 Channel contract:
 - category mapping remains `announcements` in `notification-preferences`
 - in-app channel is mandatory for announcement events in v1
-<<<<<<< Updated upstream
-- optional email channel follows existing notification preference policy and can be enabled later without breaking in-app delivery
-=======
 - email channel is disabled for announcement events in v1 and must be ignored even if a payload attempts email delivery
->>>>>>> Stashed changes
 
 ## 7. Audit Requirements
 Activity/audit events required for:
@@ -271,6 +269,7 @@ Service-level audit logging must also emit structured logger records with:
 - ESS list defaults to latest first
 - read status is isolated per membership
 - unread count reflects mark-read changes correctly
+- rich-text content is sanitized before persistence and rendered consistently in ESS/admin details
 - audience updates are reflected in subsequent visibility and notifications
 - attachments and banner metadata remain tenant-scoped
 - activity history records old/new values for tracked events

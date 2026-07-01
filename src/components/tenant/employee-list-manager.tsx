@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useMemo, useState, useTransition } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   FormLabel,
@@ -364,7 +363,7 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
         setTableLoading(false);
       }
     });
-  }, [initialData]);
+  }, [includeOtherStatuses, initialData]);
 
   useEffect(() => {
     if (includeOtherStatuses) {
@@ -624,9 +623,6 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
         title="Employees"
         actions={
           <div className="flex flex-wrap items-center gap-3">
-              <Link href="/app/employees/birthdays" className="btn-secondary no-underline">
-                Birthdays
-              </Link>
               <button
                 type="button"
                 onClick={() => {
