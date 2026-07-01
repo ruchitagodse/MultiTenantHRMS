@@ -14,6 +14,7 @@ type PreviewLeaveRequestBody = {
   startDate?: string;
   endDate?: string;
   halfDayPlacement?: 'none' | 'start' | 'end';
+  createdAt?: string;
   isBackdated?: boolean;
   reason?: string | null;
 };
@@ -43,6 +44,7 @@ export async function POST(request: NextRequest) {
         startDate: body.startDate ?? '',
         endDate: body.endDate ?? '',
         halfDayPlacement: body.halfDayPlacement ?? 'none',
+        createdAt: body.createdAt ?? null,
         isBackdated: body.isBackdated ?? false,
         reason: body.reason ?? null
       },

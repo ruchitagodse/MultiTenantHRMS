@@ -172,10 +172,19 @@ const submitLeaveRequestSchema = z.object({
   leaveType: z.string().trim().min(2).max(80),
   startDate: z.string().trim().min(10),
   endDate: z.string().trim().min(10),
+  createdAt: z.string().trim().min(10).optional().nullable(),
   halfDayPlacement: z.enum(['none', 'start', 'end']).optional(),
   isBackdated: z.boolean().optional(),
   approveNow: z.boolean().optional(),
   reason: z.string().trim().max(500).optional().nullable()
+}).superRefine((value, ctx) => {
+  if (value.isBackdated && !value.createdAt) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['createdAt'],
+      message: 'Applied date is required for backdated entries'
+    });
+  }
 });
 
 const listTenantLeaveRequestsSchema = z.object({
@@ -1367,6 +1376,10 @@ const evaluateLeaveRequest = async (
   const isBackdated =
     Boolean(parsedInput.isBackdated) ||
     (ctx.scope === 'tenant' && ctx.role === 'tenant_admin' && startDate < new Date());
+  const effectiveAppliedDate =
+    isBackdated && parsedInput.createdAt
+      ? normalizeBusinessDateInput(parsedInput.createdAt).date
+      : new Date();
 
   const resolutionTargetDate = startDate;
   const departmentResolution = await resolveWorkScheduleSummaryForSource({
@@ -1455,7 +1468,7 @@ const evaluateLeaveRequest = async (
   const isOnProbation = employee.employeeStatus === 'probation';
   const requestLeadDays = Math.max(
     0,
-    Math.floor((startDate.getTime() - Date.now()) / 86_400_000)
+    Math.floor((startDate.getTime() - effectiveAppliedDate.getTime()) / 86_400_000)
   );
 
   const offDayExcludedDays = holidayEntries.filter(
@@ -1772,6 +1785,10 @@ export const submitLeaveRequest = async (
   const isBackdated =
     Boolean(parsedInput.isBackdated) ||
     (tenantSession.role === 'tenant_admin' && startDate < new Date());
+  const effectiveAppliedDate =
+    isBackdated && parsedInput.createdAt
+      ? normalizeBusinessDateInput(parsedInput.createdAt).date
+      : new Date();
 
   const request = await prisma.$transaction(
     async (tx) => {
@@ -1824,6 +1841,7 @@ export const submitLeaveRequest = async (
           null,
         createdByMembershipId: actorMembershipId,
         isBackdated,
+        createdAt: isTenantAdminRequest && isBackdated ? effectiveAppliedDate : undefined,
         status: finalStatus,
         managerApprovalStatus: approvalStatuses.managerApprovalStatus,
         hrApprovalStatus: approvalStatuses.hrApprovalStatus,
