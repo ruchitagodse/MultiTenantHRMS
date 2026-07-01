@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type {
   BirthdayVisibilityMode,
+  CelebrationAssetType,
   CelebrationType,
   EmploymentStatus,
   EmployeeProfileStatus,
@@ -10,6 +11,7 @@ import type {
   PlatformAdminSession,
   TenantScopedSession
 } from '@/modules/auth-session/types';
+import { getFirebaseAdminStorage } from '@/modules/auth-session/firebase-admin';
 import { notifyEvent } from '@/modules/notifications';
 import { prisma } from '@/shared/db/prisma';
 import { ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
@@ -27,6 +29,12 @@ const ACTIVE_EMPLOYEE_STATUSES: EmployeeProfileStatus[] = [
 const DEFAULT_TIMEZONE = 'Asia/Calcutta';
 const DEFAULT_UPCOMING_DAYS = 30;
 const MAX_UPCOMING_DAYS = 120;
+const MAX_CELEBRATION_CARD_SIZE_BYTES = 10 * 1024 * 1024;
+const ALLOWED_CELEBRATION_CARD_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp'
+]);
 
 const birthdaySettingsSchema = z.object({
   tenantId: z.string().min(1),
@@ -85,6 +93,14 @@ type BirthdayEmployee = {
     name: string;
   } | null;
   membershipId: string | null;
+  celebrationAssets?: Array<{
+    id: string;
+    assetType: CelebrationAssetType;
+    fileName: string;
+    fileUrl: string;
+    storagePath: string;
+    updatedAt: Date;
+  }>;
 };
 
 export type BirthdayRecord = {
@@ -107,6 +123,32 @@ export type BirthdayRecord = {
   hasWished?: boolean;
   celebrationType?: CelebrationType;
   yearsCompleted?: number | null;
+};
+
+export type CelebrationAssetRecord = {
+  id: string;
+  assetType: CelebrationAssetType;
+  fileName: string;
+  fileUrl: string;
+  updatedAt: string;
+};
+
+export type CelebrationReadinessRecord = {
+  employeeId: string;
+  displayName: string;
+  employeeCode?: string | null;
+  profilePhotoUrl?: string | null;
+  department?: {
+    id: string;
+    name: string;
+  } | null;
+  office?: string | null;
+  jobTitle?: string | null;
+  hasProfilePhoto: boolean;
+  hasBirthday: boolean;
+  hasJoinDate: boolean;
+  birthdayCard: CelebrationAssetRecord | null;
+  anniversaryCard: CelebrationAssetRecord | null;
 };
 
 export type BirthdayWishRecord = {
@@ -390,9 +432,98 @@ const listBirthdayEmployees = async (
           id: true,
           name: true
         }
+      },
+      celebrationAssets: {
+        select: {
+          id: true,
+          assetType: true,
+          fileName: true,
+          fileUrl: true,
+          storagePath: true,
+          updatedAt: true
+        }
       }
     }
   });
+
+const toCelebrationAssetRecord = (
+  employee: BirthdayEmployee,
+  assetType: CelebrationAssetType
+): CelebrationAssetRecord | null => {
+  const asset = employee.celebrationAssets?.find((item) => item.assetType === assetType);
+
+  if (!asset) {
+    return null;
+  }
+
+  return {
+    id: asset.id,
+    assetType: asset.assetType,
+    fileName: asset.fileName,
+    fileUrl: asset.fileUrl,
+    updatedAt: asset.updatedAt.toISOString()
+  };
+};
+
+const toCelebrationReadinessRecord = (
+  employee: BirthdayEmployee
+): CelebrationReadinessRecord => ({
+  employeeId: employee.id,
+  displayName: employee.displayName,
+  profilePhotoUrl: employee.profilePhotoUrl,
+  employeeCode: employee.employeeCode,
+  department: employee.department,
+  office: employee.office,
+  jobTitle: employee.designation,
+  hasProfilePhoto: Boolean(employee.profilePhotoUrl),
+  hasBirthday: Boolean(employee.dateOfBirth),
+  hasJoinDate: Boolean(employee.joinDate),
+  birthdayCard: toCelebrationAssetRecord(employee, 'birthday_card'),
+  anniversaryCard: toCelebrationAssetRecord(employee, 'work_anniversary_card')
+});
+
+const sanitizeFileName = (value: string) =>
+  value
+    .trim()
+    .replace(/[^a-zA-Z0-9_.-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 120);
+
+const deleteCelebrationAssetStoragePath = async (storagePath: string | null | undefined) => {
+  if (!storagePath) {
+    return;
+  }
+
+  await getFirebaseAdminStorage()
+    .bucket()
+    .file(storagePath)
+    .delete({
+      ignoreNotFound: true
+    });
+};
+
+const getCelebrationAssetEmployee = async (
+  tenantId: string,
+  employeeId: string
+) => {
+  const employee = await prisma.employee.findFirst({
+    where: {
+      ...employeeWhere(tenantId),
+      id: employeeId
+    },
+    select: {
+      id: true,
+      displayName: true
+    }
+  });
+
+  if (!employee) {
+    throw new NotFoundError('Employee', employeeId);
+  }
+
+  return employee;
+};
 
 const toBirthdayRecord = (
   employee: BirthdayEmployee,
@@ -700,6 +831,169 @@ export const listTenantBirthdays = async (
     upcomingDays,
     currentEmployeeId: null
   });
+};
+
+export const listTenantCelebrationReadiness = async (
+  input: z.input<typeof listTenantBirthdaysSchema>,
+  ctx: BirthdayContext
+): Promise<CelebrationReadinessRecord[]> => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = listTenantBirthdaysSchema.parse(input);
+  const employees = await listBirthdayEmployees(parsedInput.tenantId, {
+    departmentId: parsedInput.departmentId,
+    office: parsedInput.office,
+    jobTitle: parsedInput.jobTitle
+  });
+
+  return employees
+    .map(toCelebrationReadinessRecord)
+    .sort((a, b) => a.displayName.localeCompare(b.displayName));
+};
+
+export const uploadTenantCelebrationAsset = async (
+  input: {
+    tenantId: string;
+    employeeId: string;
+    assetType: CelebrationAssetType;
+    file: File;
+  },
+  ctx: BirthdayContext
+): Promise<CelebrationReadinessRecord> => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+
+  if (!(input.file instanceof File)) {
+    throw new ValidationError('Celebration card image is required');
+  }
+
+  if (input.file.size <= 0) {
+    throw new ValidationError('Uploaded celebration card image is empty');
+  }
+
+  if (input.file.size > MAX_CELEBRATION_CARD_SIZE_BYTES) {
+    throw new ValidationError('Celebration card image size exceeds 10 MB limit');
+  }
+
+  if (!ALLOWED_CELEBRATION_CARD_MIME_TYPES.has(input.file.type)) {
+    throw new ValidationError('Celebration card image must be JPEG, PNG, or WebP');
+  }
+
+  const employee = await getCelebrationAssetEmployee(input.tenantId, input.employeeId);
+  const existingAsset = await prisma.employeeCelebrationAsset.findUnique({
+    where: {
+      tenantId_employeeId_assetType: {
+        tenantId: input.tenantId,
+        employeeId: employee.id,
+        assetType: input.assetType
+      }
+    },
+    select: {
+      storagePath: true
+    }
+  });
+  const originalName = input.file.name || 'celebration-card';
+  const safeName = sanitizeFileName(originalName) || 'celebration-card';
+  const storagePath = `tenants/${input.tenantId}/employees/${employee.id}/celebration-cards/${input.assetType}/${String(Date.now())}-${safeName}`;
+  const buffer = Buffer.from(await input.file.arrayBuffer());
+  const bucket = getFirebaseAdminStorage().bucket();
+  const storageFile = bucket.file(storagePath);
+
+  await storageFile.save(buffer, {
+    resumable: false,
+    metadata: {
+      contentType: input.file.type || 'application/octet-stream'
+    }
+  });
+
+  const [fileUrl] = await storageFile.getSignedUrl({
+    action: 'read',
+    expires: '03-01-2500'
+  });
+
+  await prisma.employeeCelebrationAsset.upsert({
+    where: {
+      tenantId_employeeId_assetType: {
+        tenantId: input.tenantId,
+        employeeId: employee.id,
+        assetType: input.assetType
+      }
+    },
+    update: {
+      fileName: originalName,
+      mimeType: input.file.type || 'application/octet-stream',
+      fileSize: input.file.size,
+      fileUrl,
+      storagePath,
+      uploadedByMembershipId: ctx.scope === 'tenant' ? ctx.membershipId : null
+    },
+    create: {
+      tenantId: input.tenantId,
+      employeeId: employee.id,
+      assetType: input.assetType,
+      fileName: originalName,
+      mimeType: input.file.type || 'application/octet-stream',
+      fileSize: input.file.size,
+      fileUrl,
+      storagePath,
+      uploadedByMembershipId: ctx.scope === 'tenant' ? ctx.membershipId : null
+    }
+  });
+
+  await deleteCelebrationAssetStoragePath(existingAsset?.storagePath).catch(() => undefined);
+
+  const [readiness] = await listTenantCelebrationReadiness(
+    {
+      tenantId: input.tenantId
+    },
+    ctx
+  ).then((rows) => rows.filter((row) => row.employeeId === employee.id));
+
+  return readiness;
+};
+
+export const removeTenantCelebrationAsset = async (
+  input: {
+    tenantId: string;
+    employeeId: string;
+    assetType: CelebrationAssetType;
+  },
+  ctx: BirthdayContext
+): Promise<CelebrationReadinessRecord> => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+  const employee = await getCelebrationAssetEmployee(input.tenantId, input.employeeId);
+  const asset = await prisma.employeeCelebrationAsset.findUnique({
+    where: {
+      tenantId_employeeId_assetType: {
+        tenantId: input.tenantId,
+        employeeId: employee.id,
+        assetType: input.assetType
+      }
+    },
+    select: {
+      id: true,
+      storagePath: true
+    }
+  });
+
+  if (asset) {
+    await prisma.employeeCelebrationAsset.delete({
+      where: {
+        id: asset.id
+      }
+    });
+    await deleteCelebrationAssetStoragePath(asset.storagePath).catch(() => undefined);
+  }
+
+  const [readiness] = await listTenantCelebrationReadiness(
+    {
+      tenantId: input.tenantId
+    },
+    ctx
+  ).then((rows) => rows.filter((row) => row.employeeId === employee.id));
+
+  return readiness;
 };
 
 export const sendBirthdayWish = async (

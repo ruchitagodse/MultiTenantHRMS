@@ -1686,7 +1686,7 @@ describe('performanceSettingsUtils', () => {
       valueColumnId: 'col_rating',
       weightColumnId: 'col_weightage',
       resolveValue: (rowOrder, columnId) => {
-        const values: Record<number, Record<string, string>> = {
+        const values: Partial<Record<number, Record<string, string>>> = {
           1: {
             col_rating: '4',
             col_weightage: '5'

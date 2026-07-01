@@ -962,6 +962,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
   const [activeTab, setActiveTab] = useState<EmployeeTab>('general');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [savingSection, setSavingSection] = useState<EmployeeTab | null>(null);
+  const [profilePhotoDownloadPending, setProfilePhotoDownloadPending] = useState(false);
   const [pending, startTransition] = useTransition();
   const [timezoneOptions, setTimezoneOptions] = useState<string[]>(() =>
     getInitialTimezoneOptions()
@@ -1423,6 +1424,34 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
 
     return () => { window.clearTimeout(timeoutId); };
   }, []);
+
+  const downloadProfilePhoto = useCallback(() => {
+    if (profilePhotoDownloadPending) {
+      return;
+    }
+
+    if (!employeeShell?.profilePhotoUrl) {
+      setStatusMessage('No profile photo available to download.');
+      return;
+    }
+
+    setProfilePhotoDownloadPending(true);
+    setStatusMessage(null);
+
+    const link = document.createElement('a');
+    link.href = `/api/tenant/employees/${employeeId}/photo`;
+    link.download = '';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => {
+      setProfilePhotoDownloadPending(false);
+    }, 800);
+  }, [
+    employeeId,
+    employeeShell?.profilePhotoUrl,
+    profilePhotoDownloadPending
+  ]);
 
   const startEditingTab = useCallback((tab: EditControlledTab) => {
     setStatusMessage(null);
@@ -2057,6 +2086,8 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
         pending={pending}
         onFileSelected={uploadProfilePhoto}
         onRemove={removeProfilePhoto}
+        onDownload={downloadProfilePhoto}
+        downloadPending={profilePhotoDownloadPending}
         helperText="Visible in ESS profile, HR records, and celebration cards. JPG, PNG, or WebP up to 5 MB."
       />
 

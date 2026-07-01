@@ -55,6 +55,8 @@ export function EmployeePhotoUploader({
   pending,
   onFileSelected,
   onRemove,
+  onDownload,
+  downloadPending = false,
   helperText = 'JPG, PNG, or WebP up to 5 MB.'
 }: {
   displayName: string;
@@ -62,6 +64,8 @@ export function EmployeePhotoUploader({
   pending: boolean;
   onFileSelected: (file: File) => void;
   onRemove: () => void;
+  onDownload?: () => void;
+  downloadPending?: boolean;
   helperText?: string;
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -91,14 +95,26 @@ export function EmployeePhotoUploader({
               {profilePhotoUrl ? 'Change photo' : 'Upload photo'}
             </button>
             {profilePhotoUrl ? (
-              <button
-                type="button"
-                className="btn-secondary !rounded-full !px-4 !py-2 text-red-700"
-                disabled={pending}
-                onClick={onRemove}
-              >
-                Remove
-              </button>
+              <>
+                {onDownload ? (
+                  <button
+                    type="button"
+                    className="btn-secondary !rounded-full !px-4 !py-2"
+                    disabled={pending || downloadPending}
+                    onClick={onDownload}
+                  >
+                    {downloadPending ? 'Downloading...' : 'Download'}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="btn-secondary !rounded-full !px-4 !py-2 text-red-700"
+                  disabled={pending}
+                  onClick={onRemove}
+                >
+                  Remove
+                </button>
+              </>
             ) : null}
           </div>
         </div>

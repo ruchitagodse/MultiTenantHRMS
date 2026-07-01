@@ -3414,6 +3414,27 @@ export const removeTenantEmployeeProfilePhoto = async (
   return formatEmployeeShell(updatedEmployee);
 };
 
+export const getTenantEmployeeProfilePhotoDownload = async (
+  input: {
+    tenantId: string;
+    employeeId: string;
+  },
+  ctx: EmployeeContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+  const employee = await getProfilePhotoEmployee(input.employeeId, input.tenantId);
+
+  if (!employee.profilePhotoStoragePath) {
+    throw new NotFoundError('Profile photo', input.employeeId);
+  }
+
+  return {
+    displayName: employee.displayName,
+    storagePath: employee.profilePhotoStoragePath
+  };
+};
+
 const getSessionEmployeeForPhoto = async (ctx: TenantScopedSession) => {
   const employee = await prisma.employee.findFirst({
     where: {

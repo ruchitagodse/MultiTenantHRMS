@@ -1,13 +1,22 @@
 import { BirthdayManager } from '@/components/tenant/birthday-manager';
 import { assertTenantSession } from '@/modules/auth-session';
 import { getCurrentServerSession } from '@/modules/auth-session/request';
-import { listTenantBirthdays } from '@/modules/birthdays';
+import {
+  listTenantBirthdays,
+  listTenantCelebrationReadiness
+} from '@/modules/birthdays';
 import { getEmployeeEditorOptions } from '@/modules/employees';
 
 export default async function TenantEmployeeBirthdaysPage() {
   const session = assertTenantSession(await getCurrentServerSession());
-  const [birthdays, options] = await Promise.all([
+  const [birthdays, readiness, options] = await Promise.all([
     listTenantBirthdays(
+      {
+        tenantId: session.tenantId
+      },
+      session
+    ),
+    listTenantCelebrationReadiness(
       {
         tenantId: session.tenantId
       },
@@ -19,6 +28,7 @@ export default async function TenantEmployeeBirthdaysPage() {
   return (
     <BirthdayManager
       initialData={birthdays}
+      initialReadiness={readiness}
       filters={{
         departments: options.departments.map((department) => ({
           id: department.id,

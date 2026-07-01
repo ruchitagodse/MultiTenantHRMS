@@ -195,12 +195,6 @@ const emptyBirthdaySummary: BirthdaySummary = {
   receivedAnniversaryWishes: []
 };
 
-
-
-
-
-
-
 const formatAddressParts  = (fields: {
   streetName: string | null;
   landmark: string | null;
