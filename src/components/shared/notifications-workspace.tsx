@@ -137,7 +137,7 @@ export function NotificationsWorkspace({ initialData }: NotificationsWorkspacePr
     <div className="space-y-6">
       <SectionCard
         title="Push notifications"
-        description="Enable this browser or installed app to receive alerts outside the active SaaSHRMS tab."
+        description="Enable this browser or installed app to receive alerts outside the active UJustGrow tab."
       >
         <PushNotificationEnabler />
       </SectionCard>

@@ -2,7 +2,7 @@
 ## Status: Draft
 
 **Module:** `hire` (program overview / family spine)
-**Project:** SaaSHRMS
+**Project:** UJustGrow
 **Source PRD:** `D:\documents\HRMS\HRMS_Hire_Model_PRD_v4.pdf` (HRMS Hire Model — Product Requirements v4.0, Unified Pipeline Model)
 **Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_auth-session.md`, `module/ssot/05_SSOT_tenant-resolution.md`, `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_memberships-users.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_departments.md`, `module/ssot/05_SSOT_job-titles.md`, `module/ssot/05_SSOT_offices.md`, `module/ssot/05_SSOT_document-management.md`, `module/ssot/05_SSOT_hr-documents.md`, `module/ssot/05_SSOT_asset-management.md`, `module/ssot/05_SSOT_notifications.md`, `module/ssot/05_SSOT_notification-preferences.md`, `04_PRD.md`, `03_TECH_STACK.md`, `03B_CROSS_CUTTING.md`, `06_DEV_STANDARDS.md`
 
@@ -34,7 +34,7 @@ These are the load-bearing rules of the hire module. Treat this as a shared Defi
 13. **ESS-primary, functional-role gated**; client management and finance operations are dual-owned (`role` OR `tenant_admin`); the panel is never the authorization source. — §4 / §4A
 
 ## 1. Purpose
-This module adds tenant-scoped hiring, onboarding, contract lifecycle, and placement finance to SaaSHRMS for a software-services organization that hires both for its own teams (internal hiring) and for client requirements as a consultancy/staffing practice (external hiring).
+This module adds tenant-scoped hiring, onboarding, contract lifecycle, and placement finance to UJustGrow for a software-services organization that hires both for its own teams (internal hiring) and for client requirements as a consultancy/staffing practice (external hiring).
 
 It is the **Hire** pillar of the platform's **Hire → Work → Grow → Exit** lifecycle.
 
@@ -60,7 +60,7 @@ It does not own:
 - SaaS subscription/tenant billing (`subscription-billing`) — client invoicing here is a distinct, hire-owned receivables subsystem
 
 ## 2. Locked Stack And Architecture Decisions
-- Follows the locked SaaSHRMS stack: Next.js App Router, TypeScript, Prisma, PostgreSQL, Redis, Firebase Auth, REST route handlers.
+- Follows the locked UJustGrow stack: Next.js App Router, TypeScript, Prisma, PostgreSQL, Redis, Firebase Auth, REST route handlers.
 - PostgreSQL is the durable source of truth for clients, requisitions, candidates, interviews, offers, placements, contracts, fee events, invoices, and payments.
 - Redis may be used for cache, idempotency, rate limits, lightweight locks, and SLA/reminder scheduling support.
 - APIs follow the project convention under `/api/v1/hire/...`.
@@ -120,7 +120,7 @@ Both axes are set on the requisition and carried to placement:
 - **Employee Category for onboarding** is **derived from the combination** — e.g. `internal + none` = full onboarding; `client_payroll + commission_placement` = placement track only; `agency_payroll_at_client + contract_margin` = contractor track + contract modules.
 
 ## 4. Roles And Authorization
-System-level roles remain the existing SaaSHRMS roles: `platform_admin`, `tenant_admin`, `employee`.
+System-level roles remain the existing UJustGrow roles: `platform_admin`, `tenant_admin`, `employee`.
 
 Hire introduces **module-scoped functional roles** layered on tenant membership. These are NOT new system identity roles; they are hire-module capability assignments resolved in the service layer (the same layering pattern used by project roles in `scrum-task-management`).
 
@@ -157,7 +157,7 @@ Authorization rules:
 - **Segregation of duties (finance):** invoice approval and dispatch are a **separately configurable governance gate**, not automatically granted by holding the `finance` role or by `tenant_admin` access. A single actor must not be able to create, approve, dispatch, and record payment on the same invoice unless explicitly configured.
 
 ## 4A. Workspace And Panel Ownership
-SaaSHRMS has one tenant URL with a tenant-admin/governance workspace (`/app`) and an employee work workspace (`/ess`). The `/app` vs `/ess` boundary is defined by **system role** (`tenant_admin` vs `employee`), not by "back-office vs self-service". Because the hire team are employees, hire follows the `scrum-task-management` precedent: **ESS is the primary operational workspace, gated by functional role; `/app` holds configuration and tenant-admin governance.**
+UJustGrow has one tenant URL with a tenant-admin/governance workspace (`/app`) and an employee work workspace (`/ess`). The `/app` vs `/ess` boundary is defined by **system role** (`tenant_admin` vs `employee`), not by "back-office vs self-service". Because the hire team are employees, hire follows the `scrum-task-management` precedent: **ESS is the primary operational workspace, gated by functional role; `/app` holds configuration and tenant-admin governance.**
 
 - **Primary panel is `/ess/hire/...`.** All day-to-day hiring, onboarding, contract, and finance operations are performed here by employees holding the relevant functional role (recruiter, ta_lead, hiring_manager, account_manager, hr_manager, finance, management). A normal employee with no hire role sees no hire navigation.
 - **Tenant portal `/app/hire/...`** holds structural masters & configuration (`hire_admin`), tenant hiring policy and approval-chain config, tenant-wide oversight dashboards, access correction, admin override, archival, audit-log review, and sensitive exports (`tenant_admin`).
@@ -259,7 +259,7 @@ Tenant-scoped, role-gated; sensitive/individual-level exports require audit logg
 - Configuration over code: rounds, fee rules, approval chains, SLAs, templates, and checklists are admin-configurable.
 - Idempotency required for create/provisioning endpoints; rate limiting on report/export and file-upload endpoints.
 
-## 10. Integration With Existing SaaSHRMS Modules
+## 10. Integration With Existing UJustGrow Modules
 - `employees`: Joining transitions the person into the canonical employee/contractor record; Hire links to it and never duplicates the post-join HR record.
 - `hr-documents` / `document-management`: onboarding document collection and verification use the document backbone; Hire owns the document-type × employee-category matrix and onboarding checklist orchestration.
 - `asset-management`: provisioning/recovery use the asset source of truth; Hire records `provided_by` (Agency/Client) and binds de-provision triggers to offboarding.
@@ -302,4 +302,4 @@ Additional SSOT-level open items:
 - Cross-phase: notifications/SLA wiring, reports/dashboards, audit/PII hardening.
 
 ## 14. SSOT Rule
-Hire code must remain tenant-scoped, functional-role-aware, and aligned with the locked SaaSHRMS stack. The PRD is the product input; this family of SSOTs is the development contract. Where the PRD and these SSOTs disagree, update the SSOT in the same change. The single-pipeline, round-conductor, payroll-driven-onboarding, and conversion-window rules are invariant and must be preserved exactly as defined here.
+Hire code must remain tenant-scoped, functional-role-aware, and aligned with the locked UJustGrow stack. The PRD is the product input; this family of SSOTs is the development contract. Where the PRD and these SSOTs disagree, update the SSOT in the same change. The single-pipeline, round-conductor, payroll-driven-onboarding, and conversion-window rules are invariant and must be preserved exactly as defined here.

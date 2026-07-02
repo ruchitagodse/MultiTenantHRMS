@@ -2,7 +2,7 @@
 ## Status: Draft
 
 **Module:** `performance` (program overview / family spine)
-**Project:** SaaSHRMS
+**Project:** UJustGrow
 **Source artifact:** `Karuyaki_CREATE_PMC-M_BGE__APR26_20th to 25th APR.xlsx` (the CREATE appraisal form)
 **Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_auth-session.md`, `module/ssot/05_SSOT_tenant-resolution.md`, `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_memberships-users.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_departments.md`, `module/ssot/05_SSOT_scrum-task-management.md`, `module/ssot/05_SSOT_notifications.md`, `module/ssot/05_SSOT_notification-preferences.md`, `04_PRD.md`, `03_TECH_STACK.md`, `03B_CROSS_CUTTING.md`, `06_DEV_STANDARDS.md`
 
@@ -30,7 +30,7 @@ Load-bearing rules. Every `PERF-*` story and PR must preserve all of them.
 11. **Final Reviewer is a distinct sign-off.** An appraisal is `finalized` only after the named `final_reviewer_employee_id` signs off (`final_review` stage), separate from the manager and HR assessments. — §4 / §5
 
 ## 1. Purpose
-This module adds tenant-scoped, continuous performance appraisal (the CREATE form) to SaaSHRMS. It is the **Grow** pillar of the platform's **Hire → Work → Grow → Exit** lifecycle.
+This module adds tenant-scoped, continuous performance appraisal (the CREATE form) to UJustGrow. It is the **Grow** pillar of the platform's **Hire → Work → Grow → Exit** lifecycle.
 
 Its design intent is engagement, not evaluation-by-ambush: small frequent feedback shared in real time, so the periodic appraisal is a no-surprise summary that drives growth and recognition.
 

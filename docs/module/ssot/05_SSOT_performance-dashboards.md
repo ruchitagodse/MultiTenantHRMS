@@ -2,7 +2,7 @@
 ## Status: Draft
 
 **Module:** `performance` (sub-SSOT — role dashboards and portal surfaces)
-**Project:** SaaSHRMS
+**Project:** UJustGrow
 **Depends On:** `module/ssot/05_SSOT_performance.md`, `module/ssot/05_SSOT_performance-contribution.md`, `module/ssot/05_SSOT_employees.md`, `07_DESIGN_SYSTEM.md`, `03B_CROSS_CUTTING.md`
 
 ## 1. Purpose

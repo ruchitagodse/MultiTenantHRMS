@@ -965,7 +965,7 @@ export function UnifiedShell({
                 </button>
                 <div className="hidden min-w-0 items-center gap-3 md:flex">
                   <div className="min-w-0">
-                    <p className="truncate text-base font-semibold text-slate-900">SaaSHRMS</p>
+                    <p className="truncate text-base font-semibold text-slate-900">UJustGrow</p>
                     <p className="truncate text-[11px] uppercase tracking-[0.24em] text-[color:var(--text-soft)]">
                       {currentPage.page}
                     </p>

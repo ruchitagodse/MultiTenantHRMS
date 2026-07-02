@@ -1,7 +1,7 @@
 # EmailJS Tenant Onboarding Template
 ## Status: Active
 
-This document defines the EmailJS template expected by the tenant onboarding invite sender in SaaSHRMS.
+This document defines the EmailJS template expected by the tenant onboarding invite sender in UJustGrow.
 
 ## 1. Required `.env` Values
 
@@ -57,7 +57,7 @@ Use this HTML content in the EmailJS template:
   <p>Hello {{to_name}},</p>
 
   <p>
-    Your SaaSHRMS workspace for <strong>{{tenant_name}}</strong> is ready for onboarding.
+    Your UJustGrow workspace for <strong>{{tenant_name}}</strong> is ready for onboarding.
   </p>
 
   <p>
@@ -76,7 +76,7 @@ Use this HTML content in the EmailJS template:
   <p>
     Regards,
     <br />
-    SaaSHRMS Platform
+    UJustGrow Platform
     <br />
     {{from_email}}
   </p>
@@ -88,7 +88,7 @@ Use this HTML content in the EmailJS template:
 ```text
 Hello {{to_name}},
 
-Your SaaSHRMS workspace for {{tenant_name}} is ready for onboarding.
+Your UJustGrow workspace for {{tenant_name}} is ready for onboarding.
 
 Open your tenant workspace:
 {{tenant_url}}
@@ -100,7 +100,7 @@ Open your tenant workspace:
 If you were not expecting this message, please contact your platform administrator.
 
 Regards,
-SaaSHRMS Platform
+UJustGrow Platform
 {{from_email}}
 ```
 

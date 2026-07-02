@@ -122,7 +122,7 @@ export function NotificationPreferencesManager({
         <div className="space-y-6">
           <SectionCard
             title="Device push notifications"
-            description="Allow this browser or installed app to receive notifications even when the SaaSHRMS tab is not active."
+            description="Allow this browser or installed app to receive notifications even when the UJustGrow tab is not active."
           >
             <PushNotificationEnabler />
           </SectionCard>

@@ -2,7 +2,7 @@
 ## Status: Implemented (Foundation)
 
 **Module:** `ess-portal`  
-**Project:** SaaSHRMS  
+**Project:** UJustGrow  
 **Depends On:** `module/ssot/05_SSOT_auth-session.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_work-schedules.md`, `module/ssot/05_SSOT_attendance.md`, `module/ssot/05_SSOT_leave.md`, `04_PRD.md`
 
 ## 1. Purpose

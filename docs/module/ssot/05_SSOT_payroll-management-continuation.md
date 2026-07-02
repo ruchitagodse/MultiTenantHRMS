@@ -2,7 +2,7 @@
 ## Status: Proposed
 
 **Module:** `payroll-management`  
-**Project:** SaaSHRMS  
+**Project:** UJustGrow  
 **Depends On:** `module/ssot/05_SSOT_payroll-management-mvp.md`, `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-resolution.md`, `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_attendance.md`, `module/ssot/05_SSOT_leave.md`, `module/ssot/05_SSOT_holidays.md`, `module/ssot/05_SSOT_offices.md`, `module/ssot/05_SSOT_job-titles.md`, `module/ssot/05_SSOT_ess-portal.md`, `04_PRD.md`
 
 ## 1. Purpose

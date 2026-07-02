@@ -1,4 +1,4 @@
-# SaaSHRMS Hire Module — End-to-End Flow
+# UJustGrow Hire Module — End-to-End Flow
 
 > Aligned to the Hire SSOT family: `module/ssot/05_SSOT_hire.md` (overview),
 > `-masters`, `-recruitment` (M1–M6), `-onboarding` (M7–M12), `-contracts` (M13–M15), `-finance` (M16–M17).

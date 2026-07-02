@@ -1,7 +1,7 @@
 # Stage 5B - Bootstrap Guidance for This Project
 
 ## Purpose
-This file adapts the dev-bundle bootstrap idea to SaaSHRMS.
+This file adapts the dev-bundle bootstrap idea to UJustGrow.
 
 ## Bootstrap Inputs
 Before implementation begins, load:

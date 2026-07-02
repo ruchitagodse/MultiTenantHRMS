@@ -2,7 +2,7 @@
 ## Status: Implemented
 
 **Module:** `shared-platform`  
-**Project:** SaaSHRMS  
+**Project:** UJustGrow  
 **Depends On:** `03_TECH_STACK.md`, `03B_CROSS_CUTTING.md`, `04_PRD.md`
 
 ## 1. Purpose

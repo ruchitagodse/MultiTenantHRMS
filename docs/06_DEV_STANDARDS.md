@@ -1,7 +1,7 @@
 # Stage 6 - Development Standards
 ## Project Rules
 
-**Project:** SaaSHRMS
+**Project:** UJustGrow
 
 This file is the local project-facing standard derived from `D:\projects\dev-bundle\06_DEV_STANDARDS.md`.
 

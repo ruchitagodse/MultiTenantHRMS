@@ -1,7 +1,7 @@
 # Stage 3B - Cross-Cutting Requirements
 ## Status: LOCKED
 
-**Project:** SaaSHRMS  
+**Project:** UJustGrow  
 **Date Locked:** 2026-04-13
 
 ## 1. Multi-Tenancy

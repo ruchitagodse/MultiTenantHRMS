@@ -1,8 +1,8 @@
 # Stage 4B - Module Breakdown
-## SaaSHRMS Initial Module Map
+## UJustGrow Initial Module Map
 
 **Status:** In Review  
-**Project:** SaaSHRMS
+**Project:** UJustGrow
 
 ## 1. Module Inventory
 

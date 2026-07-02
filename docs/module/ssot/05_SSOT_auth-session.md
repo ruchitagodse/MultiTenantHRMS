@@ -2,7 +2,7 @@
 ## Status: Implemented
 
 **Module:** `auth-session`  
-**Project:** SaaSHRMS  
+**Project:** UJustGrow  
 **Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `03B_CROSS_CUTTING.md`, `04_PRD.md`
 
 ## 1. Purpose

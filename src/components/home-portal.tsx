@@ -375,7 +375,7 @@ export function HomePortal({
                 S
               </div>
               <div>
-                <p className="text-lg font-semibold text-slate-900">SaaSHRMS</p>
+                <p className="text-lg font-semibold text-slate-900">UJustGrow</p>
                 <p className="text-xs uppercase tracking-[0.26em] text-[color:var(--text-soft)]">
                   {isPlatformHost ? 'Platform access' : 'Tenant access'}
                 </p>

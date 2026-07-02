@@ -2,7 +2,7 @@
 ## Status: Draft
 
 **Module:** `performance` (sub-SSOT — the four non-Scrum attributes)
-**Project:** SaaSHRMS
+**Project:** UJustGrow
 **Source artifact:** `Karuyaki_CREATE_PMC-M_BGE...xlsx` — Alignment, Teamwork, Enhancement, Empowerment sheets
 **Depends On:** `module/ssot/05_SSOT_performance.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_notifications.md`
 

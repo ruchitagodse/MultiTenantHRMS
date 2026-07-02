@@ -32,7 +32,7 @@ Object.assign(process.env, {
   EMAILJS_TEMPLATE_ID: process.env.EMAILJS_TEMPLATE_ID ?? 'test-template-id',
   EMAILJS_PUBLIC_KEY: process.env.EMAILJS_PUBLIC_KEY ?? 'test-public-key',
   EMAILJS_PRIVATE_KEY: process.env.EMAILJS_PRIVATE_KEY ?? 'test-private-key',
-  EMAILJS_DEFAULT_FROM_NAME: process.env.EMAILJS_DEFAULT_FROM_NAME ?? 'SaaSHRMS',
+  EMAILJS_DEFAULT_FROM_NAME: process.env.EMAILJS_DEFAULT_FROM_NAME ?? 'UJustGrow',
   EMAILJS_DEFAULT_REPLY_TO: process.env.EMAILJS_DEFAULT_REPLY_TO ?? 'no-reply@example.com',
   EMAILJS_DEFAULT_BCC: process.env.EMAILJS_DEFAULT_BCC ?? 'audit@example.com'
 });

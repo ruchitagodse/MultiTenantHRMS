@@ -2,12 +2,12 @@
 ## Status: Draft
 
 **Module:** `scrum-task-management`  
-**Project:** SaaSHRMS  
+**Project:** UJustGrow  
 **Source PRD:** `docs/scrum-task-management-prd.md`  
 **Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_auth-session.md`, `module/ssot/05_SSOT_tenant-resolution.md`, `module/ssot/05_SSOT_memberships-users.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_departments.md`, `module/ssot/05_SSOT_work-schedules.md`, `module/ssot/05_SSOT_holidays.md`, `module/ssot/05_SSOT_leave.md`, `module/ssot/05_SSOT_notifications.md`, `module/ssot/05_SSOT_notification-preferences.md`, `module/ssot/05_SSOT_reports.md`, `04_PRD.md`, `03_TECH_STACK.md`, `03B_CROSS_CUTTING.md`
 
 ## 1. Purpose
-This module adds tenant-scoped Scrum project execution to SaaSHRMS so organizations can connect employee records, project membership, sprint work, capacity, and delivery reporting inside one HRMS platform.
+This module adds tenant-scoped Scrum project execution to UJustGrow so organizations can connect employee records, project membership, sprint work, capacity, and delivery reporting inside one HRMS platform.
 
 It owns:
 - Scrum project creation and configuration
@@ -29,7 +29,7 @@ It does not own:
 - external Git, CI/CD, Slack, Teams, or webhook integrations in v1
 
 ## 2. Locked Stack And Architecture Decisions
-- This module follows the locked SaaSHRMS stack: Next.js App Router, TypeScript, Prisma, PostgreSQL, Redis, Firebase Auth, and REST route handlers.
+- This module follows the locked UJustGrow stack: Next.js App Router, TypeScript, Prisma, PostgreSQL, Redis, Firebase Auth, and REST route handlers.
 - PostgreSQL is the durable source of truth for Scrum projects, membership, backlog, sprints, tasks, time logs, and ceremony records.
 - Redis may be used for cache, idempotency, rate limits, lightweight locks, and future job coordination.
 - The PRD's generic stack options are normalized to the project SSOT: no Python/Java backend, no GraphQL in v1, and no non-Postgres primary store.
@@ -79,7 +79,7 @@ Deferred after v1:
 - timesheet/payroll integration
 
 Accepted PRD-to-SSOT adjustments:
-- PRD stack choices are normalized to the locked SaaSHRMS stack.
+- PRD stack choices are normalized to the locked UJustGrow stack.
 - PRD system admin maps to `platform_admin`, but platform admin does not operate tenant Scrum work.
 - PRD HR manager oversight maps to tenant admin governance in `/app`.
 - PRD engineering manager, product owner, scrum master, developer, QA, and designer work primarily through `/ess/projects` using project membership and project roles.
@@ -87,7 +87,7 @@ Accepted PRD-to-SSOT adjustments:
 - PRD planning poker, scheduled exports, browser push, Git, CI/CD, webhooks, and portfolio views are deferred from v1 unless separately approved.
 
 ## 4. Roles And Authorization
-System-level roles remain the existing SaaSHRMS roles:
+System-level roles remain the existing UJustGrow roles:
 - `platform_admin`
 - `tenant_admin`
 - `employee`
@@ -124,7 +124,7 @@ Authorization rules:
 - Project archive requires `tenant_admin` in v1 unless a later SSOT approves project-owner archival.
 
 ## 4A. Workspace And Panel Ownership
-SaaSHRMS has one tenant URL with separate tenant-admin and employee self-service workspaces. Scrum implementation must preserve that split.
+UJustGrow has one tenant URL with separate tenant-admin and employee self-service workspaces. Scrum implementation must preserve that split.
 
 Platform admin:
 - creates and manages tenants outside tenant workspaces
@@ -859,4 +859,4 @@ Phase 4 - Scale And Integrations:
 - Future nested routing for report subsections is allowed, but the initial implementation may use a dedicated reports shell with left-nav state as long as each report remains separately componentized.
 
 ## 15. SSOT Rule
-Scrum task-management code must remain tenant-scoped, employee-aware, project-role-aware, and aligned with the locked SaaSHRMS stack. The PRD is the product input, but this SSOT is the development contract for implementation.
+Scrum task-management code must remain tenant-scoped, employee-aware, project-role-aware, and aligned with the locked UJustGrow stack. The PRD is the product input, but this SSOT is the development contract for implementation.

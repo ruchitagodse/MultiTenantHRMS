@@ -2,7 +2,7 @@
 ## Status: Draft
 
 **Module:** `hire-recruitment`
-**Project:** SaaSHRMS
+**Project:** UJustGrow
 **Source PRD:** `HRMS Hire Model — Product Requirements v4.0` (§3 Hiring Modules M1–M6)
 **Depends On:** `module/ssot/05_SSOT_hire.md`, `module/ssot/05_SSOT_hire-masters.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_notifications.md`, `module/ssot/05_SSOT_notification-preferences.md`, `03B_CROSS_CUTTING.md`
 

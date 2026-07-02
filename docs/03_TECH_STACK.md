@@ -1,7 +1,7 @@
 # Stage 3 - Technology Stack
 ## Status: LOCKED
 
-**Project:** SaaSHRMS  
+**Project:** UJustGrow  
 **Workspace:** `D:\projects\saashrms`  
 **Date Locked:** 2026-04-13
 

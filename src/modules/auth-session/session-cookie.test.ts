@@ -49,7 +49,7 @@ describe('session cookie helpers', () => {
 
   it('returns a clearing cookie with zero max age', () => {
     expect(buildClearedSessionCookie()).toMatchObject({
-      name: 'saashrms_session',
+      name: 'ujustgrow_session',
       maxAge: 0
     });
   });

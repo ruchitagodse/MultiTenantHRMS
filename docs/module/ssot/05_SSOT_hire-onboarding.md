@@ -2,7 +2,7 @@
 ## Status: Draft
 
 **Module:** `hire-onboarding`
-**Project:** SaaSHRMS
+**Project:** UJustGrow
 **Source PRD:** `HRMS Hire Model — Product Requirements v4.0` (§4 Onboarding Modules M7–M12)
 **Depends On:** `module/ssot/05_SSOT_hire.md`, `module/ssot/05_SSOT_hire-masters.md`, `module/ssot/05_SSOT_hire-recruitment.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_hr-documents.md`, `module/ssot/05_SSOT_document-management.md`, `module/ssot/05_SSOT_asset-management.md`, `module/ssot/05_SSOT_notifications.md`, `03B_CROSS_CUTTING.md`
 

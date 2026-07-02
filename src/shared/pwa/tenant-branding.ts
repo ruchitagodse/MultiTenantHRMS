@@ -31,7 +31,7 @@ const knownTenantKeys = new Set(['ujustbe', 'karuyaki']);
 export const resolveTenantBrandingFromHost = (host: string) => {
   const extractedKey = getTenantKeyFromHost(host);
   const tenantKey = knownTenantKeys.has(extractedKey) ? extractedKey : DEFAULT_TENANT_KEY;
-  const appName = tenantKey === DEFAULT_TENANT_KEY ? 'SaaSHRMS' : `${toTitle(tenantKey)} HRMS`;
+  const appName = tenantKey === DEFAULT_TENANT_KEY ? 'UJustGrow' : `${toTitle(tenantKey)} HRMS`;
   const iconRoot = `/icons/${tenantKey}`;
 
   return {

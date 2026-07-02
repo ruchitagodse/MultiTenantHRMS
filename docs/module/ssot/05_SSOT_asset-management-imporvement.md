@@ -2,7 +2,7 @@
 ## Status: Proposed / Working Draft
 
 **Module:** `asset-management`  
-**Project:** SaaSHRMS  
+**Project:** UJustGrow  
 **Purpose of This File:** Track approved asset-management improvements before they are merged into the canonical SSOT at `module/ssot/05_SSOT_asset-management.md`.
 
 ## 1. How This File Should Be Used

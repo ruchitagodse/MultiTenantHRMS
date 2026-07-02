@@ -1,7 +1,7 @@
 # Stage 3C - Assumptions and Ambiguity Log
 ## Status: Active
 
-**Project:** SaaSHRMS  
+**Project:** UJustGrow  
 **Date Started:** 2026-04-13  
 **Last Reviewed:** 2026-04-13
 

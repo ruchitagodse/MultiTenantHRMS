@@ -3,7 +3,7 @@ import { getEnv } from '@/shared/config/env';
 import { UnauthorizedError } from '@/shared/errors';
 import type { AppSession } from '@/modules/auth-session/types';
 
-const SESSION_COOKIE_NAME = 'saashrms_session';
+const SESSION_COOKIE_NAME = 'ujustgrow_session';
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
 
 type SessionEnvelope = {
