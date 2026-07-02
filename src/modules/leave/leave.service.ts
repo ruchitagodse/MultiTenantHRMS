@@ -132,6 +132,7 @@ type LeaveRequestEmployeeRecord = {
   joinDate: Date | null;
   actualConfirmationDate: Date | null;
   departmentId: string | null;
+  officeId: string | null;
   office: string | null;
 };
 type ManagerApprovalWorkspace = {
@@ -619,6 +620,7 @@ const getLeaveRequestEmployee = async (input: {
       joinDate: true,
       actualConfirmationDate: true,
       departmentId: true,
+      officeId: true,
       office: true
     }
   });
@@ -1349,8 +1351,19 @@ const evaluateLeaveRequest = async (
     getTenantDefaultTimezone(parsedInput.tenantId)
   ]);
 
-  const office = employee.office
+  const office = employee.officeId
     ? await prisma.office.findFirst({
+        where: {
+          tenantId: parsedInput.tenantId,
+          id: employee.officeId
+        },
+        select: {
+          id: true,
+          timezone: true
+        }
+      })
+    : employee.office
+      ? await prisma.office.findFirst({
         where: {
           tenantId: parsedInput.tenantId,
           name: {
@@ -1363,7 +1376,7 @@ const evaluateLeaveRequest = async (
           timezone: true
         }
       })
-    : null;
+      : null;
 
   const leaveType = findMatchingLeaveType(leaveTypes, parsedInput.leaveType);
 

@@ -1,11 +1,13 @@
 import { cert, getApps, initializeApp, type App } from 'firebase-admin/app';
 import { getAuth, type Auth } from 'firebase-admin/auth';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import { getMessaging, type Messaging } from 'firebase-admin/messaging';
 import { getStorage, type Storage } from 'firebase-admin/storage';
 import { getEnv } from '@/shared/config/env';
 
 let cachedFirebaseAdminAuth: Auth | undefined;
 let cachedFirebaseAdminFirestore: Firestore | undefined;
+let cachedFirebaseAdminMessaging: Messaging | undefined;
 let cachedFirebaseAdminStorage: Storage | undefined;
 
 const getFirebaseAdminApp = (): App => {
@@ -42,6 +44,16 @@ export const getFirebaseAdminFirestore = (): Firestore => {
   cachedFirebaseAdminFirestore = getFirestore(getFirebaseAdminApp());
 
   return cachedFirebaseAdminFirestore;
+};
+
+export const getFirebaseAdminMessaging = (): Messaging => {
+  if (cachedFirebaseAdminMessaging) {
+    return cachedFirebaseAdminMessaging;
+  }
+
+  cachedFirebaseAdminMessaging = getMessaging(getFirebaseAdminApp());
+
+  return cachedFirebaseAdminMessaging;
 };
 
 export const getFirebaseAdminStorage = (): Storage => {

@@ -14,6 +14,7 @@ import {
 import { signOutFirebaseClient } from '@/lib/firebase-client';
 import { NotificationBell } from '@/components/shared/notification-bell';
 import { EmployeeAvatar } from '@/components/shared/employee-photo-uploader';
+import { PushNotificationListener } from '@/components/shared/push-notification-listener';
 
 type IconName =
   | 'home'
@@ -643,6 +644,7 @@ export function UnifiedShell({
       onClickCapture={handleShellClickCapture}
       aria-busy={routePending || navigationPending}
     >
+      <PushNotificationListener />
       <div
         className={`app-route-progress ${navigationPending ? 'is-active' : ''}`}
         aria-hidden="true"

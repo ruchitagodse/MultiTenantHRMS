@@ -1242,11 +1242,10 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
 
           if (tab === 'general' && response.general) {
             setGeneralForm({
-              namePrefix: (response.general.namePrefix ?? ''),
-              professionalReferences:
-                (response.general.professionalReferences ?? []).map(
-                  normalizeProfessionalReferenceForm
-                ),
+              namePrefix: response.general.namePrefix ?? '',
+              professionalReferences: response.general.professionalReferences.map(
+                normalizeProfessionalReferenceForm
+              ),
               firstName: response.general.firstName ?? '',
               lastName: response.general.lastName ?? '',
               email: response.general.workEmail,
@@ -1261,10 +1260,9 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
 
           if (tab === 'personal' && response.personal) {
             setPersonalForm({
-              professionalReferences:
-                (response.personal.professionalReferences ?? []).map(
-                  normalizeProfessionalReferenceForm
-                ),
+              professionalReferences: response.personal.professionalReferences.map(
+                normalizeProfessionalReferenceForm
+              ),
               parentGuardianName: response.personal.parentGuardianName ?? '',
               parentGuardianPhone: normalizePhoneField(response.personal.parentGuardianPhone),
               parentGuardianDateOfBirth:
@@ -5866,8 +5864,3 @@ function ScheduleOverrideTab({
     </SectionCard>
   );
 }
-
-
-
-
-

@@ -510,14 +510,21 @@ export function HelpdeskWorkspace({
     });
   };
 
-  const openTicketDetail = (ticketId: string) => {
+  const openTicketDetail = useCallback((ticketId: string) => {
     if (selectedTicketId !== ticketId) {
       setLoadingTicketId(ticketId);
       setSelectedTicketId(ticketId);
       loadTicketDetail(ticketId);
     }
     setIsDetailDrawerOpen(true);
-  };
+  }, [loadTicketDetail, selectedTicketId]);
+
+  useEffect(() => {
+    const ticketId = new URL(window.location.href).searchParams.get('ticketId');
+    if (ticketId) {
+      openTicketDetail(ticketId);
+    }
+  }, [openTicketDetail]);
 
   const ticketStats = useMemo(
     () => ({

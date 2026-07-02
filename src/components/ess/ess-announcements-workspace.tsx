@@ -448,9 +448,11 @@ export function EssAnnouncementsWorkspace({
             </div>
 
             <div className="mt-6 flex flex-wrap gap-3">
-              <Link href={`/ess/announcements/${selectedId}`} className="btn-secondary">
-                Open Direct Link
-              </Link>
+              {!initialAnnouncementId && selectedId ? (
+                <Link href={`/ess/announcements/${selectedId}`} className="btn-secondary">
+                  Open Direct Link
+                </Link>
+              ) : null}
               {activeDetail && !activeDetail.announcement.readAt ? (
                 <button
                   type="button"

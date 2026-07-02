@@ -661,6 +661,7 @@ const resolveAudienceMembershipIds = async (
         id: { in: officeIds }
       },
       select: {
+        id: true,
         name: true
       }
     });
@@ -678,7 +679,14 @@ const resolveAudienceMembershipIds = async (
           employmentStatus: {
             not: 'terminated'
           },
-          OR: officeFilters
+          OR: [
+            {
+              officeId: {
+                in: offices.map((item) => item.id)
+              }
+            },
+            ...officeFilters
+          ]
         },
         select: {
           membershipId: true
@@ -869,6 +877,14 @@ const emitAnnouncementNotification = async (input: {
   const payload = buildAnnouncementNotificationPayload(input.announcement);
   const shouldIncludeActionUrl =
     input.eventType === 'published' || input.eventType === 'updated';
+  const titlePrefix =
+    input.eventType === 'published'
+      ? 'New announcement'
+      : input.eventType === 'updated'
+        ? 'Announcement updated'
+        : input.eventType === 'scheduled'
+          ? 'Announcement scheduled'
+          : 'Announcement expired';
 
   await notifyEvent({
     tenantId: input.tenantId,
@@ -877,7 +893,7 @@ const emitAnnouncementNotification = async (input: {
     recipientMembershipIds: input.recipientMembershipIds,
     entityType: payload.entityType,
     entityId: payload.entityId,
-    title: payload.title,
+    title: `${titlePrefix}: ${payload.title}`,
     message: payload.message,
     actionUrl: shouldIncludeActionUrl ? payload.actionUrl : null,
     metadata: {

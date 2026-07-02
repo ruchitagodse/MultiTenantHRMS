@@ -17,6 +17,7 @@ const envSchema = z.object({
   FIREBASE_MESSAGING_SENDER_ID: z.string().min(1),
   FIREBASE_APP_ID: z.string().min(1),
   FIREBASE_MEASUREMENT_ID: emptyStringToUndefined(z.string().min(1).optional()).default(''),
+  FIREBASE_VAPID_KEY: emptyStringToUndefined(z.string().min(1).optional()).default(''),
   FIREBASE_ADMIN_CLIENT_EMAIL: z.string().email(),
   FIREBASE_ADMIN_PRIVATE_KEY: z.string().min(1),
   EMAIL_PROVIDER_NAME: emptyStringToUndefined(z.string().min(1).optional()).default('emailjs'),

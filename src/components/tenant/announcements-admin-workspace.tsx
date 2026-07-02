@@ -115,6 +115,7 @@ type EmployeeOption = {
   email: string;
   departmentId?: string | null;
   designation?: string | null;
+  officeId?: string | null;
   office?: string | null;
   manager?: {
     id: string;
@@ -953,10 +954,11 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
         selectedManagerIdSet.has(employee.manager?.id ?? '');
       const matchesOffice =
         selectedOfficeIdSet.size > 0 &&
-        Boolean(employee.office?.trim()) &&
-        availableOfficeOptions.some(
-          (office) => selectedOfficeIdSet.has(office.id) && office.name === employee.office?.trim()
-        );
+        (Boolean(employee.officeId) && selectedOfficeIdSet.has(employee.officeId ?? '')) ||
+        (Boolean(employee.office?.trim()) &&
+          availableOfficeOptions.some(
+            (office) => selectedOfficeIdSet.has(office.id) && office.name === employee.office?.trim()
+          ));
       const matchesSelectedEmployee = selectedEmployeeIdSet.has(employee.id);
 
       if (

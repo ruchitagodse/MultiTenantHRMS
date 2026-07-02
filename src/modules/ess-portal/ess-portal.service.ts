@@ -34,6 +34,13 @@ export type EssPortalContext = {
   isManager: boolean;
 };
 
+const resolveEmployeeOfficeName = (employee: {
+  office: string | null;
+  officeRecord?: {
+    name: string;
+  } | null;
+}) => employee.officeRecord?.name ?? employee.office;
+
 export type EssDashboardData = {
   employee: EssPortalContext;
   schedule: Awaited<ReturnType<typeof resolveWorkScheduleForEmployee>> | null;
@@ -243,6 +250,11 @@ const getEssEmployeeRecord = async (session: TenantScopedSession) => {
       membershipId: session.membershipId
     },
     include: {
+      officeRecord: {
+        select: {
+          name: true
+        }
+      },
       department: {
         select: {
           name: true
@@ -289,7 +301,7 @@ export const getEssPortalContext = async (
     email: employee.email,
     employeeStatus: employee.employeeStatus,
     designation: employee.designation,
-    office: employee.office,
+    office: resolveEmployeeOfficeName(employee),
     departmentId: employee.departmentId,
     departmentName: employee.department?.name ?? null,
     directReportsCount,
@@ -554,7 +566,7 @@ export const getEssProfileData = async (
       timezone: employee.timezone,
       designation: employee.designation,
       departmentName: employee.department?.name ?? null,
-      office: employee.office,
+      office: resolveEmployeeOfficeName(employee),
       lineManagerName: employee.lineManagerName,
       employeeCode: employee.employeeCode,
       joinDate: formatDate(employee.joinDate),

@@ -669,6 +669,7 @@ model Tenant {
   notifications                        Notification[]
   notificationRecipients               NotificationRecipient[]
   notificationPreferences              NotificationPreference[]
+  pushDevices                          PushDevice[]
   birthdayWishes                       BirthdayWish[]
   employeeCelebrationAssets            EmployeeCelebrationAsset[]
   announcements                        Announcement[]
@@ -1156,6 +1157,7 @@ model Membership {
   cancelledLeaveRequests         LeaveRequest[]                @relation("LeaveRequestCancelledByMembership")
   updatedEmailTemplates          EmailTemplate[]
   notificationRecipients         NotificationRecipient[]
+  pushDevices                    PushDevice[]
   birthdayWishesSent             BirthdayWish[]
   uploadedCelebrationAssets      EmployeeCelebrationAsset[]
   createdAnnouncements           Announcement[]                @relation("AnnouncementCreatedByMembership")
@@ -1339,6 +1341,7 @@ model Employee {
   birthdayWishesSent                   BirthdayWish[]                        @relation("BirthdayWishSender")
   celebrationAssets                     EmployeeCelebrationAsset[]
   notificationRecipients               NotificationRecipient[]
+  pushDevices                          PushDevice[]
   announcementAudienceEmployees        AnnouncementAudience[]                @relation("AnnouncementAudienceEmployee")
   announcementAudienceManagers         AnnouncementAudience[]                @relation("AnnouncementAudienceManager")
   announcementReadStatuses             AnnouncementReadStatus[]
@@ -1416,6 +1419,29 @@ model NotificationPreference {
   @@unique([tenantId, category])
   @@index([tenantId])
   @@map("notification_preferences")
+}
+
+model PushDevice {
+  id           String    @id @default(cuid())
+  tenantId     String    @map("tenant_id")
+  membershipId String    @map("membership_id")
+  employeeId   String?   @map("employee_id")
+  token        String    @unique
+  platform     String?   @map("platform")
+  origin       String?   @map("origin")
+  userAgent    String?   @map("user_agent")
+  disabledAt   DateTime? @map("disabled_at")
+  lastSeenAt   DateTime  @default(now()) @map("last_seen_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  employee   Employee?  @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, membershipId, disabledAt])
+  @@index([tenantId, employeeId])
+  @@map("push_devices")
 }
 
 model BirthdayWish {
@@ -3510,18 +3536,20 @@ model AttendanceCorrectionRequest {
 }
 
 model AttendanceBreak {
-  id                  String                @id @default(cuid())
-  attendanceSessionId String                @map("attendance_session_id")
-  breakStartAt        DateTime              @map("break_start_at")
-  breakEndAt          DateTime?             @map("break_end_at")
-  source              AttendanceBreakSource @default(manual)
-  createdAt           DateTime              @default(now()) @map("created_at")
-  updatedAt           DateTime              @updatedAt @map("updated_at")
+  id                              String                @id @default(cuid())
+  attendanceSessionId             String                @map("attendance_session_id")
+  breakStartAt                    DateTime              @map("break_start_at")
+  breakEndAt                      DateTime?             @map("break_end_at")
+  source                          AttendanceBreakSource @default(manual)
+  breakExceededReminderSentAt     DateTime?             @map("break_exceeded_reminder_sent_at")
+  createdAt                       DateTime              @default(now()) @map("created_at")
+  updatedAt                       DateTime              @updatedAt @map("updated_at")
 
   attendanceSession AttendanceSession @relation(fields: [attendanceSessionId], references: [id], onDelete: Cascade)
 
   @@index([attendanceSessionId])
   @@index([breakEndAt])
+  @@index([breakEndAt, breakExceededReminderSentAt, breakStartAt])
   @@map("attendance_breaks")
 }
 
