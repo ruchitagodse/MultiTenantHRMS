@@ -589,7 +589,7 @@ export function TenantAttendanceWorkspace({
         report.logoutTimeLabel,
         report.totalWorkedLabel,
         report.totalBreakLabel,
-        report.attendanceLabel
+        `${report.attendanceLabel} - ${report.liveActivity.label} (${report.liveActivity.detail})`
       ]
         .map((value) => toCsvValue(value))
         .join(',')
@@ -1054,6 +1054,28 @@ export function TenantAttendanceWorkspace({
     return 'status-pill-brand';
   };
 
+  const getLiveActivityClass = (report: AttendanceReport) => {
+    switch (report.liveActivity.state) {
+      case 'working':
+        return 'border-emerald-200 bg-emerald-50 text-emerald-800';
+      case 'on_break':
+        return 'border-amber-200 bg-amber-50 text-amber-800';
+      case 'logged_out':
+        return 'border-slate-200 bg-slate-50 text-slate-700';
+      case 'not_started':
+        return 'border-slate-200 bg-white text-slate-600';
+      case 'on_leave':
+        return 'border-sky-200 bg-sky-50 text-sky-800';
+      case 'holiday':
+      case 'off_day':
+        return 'border-indigo-100 bg-indigo-50 text-indigo-800';
+      case 'missed':
+        return 'border-red-200 bg-red-50 text-red-700';
+      default:
+        return 'border-slate-200 bg-white text-slate-700';
+    }
+  };
+
   const canOpenDetail = (report: AttendanceReport) =>
     report.attendanceState === 'missed' ||
     report.attendanceState === 'present' ||
@@ -1212,7 +1234,7 @@ export function TenantAttendanceWorkspace({
 
           <div className="table-shell mt-6">
             <div className="max-h-[68vh] overflow-y-auto">
-              <div className="table-grid-header sticky top-0 z-10 bg-white lg:grid-cols-[1.3fr_0.85fr_0.8fr_0.8fr_0.8fr_0.8fr_0.8fr_0.9fr_0.55fr]">
+              <div className="table-grid-header sticky top-0 z-10 bg-white lg:grid-cols-[1.3fr_0.85fr_0.8fr_0.8fr_0.8fr_0.8fr_0.8fr_1.15fr_0.55fr]">
                 <span>Employee</span>
                 <span>Department</span>
                 <span>Date</span>
@@ -1232,7 +1254,7 @@ export function TenantAttendanceWorkspace({
                 visibleReports.map((report) => (
                   <div
                     key={report.reportId}
-                    className="table-grid-row lg:grid-cols-[1.3fr_0.85fr_0.8fr_0.8fr_0.8fr_0.8fr_0.8fr_0.9fr_0.55fr]"
+                    className="table-grid-row lg:grid-cols-[1.3fr_0.85fr_0.8fr_0.8fr_0.8fr_0.8fr_0.8fr_1.15fr_0.55fr]"
                   >
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-slate-900">{report.displayName}</p>
@@ -1250,8 +1272,20 @@ export function TenantAttendanceWorkspace({
                     <p className="text-sm text-slate-700">{report.logoutTimeLabel}</p>
                     <p className="text-sm text-slate-700">{report.totalWorkedLabel}</p>
                     <p className="text-sm text-slate-700">{report.totalBreakLabel}</p>
-                    <div>
+                    <div className="min-w-0 space-y-2">
                       <span className={getStatusPillClass(report)}>{report.attendanceLabel}</span>
+                      <div
+                        className={[
+                          'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold',
+                          getLiveActivityClass(report)
+                        ].join(' ')}
+                      >
+                        <span className="h-2 w-2 rounded-full bg-current" aria-hidden="true" />
+                        {report.liveActivity.label}
+                      </div>
+                      <p className="text-xs text-[color:var(--text-soft)]">
+                        {report.liveActivity.detail}
+                      </p>
                     </div>
                     <div>
                       {canOpenDetail(report) ? (

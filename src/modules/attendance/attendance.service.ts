@@ -198,6 +198,16 @@ type TenantAttendanceStatusKey =
   | 'missed'
   | 'attendance_not_marked';
 
+type TenantAttendanceLiveActivityKey =
+  | 'working'
+  | 'on_break'
+  | 'logged_out'
+  | 'not_started'
+  | 'on_leave'
+  | 'holiday'
+  | 'off_day'
+  | 'missed';
+
 type AttendanceHolidaySnapshot = {
   id: string;
   tenantId: string;
@@ -3534,6 +3544,11 @@ export const getTenantAttendanceWorkspaceData = async (
     nextAction: string;
     totalWorkedLabel: string;
     totalBreakLabel: string;
+    liveActivity: {
+      state: TenantAttendanceLiveActivityKey;
+      label: string;
+      detail: string;
+    };
     active: boolean;
   }> = [];
 
@@ -3581,6 +3596,8 @@ export const getTenantAttendanceWorkspaceData = async (
           : null;
       const hasActiveSession = dayState?.state === 'active_session' || dayState?.state === 'on_break';
       const hasAttendance = day !== null && day.sessions.length > 0;
+      const activeSession = getActiveSession(day);
+      const activeBreak = getActiveBreak(activeSession);
       const leaveKey = `${employee.id}:${businessDateKey}`;
       const leave = approvedLeaveByEmployeeAndDate.get(leaveKey) ?? null;
       const holidayLookupKey =
@@ -3613,6 +3630,71 @@ export const getTenantAttendanceWorkspaceData = async (
       }
       const totalWorkedMinutes = dayState?.totalWorkedMinutes ?? 0;
       const totalBreakMinutes = dayState?.totalBreakMinutes ?? 0;
+      const liveActivity = (() => {
+        if (dayState?.state === 'on_break' && activeBreak) {
+          return {
+            state: 'on_break' as const,
+            label: 'On break',
+            detail: `Since ${formatTimestampTimeOnlyInTimezone(activeBreak.breakStartAt, timezone)}`
+          };
+        }
+
+        if (dayState?.state === 'active_session' && activeSession) {
+          return {
+            state: 'working' as const,
+            label: 'Working now',
+            detail: `Since ${formatTimestampTimeOnlyInTimezone(activeSession.loginAt, timezone)}`
+          };
+        }
+
+        if (hasAttendance) {
+          return {
+            state: 'logged_out' as const,
+            label: 'Logged out',
+            detail: lastLogoutAt
+              ? `At ${formatTimestampTimeOnlyInTimezone(lastLogoutAt, timezone)}`
+              : 'Session closed'
+          };
+        }
+
+        if (status.state === 'on_leave') {
+          return {
+            state: 'on_leave' as const,
+            label: 'On leave',
+            detail: leave?.leaveType ?? 'Approved leave'
+          };
+        }
+
+        if (status.state === 'holiday') {
+          return {
+            state: 'holiday' as const,
+            label: 'Holiday',
+            detail: holiday?.name ?? 'Tenant holiday'
+          };
+        }
+
+        if (status.state === 'off_day') {
+          return {
+            state: 'off_day' as const,
+            label: 'Weekly off',
+            detail: 'Scheduled off day'
+          };
+        }
+
+        if (status.state === 'missed') {
+          return {
+            state: 'missed' as const,
+            label: 'Not logged in',
+            detail: 'Past day missed'
+          };
+        }
+
+        return {
+          state: 'not_started' as const,
+          label: 'Not started',
+          detail: businessDateKey === todayBusinessDateKey ? 'No login yet' : 'No session'
+        };
+      })();
       const nextAction = hasAttendance
         ? dayState?.nextAction ?? 'Attendance is recorded for this day.'
         : status.state === 'on_leave'
@@ -3660,6 +3742,7 @@ export const getTenantAttendanceWorkspaceData = async (
         nextAction,
         totalWorkedLabel: formatMinutesAsHours(totalWorkedMinutes),
         totalBreakLabel: formatMinutesAsHours(totalBreakMinutes),
+        liveActivity,
         active: hasActiveSession
       });
     }

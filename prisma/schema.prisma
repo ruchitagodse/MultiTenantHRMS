@@ -136,7 +136,11 @@ enum EmployeeGender {
 
 enum EmployeeNamePrefix {
   mr
+  ms
   mrs
+  mx
+  dr
+  prof
   master
   miss
 }

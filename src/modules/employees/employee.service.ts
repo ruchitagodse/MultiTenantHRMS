@@ -32,7 +32,7 @@ const employmentTypeSchema = z.enum([
   'contractual',
   'inter'
 ]);
-const employeeNamePrefixSchema = z.enum(['mr', 'mrs', 'master', 'miss']);
+const employeeNamePrefixSchema = z.enum(['mr', 'ms', 'mrs', 'mx', 'dr', 'prof', 'master', 'miss']);
 
 const createEmployeeSchema = z.object({
   tenantId: z.string().min(1),

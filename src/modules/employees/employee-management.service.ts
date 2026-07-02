@@ -96,7 +96,7 @@ const employeeGenderSchema = z.enum([
   'transgender',
   'prefer_not_to_say'
 ]);
-const employeeNamePrefixSchema = z.enum(['mr', 'mrs', 'master', 'miss']);
+const employeeNamePrefixSchema = z.enum(['mr', 'ms', 'mrs', 'mx', 'dr', 'prof', 'master', 'miss']);
 const employeeWorkModeSchema = z.enum(['wfo', 'wfh', 'hybrid']);
 const employmentStatusSchema = z.enum([
   'active',
