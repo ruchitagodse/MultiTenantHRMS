@@ -10,6 +10,7 @@ import {
 } from '@/modules/tenant-resolution/route-config';
 
 const TENANT_PROTECTED_PREFIXES = ['/admin', '/employee', '/app'];
+const SHARED_APP_PATHS = new Set(['/app/notifications']);
 
 const isTenantProtectedPath = (pathname: string) =>
   TENANT_PROTECTED_PREFIXES.some((prefix) => pathname.startsWith(prefix));
@@ -108,6 +109,12 @@ export async function middleware(request: NextRequest) {
         response.cookies.set(getClearedSessionCookie());
       }
       return response;
+    }
+
+    if (SHARED_APP_PATHS.has(pathname) && session.role === 'employee') {
+      const rewriteUrl = request.nextUrl.clone();
+      rewriteUrl.pathname = '/ess/notifications';
+      return NextResponse.rewrite(rewriteUrl);
     }
 
     return NextResponse.next();

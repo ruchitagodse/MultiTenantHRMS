@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { SectionCard } from '@/components/ui/workspace-primitives';
 
 type PerformanceReviewDefinition = {
@@ -51,6 +52,20 @@ type TemplateAction = {
   label: string;
   onClick: () => void;
 };
+
+type PendingTemplateConfirmation =
+  | {
+      action: 'clone-forward';
+      template: PerformanceReviewTemplate;
+    }
+  | {
+      action: 'closed';
+      template: PerformanceReviewTemplate;
+    }
+  | {
+      action: 'delete';
+      template: PerformanceReviewTemplate;
+    };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
@@ -136,6 +151,44 @@ const getTemplateStatusClassName = (status: PerformanceReviewTemplate['status'])
 const getCadenceLabel = (cadence: PerformanceReviewTemplate['cadence']) =>
   CADENCE_OPTIONS.find((option) => option.value === cadence)?.label ?? cadence;
 
+const getTemplateConfirmationContent = (
+  pendingAction: PendingTemplateConfirmation | null
+): {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  confirmButtonClassName: string;
+} | null => {
+  if (!pendingAction) {
+    return null;
+  }
+
+  if (pendingAction.action === 'clone-forward') {
+    return {
+      title: 'Clone next period',
+      message: `Create the next period from "${pendingAction.template.templateName}"? This will copy the prepared rows and current assignments into a new Performance Review period.`,
+      confirmLabel: 'Clone next period',
+      confirmButtonClassName: 'btn-primary'
+    };
+  }
+
+  if (pendingAction.action === 'closed') {
+    return {
+      title: 'Close Performance Review template',
+      message: `Close "${pendingAction.template.templateName}" for this period? This will stop active work for the period. You can still view the existing Performance Review records afterward.`,
+      confirmLabel: 'Close template',
+      confirmButtonClassName: 'btn-primary'
+    };
+  }
+
+  return {
+    title: 'Delete Performance Review template',
+    message: `Delete "${pendingAction.template.templateName}" permanently? This action cannot be undone.`,
+    confirmLabel: 'Delete template',
+    confirmButtonClassName: 'btn-danger'
+  };
+};
+
 type StatTileProps = {
   label: string;
   value: string | number;
@@ -216,6 +269,8 @@ export function PerformanceTemplatesWorkspace({
   const [templateListError, setTemplateListError] = useState<string | null>(null);
   const [templateActionMessage, setTemplateActionMessage] = useState<string | null>(null);
   const [activeTemplateAction, setActiveTemplateAction] = useState<string | null>(null);
+  const [pendingTemplateConfirmation, setPendingTemplateConfirmation] =
+    useState<PendingTemplateConfirmation | null>(null);
   const [pending, startTransition] = useTransition();
   const creatablePerformanceReviews =
     ownerPath === 'hr'
@@ -496,6 +551,7 @@ export function PerformanceTemplatesWorkspace({
         );
       } finally {
         setActiveTemplateAction(null);
+        setPendingTemplateConfirmation(null);
       }
     });
   };
@@ -531,6 +587,7 @@ export function PerformanceTemplatesWorkspace({
         );
       } finally {
         setActiveTemplateAction(null);
+        setPendingTemplateConfirmation(null);
       }
     });
   };
@@ -564,8 +621,43 @@ export function PerformanceTemplatesWorkspace({
         );
       } finally {
         setActiveTemplateAction(null);
+        setPendingTemplateConfirmation(null);
       }
     });
+  };
+
+  const openTemplateConfirmation = (pendingAction: PendingTemplateConfirmation) => {
+    setPendingTemplateConfirmation(pendingAction);
+    setTemplateListError(null);
+    setTemplateActionMessage(null);
+  };
+
+  const closeTemplateConfirmation = () => {
+    if (activeTemplateAction !== null) {
+      return;
+    }
+
+    setPendingTemplateConfirmation(null);
+  };
+
+  const confirmPendingTemplateAction = () => {
+    if (!pendingTemplateConfirmation) {
+      return;
+    }
+
+    const { template, action } = pendingTemplateConfirmation;
+
+    if (action === 'clone-forward') {
+      cloneTemplateForward(template);
+      return;
+    }
+
+    if (action === 'closed') {
+      changeTemplateStatus(template, 'closed');
+      return;
+    }
+
+    deleteTemplate(template);
   };
 
   const statusCounts = useMemo(() => {
@@ -581,6 +673,11 @@ export function PerformanceTemplatesWorkspace({
     });
     return counts;
   }, [templates]);
+
+  const templateConfirmationContent = useMemo(
+    () => getTemplateConfirmationContent(pendingTemplateConfirmation),
+    [pendingTemplateConfirmation]
+  );
 
   const visibleTemplates = useMemo(() => {
     const search = searchTerm.trim().toLowerCase();
@@ -647,7 +744,10 @@ export function PerformanceTemplatesWorkspace({
         key: 'clone',
         label: busyLabel(`${template.id}:clone-forward`, 'Clone next period', 'Cloning...'),
         onClick: () => {
-          cloneTemplateForward(template);
+          openTemplateConfirmation({
+            action: 'clone-forward',
+            template
+          });
         }
       });
     }
@@ -667,7 +767,10 @@ export function PerformanceTemplatesWorkspace({
         key: 'close',
         label: busyLabel(`${template.id}:closed`, 'Close', 'Closing...'),
         onClick: () => {
-          changeTemplateStatus(template, 'closed');
+          openTemplateConfirmation({
+            action: 'closed',
+            template
+          });
         }
       });
     }
@@ -677,7 +780,10 @@ export function PerformanceTemplatesWorkspace({
         key: 'delete',
         label: busyLabel(`${template.id}:delete`, 'Delete', 'Deleting...'),
         onClick: () => {
-          deleteTemplate(template);
+          openTemplateConfirmation({
+            action: 'delete',
+            template
+          });
         }
       });
     }
@@ -1011,6 +1117,27 @@ export function PerformanceTemplatesWorkspace({
 
       {templateActionMessage ? (
         <p className="text-sm text-[color:var(--text-muted)]">{templateActionMessage}</p>
+      ) : null}
+
+      {templateConfirmationContent ? (
+        <ConfirmModal
+          open={Boolean(pendingTemplateConfirmation)}
+          title={templateConfirmationContent.title}
+          message={templateConfirmationContent.message}
+          confirmLabel={
+            activeTemplateAction !== null
+              ? pendingTemplateConfirmation?.action === 'clone-forward'
+                ? 'Cloning...'
+                : pendingTemplateConfirmation?.action === 'closed'
+                  ? 'Closing...'
+                  : 'Deleting...'
+              : templateConfirmationContent.confirmLabel
+          }
+          confirmButtonClassName={templateConfirmationContent.confirmButtonClassName}
+          pending={activeTemplateAction !== null}
+          onConfirm={confirmPendingTemplateAction}
+          onCancel={closeTemplateConfirmation}
+        />
       ) : null}
 
       {templateDrawerOpen ? (

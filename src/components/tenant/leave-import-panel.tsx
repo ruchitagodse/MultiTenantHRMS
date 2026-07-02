@@ -59,6 +59,8 @@ type LeaveImportPreviewResponse = {
 type LeaveImportPanelProps = {
   employeeId: string;
   onImported?: () => Promise<void> | void;
+  onClose?: () => void;
+  variant?: 'card' | 'plain';
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -93,7 +95,12 @@ const summaryCards: Array<{ key: keyof LeaveImportPreviewSummary; label: string;
   { key: 'totalDuration', label: 'Duration', hint: 'Net imported leave days.' }
 ];
 
-export function LeaveImportPanel({ employeeId, onImported }: LeaveImportPanelProps) {
+export function LeaveImportPanel({
+  employeeId,
+  onImported,
+  onClose,
+  variant = 'card'
+}: LeaveImportPanelProps) {
   const templateHref = useMemo(
     () => `/api/tenant/employees/${employeeId}/leave-import/template`,
     [employeeId]
@@ -230,6 +237,10 @@ export function LeaveImportPanel({ employeeId, onImported }: LeaveImportPanelPro
       if (onImported) {
         await onImported();
       }
+
+      if (onClose) {
+        onClose();
+      }
     } catch (commitError) {
       setError(commitError instanceof Error ? commitError.message : 'Unable to import leave');
     } finally {
@@ -263,32 +274,29 @@ export function LeaveImportPanel({ employeeId, onImported }: LeaveImportPanelPro
 
   const previewRows = preview?.rows ?? [];
 
-  return (
-    <SectionCard
-      title="Import leave"
-      description="Download the sample workbook, add historical rows for this employee, preview the file, verify the totals, and then import it into the same leave workflow used by manual requests."
-      actions={
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => {
-              setShowHelp((current) => {
-                return !current;
-              });
-            }}
-            aria-label="Import help"
-            title="Import help"
-            className="grid h-10 w-10 place-items-center rounded-full border border-[color:var(--border)] bg-white text-sm font-semibold text-[color:var(--text-muted)] transition hover:border-[color:var(--accent)] hover:text-[color:var(--accent)]"
-          >
-            i
-          </button>
-          <a href={templateHref} download className="btn-secondary no-underline">
-            Download sample Excel
-          </a>
-        </div>
-      }
-    >
-      <div className="space-y-5">
+  const actions = (
+    <div className="flex items-center gap-3">
+      <button
+        type="button"
+        onClick={() => {
+          setShowHelp((current) => {
+            return !current;
+          });
+        }}
+        aria-label="Import help"
+        title="Import help"
+        className="grid h-10 w-10 place-items-center rounded-full border border-[color:var(--border)] bg-white text-sm font-semibold text-[color:var(--text-muted)] transition hover:border-[color:var(--accent)] hover:text-[color:var(--accent)]"
+      >
+        i
+      </button>
+      <a href={templateHref} download className="btn-secondary no-underline">
+        Download sample Excel
+      </a>
+    </div>
+  );
+
+  const content = (
+    <div className="space-y-5">
         {error ? <p className="feedback-error">{error}</p> : null}
         {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
 
@@ -556,6 +564,31 @@ export function LeaveImportPanel({ employeeId, onImported }: LeaveImportPanelPro
           </div>
         ) : null}
       </div>
+  );
+
+  if (variant === 'plain') {
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-[color:var(--text-muted)]">
+            Download the sample workbook, add historical rows for this employee, preview the file,
+            verify the totals, and then import it into the same leave workflow used by manual
+            requests.
+          </p>
+          {actions}
+        </div>
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <SectionCard
+      title="Import leave"
+      description="Download the sample workbook, add historical rows for this employee, preview the file, verify the totals, and then import it into the same leave workflow used by manual requests."
+      actions={actions}
+    >
+      {content}
     </SectionCard>
   );
 }

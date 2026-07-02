@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState, useTransition } from 'react';
+import { PushNotificationEnabler } from '@/components/shared/push-notification-enabler';
 import { SectionCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDateTime } from '@/shared/config/date-display';
 
@@ -134,6 +135,13 @@ export function NotificationsWorkspace({ initialData }: NotificationsWorkspacePr
 
   return (
     <div className="space-y-6">
+      <SectionCard
+        title="Push notifications"
+        description="Enable this browser or installed app to receive alerts outside the active UJustGrow tab."
+      >
+        <PushNotificationEnabler />
+      </SectionCard>
+
       <SectionCard
         title="Notifications"
         description="Review workflow updates and tenant-scoped alerts assigned to you."

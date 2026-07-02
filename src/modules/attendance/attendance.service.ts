@@ -18,6 +18,7 @@ import {
 import { logger } from '@/shared/logging/logger';
 import { measureAsync } from '@/shared/perf/timing';
 import { formatWorkSchedule, resolveWorkScheduleForEmployee } from '@/modules/work-schedules';
+import { notifyEvent } from '@/modules/notifications';
 
 type EmployeeEssSession = TenantScopedSession & {
   scope: 'tenant';
@@ -197,6 +198,16 @@ type TenantAttendanceStatusKey =
   | 'missed'
   | 'attendance_not_marked';
 
+type TenantAttendanceLiveActivityKey =
+  | 'working'
+  | 'on_break'
+  | 'logged_out'
+  | 'not_started'
+  | 'on_leave'
+  | 'holiday'
+  | 'off_day'
+  | 'missed';
+
 type AttendanceHolidaySnapshot = {
   id: string;
   tenantId: string;
@@ -230,6 +241,7 @@ type EmployeeScheduleResolutionSubject = {
   id: string;
   tenantId: string;
   departmentId: string | null;
+  officeId: string | null;
   office: string | null;
 };
 
@@ -392,6 +404,7 @@ const getEmployeeBySessionCached = cache(
           id: true,
           displayName: true,
           designation: true,
+          officeId: true,
           office: true
         }
       }
@@ -536,6 +549,8 @@ const formatMinutesAsHours = (minutes: number) => {
   const remainder = minutes % 60;
   return `${String(hours)}h ${remainder.toString().padStart(2, '0')}m`;
 };
+
+const BREAK_EXCEEDED_REMINDER_MINUTES = 60;
 
 const formatTimestamp = (value: Date | null) => (value ? value.toISOString() : null);
 
@@ -899,11 +914,26 @@ const getScheduleDaySnapshot = (
 };
 
 const getEmployeeOffice = async (employee: EmployeeScheduleResolutionSubject) =>
-  employee.office
-    ? getEmployeeOfficeCached(employee.tenantId, employee.office)
-    : null;
+  employee.officeId
+    ? getEmployeeOfficeByIdCached(employee.tenantId, employee.officeId)
+    : employee.office
+      ? getEmployeeOfficeByNameCached(employee.tenantId, employee.office)
+      : null;
 
-const getEmployeeOfficeCached = cache(async (tenantId: string, officeName: string) =>
+const getEmployeeOfficeByIdCached = cache(async (tenantId: string, officeId: string) =>
+  prisma.office.findFirst({
+    where: {
+      tenantId,
+      id: officeId
+    },
+    select: {
+      id: true,
+      name: true
+    }
+  })
+);
+
+const getEmployeeOfficeByNameCached = cache(async (tenantId: string, officeName: string) =>
   prisma.office.findFirst({
     where: {
       tenantId,
@@ -1578,7 +1608,7 @@ const resolveMonthScheduleContextMap = async (
                         }
                       ]
                     : []),
-                  ...(employee.office
+                  ...(employee.officeId || employee.office
                     ? [
                         {
                           assigneeType: 'office' as const
@@ -3436,6 +3466,7 @@ export const getTenantAttendanceWorkspaceData = async (
                 id: employee.id,
                 tenantId: employee.tenantId,
                 departmentId: employee.departmentId,
+                officeId: employee.officeId,
                 office: employee.office
               },
               rangeStartCursor,
@@ -3513,6 +3544,11 @@ export const getTenantAttendanceWorkspaceData = async (
     nextAction: string;
     totalWorkedLabel: string;
     totalBreakLabel: string;
+    liveActivity: {
+      state: TenantAttendanceLiveActivityKey;
+      label: string;
+      detail: string;
+    };
     active: boolean;
   }> = [];
 
@@ -3560,6 +3596,8 @@ export const getTenantAttendanceWorkspaceData = async (
           : null;
       const hasActiveSession = dayState?.state === 'active_session' || dayState?.state === 'on_break';
       const hasAttendance = day !== null && day.sessions.length > 0;
+      const activeSession = getActiveSession(day);
+      const activeBreak = getActiveBreak(activeSession);
       const leaveKey = `${employee.id}:${businessDateKey}`;
       const leave = approvedLeaveByEmployeeAndDate.get(leaveKey) ?? null;
       const holidayLookupKey =
@@ -3592,6 +3630,71 @@ export const getTenantAttendanceWorkspaceData = async (
       }
       const totalWorkedMinutes = dayState?.totalWorkedMinutes ?? 0;
       const totalBreakMinutes = dayState?.totalBreakMinutes ?? 0;
+      const liveActivity = (() => {
+        if (dayState?.state === 'on_break' && activeBreak) {
+          return {
+            state: 'on_break' as const,
+            label: 'On break',
+            detail: `Since ${formatTimestampTimeOnlyInTimezone(activeBreak.breakStartAt, timezone)}`
+          };
+        }
+
+        if (dayState?.state === 'active_session' && activeSession) {
+          return {
+            state: 'working' as const,
+            label: 'Working now',
+            detail: `Since ${formatTimestampTimeOnlyInTimezone(activeSession.loginAt, timezone)}`
+          };
+        }
+
+        if (hasAttendance) {
+          return {
+            state: 'logged_out' as const,
+            label: 'Logged out',
+            detail: lastLogoutAt
+              ? `At ${formatTimestampTimeOnlyInTimezone(lastLogoutAt, timezone)}`
+              : 'Session closed'
+          };
+        }
+
+        if (status.state === 'on_leave') {
+          return {
+            state: 'on_leave' as const,
+            label: 'On leave',
+            detail: leave?.leaveType ?? 'Approved leave'
+          };
+        }
+
+        if (status.state === 'holiday') {
+          return {
+            state: 'holiday' as const,
+            label: 'Holiday',
+            detail: holiday?.name ?? 'Tenant holiday'
+          };
+        }
+
+        if (status.state === 'off_day') {
+          return {
+            state: 'off_day' as const,
+            label: 'Weekly off',
+            detail: 'Scheduled off day'
+          };
+        }
+
+        if (status.state === 'missed') {
+          return {
+            state: 'missed' as const,
+            label: 'Not logged in',
+            detail: 'Past day missed'
+          };
+        }
+
+        return {
+          state: 'not_started' as const,
+          label: 'Not started',
+          detail: businessDateKey === todayBusinessDateKey ? 'No login yet' : 'No session'
+        };
+      })();
       const nextAction = hasAttendance
         ? dayState?.nextAction ?? 'Attendance is recorded for this day.'
         : status.state === 'on_leave'
@@ -3639,6 +3742,7 @@ export const getTenantAttendanceWorkspaceData = async (
         nextAction,
         totalWorkedLabel: formatMinutesAsHours(totalWorkedMinutes),
         totalBreakLabel: formatMinutesAsHours(totalBreakMinutes),
+        liveActivity,
         active: hasActiveSession
       });
     }
@@ -4221,6 +4325,7 @@ export const getTenantAttendanceEmployeeDetail = async (
       id: employee.id,
       tenantId: employee.tenantId,
       departmentId: employee.departmentId,
+      officeId: employee.officeId,
       office: employee.office
     },
     monthStartCursor,
@@ -4792,6 +4897,119 @@ export const updateTenantAttendanceBreak = async (
     attendanceDayId: sessionRecord.attendanceDayId,
     breakStartAt: updatedBreak.breakStartAt.toISOString(),
     breakEndAt: updatedBreak.breakEndAt?.toISOString() ?? null
+  };
+};
+
+export const runAttendanceBreakReminderJob = async (
+  referenceNow = new Date()
+) => {
+  const cutoff = new Date(
+    referenceNow.getTime() - BREAK_EXCEEDED_REMINDER_MINUTES * 60 * 1000
+  );
+
+  const activeBreaks = await prisma.attendanceBreak.findMany({
+    where: {
+      breakEndAt: null,
+      breakExceededReminderSentAt: null,
+      breakStartAt: {
+        lte: cutoff
+      }
+    },
+    include: {
+      attendanceSession: {
+        include: {
+          attendanceDay: {
+            include: {
+              employee: {
+                select: {
+                  id: true,
+                  displayName: true,
+                  membershipId: true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    orderBy: {
+      breakStartAt: 'asc'
+    },
+    take: 200
+  });
+
+  let sentCount = 0;
+  let skippedCount = 0;
+
+  for (const activeBreak of activeBreaks) {
+    const attendanceDay = activeBreak.attendanceSession.attendanceDay;
+    const employee = attendanceDay.employee;
+
+    if (!employee.membershipId) {
+      skippedCount += 1;
+      continue;
+    }
+
+    const claimed = await prisma.attendanceBreak.updateMany({
+      where: {
+        id: activeBreak.id,
+        breakEndAt: null,
+        breakExceededReminderSentAt: null
+      },
+      data: {
+        breakExceededReminderSentAt: referenceNow
+      }
+    });
+
+    if (claimed.count === 0) {
+      skippedCount += 1;
+      continue;
+    }
+
+    const breakMinutes = Math.max(
+      BREAK_EXCEEDED_REMINDER_MINUTES,
+      Math.floor((referenceNow.getTime() - activeBreak.breakStartAt.getTime()) / 60000)
+    );
+    const breakLabel = formatMinutesAsHours(breakMinutes);
+
+    await notifyEvent({
+      tenantId: attendanceDay.tenantId,
+      eventType: 'attendance.break.exceeded',
+      actorMembershipId: null,
+      recipientMembershipIds: [employee.membershipId],
+      recipientEmployeeIds: [employee.id],
+      entityType: 'attendance_break',
+      entityId: activeBreak.id,
+      title: 'Break still active',
+      message: `Your break has been running for ${breakLabel}. Please end it if you are back.`,
+      actionUrl: '/ess/attendance',
+      metadata: {
+        attendanceDayId: attendanceDay.id,
+        attendanceSessionId: activeBreak.attendanceSessionId,
+        attendanceBreakId: activeBreak.id,
+        employeeId: employee.id,
+        employeeName: employee.displayName,
+        breakStartAt: activeBreak.breakStartAt.toISOString(),
+        breakMinutes,
+        thresholdMinutes: BREAK_EXCEEDED_REMINDER_MINUTES
+      }
+    });
+
+    sentCount += 1;
+  }
+
+  logOperationalEvent('Attendance break reminder job completed', {
+    scannedCount: activeBreaks.length,
+    sentCount,
+    skippedCount,
+    thresholdMinutes: BREAK_EXCEEDED_REMINDER_MINUTES
+  });
+
+  return {
+    scannedCount: activeBreaks.length,
+    sentCount,
+    skippedCount,
+    thresholdMinutes: BREAK_EXCEEDED_REMINDER_MINUTES
   };
 };
 

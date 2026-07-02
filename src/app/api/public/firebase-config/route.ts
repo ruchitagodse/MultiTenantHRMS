@@ -11,6 +11,7 @@ export function GET() {
     storageBucket: env.FIREBASE_STORAGE_BUCKET,
     messagingSenderId: env.FIREBASE_MESSAGING_SENDER_ID,
     appId: env.FIREBASE_APP_ID,
-    measurementId: env.FIREBASE_MEASUREMENT_ID
+    measurementId: env.FIREBASE_MEASUREMENT_ID,
+    vapidKey: env.FIREBASE_VAPID_KEY
   });
 }

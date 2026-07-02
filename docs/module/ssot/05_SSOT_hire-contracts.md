@@ -2,7 +2,7 @@
 ## Status: Draft
 
 **Module:** `hire-contracts`
-**Project:** SaaSHRMS
+**Project:** UJustGrow
 **Source PRD:** `HRMS Hire Model — Product Requirements v4.0` (§5 Contract & Workforce Lifecycle M13–M15; §1.5–1.6 commercial/conversion logic)
 **Depends On:** `module/ssot/05_SSOT_hire.md`, `module/ssot/05_SSOT_hire-masters.md`, `module/ssot/05_SSOT_hire-recruitment.md`, `module/ssot/05_SSOT_hire-onboarding.md`, `module/ssot/05_SSOT_hire-finance.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_asset-management.md`, `module/ssot/05_SSOT_notifications.md`, `03B_CROSS_CUTTING.md`
 

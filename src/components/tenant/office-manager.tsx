@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
@@ -91,6 +92,7 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 };
 
 export function OfficeManager({ initialData }: { initialData?: OfficeManagerInitialData | null }) {
+  const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
   const [offices, setOffices] = useState<Office[]>(
     (initialData?.offices ?? []).map((office) => ({
       ...office,
@@ -604,7 +606,7 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
                           {assignment.workSchedule.name}
                         </p>
                         <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                          Direct from {formatDisplayDate(assignment.effectiveFrom)}
+                          Direct from {formatDisplayDate(assignment.effectiveFrom, '--', dateDisplaySettings)}
                         </p>
                       </>
                     ) : (

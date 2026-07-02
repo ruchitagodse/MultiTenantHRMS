@@ -2,7 +2,7 @@
 ## Status: Draft
 
 **Module:** `hire-masters`
-**Project:** SaaSHRMS
+**Project:** UJustGrow
 **Source PRD:** `HRMS Hire Model — Product Requirements v4.0` (§2 Entity Model & Master Data; Appendix A Reason Masters; Appendix B Document Matrix)
 **Depends On:** `module/ssot/05_SSOT_hire.md`, `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_departments.md`, `module/ssot/05_SSOT_offices.md`, `module/ssot/05_SSOT_job-titles.md`, `03B_CROSS_CUTTING.md`
 

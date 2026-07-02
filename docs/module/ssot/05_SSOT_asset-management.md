@@ -2,7 +2,7 @@
 ## Status: In Progress (Migration-Safe Asset Category Rollout Active)
 
 **Module:** `asset-management`  
-**Project:** SaaSHRMS  
+**Project:** UJustGrow  
 **Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-resolution.md`, `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_vendor-master.md`, `module/ssot/05_SSOT_asset-category-master.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_ess-portal.md`, `04_PRD.md`
 
 ## 1. Purpose

@@ -5,7 +5,13 @@ import { PageHeader } from '@/components/ui/workspace-primitives';
 import type { getEssAttendancePageShellData } from '@/modules/attendance';
 import { useEssAttendanceStatus } from '@/components/ess/ess-attendance-status-context';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
-import { formatDisplayDate, formatDisplayDateTimeInTimeZone } from '@/shared/config/date-display';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
+import {
+  formatDisplayDate,
+  formatDisplayDateTimeInTimeZone,
+  getDisplayDateTimeFormatLabel,
+  type DateDisplaySettings
+} from '@/shared/config/date-display';
 
 type EssAttendanceWorkspaceProps = {
   data: Awaited<ReturnType<typeof getEssAttendancePageShellData>>;
@@ -64,8 +70,11 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return payload as T;
 };
 
-const formatDateTime = (value: string | null, timeZone: string) =>
-  value ? formatDisplayDateTimeInTimeZone(value, timeZone) : 'Active';
+const formatDateTime = (
+  value: string | null,
+  timeZone: string,
+  settings?: DateDisplaySettings
+) => (value ? formatDisplayDateTimeInTimeZone(value, timeZone, '--', settings) : 'Active');
 
 const formatDateTimeLocalInput = (value: Date | string | null) => {
   if (!value) {
@@ -357,6 +366,7 @@ function AttendanceHero({
   pending,
   employeeName,
   subtitle,
+  dateDisplaySettings,
   onCheckIn,
   onToggleBreak,
   onCheckOut
@@ -366,6 +376,7 @@ function AttendanceHero({
   pending: boolean;
   employeeName: string;
   subtitle: string;
+  dateDisplaySettings: DateDisplaySettings;
   onCheckIn: () => void;
   onToggleBreak: () => void;
   onCheckOut: () => void;
@@ -449,7 +460,8 @@ function AttendanceHero({
                       ? '--'
                       : formatDateTime(
                           todayLive.activeSession?.loginAt ?? today.sessions[0]?.loginAt ?? null,
-                          today.timezone
+                          today.timezone,
+                          dateDisplaySettings
                         )}
                   </p>
                 </div>
@@ -520,6 +532,9 @@ function AttendanceHero({
 
 export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWorkspaceProps) {
   const { attendance: sharedAttendance, setAttendance } = useEssAttendanceStatus();
+  const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
+  const dateDisplaySettings: DateDisplaySettings = tenantDateTimeSettings;
+  const dateTimeHint = getDisplayDateTimeFormatLabel(dateDisplaySettings);
   const [pending, startTransition] = useTransition();
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -673,6 +688,7 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
             .filter(Boolean)
             .join(' | ') || 'Employee workspace'
         }
+        dateDisplaySettings={dateDisplaySettings}
         onCheckIn={handleCheckIn}
         onToggleBreak={handleToggleBreak}
         onCheckOut={handleCheckOut}
@@ -789,7 +805,9 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
                             });
                           }}
                           className="control-input"
+                          placeholder={dateTimeHint}
                         />
+                        <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                       </label>
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         <span className="font-semibold text-slate-900">
@@ -804,7 +822,9 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
                             });
                           }}
                           className="control-input"
+                          placeholder={dateTimeHint}
                         />
+                        <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                       </label>
                     </div>
                   </div>
@@ -908,7 +928,7 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
               <div className="flex items-start justify-between gap-4 border-b border-[color:var(--border)] py-2">
                 <span>Effective from</span>
                 <strong className="text-right text-slate-900">
-                  {formatDisplayDate(today.schedule.effectiveFrom)}
+                  {formatDisplayDate(today.schedule.effectiveFrom, '--', dateDisplaySettings)}
                 </strong>
               </div>
               <div className="flex items-start justify-between gap-4 border-b border-[color:var(--border)] py-2">
@@ -983,11 +1003,13 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
                     <div className="mt-3 grid gap-2 text-sm leading-7 text-[color:var(--text-muted)]">
                       <p>
                         <strong className="text-slate-900">Login:</strong>{' '}
-                        {formatDateTime(session.loginAt, today.timezone)}
+                        {formatDateTime(session.loginAt, today.timezone, dateDisplaySettings)}
                       </p>
                       <p>
                         <strong className="text-slate-900">Logout:</strong>{' '}
-                        {session.active ? 'Active' : formatDateTime(session.logoutAt, today.timezone)}
+                        {session.active
+                          ? 'Active'
+                          : formatDateTime(session.logoutAt, today.timezone, dateDisplaySettings)}
                       </p>
                       <p>
                         <strong className="text-slate-900">Worked:</strong>{' '}
@@ -1022,7 +1044,11 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
                                 >
                                   <p>
                                     Break {breakIndex + 1}:{' '}
-                                    {formatDateTime(attendanceBreak.breakStartAt, today.timezone)}
+                                    {formatDateTime(
+                                      attendanceBreak.breakStartAt,
+                                      today.timezone,
+                                      dateDisplaySettings
+                                    )}
                                     {attendanceBreak.source === 'auto_logout' ? (
                                       <span className="ml-2 status-pill-neutral">Auto-applied</span>
                                     ) : null}
@@ -1033,7 +1059,8 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
                                       ? 'Active'
                                       : formatDateTime(
                                           attendanceBreak.breakEndAt,
-                                          today.timezone
+                                          today.timezone,
+                                          dateDisplaySettings
                                         )}
                                   </p>
                                 </div>

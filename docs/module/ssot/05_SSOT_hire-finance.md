@@ -2,7 +2,7 @@
 ## Status: Draft
 
 **Module:** `hire-finance`
-**Project:** SaaSHRMS
+**Project:** UJustGrow
 **Source PRD:** `HRMS Hire Model — Product Requirements v4.0` (§6 Finance Modules M16–M17; §1.5–1.6 commercial/conversion logic; §2.2 Fee Type & Tax masters)
 **Depends On:** `module/ssot/05_SSOT_hire.md`, `module/ssot/05_SSOT_hire-masters.md`, `module/ssot/05_SSOT_hire-onboarding.md`, `module/ssot/05_SSOT_hire-contracts.md`, `module/ssot/05_SSOT_notifications.md`, `03B_CROSS_CUTTING.md`
 

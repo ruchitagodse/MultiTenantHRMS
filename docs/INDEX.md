@@ -1,7 +1,7 @@
-# SaaSHRMS SSOT Index
+# UJustGrow SSOT Index
 
 ## Purpose
-This `docs` folder is the single source of truth for the SaaSHRMS project.
+This `docs` folder is the single source of truth for the UJustGrow project.
 
 These documents define:
 - product scope

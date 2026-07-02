@@ -1,8 +1,8 @@
 # Stage 07 - Design System
-## SaaSHRMS Workspace UI Contract
+## UJustGrow Workspace UI Contract
 
 **Status:** Active  
-**Project:** SaaSHRMS
+**Project:** UJustGrow
 
 ## 1. Purpose
 This document defines the shared visual and layout system for platform and tenant workspaces.

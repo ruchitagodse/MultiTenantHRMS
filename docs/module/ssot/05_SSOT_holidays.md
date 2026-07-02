@@ -5,7 +5,7 @@
 > The holiday type selection box is hidden in the frontend. By default, all new and updated holiday records are automatically set to `compulsory`.
 
 **Module:** `holidays`  
-**Project:** SaaSHRMS  
+**Project:** UJustGrow  
 **Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_departments.md`, `04_PRD.md`
 
 ## 1. Purpose

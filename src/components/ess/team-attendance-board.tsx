@@ -6,12 +6,17 @@ import {
   SectionCard,
   StatCard
 } from '@/components/ui/workspace-primitives';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import type { getManagerTeamAttendanceSummary } from '@/modules/attendance';
 import {
   parseTimeZoneDateTimeLocalValue,
   toTimeZoneDateTimeLocalValue
 } from '@/shared/config/timezone-date-time';
-import { formatDisplayDate } from '@/shared/config/date-display';
+import {
+  formatDisplayDate,
+  getDisplayDateTimeFormatLabel,
+  type DateDisplaySettings
+} from '@/shared/config/date-display';
 
 type TeamAttendanceBoardProps = {
   data: NonNullable<Awaited<ReturnType<typeof getManagerTeamAttendanceSummary>>>;
@@ -261,6 +266,9 @@ const getInclusiveDayCount = (fromDateKey: string, toDateKey: string) => {
 
 export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
   const router = useRouter();
+  const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
+  const dateDisplaySettings: DateDisplaySettings = tenantDateTimeSettings;
+  const dateTimeHint = getDisplayDateTimeFormatLabel(dateDisplaySettings);
   const todayDateKey = formatDateKeyInTimeZone(new Date(), 'Asia/Kolkata');
   const todayMonthKey = todayDateKey.slice(0, 7);
   const [pending, startTransition] = useTransition();
@@ -470,7 +478,7 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
         report.displayName,
         report.designation,
         report.office,
-        formatDisplayDate(report.businessDateKey),
+        formatDisplayDate(report.businessDateKey, '--', dateDisplaySettings),
         report.scheduleName,
         report.timezone,
         report.totalWorkedLabel,
@@ -1025,7 +1033,9 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                     </p>
                   </div>
                   <p className="text-sm text-slate-700">{report.office ?? 'Not linked'}</p>
-                  <p className="text-sm text-slate-700">{report.businessDateKey}</p>
+                  <p className="text-sm text-slate-700">
+                    {formatDisplayDate(report.businessDateKey, '--', dateDisplaySettings)}
+                  </p>
                   <div className="min-w-0">
                     <p className="text-sm text-slate-700">{report.scheduleName}</p>
                     <p className="mt-1 text-sm text-[color:var(--text-muted)]">{report.timezone}</p>
@@ -1277,7 +1287,11 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                     <section key={day.businessDateKey ?? 'empty'} className="surface-card p-5">
                       <div className="flex flex-wrap items-start justify-between gap-4">
                         <div>
-                          <p className="section-label">{day.businessDateKey ?? 'Attendance day'}</p>
+                          <p className="section-label">
+                            {day.businessDateKey
+                              ? formatDisplayDate(day.businessDateKey, 'Attendance day', dateDisplaySettings)
+                              : 'Attendance day'}
+                          </p>
                           <h3 className="mt-2 text-lg font-semibold text-slate-900">{day.label}</h3>
                           <p className="mt-2 text-sm text-[color:var(--text-muted)]">
                             Worked {day.totalWorkedLabel} | Breaks {day.totalBreakLabel} | {day.timezone}
@@ -1308,7 +1322,9 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                       }));
                                     }}
                                     className="control-input"
+                                    placeholder={dateTimeHint}
                                   />
+                                  <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                               </label>
                               <label className="space-y-2 text-sm">
                                 <span className="font-medium text-slate-700">Logout time (optional)</span>
@@ -1325,7 +1341,9 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                       }));
                                     }}
                                     className="control-input"
+                                    placeholder={dateTimeHint}
                                   />
+                                  <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                               </label>
                             </div>
                               <div className="mt-4">
@@ -1382,7 +1400,9 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                       }));
                                     }}
                                     className="control-input"
+                                    placeholder={dateTimeHint}
                                   />
+                                  <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                                 </label>
                                 <label className="space-y-2 text-sm">
                                   <span className="font-medium text-slate-700">Logout time</span>
@@ -1402,7 +1422,9 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                       }));
                                     }}
                                     className="control-input"
+                                    placeholder={dateTimeHint}
                                   />
+                                  <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                                 </label>
                               </div>
 
@@ -1471,7 +1493,9 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                                 );
                                               }}
                                               className="control-input"
+                                              placeholder={dateTimeHint}
                                             />
+                                            <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                                           </label>
                                           <label className="space-y-2 text-sm">
                                             <span className="font-medium text-slate-700">End</span>
@@ -1493,7 +1517,9 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                                 );
                                               }}
                                               className="control-input"
+                                              placeholder={dateTimeHint}
                                             />
+                                            <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                                           </label>
                                         </div>
                                         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
@@ -1555,7 +1581,9 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                         );
                                       }}
                                       className="control-input"
+                                      placeholder={dateTimeHint}
                                     />
+                                    <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                                   </label>
                                   <label className="space-y-2 text-sm">
                                     <span className="font-medium text-slate-700">End</span>
@@ -1577,7 +1605,9 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                         );
                                       }}
                                       className="control-input"
+                                      placeholder={dateTimeHint}
                                     />
+                                    <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                                   </label>
                                 </div>
                                 <div className="mt-3 flex flex-wrap items-center justify-between gap-3">

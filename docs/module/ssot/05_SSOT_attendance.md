@@ -2,7 +2,7 @@
 ## Status: Implemented (ESS Slice 1)
 
 **Module:** `attendance`  
-**Project:** SaaSHRMS  
+**Project:** UJustGrow  
 **Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_work-schedules.md`, `04_PRD.md`
 
 ## 1. Purpose

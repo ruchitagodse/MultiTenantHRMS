@@ -1,7 +1,7 @@
-# SaaSHRMS Start Here
+# UJustGrow Start Here
 
 ## One Rule
-SaaSHRMS moves from idea to implementation only through approved documentation in this folder.
+UJustGrow moves from idea to implementation only through approved documentation in this folder.
 
 This folder is the single source of truth for:
 - what we are building
@@ -10,7 +10,7 @@ This folder is the single source of truth for:
 - what assumptions are still open
 
 ## Project Definition
-- Project: SaaSHRMS
+- Project: UJustGrow
 - Workspace: `D:\projects\saashrms`
 - Reference app: `D:\projects\hrms`
 - Process framework: `D:\projects\dev-bundle`

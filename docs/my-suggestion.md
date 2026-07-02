@@ -5,7 +5,7 @@
 **Date:** 2026-06-25
 **Scope:** This file consolidates observations gathered by reading the SSOT docs (`docs/module/ssot/*`), the cross-module follow-up file (`docs/improvements.md`), the per-module improvement-staging docs, and the live codebase (`prisma/schema.prisma`, `src/modules/*`). Every finding here is grounded in either (a) an explicit "Open Decision" / "Pending task" in the docs, or (b) a concrete gap found in the code.
 
-**Why this file exists:** The suggestions that would make SaaSHRMS more powerful are scattered across many docs (per-module Open Decisions sections, `improvements.md`, improvement-staging files). This file pulls them into one prioritized, developer-actionable list — each item names the file/line to touch, why it matters, and how to start.
+**Why this file exists:** The suggestions that would make UJustGrow more powerful are scattered across many docs (per-module Open Decisions sections, `improvements.md`, improvement-staging files). This file pulls them into one prioritized, developer-actionable list — each item names the file/line to touch, why it matters, and how to start.
 
 **How to use it:** Each item is structured as **Observation → Why it matters → Where to look → How to fix**. Items are tagged with a tier (🔴 Tier 1 / 🟠 Tier 2 / 🔵 Tier 3) reflecting ROI, and a type (Gap = missing implementation; Decision = needs a product/owner call before coding).
 

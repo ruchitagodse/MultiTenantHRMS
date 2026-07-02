@@ -7,13 +7,18 @@ import {
   getManagerTeamAttendanceSummary,
   getTodayAttendance
 } from '@/modules/attendance';
-import { getEmployeePendingLeaveCount } from '@/modules/leave';
+import {
+  getEmployeeLeaveWorkspaceState,
+  getEmployeePendingLeaveCount,
+  getManagerApprovalWorkspace
+} from '@/modules/leave';
 import { resolveWorkScheduleForEmployee } from '@/modules/work-schedules';
 import {
   listEssEmployeeDocuments,
   listEssEmployeePayslips
 } from '@/modules/employees';
 import { getEssBirthdaySummary, type BirthdaySummary } from '@/modules/birthdays';
+import { listEssEmployeePerformanceReviews } from '@/modules/performance-settings';
 
 export type EssPortalContext = {
   employeeId: string;
@@ -28,6 +33,13 @@ export type EssPortalContext = {
   directReportsCount: number;
   isManager: boolean;
 };
+
+const resolveEmployeeOfficeName = (employee: {
+  office: string | null;
+  officeRecord?: {
+    name: string;
+  } | null;
+}) => employee.officeRecord?.name ?? employee.office;
 
 export type EssDashboardData = {
   employee: EssPortalContext;
@@ -46,8 +58,26 @@ export type EssDashboardData = {
   };
   leave: {
     pendingRequests: number;
+    balanceDays: number | null;
     label: string;
   };
+  nextHoliday: {
+    name: string;
+    holidayDateKey: string;
+    isToday: boolean;
+  } | null;
+  performanceReview: {
+    currentScore: number | null;
+    currentBand: string | null;
+    currentBandColor: string | null;
+    assignedCount: number;
+    pendingCount: number;
+    latestReviewId: string | null;
+  };
+  managerActions: {
+    pendingLeaveApprovals: number;
+    reviewsToConduct: number;
+  } | null;
   birthdays: BirthdaySummary;
   team: Awaited<ReturnType<typeof getManagerTeamAttendanceSummary>>;
 };
@@ -220,6 +250,11 @@ const getEssEmployeeRecord = async (session: TenantScopedSession) => {
       membershipId: session.membershipId
     },
     include: {
+      officeRecord: {
+        select: {
+          name: true
+        }
+      },
       department: {
         select: {
           name: true
@@ -266,7 +301,7 @@ export const getEssPortalContext = async (
     email: employee.email,
     employeeStatus: employee.employeeStatus,
     designation: employee.designation,
-    office: employee.office,
+    office: resolveEmployeeOfficeName(employee),
     departmentId: employee.departmentId,
     departmentName: employee.department?.name ?? null,
     directReportsCount,
@@ -278,10 +313,51 @@ export const getEssDashboardData = async (
   session: TenantScopedSession
 ): Promise<EssDashboardData> => {
   const employee = await getEssPortalContext(session);
-  const [schedule, attendance, pendingRequests, team, announcements, birthdays] = await Promise.all([
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const startOfTodayUtc = new Date(`${todayKey}T00:00:00.000Z`);
+  const [
+    schedule,
+    attendance,
+    pendingRequests,
+    leaveBalanceDays,
+    nextHolidayRecord,
+    pendingLeaveApprovals,
+    team,
+    announcements,
+    birthdays,
+    performanceReviews
+  ] = await Promise.all([
     resolveWorkScheduleForEmployee(employee.employeeId, new Date(), session).catch(() => null),
     getTodayAttendance(session),
     getEmployeePendingLeaveCount(session.tenantId, session.membershipId),
+    getEmployeeLeaveWorkspaceState(session.tenantId, session)
+      .then((workspace) => workspace.balance.availablePaid)
+      .catch(() => null),
+    prisma.holiday
+      .findFirst({
+        where: {
+          tenantId: session.tenantId,
+          holidayDate: { gte: startOfTodayUtc },
+          OR: [
+            { scope: HolidayScope.tenant, departmentId: null },
+            ...(employee.departmentId
+              ? [
+                  {
+                    scope: HolidayScope.department,
+                    departmentId: employee.departmentId
+                  }
+                ]
+              : [])
+          ]
+        },
+        orderBy: { holidayDate: 'asc' }
+      })
+      .catch(() => null),
+    employee.isManager
+      ? getManagerApprovalWorkspace(session.tenantId, session)
+          .then((workspace) => workspace.summary.pendingCount)
+          .catch(() => 0)
+      : Promise.resolve(0),
     employee.isManager ? getManagerTeamAttendanceSummary(session) : Promise.resolve(null),
     listEssAnnouncements(
       {
@@ -294,8 +370,42 @@ export const getEssDashboardData = async (
       announcements: [],
       unreadCount: 0
     })),
-    getEssBirthdaySummary(session.tenantId, session).catch(() => emptyBirthdaySummary)
+    getEssBirthdaySummary(session.tenantId, session).catch(() => emptyBirthdaySummary),
+    listEssEmployeePerformanceReviews(
+      {
+        tenantId: session.tenantId
+      },
+      session
+    ).catch(() => ({
+      actorEmployee: {
+        id: employee.employeeId,
+        displayName: employee.displayName,
+        employeeCode: null,
+        email: employee.email,
+        designation: employee.designation
+      },
+      summary: {
+        assignedReviews: 0,
+        employeeCompleted: 0,
+        employeePending: 0,
+        averageScore: null
+      },
+      seriesOptions: [],
+      trendSeries: [],
+      performanceReviews: []
+    }))
   ]);
+
+  const latestFinalizedReview =
+    performanceReviews.performanceReviews.find(
+      (review) => review.workflowStatus === 'finalized' && review.finalScore !== null
+    ) ?? null;
+  const pendingPerformanceReviewCount = performanceReviews.performanceReviews.filter(
+    (review) => review.currentStageRole === 'employee'
+  ).length;
+  const managerReviewsToConduct = performanceReviews.performanceReviews.filter(
+    (review) => review.currentStageRole === 'manager'
+  ).length;
 
   return {
     employee,
@@ -314,11 +424,33 @@ export const getEssDashboardData = async (
     },
     leave: {
       pendingRequests,
+      balanceDays: leaveBalanceDays,
       label:
         pendingRequests > 0
           ? 'Pending leave requests are waiting for review.'
           : 'No pending leave requests right now.'
     },
+    nextHoliday: nextHolidayRecord
+      ? {
+          name: nextHolidayRecord.name,
+          holidayDateKey: nextHolidayRecord.holidayDate.toISOString().slice(0, 10),
+          isToday: nextHolidayRecord.holidayDate.toISOString().slice(0, 10) === todayKey
+        }
+      : null,
+    performanceReview: {
+      currentScore: latestFinalizedReview?.finalScore ?? null,
+      currentBand: latestFinalizedReview?.finalScoreBand?.label ?? null,
+      currentBandColor: latestFinalizedReview?.finalScoreBand?.color ?? null,
+      assignedCount: performanceReviews.performanceReviews.length,
+      pendingCount: pendingPerformanceReviewCount,
+      latestReviewId: latestFinalizedReview?.id ?? null
+    },
+    managerActions: employee.isManager
+      ? {
+          pendingLeaveApprovals,
+          reviewsToConduct: managerReviewsToConduct
+        }
+      : null,
     birthdays,
     team
   };
@@ -434,7 +566,7 @@ export const getEssProfileData = async (
       timezone: employee.timezone,
       designation: employee.designation,
       departmentName: employee.department?.name ?? null,
-      office: employee.office,
+      office: resolveEmployeeOfficeName(employee),
       lineManagerName: employee.lineManagerName,
       employeeCode: employee.employeeCode,
       joinDate: formatDate(employee.joinDate),

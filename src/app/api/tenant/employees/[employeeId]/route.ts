@@ -27,7 +27,7 @@ type UpdateEmployeeBody = {
     designation?: string | null;
     organizationName?: string | null;
   }> | null;
-  namePrefix?: 'mr' | 'mrs' | 'master' | 'miss' | null;
+  namePrefix?: 'mr' | 'ms' | 'mrs' | 'mx' | 'dr' | 'prof' | 'master' | 'miss' | null;
   firstName?: string;
   lastName?: string;
   dateOfBirth?: string | null;

@@ -2,7 +2,7 @@
 ## Status: In Progress (Implemented Locally, Live Backfill Pending)
 
 **Module:** `asset-category-master`  
-**Project:** SaaSHRMS  
+**Project:** UJustGrow  
 **Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-resolution.md`, `module/ssot/05_SSOT_tenant-settings.md`, `04_PRD.md`
 
 ## 1. Purpose

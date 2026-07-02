@@ -2,7 +2,7 @@
 ## Status: Implemented and Restructured
 
 **Module:** `employees`  
-**Project:** SaaSHRMS  
+**Project:** UJustGrow  
 **Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_departments.md`, `module/ssot/05_SSOT_memberships-users.md`, `module/ssot/05_SSOT_document-management.md`, `module/ssot/05_SSOT_hr-documents.md`, `module/ssot/05_SSOT_leave.md`, `module/ssot/05_SSOT_work-schedules.md`, `module/ssot/05_SSOT_asset-management.md`, `module/ssot/05_SSOT_payroll-management-mvp.md`, `04_PRD.md`
 
 ## 1. Purpose

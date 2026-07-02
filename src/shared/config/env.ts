@@ -17,6 +17,7 @@ const envSchema = z.object({
   FIREBASE_MESSAGING_SENDER_ID: z.string().min(1),
   FIREBASE_APP_ID: z.string().min(1),
   FIREBASE_MEASUREMENT_ID: emptyStringToUndefined(z.string().min(1).optional()).default(''),
+  FIREBASE_VAPID_KEY: emptyStringToUndefined(z.string().min(1).optional()).default(''),
   FIREBASE_ADMIN_CLIENT_EMAIL: z.string().email(),
   FIREBASE_ADMIN_PRIVATE_KEY: z.string().min(1),
   EMAIL_PROVIDER_NAME: emptyStringToUndefined(z.string().min(1).optional()).default('emailjs'),
@@ -26,7 +27,7 @@ const envSchema = z.object({
   EMAILJS_ONBOARDING_TEMPLATE_ID: emptyStringToUndefined(z.string().min(1).optional()),
   EMAILJS_PUBLIC_KEY: emptyStringToUndefined(z.string().min(1).optional()),
   EMAILJS_PRIVATE_KEY: emptyStringToUndefined(z.string().min(1).optional()),
-  EMAILJS_DEFAULT_FROM_NAME: emptyStringToUndefined(z.string().min(1).optional()).default('SaaSHRMS'),
+  EMAILJS_DEFAULT_FROM_NAME: emptyStringToUndefined(z.string().min(1).optional()).default('UJustGrow'),
   EMAILJS_DEFAULT_REPLY_TO: emptyStringToUndefined(z.string().email().optional()).default('no-reply@example.com'),
   EMAILJS_DEFAULT_BCC: emptyStringToUndefined(z.string().email().optional())
 });

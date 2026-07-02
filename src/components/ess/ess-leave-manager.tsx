@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import {
   FormLabel,
   InfoCard,
@@ -8,7 +9,7 @@ import {
   SplitPanel,
   StatCard
 } from '@/components/ui/workspace-primitives';
-import { formatDisplayDate } from '@/shared/config/date-display';
+import { formatDisplayDate, type DateDisplaySettings } from '@/shared/config/date-display';
 
 export type LeaveRequest = {
   id: string;
@@ -293,7 +294,13 @@ const formatPolicySignalValue = (value: string | number | boolean | null | undef
   return String(value);
 };
 
-function LeaveStats({ leaveRequests }: { leaveRequests: LeaveRequest[] }) {
+function LeaveStats({
+  leaveRequests,
+  dateDisplaySettings
+}: {
+  leaveRequests: LeaveRequest[];
+  dateDisplaySettings: DateDisplaySettings;
+}) {
   const stats = useMemo(() => {
     const pendingCount = leaveRequests.filter((request) => request.status === 'pending').length;
     const approvedCount = leaveRequests.filter((request) => request.status === 'approved').length;
@@ -326,7 +333,11 @@ function LeaveStats({ leaveRequests }: { leaveRequests: LeaveRequest[] }) {
         hint={
           stats.latestRequest === null
             ? 'Your first leave request will appear here.'
-            : `${formatDisplayDate(stats.latestRequest.startDateKey)} to ${formatDisplayDate(stats.latestRequest.endDateKey)}`
+            : `${formatDisplayDate(stats.latestRequest.startDateKey, '--', dateDisplaySettings)} to ${formatDisplayDate(
+                stats.latestRequest.endDateKey,
+                '--',
+                dateDisplaySettings
+              )}`
         }
         tone="neutral"
       />
@@ -339,6 +350,7 @@ function LeaveRequestForm({
   leaveRequests,
   formState,
   preview,
+  dateDisplaySettings,
   pending,
   previewPending,
   onChange,
@@ -349,6 +361,7 @@ function LeaveRequestForm({
   leaveRequests: LeaveRequest[];
   formState: LeaveFormState;
   preview: LeavePreview | null;
+  dateDisplaySettings: DateDisplaySettings;
   pending: boolean;
   previewPending: boolean;
   onChange: <K extends keyof LeaveFormState>(key: K, value: LeaveFormState[K]) => void;
@@ -598,7 +611,8 @@ function LeaveRequestForm({
           }}
           className={`control-input text-left transition ${isSelectingEndDate ? 'opacity-70' : ''}`}
         >
-          {formatDisplayDate(selectedStartKey)} to {formatDisplayDate(selectedEndKey)} ({selectedLeaveDuration} day
+          {formatDisplayDate(selectedStartKey, '--', dateDisplaySettings)} to{' '}
+          {formatDisplayDate(selectedEndKey, '--', dateDisplaySettings)} ({selectedLeaveDuration} day
           {selectedLeaveDuration === 1 ? '' : 's'})
         </button>
 
@@ -636,11 +650,15 @@ function LeaveRequestForm({
               <div className="grid gap-3 rounded-2xl border border-white/70 bg-white/80 p-3 text-sm text-[color:var(--text-muted)] sm:grid-cols-2">
                 <p>
                   Start date:{' '}
-                  <strong className="text-slate-900">{formatDisplayDate(selectedStartKey)}</strong>
+                  <strong className="text-slate-900">
+                    {formatDisplayDate(selectedStartKey, '--', dateDisplaySettings)}
+                  </strong>
                 </p>
                 <p>
                   End date:{' '}
-                  <strong className="text-slate-900">{formatDisplayDate(selectedEndKey)}</strong>
+                  <strong className="text-slate-900">
+                    {formatDisplayDate(selectedEndKey, '--', dateDisplaySettings)}
+                  </strong>
                 </p>
                 <p>
                   Selected duration:{' '}
@@ -1189,10 +1207,12 @@ function LeaveSidebar({
 function LeaveHistory({
   leaveRequests,
   pending,
+  dateDisplaySettings,
   onCancel
 }: {
   leaveRequests: LeaveRequest[];
   pending: boolean;
+  dateDisplaySettings: DateDisplaySettings;
   onCancel: (requestId: string) => void;
 }) {
   return (
@@ -1230,11 +1250,15 @@ function LeaveHistory({
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-slate-900">{request.leaveType}</p>
                     <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                      Requested on {formatDisplayDate(request.createdAt)}
+                      Requested on {formatDisplayDate(request.createdAt, '--', dateDisplaySettings)}
                     </p>
                   </div>
-                  <p className="text-sm text-slate-700">{formatDisplayDate(request.startDateKey)}</p>
-                  <p className="text-sm text-slate-700">{formatDisplayDate(request.endDateKey)}</p>
+                  <p className="text-sm text-slate-700">
+                    {formatDisplayDate(request.startDateKey, '--', dateDisplaySettings)}
+                  </p>
+                  <p className="text-sm text-slate-700">
+                    {formatDisplayDate(request.endDateKey, '--', dateDisplaySettings)}
+                  </p>
                   <div>
                     <span className={getStatusClassName(request.status)}>{request.status}</span>
                   </div>
@@ -1484,6 +1508,8 @@ function LeavePolicyModal({
 }
 
 export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
+  const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
+  const dateDisplaySettings: DateDisplaySettings = tenantDateTimeSettings;
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>(initialData.leaveRequests);
   const [workspace, setWorkspace] = useState<LeaveWorkspace>(initialData.workspace);
   const [preview, setPreview] = useState<LeavePreview | null>(null);
@@ -1657,7 +1683,7 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
 
   return (
     <div className="space-y-6">
-      <LeaveStats leaveRequests={leaveRequests} />
+      <LeaveStats leaveRequests={leaveRequests} dateDisplaySettings={dateDisplaySettings} />
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? (
@@ -1673,6 +1699,7 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
             leaveRequests={leaveRequests}
             formState={formState}
             preview={effectivePreview}
+            dateDisplaySettings={dateDisplaySettings}
             pending={pending}
             previewPending={previewPending}
             onChange={updateForm}
@@ -1688,6 +1715,7 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
       <LeaveHistory
         leaveRequests={leaveRequests}
         pending={pending}
+        dateDisplaySettings={dateDisplaySettings}
         onCancel={cancelLeaveRequest}
       />
 

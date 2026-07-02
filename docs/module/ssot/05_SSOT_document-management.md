@@ -2,7 +2,7 @@
 ## Status: Implemented (Shared Document Metadata Backbone)
 
 **Module:** `document-management`  
-**Project:** SaaSHRMS  
+**Project:** UJustGrow  
 **Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_memberships-users.md`, `module/ssot/05_SSOT_employees.md`, `04_PRD.md`
 
 ## 1. Purpose

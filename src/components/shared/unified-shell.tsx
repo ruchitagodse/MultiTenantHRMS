@@ -14,6 +14,7 @@ import {
 import { signOutFirebaseClient } from '@/lib/firebase-client';
 import { NotificationBell } from '@/components/shared/notification-bell';
 import { EmployeeAvatar } from '@/components/shared/employee-photo-uploader';
+import { PushNotificationListener } from '@/components/shared/push-notification-listener';
 
 type IconName =
   | 'home'
@@ -206,16 +207,72 @@ function hasHref(href: string | undefined): href is string {
   return typeof href === 'string' && href.length > 0;
 }
 
-function isItemActive(pathname: string, item: NavItem) {
-  if (hasHref(item.href) && (pathname === item.href || pathname.startsWith(`${item.href}/`))) {
+function isHrefActive(pathname: string, href: string) {
+  if (pathname === href) {
+    return true;
+  }
+
+  if (href === '/app' || href === '/ess' || href === '/') {
+    return false;
+  }
+
+  return pathname.startsWith(`${href}/`);
+}
+
+type ActiveNavMatch = {
+  href: string;
+  section: string;
+  page: string;
+};
+
+function getActiveNavMatch(pathname: string, navGroups: NavGroup[]): ActiveNavMatch | null {
+  const matches: Array<{ href: string; section: string; page: string }> = [];
+
+  for (const group of navGroups) {
+    for (const item of group.items) {
+      if (hasHref(item.href) && isHrefActive(pathname, item.href)) {
+        matches.push({
+          href: item.href,
+          section: group.label,
+          page: item.label
+        });
+      }
+
+      if (item.children) {
+        for (const child of item.children) {
+          if (hasHref(child.href) && isHrefActive(pathname, child.href)) {
+            matches.push({
+              href: child.href,
+              section: group.label,
+              page: child.label
+            });
+          }
+        }
+      }
+    }
+  }
+
+  if (matches.length === 0) {
+    return null;
+  }
+
+  return matches.sort((first, second) => second.href.length - first.href.length)[0];
+}
+
+function isItemActive(pathname: string, item: NavItem, activeHref?: string | null) {
+  if (activeHref) {
+    return (
+      item.href === activeHref || Boolean(item.children?.some((child) => child.href === activeHref))
+    );
+  }
+
+  if (hasHref(item.href) && isHrefActive(pathname, item.href)) {
     return true;
   }
 
   if (item.children) {
     return item.children.some(
-      (child) =>
-        hasHref(child.href) &&
-        (pathname === child.href || pathname.startsWith(`${child.href}/`))
+      (child) => hasHref(child.href) && isHrefActive(pathname, child.href)
     );
   }
 
@@ -231,30 +288,13 @@ function getItemHref(item?: NavItem) {
 }
 
 function getCurrentPageMeta(pathname: string, navGroups: NavGroup[]) {
-  for (const group of navGroups) {
-    for (const item of group.items) {
-      if (hasHref(item.href) && (pathname === item.href || pathname.startsWith(`${item.href}/`))) {
-        return {
-          section: group.label,
-          page: item.label
-        };
-      }
+  const activeMatch = getActiveNavMatch(pathname, navGroups);
 
-      if (item.children) {
-        const activeChild = item.children.find(
-          (child) =>
-            hasHref(child.href) &&
-            (pathname === child.href || pathname.startsWith(`${child.href}/`))
-        );
-
-        if (activeChild) {
-          return {
-            section: group.label,
-            page: activeChild.label
-          };
-        }
-      }
-    }
+  if (activeMatch) {
+    return {
+      section: activeMatch.section,
+      page: activeMatch.page
+    };
   }
 
   return {
@@ -310,6 +350,12 @@ function getRailItems(navGroups: NavGroup[]): RailItem[] {
 }
 
 function getActiveGroupLabel(pathname: string, navGroups: NavGroup[]) {
+  const activeMatch = getActiveNavMatch(pathname, navGroups);
+
+  if (activeMatch) {
+    return activeMatch.section;
+  }
+
   const activeGroup = navGroups.find((group) =>
     group.items.some((item) => isItemActive(pathname, item))
   );
@@ -414,18 +460,23 @@ export function UnifiedShell({
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const navigationTimeoutRef = useRef<number | null>(null);
   const hasAutoSelectedGroupRef = useRef(false);
+  const activeNavMatch = useMemo(
+    () => getActiveNavMatch(pathname, navGroups),
+    [navGroups, pathname]
+  );
+  const activeHref = activeNavMatch?.href ?? null;
 
   const initialGroups = useMemo(() => {
     const nextState: Record<string, boolean> = {};
     for (const group of navGroups) {
       for (const item of group.items) {
         if (item.children) {
-          nextState[item.label] = isItemActive(pathname, item);
+          nextState[item.label] = isItemActive(pathname, item, activeHref);
         }
       }
     }
     return nextState;
-  }, [navGroups, pathname]);
+  }, [activeHref, navGroups, pathname]);
 
   useEffect(() => {
     setOpenGroups((current) => ({ ...initialGroups, ...current }));
@@ -643,6 +694,7 @@ export function UnifiedShell({
       onClickCapture={handleShellClickCapture}
       aria-busy={routePending || navigationPending}
     >
+      <PushNotificationListener />
       <div
         className={`app-route-progress ${navigationPending ? 'is-active' : ''}`}
         aria-hidden="true"
@@ -802,7 +854,7 @@ export function UnifiedShell({
                     <section className="space-y-5">
                       <div className="space-y-2">
                         {visibleExpandedItems.map((item) => {
-                          const active = isItemActive(pathname, item);
+                          const active = isItemActive(pathname, item, activeHref);
                           const groupOpen = openGroups[item.label] ?? active;
 
                           if (item.children?.length) {
@@ -840,8 +892,7 @@ export function UnifiedShell({
                                   <div className="space-y-1.5 pl-5">
                                     {item.children.map((child) => {
                                       const childActive = child.href
-                                        ? pathname === child.href ||
-                                          pathname.startsWith(`${child.href}/`)
+                                        ? child.href === activeHref
                                         : false;
 
                                       return (
@@ -963,7 +1014,7 @@ export function UnifiedShell({
                 </button>
                 <div className="hidden min-w-0 items-center gap-3 md:flex">
                   <div className="min-w-0">
-                    <p className="truncate text-base font-semibold text-slate-900">SaaSHRMS</p>
+                    <p className="truncate text-base font-semibold text-slate-900">UJustGrow</p>
                     <p className="truncate text-[11px] uppercase tracking-[0.24em] text-[color:var(--text-soft)]">
                       {currentPage.page}
                     </p>

@@ -11,8 +11,10 @@ import type {
   TenantScopedSession
 } from '@/modules/auth-session/types';
 import { getFirebaseAdminFirestore } from '@/modules/auth-session/firebase-admin';
+import { getFirebaseAdminMessaging } from '@/modules/auth-session/firebase-admin';
 import { sendConfiguredEmail } from '@/modules/email/emailjs-runtime';
 import { isNotificationChannelEnabled } from '@/modules/notification-preferences';
+import { getEnv } from '@/shared/config/env';
 import { prisma } from '@/shared/db/prisma';
 import { ForbiddenError, NotFoundError } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
@@ -172,6 +174,205 @@ const publishRealtimeUpdate = async (input: {
       tenantId: input.tenantId,
       membershipId: input.membershipId,
       error: error instanceof Error ? error.message : 'Unknown Firebase error'
+    });
+  }
+};
+
+const PUSH_BATCH_SIZE = 500;
+const INVALID_PUSH_TOKEN_ERROR_CODES = new Set([
+  'messaging/invalid-registration-token',
+  'messaging/registration-token-not-registered'
+]);
+
+const chunk = <T,>(values: T[], size: number) => {
+  const chunks: T[][] = [];
+  for (let index = 0; index < values.length; index += size) {
+    chunks.push(values.slice(index, index + size));
+  }
+
+  return chunks;
+};
+
+const toPushData = (metadata: Record<string, unknown>) => {
+  const data: Record<string, string> = {};
+  Object.entries(metadata).forEach(([key, value]) => {
+    if (value === undefined || value === null) {
+      return;
+    }
+
+    data[key] = typeof value === 'string' ? value : JSON.stringify(value);
+  });
+
+  return data;
+};
+
+const resolvePushLink = async (
+  tenantId: string,
+  actionUrl: string | null,
+  deviceOrigin?: string | null
+) => {
+  const fallbackPath = '/';
+  const rawActionUrl = actionUrl?.trim() || fallbackPath;
+
+  try {
+    return new URL(rawActionUrl).toString();
+  } catch {
+    // Relative app URLs are expected in notification records.
+  }
+
+  const env = getEnv();
+  const baseUrl = new URL(deviceOrigin || env.APP_URL);
+  const tenant = await prisma.tenant.findUnique({
+    where: {
+      id: tenantId
+    },
+    select: {
+      subdomain: true
+    }
+  });
+
+  if (tenant?.subdomain && !baseUrl.hostname.startsWith(`${tenant.subdomain}.`)) {
+    baseUrl.hostname = `${tenant.subdomain}.${baseUrl.hostname}`;
+  }
+
+  return new URL(rawActionUrl.startsWith('/') ? rawActionUrl : `/${rawActionUrl}`, baseUrl).toString();
+};
+
+const sendPushNotifications = async (input: {
+  tenantId: string;
+  membershipIds: string[];
+  title: string;
+  message: string;
+  actionUrl: string | null;
+  notificationId: string;
+  eventType: string;
+  metadata: Record<string, unknown>;
+}) => {
+  const devices = await prisma.pushDevice.findMany({
+    where: {
+      tenantId: input.tenantId,
+      membershipId: {
+        in: input.membershipIds
+      },
+      disabledAt: null
+    },
+    select: {
+      token: true,
+      origin: true
+    }
+  });
+
+  const uniqueDevices = Array.from(
+    new Map(
+      devices
+        .filter((device) => Boolean(device.token))
+        .map((device) => [device.token, device])
+    ).values()
+  );
+  if (uniqueDevices.length === 0) {
+    return;
+  }
+
+  const invalidTokens: string[] = [];
+  const batches = chunk(uniqueDevices, PUSH_BATCH_SIZE);
+
+  await Promise.all(
+    batches.map(async (batchDevices) => {
+      await Promise.all(
+        batchDevices.map(async (device) => {
+          try {
+            const pushLink = await resolvePushLink(
+              input.tenantId,
+              input.actionUrl,
+              device.origin
+            );
+            const data = {
+              tenantId: input.tenantId,
+              notificationId: input.notificationId,
+              eventType: input.eventType,
+              actionUrl: pushLink,
+              ...toPushData(input.metadata)
+            };
+
+            await getFirebaseAdminMessaging().send({
+              token: device.token,
+              notification: {
+                title: input.title,
+                body: input.message
+              },
+              webpush: {
+                fcmOptions: {
+                  link: pushLink
+                },
+                notification: {
+                  icon: '/icons/icon-192x192.png'
+                }
+              },
+              data
+            });
+          } catch (error) {
+            const errorCode =
+              typeof error === 'object' && error !== null && 'code' in error
+                ? String((error as { code?: unknown }).code)
+                : '';
+            if (INVALID_PUSH_TOKEN_ERROR_CODES.has(errorCode)) {
+              invalidTokens.push(device.token);
+              return;
+            }
+
+            const errorMessage =
+              error instanceof Error ? error.message : 'Unknown Firebase push token error';
+          logger.warn({
+            service: 'notifications',
+            message: 'Firebase push notification token send failed',
+            tenantId: input.tenantId,
+            notificationId: input.notificationId,
+            errorCode,
+              error: errorMessage
+          });
+          }
+        })
+      );
+    })
+  );
+
+  if (invalidTokens.length > 0) {
+    await prisma.pushDevice.updateMany({
+      where: {
+        token: {
+          in: invalidTokens
+        }
+      },
+      data: {
+        disabledAt: new Date()
+      }
+    });
+  }
+};
+
+const publishPushUpdate = async (input: {
+  tenantId: string;
+  membershipIds: string[];
+  title: string;
+  message: string;
+  actionUrl: string | null;
+  notificationId: string;
+  eventType: string;
+  metadata: Record<string, unknown>;
+}) => {
+  if (input.eventType === 'announcement.scheduled' || input.eventType === 'announcement.expired') {
+    return;
+  }
+
+  try {
+    await sendPushNotifications(input);
+  } catch (error) {
+    logger.warn({
+      service: 'notifications',
+      message: 'Firebase push notification fanout failed',
+      tenantId: input.tenantId,
+      notificationId: input.notificationId,
+      error: error instanceof Error ? error.message : 'Unknown Firebase push error'
     });
   }
 };
@@ -448,6 +649,17 @@ export const notifyEvent = async (
       })
     )
   );
+
+  await publishPushUpdate({
+    tenantId: parsedInput.tenantId,
+    membershipIds: recipients.map((recipient) => recipient.membershipId),
+    title: notification.title,
+    message: notification.message,
+    actionUrl: notification.actionUrl,
+    notificationId: notification.id,
+    eventType: notification.type,
+    metadata: parsedInput.metadata
+  });
 
   return notification;
 };
@@ -888,7 +1100,11 @@ export const notifyLeaveCancelled = async (input: {
   });
 };
 
-const resolveHelpdeskRecipients = async (tenantId: string, ticketId: string) => {
+const resolveHelpdeskRecipients = async (
+  tenantId: string,
+  ticketId: string,
+  excludeMembershipId?: string | null
+) => {
   const [ticket, tenantAdmins] = await Promise.all([
     prisma.helpdeskTicket.findFirst({
       where: {
@@ -917,22 +1133,54 @@ const resolveHelpdeskRecipients = async (tenantId: string, ticketId: string) => 
     return null;
   }
 
-  return {
-    ticket,
-    recipientMembershipIds: dedupe([
+  const recipientMembershipIds = dedupe([
       ...tenantAdmins.map((membership) => membership.id),
       ticket.createdByMembershipId,
       ticket.lineManagerMembershipId ?? ''
-    ])
+  ]).filter((membershipId) => membershipId !== excludeMembershipId);
+
+  return {
+    ticket,
+    recipientMembershipIds
   };
 };
+
+const getHelpdeskActorName = async (tenantId: string, actorMembershipId: string) => {
+  const actor = await prisma.membership.findFirst({
+    where: {
+      id: actorMembershipId,
+      tenantId
+    },
+    include: {
+      user: {
+        select: {
+          displayName: true
+        }
+      },
+      employee: {
+        select: {
+          displayName: true
+        }
+      }
+    }
+  });
+
+  return actor?.employee?.displayName || actor?.user.displayName || 'Someone';
+};
+
+const getHelpdeskActionUrl = (ticketId: string) =>
+  `/helpdesk?ticketId=${encodeURIComponent(ticketId)}`;
 
 export const notifyHelpdeskTicketCreated = async (input: {
   tenantId: string;
   ticketId: string;
   actorMembershipId: string;
 }) => {
-  const recipients = await resolveHelpdeskRecipients(input.tenantId, input.ticketId);
+  const recipients = await resolveHelpdeskRecipients(
+    input.tenantId,
+    input.ticketId,
+    input.actorMembershipId
+  );
   if (!recipients) {
     return null;
   }
@@ -968,7 +1216,7 @@ export const notifyHelpdeskTicketCreated = async (input: {
     entityId: input.ticketId,
     title: 'Helpdesk ticket created',
     message: `${ticket.createdByMembership.user.displayName} created ticket ${ticket.ticketNumber}.`,
-    actionUrl: '/helpdesk',
+    actionUrl: getHelpdeskActionUrl(input.ticketId),
     metadata: {
       ticketId: input.ticketId,
       ticketNumber: ticket.ticketNumber
@@ -981,20 +1229,27 @@ export const notifyHelpdeskTicketReplied = async (input: {
   ticketId: string;
   actorMembershipId: string;
 }) => {
-  const recipients = await resolveHelpdeskRecipients(input.tenantId, input.ticketId);
+  const recipients = await resolveHelpdeskRecipients(
+    input.tenantId,
+    input.ticketId,
+    input.actorMembershipId
+  );
   if (!recipients) {
     return null;
   }
 
-  const ticket = await prisma.helpdeskTicket.findFirst({
-    where: {
-      id: input.ticketId,
-      tenantId: input.tenantId
-    },
-    select: {
-      ticketNumber: true
-    }
-  });
+  const [ticket, actorName] = await Promise.all([
+    prisma.helpdeskTicket.findFirst({
+      where: {
+        id: input.ticketId,
+        tenantId: input.tenantId
+      },
+      select: {
+        ticketNumber: true
+      }
+    }),
+    getHelpdeskActorName(input.tenantId, input.actorMembershipId)
+  ]);
 
   if (!ticket) {
     return null;
@@ -1007,12 +1262,13 @@ export const notifyHelpdeskTicketReplied = async (input: {
     recipientMembershipIds: recipients.recipientMembershipIds,
     entityType: 'helpdesk_ticket',
     entityId: input.ticketId,
-    title: 'Helpdesk ticket replied',
-    message: `New reply added on ticket ${ticket.ticketNumber}.`,
-    actionUrl: '/helpdesk',
+    title: `${actorName} replied`,
+    message: `New reply on ticket ${ticket.ticketNumber}.`,
+    actionUrl: getHelpdeskActionUrl(input.ticketId),
     metadata: {
       ticketId: input.ticketId,
-      ticketNumber: ticket.ticketNumber
+      ticketNumber: ticket.ticketNumber,
+      actorName
     }
   });
 };
@@ -1022,7 +1278,11 @@ export const notifyHelpdeskTicketStatusChanged = async (input: {
   ticketId: string;
   actorMembershipId: string;
 }) => {
-  const recipients = await resolveHelpdeskRecipients(input.tenantId, input.ticketId);
+  const recipients = await resolveHelpdeskRecipients(
+    input.tenantId,
+    input.ticketId,
+    input.actorMembershipId
+  );
   if (!recipients) {
     return null;
   }
@@ -1051,7 +1311,7 @@ export const notifyHelpdeskTicketStatusChanged = async (input: {
     entityId: input.ticketId,
     title: 'Helpdesk status changed',
     message: `Ticket ${ticket.ticketNumber} moved to ${ticket.status}.`,
-    actionUrl: '/helpdesk',
+    actionUrl: getHelpdeskActionUrl(input.ticketId),
     metadata: {
       ticketId: input.ticketId,
       ticketNumber: ticket.ticketNumber,
@@ -1065,7 +1325,11 @@ export const notifyHelpdeskTicketPriorityChanged = async (input: {
   ticketId: string;
   actorMembershipId: string;
 }) => {
-  const recipients = await resolveHelpdeskRecipients(input.tenantId, input.ticketId);
+  const recipients = await resolveHelpdeskRecipients(
+    input.tenantId,
+    input.ticketId,
+    input.actorMembershipId
+  );
   if (!recipients) {
     return null;
   }
@@ -1094,7 +1358,7 @@ export const notifyHelpdeskTicketPriorityChanged = async (input: {
     entityId: input.ticketId,
     title: 'Helpdesk priority changed',
     message: `Ticket ${ticket.ticketNumber} priority is now ${ticket.priority}.`,
-    actionUrl: '/helpdesk',
+    actionUrl: getHelpdeskActionUrl(input.ticketId),
     metadata: {
       ticketId: input.ticketId,
       ticketNumber: ticket.ticketNumber,
@@ -1108,7 +1372,11 @@ export const notifyHelpdeskTicketClosed = async (input: {
   ticketId: string;
   actorMembershipId: string;
 }) => {
-  const recipients = await resolveHelpdeskRecipients(input.tenantId, input.ticketId);
+  const recipients = await resolveHelpdeskRecipients(
+    input.tenantId,
+    input.ticketId,
+    input.actorMembershipId
+  );
   if (!recipients) {
     return null;
   }
@@ -1136,7 +1404,7 @@ export const notifyHelpdeskTicketClosed = async (input: {
     entityId: input.ticketId,
     title: 'Helpdesk ticket closed',
     message: `Ticket ${ticket.ticketNumber} was closed.`,
-    actionUrl: '/helpdesk',
+    actionUrl: getHelpdeskActionUrl(input.ticketId),
     metadata: {
       ticketId: input.ticketId,
       ticketNumber: ticket.ticketNumber

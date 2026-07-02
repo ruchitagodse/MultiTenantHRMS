@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
@@ -101,6 +102,7 @@ const InlineSpinner = () => (
 );
 
 export function DepartmentManager({ initialData }: { initialData?: DepartmentManagerInitialData | null }) {
+  const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
   const [departments, setDepartments] = useState<Department[]>(
     (initialData?.departments ?? []).map((department) => ({
       ...department,
@@ -539,7 +541,7 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-slate-900">{department.name}</p>
                     <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                      Updated {formatDisplayDate(department.updatedAt)}
+                      Updated {formatDisplayDate(department.updatedAt, '--', dateDisplaySettings)}
                     </p>
                   </div>
                   <p className="text-sm text-slate-700">{department.code ?? 'Not set'}</p>
@@ -551,7 +553,7 @@ export function DepartmentManager({ initialData }: { initialData?: DepartmentMan
                           {assignment.workSchedule.name}
                         </p>
                         <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                          Direct from {formatDisplayDate(assignment.effectiveFrom)}
+                          Direct from {formatDisplayDate(assignment.effectiveFrom, '--', dateDisplaySettings)}
                         </p>
                       </>
                     ) : (

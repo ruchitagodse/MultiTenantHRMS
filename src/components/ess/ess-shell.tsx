@@ -8,6 +8,7 @@ import {
   EssAttendanceStatusProvider,
   useEssAttendanceStatus
 } from '@/components/ess/ess-attendance-status-context';
+import { TenantDateTimeFormatProvider } from '@/components/shared/tenant-date-time-format-provider';
 import { UnifiedShell } from '@/components/shared/unified-shell';
 
 type EssShellProps = {
@@ -22,6 +23,10 @@ type EssShellProps = {
     membershipId: string;
     canAccessProjects: boolean;
   };
+  initialDateTimeSettings?: {
+    dateFormat?: string | null;
+    timeFormat?: string | null;
+  } | null;
   initialAttendance: Awaited<ReturnType<typeof getTodayAttendance>>;
   children: ReactNode;
 };
@@ -159,7 +164,7 @@ function useEndBreakAction() {
 function EssBreakTitleManager() {
   const pathname = usePathname();
   const { attendance } = useEssAttendanceStatus();
-  const [currentTime, setCurrentTime] = useState(() => new Date());
+  const [currentTime, setCurrentTime] = useState<Date | null>(null);
   const baseTitleRef = useRef('ESS');
 
   const activeSession = attendance.sessions.find((session) => session.active) ?? null;
@@ -179,7 +184,7 @@ function EssBreakTitleManager() {
   }, []);
 
   useEffect(() => {
-    if (!activeBreak) {
+    if (!activeBreak || !currentTime) {
       baseTitleRef.current = document.title;
       return;
     }
@@ -202,7 +207,8 @@ function EssBreakTitleManager() {
 function EssFloatingEndBreakButton() {
   const { attendance } = useEssAttendanceStatus();
   const { endBreak, pending, error } = useEndBreakAction();
-  const [currentTime, setCurrentTime] = useState(() => new Date());
+  const [currentTime, setCurrentTime] = useState<Date | null>(null);
+  const breakNotificationRef = useRef<string | null>(null);
 
   const activeSession = attendance.sessions.find((session) => session.active) ?? null;
   const activeBreak = activeSession?.breaks.find((currentBreak) => currentBreak.active) ?? null;
@@ -216,14 +222,41 @@ function EssFloatingEndBreakButton() {
     };
   }, []);
 
+  const breakStartAt = activeBreak?.breakStartAt ? new Date(activeBreak.breakStartAt) : null;
+  const displayTime = currentTime ?? breakStartAt ?? new Date(0);
+  const elapsedMinutes = breakStartAt
+    ? Math.max(0, Math.floor((displayTime.getTime() - breakStartAt.getTime()) / 60000))
+    : 0;
+
+  useEffect(() => {
+    if (!activeBreak || elapsedMinutes < 60 || Notification.permission !== 'granted') {
+      return;
+    }
+
+    if (breakNotificationRef.current === activeBreak.id) {
+      return;
+    }
+
+    breakNotificationRef.current = activeBreak.id;
+    const notification = new Notification('Break still active', {
+      body: 'Your break has crossed 1 hour. Please end it if you are back.',
+      icon: '/icons/icon-192x192.png',
+      data: {
+        actionUrl: '/ess/attendance'
+      }
+    });
+
+    notification.onclick = () => {
+      window.focus();
+      window.location.assign('/ess/attendance');
+      notification.close();
+    };
+  }, [activeBreak, elapsedMinutes]);
+
   if (!activeBreak) {
     return null;
   }
 
-  const breakStartAt = activeBreak.breakStartAt ? new Date(activeBreak.breakStartAt) : null;
-  const elapsedMinutes = breakStartAt
-    ? Math.max(0, Math.floor((currentTime.getTime() - breakStartAt.getTime()) / 60000))
-    : 0;
   const isOverdue = elapsedMinutes >= 60;
   const isLongBreak = elapsedMinutes >= 45;
   const panelTone = isOverdue
@@ -256,7 +289,7 @@ function EssFloatingEndBreakButton() {
     : isLongBreak
       ? 'bg-orange-700 text-white hover:bg-orange-800'
       : 'bg-teal-700 text-white hover:bg-teal-800';
-  const counterParts = getBreakCounterParts(activeBreak.breakStartAt, currentTime);
+  const counterParts = getBreakCounterParts(activeBreak.breakStartAt, displayTime);
 
   return (
     <div
@@ -344,7 +377,12 @@ function EssFloatingEndBreakButton() {
   );
 }
 
-export function EssShell({ user, initialAttendance, children }: EssShellProps) {
+export function EssShell({
+  user,
+  initialDateTimeSettings = null,
+  initialAttendance,
+  children
+}: EssShellProps) {
   const navigationGroups = [
     {
       label: 'Employee Self-Service',
@@ -394,51 +432,53 @@ export function EssShell({ user, initialAttendance, children }: EssShellProps) {
   ];
 
   return (
-    <EssAttendanceStatusProvider initialAttendance={initialAttendance}>
-      <EssBreakTitleManager />
-      <EssFloatingEndBreakButton />
-      <UnifiedShell
-        workspaceLabel="ESS workspace"
-        title="Employee self service for daily work, time, and team flow"
-        subtitle="This workspace is shared by employees and reporting managers. Manager capability is layered into the same shell when direct reports exist."
-        showWorkspaceIntro={false}
-        user={{
-          displayName: user.displayName,
-          email: user.email,
-          profilePhotoUrl: user.profilePhotoUrl,
-          tertiary: user.isManager
-            ? `${user.designation ?? 'Employee'} / manager of ${String(user.directReportsCount)}`
-            : user.designation ?? 'Employee'
-        }}
-        navGroups={navigationGroups}
-        headerActions={
-          <Link
-            href="/ess/helpdesk"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-[color:var(--sidebar-muted)] transition hover:bg-slate-50"
-            aria-label="Open helpdesk"
-          >
-            <svg viewBox="0 0 20 20" className="h-5 w-5" aria-hidden="true">
-              <path
-                d="M4 5.5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6.5a2 2 0 0 1-2 2H8l-3.5 2V5.5Z"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </Link>
-        }
-        notificationContext={{
-          tenantId: user.tenantId,
-          membershipId: user.membershipId,
-          href: '/ess/notifications'
-        }}
-        profileHref="/ess/profile"
-      >
-        {children}
-      </UnifiedShell>
-    </EssAttendanceStatusProvider>
+    <TenantDateTimeFormatProvider initialSettings={initialDateTimeSettings}>
+      <EssAttendanceStatusProvider initialAttendance={initialAttendance}>
+        <EssBreakTitleManager />
+        <EssFloatingEndBreakButton />
+        <UnifiedShell
+          workspaceLabel="ESS workspace"
+          title="Employee self service for daily work, time, and team flow"
+          subtitle="This workspace is shared by employees and reporting managers. Manager capability is layered into the same shell when direct reports exist."
+          showWorkspaceIntro={false}
+          user={{
+            displayName: user.displayName,
+            email: user.email,
+            profilePhotoUrl: user.profilePhotoUrl,
+            tertiary: user.isManager
+              ? `${user.designation ?? 'Employee'} / manager of ${String(user.directReportsCount)}`
+              : user.designation ?? 'Employee'
+          }}
+          navGroups={navigationGroups}
+          headerActions={
+            <Link
+              href="/ess/helpdesk"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-[color:var(--sidebar-muted)] transition hover:bg-slate-50"
+              aria-label="Open helpdesk"
+            >
+              <svg viewBox="0 0 20 20" className="h-5 w-5" aria-hidden="true">
+                <path
+                  d="M4 5.5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6.5a2 2 0 0 1-2 2H8l-3.5 2V5.5Z"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </Link>
+          }
+          notificationContext={{
+            tenantId: user.tenantId,
+            membershipId: user.membershipId,
+            href: '/ess/notifications'
+          }}
+          profileHref="/ess/profile"
+        >
+          {children}
+        </UnifiedShell>
+      </EssAttendanceStatusProvider>
+    </TenantDateTimeFormatProvider>
   );
 }
 

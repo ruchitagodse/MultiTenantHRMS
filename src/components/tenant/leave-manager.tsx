@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
 
@@ -190,6 +191,7 @@ export function LeaveManager({
   initialLeaveRequests,
   canCreateLeaveOnBehalf = false
 }: LeaveManagerProps) {
+  const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>(initialLeaveRequests ?? []);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [filters, setFilters] = useState<FiltersState>(DEFAULT_FILTERS);
@@ -567,8 +569,8 @@ export function LeaveManager({
           toCsvValue(request.employee?.displayName),
           toCsvValue(request.employee?.email),
           toCsvValue(request.leaveType),
-          toCsvValue(formatDisplayDate(request.startDateKey)),
-          toCsvValue(formatDisplayDate(request.endDateKey)),
+          toCsvValue(formatDisplayDate(request.startDateKey, '--', dateDisplaySettings)),
+          toCsvValue(formatDisplayDate(request.endDateKey, '--', dateDisplaySettings)),
           toCsvValue(getHalfDayPlacementLabel(request.halfDayPlacement)),
           toCsvValue(request.status),
           toCsvValue(String(request.accounting.paidDays)),
@@ -782,13 +784,12 @@ export function LeaveManager({
           </div>
 
           <div className="table-shell">
-            <div className="table-grid-header lg:grid-cols-[1.2fr_0.8fr_0.75fr_0.75fr_0.8fr_0.8fr_0.7fr_1.2fr]">
+            <div className="table-grid-header lg:grid-cols-[1.2fr_0.85fr_1fr_1.15fr_1fr_0.7fr_1.15fr]">
               <span>Employee</span>
-              <span>Leave type</span>
-              <span>Start date</span>
-              <span>End date</span>
-              <span>Manager</span>
-              <span>HR</span>
+              <span>Leave</span>
+              <span>Dates</span>
+              <span>Request details</span>
+              <span>Approvals</span>
               <span>Status</span>
               <span>Action</span>
             </div>
@@ -811,65 +812,92 @@ export function LeaveManager({
                   return (
                     <div
                       key={request.id}
-                      className="table-grid-row items-start lg:grid-cols-[1.2fr_0.8fr_0.75fr_0.75fr_0.8fr_0.8fr_0.7fr_1.2fr]"
+                      className="table-grid-row items-start lg:grid-cols-[1.2fr_0.85fr_1fr_1.15fr_1fr_0.7fr_1.15fr]"
                     >
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-slate-900">
                           {request.employee?.displayName ?? 'Employee'}
                         </p>
-                        <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                        <p className="mt-1 break-words text-sm text-[color:var(--text-muted)]">
                           {request.employee?.email ?? 'No email'}
                         </p>
+                      </div>
+
+                      <div className="space-y-2">
+                        <p className="text-sm font-semibold text-slate-900">{request.leaveType}</p>
+                        <p className="text-xs text-[color:var(--text-muted)]">
+                          {getHalfDayPlacementLabel(request.halfDayPlacement)}
+                        </p>
+                      </div>
+
+                      <div className="space-y-2 text-sm text-slate-700">
+                        <div>
+                          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                            Start
+                          </p>
+                          <p className="mt-1">{formatDisplayDate(request.startDateKey)}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                            End
+                          </p>
+                          <p className="mt-1">{formatDisplayDate(request.endDateKey)}</p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2 text-sm text-[color:var(--text-muted)]">
                         {request.reason ? (
-                          <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                          <p>
                             Reason: {request.reason}
                           </p>
                         ) : null}
                         {request.reviewReason ? (
-                          <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                          <p>
                             Review note: {request.reviewReason}
                           </p>
                         ) : null}
-                        <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                        <p>
                           Policy result: {request.accounting.label}
                         </p>
-                        <p className="text-sm text-[color:var(--text-muted)]">
+                        <p>
                           Paid {request.accounting.paidDays} | LOP {request.accounting.lopDays}
-                        </p>
-                        <p className="mt-2 text-sm text-[color:var(--text-muted)]">
-                          Day type: {getHalfDayPlacementLabel(request.halfDayPlacement)}
                         </p>
                       </div>
 
-                      <p className="text-sm text-slate-700">{request.leaveType}</p>
-                      <p className="text-sm text-slate-700">{request.startDateKey}</p>
-                      <p className="text-sm text-slate-700">{request.endDateKey}</p>
-                      <div className="space-y-2">
-                        <span className={getApprovalStageClassName(request.approvals.manager.status)}>
-                          {request.approvals.manager.label}
-                        </span>
-                        {request.approvals.manager.reviewReason ? (
-                          <p className="text-xs text-[color:var(--text-muted)]">
-                            {request.approvals.manager.reviewReason}
+                      <div className="space-y-3">
+                        <div className="space-y-2">
+                          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                            Manager
                           </p>
-                        ) : null}
-                      </div>
-                      <div className="space-y-2">
-                        <span className={getApprovalStageClassName(request.approvals.hr.status)}>
-                          {request.approvals.hr.label}
-                        </span>
-                        {request.approvals.hr.reviewReason ? (
-                          <p className="text-xs text-[color:var(--text-muted)]">
-                            {request.approvals.hr.reviewReason}
+                          <span className={getApprovalStageClassName(request.approvals.manager.status)}>
+                            {request.approvals.manager.label}
+                          </span>
+                          {request.approvals.manager.reviewReason ? (
+                            <p className="text-xs text-[color:var(--text-muted)]">
+                              {request.approvals.manager.reviewReason}
+                            </p>
+                          ) : null}
+                        </div>
+                        <div className="space-y-2">
+                          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                            HR
                           </p>
-                        ) : null}
+                          <span className={getApprovalStageClassName(request.approvals.hr.status)}>
+                            {request.approvals.hr.label}
+                          </span>
+                          {request.approvals.hr.reviewReason ? (
+                            <p className="text-xs text-[color:var(--text-muted)]">
+                              {request.approvals.hr.reviewReason}
+                            </p>
+                          ) : null}
+                        </div>
                       </div>
                       <div>
                         <span className={getStatusClassName(request.status)}>{request.status}</span>
                       </div>
 
                       {request.approvals.hr.status === 'pending' ? (
-                        <div className="w-full max-w-md space-y-3">
+                        <div className="w-full max-w-xl space-y-3">
                           <input
                             value={reviewNotes[request.id] ?? ''}
                             onChange={(event) => {
@@ -878,29 +906,29 @@ export function LeaveManager({
                                 [request.id]: event.target.value
                               }));
                             }}
-                            className="control-input"
+                            className="control-input min-w-[16rem]"
                             placeholder="Optional review note"
                           />
-                          <div className="flex flex-wrap gap-3">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                reviewLeaveRequest(request, 'approve');
-                              }}
-                              disabled={rowBusy}
-                              className="btn-primary"
-                            >
-                              {isActionLoading(approveActionId) ? 'Approving...' : 'Approve'}
-                            </button>
+                          <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
                               onClick={() => {
                                 reviewLeaveRequest(request, 'decline');
                               }}
                               disabled={rowBusy}
-                              className="btn-accent"
+                              className="inline-flex min-h-10 items-center justify-center rounded-xl border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 transition hover:border-red-300 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
                             >
                               {isActionLoading(declineActionId) ? 'Declining...' : 'Decline'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                reviewLeaveRequest(request, 'approve');
+                              }}
+                              disabled={rowBusy}
+                              className="inline-flex min-h-10 items-center justify-center rounded-xl bg-[color:var(--success)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              {isActionLoading(approveActionId) ? 'Approving...' : 'Approve'}
                             </button>
                           </div>
                         </div>
@@ -970,164 +998,231 @@ export function LeaveManager({
               </button>
             </div>
 
-            <div className="mt-8 grid gap-4 md:grid-cols-2">
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Employee
-                <div className="relative">
-                  <input
-                    value={createEmployeeSearch}
-                    onChange={(event) => {
-                      const nextSearch = event.target.value;
-                      setCreateEmployeeSearch(nextSearch);
-                      setCreateState((current) => ({
-                        ...current,
-                        employeeId: ''
-                      }));
-                    }}
-                    onFocus={() => {
-                      if (selectedCreateEmployee) {
-                        setCreateEmployeeSearch(getEmployeeDisplayLabel(selectedCreateEmployee));
-                      }
-                    }}
-                    className="control-input"
-                    placeholder="Search employees"
-                    autoComplete="off"
-                  />
-                  {createEmployeeSearch.trim() &&
-                  (!selectedCreateEmployee ||
-                    createEmployeeSearch.trim().toLowerCase() !==
-                      getEmployeeDisplayLabel(selectedCreateEmployee).toLowerCase()) ? (
-                    <div className="absolute left-0 right-0 top-[calc(100%+0.5rem)] z-20 max-h-64 overflow-auto rounded-2xl border border-[color:var(--border)] bg-white shadow-lg">
-                      {filteredCreateEmployees.length ? (
-                        filteredCreateEmployees.map((employee) => (
-                          <button
-                            key={employee.id}
-                            type="button"
-                            onClick={() => {
-                              setCreateState((current) => ({
-                                ...current,
-                                employeeId: employee.id
-                              }));
-                              setCreateEmployeeSearch(getEmployeeDisplayLabel(employee));
-                            }}
-                            className="flex w-full flex-col items-start gap-1 border-b border-[color:var(--border)] px-4 py-3 text-left text-sm last:border-b-0 hover:bg-[color:var(--surface-muted)]"
-                          >
-                            <span className="font-medium text-slate-900">{employee.displayName}</span>
-                            <span className="text-xs text-[color:var(--text-muted)]">
-                              {employee.email}
-                              {employee.employeeCode ? ` - ${employee.employeeCode}` : ''}
-                            </span>
-                          </button>
-                        ))
-                      ) : (
-                        <div className="px-4 py-3 text-sm text-[color:var(--text-muted)]">
-                          No matching employees found.
-                        </div>
-                      )}
+            <div className="mt-8 grid gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.35fr)]">
+              <section className="surface-muted rounded-[var(--radius-xl)] p-5">
+                <p className="section-label">Employee</p>
+                <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Search employee
+                  <div className="relative">
+                    <input
+                      value={createEmployeeSearch}
+                      onChange={(event) => {
+                        const nextSearch = event.target.value;
+                        setCreateEmployeeSearch(nextSearch);
+                        setCreateState((current) => ({
+                          ...current,
+                          employeeId: ''
+                        }));
+                      }}
+                      onFocus={() => {
+                        if (selectedCreateEmployee) {
+                          setCreateEmployeeSearch(getEmployeeDisplayLabel(selectedCreateEmployee));
+                        }
+                      }}
+                      className="control-input"
+                      placeholder="Search employees"
+                      autoComplete="off"
+                    />
+                    {createEmployeeSearch.trim() &&
+                    (!selectedCreateEmployee ||
+                      createEmployeeSearch.trim().toLowerCase() !==
+                        getEmployeeDisplayLabel(selectedCreateEmployee).toLowerCase()) ? (
+                      <div className="absolute left-0 right-0 top-[calc(100%+0.5rem)] z-20 max-h-64 overflow-auto rounded-2xl border border-[color:var(--border)] bg-white shadow-lg">
+                        {filteredCreateEmployees.length ? (
+                          filteredCreateEmployees.map((employee) => (
+                            <button
+                              key={employee.id}
+                              type="button"
+                              onClick={() => {
+                                setCreateState((current) => ({
+                                  ...current,
+                                  employeeId: employee.id
+                                }));
+                                setCreateEmployeeSearch(getEmployeeDisplayLabel(employee));
+                              }}
+                              className="flex w-full flex-col items-start gap-1 border-b border-[color:var(--border)] px-4 py-3 text-left text-sm last:border-b-0 hover:bg-white"
+                            >
+                              <span className="font-medium text-slate-900">{employee.displayName}</span>
+                              <span className="text-xs text-[color:var(--text-muted)]">
+                                {employee.email}
+                                {employee.employeeCode ? ` - ${employee.employeeCode}` : ''}
+                              </span>
+                            </button>
+                          ))
+                        ) : (
+                          <div className="px-4 py-3 text-sm text-[color:var(--text-muted)]">
+                            No matching employees found.
+                          </div>
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
+                </label>
+
+                {selectedCreateEmployee ? (
+                  <div className="mt-5 grid gap-3 rounded-2xl border border-[color:var(--border)] bg-white p-4 text-sm">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                        Name
+                      </p>
+                      <p className="mt-1 font-semibold text-slate-900">
+                        {selectedCreateEmployee.displayName}
+                      </p>
                     </div>
-                  ) : null}
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                        Contact
+                      </p>
+                      <p className="mt-1 break-words text-[color:var(--text-muted)]">
+                        {selectedCreateEmployee.email}
+                      </p>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                          Code
+                        </p>
+                        <p className="mt-1 text-slate-700">
+                          {selectedCreateEmployee.employeeCode ?? '-'}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                          Department
+                        </p>
+                        <p className="mt-1 text-slate-700">
+                          {selectedCreateEmployee.department?.name ?? '-'}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                          Employee status
+                        </p>
+                        <p className="mt-1 text-slate-700">
+                          {selectedCreateEmployee.employeeStatus}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                          Employment
+                        </p>
+                        <p className="mt-1 text-slate-700">
+                          {selectedCreateEmployee.employmentStatus}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-5 rounded-2xl border border-dashed border-[color:var(--border)] bg-white p-4 text-sm text-[color:var(--text-muted)]">
+                    Select an employee to view identity and employment details.
+                  </div>
+                )}
+              </section>
+
+              <section className="surface-card p-5">
+                <p className="section-label">Leave details</p>
+                <div className="mt-4 grid gap-4 md:grid-cols-2">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Leave type
+                    <select
+                      value={createState.leaveType}
+                      onChange={(event) => {
+                        setCreateState((current) => ({
+                          ...current,
+                          leaveType: event.target.value
+                        }));
+                      }}
+                      className="control-input"
+                    >
+                      <option value="">Select leave type</option>
+                      {createLeaveTypes.map((leaveType) => (
+                        <option key={leaveType.id} value={leaveType.code}>
+                          {leaveType.name} ({leaveType.code})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Half day placement
+                    <select
+                      value={createState.halfDayPlacement}
+                      onChange={(event) => {
+                        setCreateState((current) => ({
+                          ...current,
+                          halfDayPlacement: event.target.value as TenantLeaveCreateState['halfDayPlacement']
+                        }));
+                      }}
+                      className="control-input"
+                    >
+                      <option value="none">All full days</option>
+                      <option value="start">First day half-day</option>
+                      <option value="end">Last day half-day</option>
+                    </select>
+                  </label>
+
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Start date
+                    <input
+                      type="date"
+                      value={createState.startDate}
+                      onChange={(event) => {
+                        setCreateState((current) => ({
+                          ...current,
+                          startDate: event.target.value
+                        }));
+                      }}
+                      className="control-input"
+                    />
+                  </label>
+
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    End date
+                    <input
+                      type="date"
+                      value={createState.endDate}
+                      onChange={(event) => {
+                        setCreateState((current) => ({
+                          ...current,
+                          endDate: event.target.value
+                        }));
+                      }}
+                      className="control-input"
+                    />
+                  </label>
+
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Applied date
+                    <input
+                      type="date"
+                      value={createState.createdAt}
+                      onChange={(event) => {
+                        setCreateState((current) => ({
+                          ...current,
+                          createdAt: event.target.value
+                        }));
+                      }}
+                      className="control-input"
+                      disabled={!createState.isBackdated}
+                    />
+                  </label>
+
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                    Reason
+                    <input
+                      value={createState.reason}
+                      onChange={(event) => {
+                        setCreateState((current) => ({
+                          ...current,
+                          reason: event.target.value
+                        }));
+                      }}
+                      className="control-input"
+                      placeholder="Why this leave is being added"
+                    />
+                  </label>
                 </div>
-              </label>
-
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Leave type
-                <select
-                  value={createState.leaveType}
-                  onChange={(event) => {
-                    setCreateState((current) => ({
-                      ...current,
-                      leaveType: event.target.value
-                    }));
-                  }}
-                  className="control-input"
-                >
-                  <option value="">Select leave type</option>
-                  {createLeaveTypes.map((leaveType) => (
-                    <option key={leaveType.id} value={leaveType.code}>
-                      {leaveType.name} ({leaveType.code})
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Start date
-                <input
-                  type="date"
-                  value={createState.startDate}
-                  onChange={(event) => {
-                    setCreateState((current) => ({
-                      ...current,
-                      startDate: event.target.value
-                    }));
-                  }}
-                  className="control-input"
-                />
-              </label>
-
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                End date
-                <input
-                  type="date"
-                  value={createState.endDate}
-                  onChange={(event) => {
-                    setCreateState((current) => ({
-                      ...current,
-                      endDate: event.target.value
-                    }));
-                  }}
-                  className="control-input"
-                />
-              </label>
-
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Applied date
-                <input
-                  type="date"
-                  value={createState.createdAt}
-                  onChange={(event) => {
-                    setCreateState((current) => ({
-                      ...current,
-                      createdAt: event.target.value
-                    }));
-                  }}
-                  className="control-input"
-                  disabled={!createState.isBackdated}
-                />
-              </label>
-
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Half day placement
-                <select
-                  value={createState.halfDayPlacement}
-                  onChange={(event) => {
-                    setCreateState((current) => ({
-                      ...current,
-                      halfDayPlacement: event.target.value as TenantLeaveCreateState['halfDayPlacement']
-                    }));
-                  }}
-                  className="control-input"
-                >
-                  <option value="none">All full days</option>
-                  <option value="start">First day half-day</option>
-                  <option value="end">Last day half-day</option>
-                </select>
-              </label>
-
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Reason
-                <input
-                  value={createState.reason}
-                  onChange={(event) => {
-                    setCreateState((current) => ({
-                      ...current,
-                      reason: event.target.value
-                    }));
-                  }}
-                  className="control-input"
-                  placeholder="Why this leave is being added"
-                />
-              </label>
+              </section>
             </div>
 
             <div className="mt-5 grid gap-3 rounded-3xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4 text-sm text-[color:var(--text-muted)]">

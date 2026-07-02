@@ -2,7 +2,7 @@
 ## Status: Draft
 
 **Module:** `performance` (sub-SSOT — Contribution attribute + Scrum integration)
-**Project:** SaaSHRMS
+**Project:** UJustGrow
 **Source artifact:** `Karuyaki_CREATE_PMC-M_BGE__APR26...xlsx` — Contribution sheet
 **Depends On:** `module/ssot/05_SSOT_performance.md`, `module/ssot/05_SSOT_scrum-task-management.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_notifications.md`
 

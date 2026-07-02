@@ -59,6 +59,23 @@ const EMPLOYMENT_TYPE_OPTIONS: EmploymentTypeOption[] = [
   { value: 'inter', label: 'Inter' }
 ];
 
+const SALUTATION_OPTIONS: Array<{ value: Exclude<EmployeeNamePrefix, null>; label: string }> = [
+  { value: 'mr', label: 'Mr.' },
+  { value: 'ms', label: 'Ms.' },
+  { value: 'mrs', label: 'Mrs.' },
+  { value: 'mx', label: 'Mx.' },
+  { value: 'dr', label: 'Dr.' },
+  { value: 'prof', label: 'Prof.' }
+];
+
+const LEGACY_SALUTATION_OPTIONS: Array<{
+  value: Extract<EmployeeNamePrefix, 'master' | 'miss'>;
+  label: string;
+}> = [
+  { value: 'master', label: 'Master' },
+  { value: 'miss', label: 'Miss' }
+];
+
 const normalizeEmploymentOptions = (
   options: Partial<EmployeeEditorOptions> | null | undefined,
   currentEmployeeId?: string
@@ -193,7 +210,7 @@ type EmployeeStatus =
   | 'terminated'
   | 'absconding';
 type EmployeeGender = 'male' | 'female' | 'transgender' | 'prefer_not_to_say' | null;
-type EmployeeNamePrefix = 'mr' | 'mrs' | 'master' | 'miss' | null;
+type EmployeeNamePrefix = 'mr' | 'ms' | 'mrs' | 'mx' | 'dr' | 'prof' | 'master' | 'miss' | null;
 
 type ProfessionalReferenceFormData = {
   name?: string | null;
@@ -1242,11 +1259,10 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
 
           if (tab === 'general' && response.general) {
             setGeneralForm({
-              namePrefix: (response.general.namePrefix ?? ''),
-              professionalReferences:
-                (response.general.professionalReferences ?? []).map(
-                  normalizeProfessionalReferenceForm
-                ),
+              namePrefix: response.general.namePrefix ?? '',
+              professionalReferences: response.general.professionalReferences.map(
+                normalizeProfessionalReferenceForm
+              ),
               firstName: response.general.firstName ?? '',
               lastName: response.general.lastName ?? '',
               email: response.general.workEmail,
@@ -1261,10 +1277,9 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
 
           if (tab === 'personal' && response.personal) {
             setPersonalForm({
-              professionalReferences:
-                (response.personal.professionalReferences ?? []).map(
-                  normalizeProfessionalReferenceForm
-                ),
+              professionalReferences: response.personal.professionalReferences.map(
+                normalizeProfessionalReferenceForm
+              ),
               parentGuardianName: response.personal.parentGuardianName ?? '',
               parentGuardianPhone: normalizePhoneField(response.personal.parentGuardianPhone),
               parentGuardianDateOfBirth:
@@ -2733,83 +2748,96 @@ function GeneralTab({
         {renderReadOnlyOverlay(isEditing, saving)}
         <div className={getSectionInteractionClass(saving, isEditing)}>
           <fieldset disabled={!isEditing || saving} className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2">
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Prefix
-              <select
-                value={form.namePrefix}
-                onChange={(event) =>
-                  { onChange({ namePrefix: event.target.value as GeneralForm['namePrefix'] }); }
-                }
-                className="control-input"
-              >
-                <option value="">Not set</option>
-                <option value="mr">Mr</option>
-                <option value="mrs">Mrs</option>
-                <option value="master">Master</option>
-                <option value="miss">Miss</option>
-              </select>
-            </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              First name
-              <input
-                value={form.firstName}
-                onChange={(event) => { onChange({ firstName: event.target.value }); }}
-                className="control-input"
-                placeholder="e.g. Rajesh"
+            <div className="grid gap-4 md:grid-cols-[minmax(8rem,12rem)_minmax(0,1fr)_minmax(0,1fr)]">
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Salutation
+                <select
+                  value={form.namePrefix}
+                  onChange={(event) =>
+                    { onChange({ namePrefix: event.target.value as GeneralForm['namePrefix'] }); }
+                  }
+                  className="control-input"
+                >
+                  <option value="">Not set</option>
+                  {SALUTATION_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                  {LEGACY_SALUTATION_OPTIONS.some((option) => option.value === form.namePrefix)
+                    ? LEGACY_SALUTATION_OPTIONS.filter(
+                        (option) => option.value === form.namePrefix
+                      ).map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label} (legacy)
+                        </option>
+                      ))
+                    : null}
+                </select>
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                First name
+                <input
+                  value={form.firstName}
+                  onChange={(event) => { onChange({ firstName: event.target.value }); }}
+                  className="control-input"
+                  placeholder="e.g. Rajesh"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Last name
+                <input
+                  value={form.lastName}
+                  onChange={(event) => { onChange({ lastName: event.target.value }); }}
+                  className="control-input"
+                  placeholder="e.g. Kumar"
+                />
+              </label>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Work email
+                <input
+                  value={form.email}
+                  onChange={(event) => { onChange({ email: event.target.value }); }}
+                  className="control-input"
+                  placeholder="e.g. rajesh.kumar@company.com"
+                />
+              </label>
+              <InternationalPhoneInput
+                label="Phone"
+                value={form.phone}
+                onChange={(nextValue) => { onChange({ phone: nextValue }); }}
+                placeholder="Enter national number"
+                hint="Select the country code first. The number is validated against that country before saving."
               />
-            </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Last name
-              <input
-                value={form.lastName}
-                onChange={(event) => { onChange({ lastName: event.target.value }); }}
-                className="control-input"
-                placeholder="e.g. Kumar"
-              />
-            </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Work email
-              <input
-                value={form.email}
-                onChange={(event) => { onChange({ email: event.target.value }); }}
-                className="control-input"
-                placeholder="e.g. rajesh.kumar@company.com"
-              />
-            </label>
-            <InternationalPhoneInput
-              label="Phone"
-              value={form.phone}
-              onChange={(nextValue) => { onChange({ phone: nextValue }); }}
-              placeholder="Enter national number"
-              hint="Select the country code first. The number is validated against that country before saving."
-            />
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Birth date
-              <input
-                type="date"
-                value={form.dateOfBirth}
-                onChange={(event) => { onChange({ dateOfBirth: event.target.value }); }}
-                className="control-input"
-              />
-            </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Gender
-              <select
-                value={form.gender}
-                onChange={(event) =>
-                  { onChange({ gender: event.target.value as GeneralForm['gender'] }); }
-                }
-                className="control-input"
-              >
-                <option value="">Not set</option>
-                <option value="male">Male</option>
-                <option value="female">Female</option>
-                <option value="transgender">Transgender</option>
-                <option value="prefer_not_to_say">Prefer not to say</option>
-              </select>
-            </label>
-          </div>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Birth date
+                <input
+                  type="date"
+                  value={form.dateOfBirth}
+                  onChange={(event) => { onChange({ dateOfBirth: event.target.value }); }}
+                  className="control-input"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Gender
+                <select
+                  value={form.gender}
+                  onChange={(event) =>
+                    { onChange({ gender: event.target.value as GeneralForm['gender'] }); }
+                  }
+                  className="control-input"
+                >
+                  <option value="">Not set</option>
+                  <option value="male">Male</option>
+                  <option value="female">Female</option>
+                  <option value="transgender">Transgender</option>
+                  <option value="prefer_not_to_say">Prefer not to say</option>
+                </select>
+              </label>
+            </div>
 
           <div className="mt-4 space-y-6">
             <div>
@@ -4139,6 +4167,8 @@ function LeaveTab({
   onRunAccrual,
   onImportCompleted
 }: LeaveTabProps) {
+  const [importDrawerOpen, setImportDrawerOpen] = useState(false);
+
   const groupedLedgerEntries = useMemo(() => {
     if (!data) {
       return [];
@@ -4190,6 +4220,15 @@ function LeaveTab({
           {renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
           <button
             type="button"
+            onClick={() => {
+              setImportDrawerOpen(true);
+            }}
+            className="btn-secondary"
+          >
+            Import Leave
+          </button>
+          <button
+            type="button"
             onClick={onRunAccrual}
             disabled={saving}
             className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
@@ -4200,14 +4239,49 @@ function LeaveTab({
       }
     >
       {renderTabFeedback(error)}
+      {importDrawerOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close import leave drawer"
+            className="app-drawer-backdrop"
+            onClick={() => {
+              setImportDrawerOpen(false);
+            }}
+          />
+          <aside className="app-drawer-panel">
+            <div className="mb-6 flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Employee leave</p>
+                <h2 className="mt-1 text-xl font-semibold text-slate-950">Import Leave</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setImportDrawerOpen(false);
+                }}
+                className="btn-secondary"
+              >
+                Close
+              </button>
+            </div>
+            <LeaveImportPanel
+              employeeId={employeeId}
+              onImported={onImportCompleted}
+              onClose={() => {
+                setImportDrawerOpen(false);
+              }}
+              variant="plain"
+            />
+          </aside>
+        </>
+      ) : null}
       {!data ? (
         <p className="text-sm text-[color:var(--text-muted)]">
           Leave accounting data is not available yet for this employee.
         </p>
       ) : (
         <div className="space-y-6">
-          <LeaveImportPanel employeeId={employeeId} onImported={onImportCompleted} />
-
           <div className="relative">
             {renderReadOnlyOverlay(isEditing, saving)}
             <div
@@ -5866,8 +5940,3 @@ function ScheduleOverrideTab({
     </SectionCard>
   );
 }
-
-
-
-
-

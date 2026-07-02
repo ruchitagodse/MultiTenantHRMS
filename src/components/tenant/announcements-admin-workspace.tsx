@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, useTransition } from 'react';
 import { AnnouncementRichTextEditor } from '@/components/tenant/announcement-rich-text-editor';
 import { SectionCard } from '@/components/ui/workspace-primitives';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { formatDisplayDateTime } from '@/shared/config/date-display';
 
 type Audience = {
@@ -115,6 +116,7 @@ type EmployeeOption = {
   email: string;
   departmentId?: string | null;
   designation?: string | null;
+  officeId?: string | null;
   office?: string | null;
   manager?: {
     id: string;
@@ -180,8 +182,6 @@ const toIsoFromLocalInput = (value: string) => {
   }
   return new Date(value).toISOString();
 };
-
-const formatDateTime = (value: string | null) => formatDisplayDateTime(value);
 
 const typeLabels: Record<AnnouncementType, string> = {
   general: 'General',
@@ -341,6 +341,9 @@ const getFocusedEditAction = (
 };
 
 export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps) {
+  const { settings: dateDisplaySettings, dateTimeHint } = useTenantDateTimeFormat();
+  const formatDateTime = (value: string | null) =>
+    formatDisplayDateTime(value, '--', dateDisplaySettings);
   const PAGE_SIZE_OPTIONS = [10, 30, 50] as const;
   const [filters, setFilters] = useState({
     search: '',
@@ -953,10 +956,11 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
         selectedManagerIdSet.has(employee.manager?.id ?? '');
       const matchesOffice =
         selectedOfficeIdSet.size > 0 &&
-        Boolean(employee.office?.trim()) &&
-        availableOfficeOptions.some(
-          (office) => selectedOfficeIdSet.has(office.id) && office.name === employee.office?.trim()
-        );
+        (Boolean(employee.officeId) && selectedOfficeIdSet.has(employee.officeId ?? '')) ||
+        (Boolean(employee.office?.trim()) &&
+          availableOfficeOptions.some(
+            (office) => selectedOfficeIdSet.has(office.id) && office.name === employee.office?.trim()
+          ));
       const matchesSelectedEmployee = selectedEmployeeIdSet.has(employee.id);
 
       if (
@@ -1427,7 +1431,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 onChange={(event) => {
                   setForm((current) => ({ ...current, publishAt: event.target.value }));
                 }}
+                placeholder={dateTimeHint}
               />
+              <p className="mt-1 text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
               {formErrors.publishAt ? <p className="text-xs text-red-600 mt-1">{formErrors.publishAt}</p> : null}
             </label>
             <label className="text-sm text-[color:var(--text-muted)]">
@@ -1439,7 +1445,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 onChange={(event) => {
                   setForm((current) => ({ ...current, expiresAt: event.target.value }));
                 }}
+                placeholder={dateTimeHint}
               />
+              <p className="mt-1 text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
               {formErrors.expiresAt ? <p className="text-xs text-red-600 mt-1">{formErrors.expiresAt}</p> : null}
             </label>
           </div>

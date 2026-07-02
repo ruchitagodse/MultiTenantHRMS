@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { assertTenantSession } from '@/modules/auth-session';
 import { getCurrentServerSession } from '@/modules/auth-session/request';
 import { TenantShell } from '@/components/tenant/tenant-shell';
-import { getBrandingForTenant } from '@/modules/tenant-settings';
+import { getBrandingForTenant, getTenantSettings } from '@/modules/tenant-settings';
 import { buildTenantThemeVariables } from '@/shared/theme/tenant-theme';
 
 type TenantLayoutProps = {
@@ -24,7 +24,10 @@ export default async function TenantLayout({ children }: TenantLayoutProps) {
     redirect('/ess');
   }
 
-  const branding = await getBrandingForTenant(tenantSession.tenantId);
+  const [branding, settings] = await Promise.all([
+    getBrandingForTenant(tenantSession.tenantId),
+    getTenantSettings(tenantSession.tenantId, tenantSession)
+  ]);
   const themeStyle = buildTenantThemeVariables(branding) as CSSProperties;
 
   return (
@@ -37,6 +40,10 @@ export default async function TenantLayout({ children }: TenantLayoutProps) {
           onboardingCompleted: tenantSession.onboardingCompleted,
           tenantId: tenantSession.tenantId,
           membershipId: tenantSession.membershipId
+        }}
+        initialDateTimeSettings={{
+          dateFormat: settings.dateFormat,
+          timeFormat: settings.timeFormat
         }}
       >
         {children}

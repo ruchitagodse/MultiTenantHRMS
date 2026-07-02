@@ -1,10 +1,16 @@
 'use client';
 
+import Image from 'next/image';
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import type { getTodayAttendance } from '@/modules/attendance';
 import { useEssAttendanceStatus } from '@/components/ess/ess-attendance-status-context';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
-import { formatDisplayDateTimeInTimeZone } from '@/shared/config/date-display';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
+import {
+  formatDisplayDateTimeInTimeZone,
+  getDisplayDateTimeFormatLabel,
+  type DateDisplaySettings
+} from '@/shared/config/date-display';
 
 type AttendanceEntry = Awaited<ReturnType<typeof getTodayAttendance>>;
 type AttendanceSession = AttendanceEntry['sessions'][number];
@@ -13,6 +19,8 @@ type EssAttendanceActionHeroProps = {
   initialToday: AttendanceEntry;
   initialNowIso: string;
   employeeDisplayName: string;
+  employeeDesignation?: string | null;
+  employeeProfilePhotoUrl?: string | null;
   celebrationGreeting?: {
     type: 'birthday' | 'work_anniversary';
     yearsCompleted?: number | null;
@@ -52,8 +60,11 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return payload as T;
 };
 
-const formatDateTime = (value: string | null, timeZone: string) =>
-  value ? formatDisplayDateTimeInTimeZone(value, timeZone) : 'Active';
+const formatDateTime = (
+  value: string | null,
+  timeZone: string,
+  settings?: DateDisplaySettings
+) => (value ? formatDisplayDateTimeInTimeZone(value, timeZone, '--', settings) : 'Active');
 
 const formatDateTimeLocalInput = (value: Date | string | null) => {
   if (!value) {
@@ -129,6 +140,14 @@ const formatDuration = (totalSeconds: number) => {
   const minutes = Math.floor((safeSeconds % 3600) / 60);
   return `${String(hours)}h ${String(minutes).padStart(2, '0')}m`;
 };
+
+const getInitials = (value: string) =>
+  value
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join('');
 
 const calculateSessionBreakSeconds = (
   session: AttendanceEntry['sessions'][number],
@@ -309,9 +328,14 @@ export function EssAttendanceActionHero({
   initialToday,
   initialNowIso,
   employeeDisplayName,
+  employeeDesignation,
+  employeeProfilePhotoUrl = null,
   celebrationGreeting = null
 }: EssAttendanceActionHeroProps) {
   const { attendance: sharedAttendance, setAttendance } = useEssAttendanceStatus();
+  const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
+  const dateDisplaySettings: DateDisplaySettings = tenantDateTimeSettings;
+  const dateTimeHint = getDisplayDateTimeFormatLabel(dateDisplaySettings);
   const [today, setToday] = useState(initialToday);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -467,100 +491,90 @@ export function EssAttendanceActionHero({
   const applyBreakDayCountPreview = getLogoutDayCountPreview(today, currentTime, logoutBreaks);
 
   const anniversaryYears = celebrationGreeting?.yearsCompleted ?? 1;
-  const heroGreeting =
-    celebrationGreeting?.type === 'birthday'
-      ? `Happy birthday, ${employeeDisplayName}`
-      : celebrationGreeting?.type === 'work_anniversary'
-        ? `Happy ${String(anniversaryYears)} year${anniversaryYears === 1 ? '' : 's'} work anniversary, ${employeeDisplayName}`
-        : `Welcome back, ${employeeDisplayName}`;
-  const heroLabel =
-    celebrationGreeting?.type === 'birthday'
-      ? 'Birthday celebration'
-      : celebrationGreeting?.type === 'work_anniversary'
-        ? 'Work milestone'
-        : null;
+  const heroEyebrow =
+    celebrationGreeting?.type === 'work_anniversary'
+        ? `Happy ${String(anniversaryYears)} year${anniversaryYears === 1 ? '' : 's'} anniversary,`
+        : 'Welcome back,';
+  const heroSubcopy =
+    celebrationGreeting?.type === 'work_anniversary'
+        ? 'Thanks for the energy and consistency you bring to the team.'
+        : "Good to see you again! Let's make today productive.";
+  const sessionTone =
+    today.state === 'completed'
+      ? 'Day closed'
+      : today.state === 'not_marked'
+        ? 'Ready to start'
+        : 'Active session';
+  const employeeInitials = getInitials(employeeDisplayName);
 
   return (
     <section className="surface-card overflow-hidden p-0">
-      <div className="grid gap-0 xl:grid-cols-[1.05fr_1.95fr]">
-        <div className="p-6 md:p-8">
-          {heroLabel ? (
-            <p className="section-label text-[color:var(--brand)]">{heroLabel}</p>
-          ) : null}
-          <h1 className="mt-2 text-[2rem] font-semibold tracking-tight text-slate-900 md:text-[2.35rem]">
-            {heroGreeting}
-          </h1>
+      <div className="grid gap-0 xl:grid-cols-[0.95fr_1.9fr]">
+        <div className="relative overflow-hidden bg-white p-6 md:p-8">
+          <p className="text-sm font-medium text-slate-500">
+            {heroEyebrow}
+          </p>
+
+          <div className="mt-5 flex flex-wrap items-center gap-4">
+            <div className="relative h-16 w-16 shrink-0">
+              <div className="relative flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-[color:var(--brand-soft)] text-2xl font-semibold tracking-tight text-[color:var(--brand-deep)] shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
+                {employeeProfilePhotoUrl ? (
+                  <Image
+                    src={employeeProfilePhotoUrl}
+                    alt={`${employeeDisplayName} profile photo`}
+                    fill
+                    sizes="64px"
+                    className="object-cover"
+                    unoptimized
+                  />
+                ) : (
+                  employeeInitials
+                )}
+              </div>
+              <span className="absolute bottom-0.5 right-0.5 h-4 w-4 rounded-full border-2 border-white bg-[color:var(--brand)] shadow-[0_6px_14px_var(--brand-ring)]" />
+            </div>
+            <div>
+              <p className="text-xl font-semibold tracking-tight text-slate-900">
+                {employeeDisplayName}
+              </p>
+              <p className="mt-0.5 text-sm text-slate-500">
+                {employeeDesignation ?? 'Employee'}
+              </p>
+              <span className="mt-2 inline-flex items-center gap-2 rounded-lg bg-[color:var(--brand-soft)] px-2.5 py-1 text-xs font-medium text-[color:var(--brand-deep)]">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-white text-[10px] font-semibold text-[color:var(--brand-deep)]">
+                  {today.state === 'completed' ? 'C' : today.state === 'not_marked' ? 'R' : 'A'}
+                </span>
+                {sessionTone}
+              </span>
+            </div>
+          </div>
+
+          <p className="mt-5 max-w-md text-sm leading-6 text-slate-500">
+            {heroSubcopy}
+          </p>
         </div>
 
-        <div className="bg-[linear-gradient(135deg,#123c36_0%,#10362f_52%,#0c2925_100%)] p-6 text-white md:p-8">
-          <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_18rem] xl:items-start">
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-5">
-              <div className="rounded-xl border border-white/14 bg-white/8 p-3">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/45">
-                  Status
-                </p>
-                <div className="mt-2 inline-flex items-center gap-2 rounded-lg border border-white/20 bg-white/8 px-2.5 py-1.5 text-sm font-semibold text-white">
-                  <span
-                    className={`h-2.5 w-2.5 rounded-full ${
-                      today.state === 'not_marked'
-                        ? 'bg-white/45'
-                        : today.state === 'completed'
-                          ? 'bg-sky-300'
-                          : 'bg-emerald-400'
-                    }`}
-                  />
-                  {today.state === 'not_marked' ? 'Not logged in' : 'Logged in'}
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-white/14 bg-white/8 p-3">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/45">
-                  Login
-                </p>
-                <p className="mt-2 text-base font-semibold leading-tight text-white">
-                  {today.state === 'not_marked'
-                    ? '--'
-                    : formatDateTime(
-                        todayLive.activeSession?.loginAt ?? today.sessions[0]?.loginAt ?? null,
-                        today.timezone
-                      )}
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-white/14 bg-white/8 p-3">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/45">
-                  Work total
-                </p>
-                <p className="mt-2 text-[1.65rem] font-semibold leading-tight text-white">
-                  {todayLive.workedLabel}
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-white/14 bg-white/8 p-3">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/45">
-                  Break total
-                </p>
-                <p className="mt-2 text-[1.65rem] font-semibold leading-tight text-white">
-                  {todayLive.breakLabel}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-2.5 pt-1 xl:self-center">
+        <div className="bg-[color:var(--brand-deep)] p-5 text-white md:p-6">
+          <div className="flex flex-col gap-5">
+            <div className="flex flex-col gap-2.5">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/45">
+                Actions
+              </p>
+              <div className="grid gap-2.5 sm:grid-cols-3">
               <button
                 type="button"
                 onClick={() => {
                   runAction('/api/tenant/attendance/login', 'Logged in successfully.');
                 }}
                 disabled={pending || today.state !== 'not_marked'}
-                className="min-w-[15rem] rounded-2xl border border-emerald-200/55 bg-gradient-to-r from-emerald-400 to-emerald-500 px-5 py-3 text-lg font-semibold text-slate-950 shadow-[0_10px_24px_rgba(16,185,129,0.22)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:border-white/8 disabled:from-white/35 disabled:to-white/35 disabled:text-white/55 disabled:shadow-none"
+                className="group rounded-2xl border border-white/30 bg-white px-4 py-3 text-left text-[color:var(--brand-deep)] shadow-[0_10px_24px_rgba(0,0,0,0.16)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:border-white/8 disabled:bg-white/18 disabled:text-white/55 disabled:shadow-none"
               >
-                {pending ? 'Updating...' : today.state === 'not_marked' ? 'Login' : 'Logged In'}
-                {today.state !== 'not_marked' ? (
-                  <span className="ml-3 rounded-full bg-white/80 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-[0.12em] text-emerald-700">
-                    active
-                  </span>
-                ) : null}
+                <p className="text-lg font-semibold leading-tight">
+                  {pending ? 'Updating...' : 'Login'}
+                </p>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Start your session
+                </p>
               </button>
               <button
                 type="button"
@@ -575,18 +589,64 @@ export function EssAttendanceActionHero({
                   );
                 }}
                 disabled={pending || today.state === 'not_marked' || today.state === 'completed'}
-                className="rounded-2xl border border-white/60 bg-white px-5 py-3 text-lg font-semibold text-slate-900 shadow-[0_8px_22px_rgba(255,255,255,0.16)] transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:bg-white/25 disabled:text-white/55 disabled:shadow-none"
+                className="rounded-2xl border border-white/16 bg-white/6 px-4 py-3 text-left text-white transition hover:bg-white/10 disabled:cursor-not-allowed disabled:bg-white/5 disabled:text-white/35"
               >
-                {today.state === 'on_break' ? 'Resume Work' : 'Take Break'}
+                <p className="text-lg font-semibold leading-tight">
+                  {today.state === 'on_break' ? 'Resume work' : 'Take break'}
+                </p>
+                <p className="mt-0.5 text-xs text-white/68">
+                  {today.state === 'on_break'
+                    ? 'Return to your active work session'
+                    : 'Step away and relax'}
+                </p>
               </button>
               <button
                 type="button"
                 onClick={handleCheckOut}
                 disabled={pending || today.state === 'not_marked' || today.state === 'completed'}
-                className="rounded-2xl border border-cyan-200/70 bg-transparent px-5 py-3 text-lg font-semibold text-cyan-50 transition hover:bg-cyan-100/10 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-white/35"
+                className="rounded-2xl border border-white/16 bg-white/4 px-4 py-3 text-left text-white transition hover:bg-white/8 disabled:cursor-not-allowed disabled:bg-white/5 disabled:text-white/35"
               >
-                Logout
+                <p className="text-lg font-semibold leading-tight">Logout</p>
+                <p className="mt-0.5 text-xs text-white/68">End your session</p>
               </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div className="rounded-2xl border border-white/16 bg-white/6 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/45">
+                  Login time
+                </p>
+                <p className="mt-2 whitespace-nowrap text-base font-semibold leading-tight text-white">
+                  {today.state === 'not_marked'
+                    ? '--'
+                    : formatDateTime(
+                        todayLive.activeSession?.loginAt ?? today.sessions[0]?.loginAt ?? null,
+                        today.timezone
+                      )}
+                </p>
+                <p className="mt-2 text-xs text-white/60">Today</p>
+              </div>
+
+              <div className="rounded-2xl border border-white/16 bg-white/6 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/45">
+                  Work total
+                </p>
+                <p className="mt-2 whitespace-nowrap text-base font-semibold leading-tight text-white">
+                  {todayLive.workedLabel}
+                </p>
+                <p className="mt-2 text-xs text-white/60">Today</p>
+              </div>
+
+              <div className="rounded-2xl border border-white/16 bg-white/6 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/45">
+                  Break total
+                </p>
+                <p className="mt-2 whitespace-nowrap text-base font-semibold leading-tight text-white">
+                  {todayLive.breakLabel}
+                </p>
+                <p className="mt-2 text-xs text-white/60">Today</p>
+              </div>
             </div>
           </div>
           {statusMessage ? <p className="feedback-success mt-4">{statusMessage}</p> : null}
@@ -700,7 +760,9 @@ export function EssAttendanceActionHero({
                             });
                           }}
                           className="control-input"
+                          placeholder={dateTimeHint}
                         />
+                        <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                       </label>
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         <span className="font-semibold text-slate-900">
@@ -715,7 +777,9 @@ export function EssAttendanceActionHero({
                             });
                           }}
                           className="control-input"
+                          placeholder={dateTimeHint}
                         />
+                        <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                       </label>
                     </div>
                   </div>

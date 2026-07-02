@@ -12,6 +12,13 @@ import {
   signOut
 } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
+import {
+  getMessaging,
+  getToken,
+  isSupported,
+  onMessage,
+  type MessagePayload
+} from 'firebase/messaging';
 
 type FirebaseClientConfig = {
   apiKey: string;
@@ -21,9 +28,11 @@ type FirebaseClientConfig = {
   messagingSenderId: string;
   appId: string;
   measurementId?: string;
+  vapidKey?: string;
 };
 
 let firebaseAppPromise: Promise<FirebaseApp> | undefined;
+let firebaseConfigPromise: Promise<FirebaseClientConfig> | undefined;
 
 export type TenantProvider = 'google' | 'microsoft';
 
@@ -61,15 +70,19 @@ export class ProviderAccountCollisionError extends Error {
 }
 
 const getFirebaseConfig = async (): Promise<FirebaseClientConfig> => {
-  const response = await fetch('/api/public/firebase-config', {
-    credentials: 'include'
-  });
+  if (!firebaseConfigPromise) {
+    firebaseConfigPromise = fetch('/api/public/firebase-config', {
+      credentials: 'include'
+    }).then(async (response) => {
+      if (!response.ok) {
+        throw new Error('Unable to load Firebase client configuration');
+      }
 
-  if (!response.ok) {
-    throw new Error('Unable to load Firebase client configuration');
+      return (await response.json()) as FirebaseClientConfig;
+    });
   }
 
-  return (await response.json()) as FirebaseClientConfig;
+  return firebaseConfigPromise;
 };
 
 export const getFirebaseApp = async () => {
@@ -96,6 +109,75 @@ export const getFirebaseFirestore = async () => {
   const app = await getFirebaseApp();
 
   return getFirestore(app);
+};
+
+const getFirebaseMessagingServiceWorkerRegistration = async () => {
+  if (!('serviceWorker' in navigator)) {
+    return null;
+  }
+
+  const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+  if (registration.active) {
+    return registration;
+  }
+
+  const installingWorker = registration.installing ?? registration.waiting;
+  if (installingWorker) {
+    await new Promise<void>((resolve, reject) => {
+      const timeoutId = window.setTimeout(() => {
+        reject(new Error('Firebase messaging service worker activation timed out'));
+      }, 10000);
+
+      installingWorker.addEventListener('statechange', () => {
+        if (installingWorker.state === 'activated') {
+          window.clearTimeout(timeoutId);
+          resolve();
+        }
+      });
+    });
+  }
+
+  return navigator.serviceWorker.ready;
+};
+
+export const getFirebaseMessagingToken = async () => {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+
+  if (!(await isSupported())) {
+    return null;
+  }
+
+  const config = await getFirebaseConfig();
+  if (!config.vapidKey) {
+    throw new Error('Firebase web push VAPID key is not configured');
+  }
+
+  const permission = await Notification.requestPermission();
+  if (permission !== 'granted') {
+    return null;
+  }
+
+  const app = await getFirebaseApp();
+  const serviceWorkerRegistration =
+    await getFirebaseMessagingServiceWorkerRegistration();
+
+  return getToken(getMessaging(app), {
+    vapidKey: config.vapidKey,
+    ...(serviceWorkerRegistration ? { serviceWorkerRegistration } : {})
+  });
+};
+
+export const onFirebaseForegroundMessage = async (
+  handler: (payload: MessagePayload) => void
+) => {
+  if (typeof window === 'undefined' || !(await isSupported())) {
+    return () => undefined;
+  }
+
+  const app = await getFirebaseApp();
+  return onMessage(getMessaging(app), handler);
 };
 
 export const signInWithPlatformPassword = async (

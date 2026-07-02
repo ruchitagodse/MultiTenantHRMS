@@ -3,6 +3,7 @@
 import { AnnouncementType } from '@prisma/client';
 import Link from 'next/link';
 import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { SectionCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDateTime } from '@/shared/config/date-display';
 
@@ -66,8 +67,6 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
-const formatDateTime = (value: string | null) => formatDisplayDateTime(value);
-
 const typeLabels: Record<AnnouncementType, string> = {
   general: 'General',
   hr_update: 'HR Update',
@@ -82,6 +81,9 @@ export function EssAnnouncementsWorkspace({
   initialData,
   initialAnnouncementId
 }: EssAnnouncementsWorkspaceProps) {
+  const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
+  const formatDateTime = (value: string | null) =>
+    formatDisplayDateTime(value, '--', dateDisplaySettings);
   const PAGE_SIZE_OPTIONS = [10, 30, 50] as const;
   const initialPageSize = initialData.pagination.pageSize;
   const initialPage = initialData.pagination.page;
@@ -448,9 +450,11 @@ export function EssAnnouncementsWorkspace({
             </div>
 
             <div className="mt-6 flex flex-wrap gap-3">
-              <Link href={`/ess/announcements/${selectedId}`} className="btn-secondary">
-                Open Direct Link
-              </Link>
+              {!initialAnnouncementId && selectedId ? (
+                <Link href={`/ess/announcements/${selectedId}`} className="btn-secondary">
+                  Open Direct Link
+                </Link>
+              ) : null}
               {activeDetail && !activeDetail.announcement.readAt ? (
                 <button
                   type="button"

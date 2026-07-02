@@ -1,12 +1,12 @@
 # Stage 4 - Product Requirements Document
-## SaaSHRMS v1
+## UJustGrow v1
 
 **Status:** In Review  
-**Project:** SaaSHRMS  
+**Project:** UJustGrow  
 **Reference Application:** `D:\projects\hrms`
 
 ## 1. Product Summary
-SaaSHRMS is a multi-tenant HR SaaS platform for organizations that need tenant-isolated employee management, attendance, leave, holidays, notifications, HR Policies, and operational reporting.
+UJustGrow is a multi-tenant HR SaaS platform for organizations that need tenant-isolated employee management, attendance, leave, holidays, notifications, HR Policies, and operational reporting.
 
 The first production-ready milestone covers:
 - platform-admin-led tenant onboarding
