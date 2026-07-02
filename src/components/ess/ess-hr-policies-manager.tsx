@@ -1,5 +1,6 @@
 'use client';
 
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
 
@@ -25,6 +26,7 @@ function OrganizationPoliciesSection({
 }: {
   organizationDocuments: OrganizationDocument[];
 }) {
+  const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
   return (
     <SectionCard
       title="HR Policies"
@@ -60,7 +62,7 @@ function OrganizationPoliciesSection({
                     v{document.versionNumber}
                   </td>
                   <td className="px-4 py-4 text-[color:var(--text-muted)]">
-                    {formatDisplayDate(document.createdAt)}
+                    {formatDisplayDate(document.createdAt, '--', dateDisplaySettings)}
                   </td>
                   <td className="px-4 py-4">
                     <a

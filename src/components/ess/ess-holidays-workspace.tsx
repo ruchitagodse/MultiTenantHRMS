@@ -1,7 +1,10 @@
+'use client';
+
 import Link from 'next/link';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import type { EssHolidayPageData, EssHolidayRecord } from '@/modules/ess-portal';
-import { formatDisplayDate } from '@/shared/config/date-display';
+import { formatDisplayDate, type DateDisplaySettings } from '@/shared/config/date-display';
 
 type EssHolidaysWorkspaceProps = {
   data: EssHolidayPageData;
@@ -14,6 +17,8 @@ const formatHolidayTypeLabel = (holidayType: EssHolidayRecord['holidayType']) =>
   holidayType === 'compulsory' ? 'Compulsory' : 'Optional';
 
 export function EssHolidaysWorkspace({ data }: EssHolidaysWorkspaceProps) {
+  const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
+  const dateDisplaySettings: DateDisplaySettings = tenantDateTimeSettings;
   const { employee, holidays, summary } = data;
 
   return (
@@ -83,7 +88,11 @@ export function EssHolidaysWorkspace({ data }: EssHolidaysWorkspaceProps) {
         />
         <StatCard
           label="Next holiday"
-          value={summary.nextHoliday ? formatDisplayDate(summary.nextHoliday.holidayDateKey) : 'Not set'}
+          value={
+            summary.nextHoliday
+              ? formatDisplayDate(summary.nextHoliday.holidayDateKey, 'Not set', dateDisplaySettings)
+              : 'Not set'
+          }
           hint={summary.nextHoliday ? summary.nextHoliday.name : 'No upcoming holiday recorded.'}
           tone="warning"
         />
@@ -123,7 +132,7 @@ export function EssHolidaysWorkspace({ data }: EssHolidaysWorkspaceProps) {
                       ) : null}
                     </div>
                     <p className="text-sm text-[color:var(--text-muted)]">
-                      {formatDisplayDate(holiday.holidayDateKey)}
+                      {formatDisplayDate(holiday.holidayDateKey, '--', dateDisplaySettings)}
                       {holiday.departmentName ? ` - ${holiday.departmentName}` : ''}
                     </p>
                   </div>

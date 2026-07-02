@@ -8,6 +8,7 @@ import {
   SectionCard,
   StatCard
 } from '@/components/ui/workspace-primitives';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 
 type InventoryVendor = {
   id: string;
@@ -303,6 +304,7 @@ const formatTransactionQuantity = (transaction: InventoryTransaction) => {
 export function InventoryManagementManager({
   initialInventoryItems = []
 }: InventoryManagementManagerProps) {
+  const { dateTimeHint } = useTenantDateTimeFormat();
   const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>(initialInventoryItems);
   const [vendors, setVendors] = useState<VendorOption[]>([]);
   const [search, setSearch] = useState('');
@@ -1262,7 +1264,9 @@ export function InventoryManagementManager({
                         }}
                         disabled={selectedItem.archivedAt !== null || !selectedItem.isActive || transactionSaving}
                         className="control-input"
+                        placeholder={dateTimeHint}
                       />
+                      <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                     </label>
 
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">

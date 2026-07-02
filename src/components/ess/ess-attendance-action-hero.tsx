@@ -5,7 +5,12 @@ import { useEffect, useMemo, useState, useTransition } from 'react';
 import type { getTodayAttendance } from '@/modules/attendance';
 import { useEssAttendanceStatus } from '@/components/ess/ess-attendance-status-context';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
-import { formatDisplayDateTimeInTimeZone } from '@/shared/config/date-display';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
+import {
+  formatDisplayDateTimeInTimeZone,
+  getDisplayDateTimeFormatLabel,
+  type DateDisplaySettings
+} from '@/shared/config/date-display';
 
 type AttendanceEntry = Awaited<ReturnType<typeof getTodayAttendance>>;
 type AttendanceSession = AttendanceEntry['sessions'][number];
@@ -55,8 +60,11 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return payload as T;
 };
 
-const formatDateTime = (value: string | null, timeZone: string) =>
-  value ? formatDisplayDateTimeInTimeZone(value, timeZone) : 'Active';
+const formatDateTime = (
+  value: string | null,
+  timeZone: string,
+  settings?: DateDisplaySettings
+) => (value ? formatDisplayDateTimeInTimeZone(value, timeZone, '--', settings) : 'Active');
 
 const formatDateTimeLocalInput = (value: Date | string | null) => {
   if (!value) {
@@ -325,6 +333,9 @@ export function EssAttendanceActionHero({
   celebrationGreeting = null
 }: EssAttendanceActionHeroProps) {
   const { attendance: sharedAttendance, setAttendance } = useEssAttendanceStatus();
+  const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
+  const dateDisplaySettings: DateDisplaySettings = tenantDateTimeSettings;
+  const dateTimeHint = getDisplayDateTimeFormatLabel(dateDisplaySettings);
   const [today, setToday] = useState(initialToday);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -749,7 +760,9 @@ export function EssAttendanceActionHero({
                             });
                           }}
                           className="control-input"
+                          placeholder={dateTimeHint}
                         />
+                        <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                       </label>
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         <span className="font-semibold text-slate-900">
@@ -764,7 +777,9 @@ export function EssAttendanceActionHero({
                             });
                           }}
                           className="control-input"
+                          placeholder={dateTimeHint}
                         />
+                        <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                       </label>
                     </div>
                   </div>

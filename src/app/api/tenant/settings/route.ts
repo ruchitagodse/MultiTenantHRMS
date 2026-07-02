@@ -10,6 +10,12 @@ import {
 } from '@/modules/tenant-settings';
 import { toErrorResponse } from '@/shared/http/error-response';
 import { ValidationError } from '@/shared/errors';
+import {
+  DISPLAY_DATE_FORMATS,
+  DISPLAY_TIME_FORMATS,
+  type DisplayDateFormat,
+  type DisplayTimeFormat
+} from '@/shared/config/date-display';
 
 type UpsertTenantSettingsBody = {
   legalCompanyName?: string;
@@ -37,6 +43,8 @@ type UpsertTenantSettingsBody = {
   panNumber?: string | null;
   gstNumber?: string | null;
   defaultTimezone?: string;
+  dateFormat?: string;
+  timeFormat?: string;
 };
 
 const toOptionalString = (value: string | undefined) => {
@@ -49,6 +57,20 @@ const toOptionalNullableString = (value: string | null | undefined) => {
   const trimmed = value?.trim();
 
   return trimmed ? trimmed : null;
+};
+
+const toDisplayDateFormat = (value: string | undefined): DisplayDateFormat => {
+  const normalized = toOptionalString(value);
+  return DISPLAY_DATE_FORMATS.includes(normalized as DisplayDateFormat)
+    ? (normalized as DisplayDateFormat)
+    : 'dd-mm-yyyy';
+};
+
+const toDisplayTimeFormat = (value: string | undefined): DisplayTimeFormat => {
+  const normalized = toOptionalString(value);
+  return DISPLAY_TIME_FORMATS.includes(normalized as DisplayTimeFormat)
+    ? (normalized as DisplayTimeFormat)
+    : '12h';
 };
 
 export async function GET(request: NextRequest) {
@@ -115,7 +137,9 @@ export async function PUT(request: NextRequest) {
         secondaryColor: toOptionalNullableString(body.secondaryColor),
         panNumber: toOptionalNullableString(body.panNumber),
         gstNumber: toOptionalNullableString(body.gstNumber),
-        defaultTimezone: toOptionalString(body.defaultTimezone) ?? 'Asia/Calcutta'
+        defaultTimezone: toOptionalString(body.defaultTimezone) ?? 'Asia/Calcutta',
+        dateFormat: toDisplayDateFormat(body.dateFormat),
+        timeFormat: toDisplayTimeFormat(body.timeFormat)
       },
       session
     );

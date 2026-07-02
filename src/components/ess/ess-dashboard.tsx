@@ -4,7 +4,7 @@ import { EssAttendanceActionHero } from '@/components/ess/ess-attendance-action-
 import { EssBirthdayCelebrations } from '@/components/ess/ess-birthday-celebrations';
 import { SplitPanel } from '@/components/ui/workspace-primitives';
 import type { EssDashboardData } from '@/modules/ess-portal';
-import { formatDisplayDate } from '@/shared/config/date-display';
+import { type DateDisplaySettings, formatDisplayDate } from '@/shared/config/date-display';
 
 type EssDashboardProps = {
   data: EssDashboardData;

@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { cache } from 'react';
-import type { TenantSettings } from '@prisma/client';
 import { prisma } from '@/shared/db/prisma';
 import { NotFoundError, ValidationError } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
@@ -17,6 +16,42 @@ import {
 } from '@/shared/structured-address';
 
 const DEFAULT_TIMEZONE = 'Asia/Calcutta';
+const DEFAULT_DATE_FORMAT = 'dd-mm-yyyy';
+const DEFAULT_TIME_FORMAT = '12h';
+const DISPLAY_DATE_FORMATS = ['dd-mm-yyyy', 'mm-dd-yyyy'] as const;
+const DISPLAY_TIME_FORMATS = ['12h', '24h'] as const;
+
+type TenantSettingsLike = {
+  tenantId: string;
+  legalCompanyName: string | null;
+  industryType: string | null;
+  companySize: string | null;
+  registeredAddress: string | null;
+  officeAddressStreetName: string | null;
+  officeAddressLandmark: string | null;
+  officeAddressCity: string | null;
+  officeAddressState: string | null;
+  officeAddressPostalCode: string | null;
+  officeAddressCountry: string | null;
+  commuteAddressStreetName: string | null;
+  commuteAddressLandmark: string | null;
+  commuteAddressCity: string | null;
+  commuteAddressState: string | null;
+  commuteAddressPostalCode: string | null;
+  commuteAddressCountry: string | null;
+  commuteAddressSameAsOffice: boolean;
+  adminMobileNumber: string | null;
+  brandingName: string | null;
+  logoUrl: string | null;
+  primaryColor: string | null;
+  secondaryColor: string | null;
+  panNumber: string | null;
+  gstNumber: string | null;
+  defaultTimezone: string;
+  dateFormat: string;
+  timeFormat: string;
+  onboardingCompleted: boolean;
+};
 
 const colorSchema = z
   .string()
@@ -66,7 +101,9 @@ const upsertTenantSettingsSchema = z.object({
   secondaryColor: colorSchema,
   panNumber: panNumberSchema.optional().nullable(),
   gstNumber: gstNumberSchema.optional().nullable(),
-  defaultTimezone: z.string().trim().min(3, 'Business timezone is required').max(64, 'Business timezone must be 64 characters or fewer')
+  defaultTimezone: z.string().trim().min(3, 'Business timezone is required').max(64, 'Business timezone must be 64 characters or fewer'),
+  dateFormat: z.enum(DISPLAY_DATE_FORMATS).default(DEFAULT_DATE_FORMAT),
+  timeFormat: z.enum(DISPLAY_TIME_FORMATS).default(DEFAULT_TIME_FORMAT)
 });
 
 const settingsDefaults = {
@@ -95,9 +132,11 @@ const settingsDefaults = {
   panNumber: null,
   gstNumber: null,
   defaultTimezone: DEFAULT_TIMEZONE,
+  dateFormat: DEFAULT_DATE_FORMAT,
+  timeFormat: DEFAULT_TIME_FORMAT,
   onboardingCompleted: false
 } satisfies Pick<
-  TenantSettings,
+  TenantSettingsLike,
   | 'legalCompanyName'
   | 'industryType'
   | 'companySize'
@@ -123,6 +162,8 @@ const settingsDefaults = {
   | 'panNumber'
   | 'gstNumber'
   | 'defaultTimezone'
+  | 'dateFormat'
+  | 'timeFormat'
   | 'onboardingCompleted'
 >;
 
@@ -235,69 +276,65 @@ const resolveEffectiveSettings = cache(async (tenantId: string) => {
     throw new NotFoundError('Tenant', tenantId);
   }
 
+  const settings = tenant.settings as TenantSettingsLike | null;
+
   return {
     tenantId: tenant.id,
-    legalCompanyName:
-      tenant.settings?.legalCompanyName ?? settingsDefaults.legalCompanyName,
-    industryType: tenant.settings?.industryType ?? settingsDefaults.industryType,
-    companySize: tenant.settings?.companySize ?? settingsDefaults.companySize,
+    legalCompanyName: settings?.legalCompanyName ?? settingsDefaults.legalCompanyName,
+    industryType: settings?.industryType ?? settingsDefaults.industryType,
+    companySize: settings?.companySize ?? settingsDefaults.companySize,
     registeredAddress:
-      tenant.settings?.registeredAddress ??
+      settings?.registeredAddress ??
       formatAddress(
         resolveOfficeAddress({
-          officeAddressStreetName: tenant.settings?.officeAddressStreetName ?? null,
-          officeAddressLandmark: tenant.settings?.officeAddressLandmark ?? null,
-          officeAddressCity: tenant.settings?.officeAddressCity ?? null,
-          officeAddressState: tenant.settings?.officeAddressState ?? null,
-          officeAddressPostalCode: tenant.settings?.officeAddressPostalCode ?? null,
-          officeAddressCountry: tenant.settings?.officeAddressCountry ?? null,
-          registeredAddress: tenant.settings?.registeredAddress ?? null
+          officeAddressStreetName: settings?.officeAddressStreetName ?? null,
+          officeAddressLandmark: settings?.officeAddressLandmark ?? null,
+          officeAddressCity: settings?.officeAddressCity ?? null,
+          officeAddressState: settings?.officeAddressState ?? null,
+          officeAddressPostalCode: settings?.officeAddressPostalCode ?? null,
+          officeAddressCountry: settings?.officeAddressCountry ?? null,
+          registeredAddress: settings?.registeredAddress ?? null
         })
       ),
     officeAddress: resolveOfficeAddress({
-      officeAddressStreetName: tenant.settings?.officeAddressStreetName ?? null,
-      officeAddressLandmark: tenant.settings?.officeAddressLandmark ?? null,
-      officeAddressCity: tenant.settings?.officeAddressCity ?? null,
-      officeAddressState: tenant.settings?.officeAddressState ?? null,
-      officeAddressPostalCode: tenant.settings?.officeAddressPostalCode ?? null,
-      officeAddressCountry: tenant.settings?.officeAddressCountry ?? null,
-      registeredAddress: tenant.settings?.registeredAddress ?? null
+      officeAddressStreetName: settings?.officeAddressStreetName ?? null,
+      officeAddressLandmark: settings?.officeAddressLandmark ?? null,
+      officeAddressCity: settings?.officeAddressCity ?? null,
+      officeAddressState: settings?.officeAddressState ?? null,
+      officeAddressPostalCode: settings?.officeAddressPostalCode ?? null,
+      officeAddressCountry: settings?.officeAddressCountry ?? null,
+      registeredAddress: settings?.registeredAddress ?? null
     }),
     commuteAddress: resolveCommuteAddress({
-      commuteAddressStreetName: tenant.settings?.commuteAddressStreetName ?? null,
-      commuteAddressLandmark: tenant.settings?.commuteAddressLandmark ?? null,
-      commuteAddressCity: tenant.settings?.commuteAddressCity ?? null,
-      commuteAddressState: tenant.settings?.commuteAddressState ?? null,
-      commuteAddressPostalCode: tenant.settings?.commuteAddressPostalCode ?? null,
-      commuteAddressCountry: tenant.settings?.commuteAddressCountry ?? null,
-      commuteAddressSameAsOffice: tenant.settings?.commuteAddressSameAsOffice ?? true,
+      commuteAddressStreetName: settings?.commuteAddressStreetName ?? null,
+      commuteAddressLandmark: settings?.commuteAddressLandmark ?? null,
+      commuteAddressCity: settings?.commuteAddressCity ?? null,
+      commuteAddressState: settings?.commuteAddressState ?? null,
+      commuteAddressPostalCode: settings?.commuteAddressPostalCode ?? null,
+      commuteAddressCountry: settings?.commuteAddressCountry ?? null,
+      commuteAddressSameAsOffice: settings?.commuteAddressSameAsOffice ?? true,
       officeAddress: resolveOfficeAddress({
-        officeAddressStreetName: tenant.settings?.officeAddressStreetName ?? null,
-        officeAddressLandmark: tenant.settings?.officeAddressLandmark ?? null,
-        officeAddressCity: tenant.settings?.officeAddressCity ?? null,
-        officeAddressState: tenant.settings?.officeAddressState ?? null,
-        officeAddressPostalCode: tenant.settings?.officeAddressPostalCode ?? null,
-        officeAddressCountry: tenant.settings?.officeAddressCountry ?? null,
-        registeredAddress: tenant.settings?.registeredAddress ?? null
+        officeAddressStreetName: settings?.officeAddressStreetName ?? null,
+        officeAddressLandmark: settings?.officeAddressLandmark ?? null,
+        officeAddressCity: settings?.officeAddressCity ?? null,
+        officeAddressState: settings?.officeAddressState ?? null,
+        officeAddressPostalCode: settings?.officeAddressPostalCode ?? null,
+        officeAddressCountry: settings?.officeAddressCountry ?? null,
+        registeredAddress: settings?.registeredAddress ?? null
       })
     }),
-    commuteAddressSameAsOffice:
-      tenant.settings?.commuteAddressSameAsOffice ?? settingsDefaults.commuteAddressSameAsOffice,
-    adminMobileNumber:
-      tenant.settings?.adminMobileNumber ?? settingsDefaults.adminMobileNumber,
-    brandingName: tenant.settings?.brandingName ?? tenant.name,
-    logoUrl: tenant.settings?.logoUrl ?? settingsDefaults.logoUrl,
-    primaryColor:
-      tenant.settings?.primaryColor ?? settingsDefaults.primaryColor,
-    secondaryColor:
-      tenant.settings?.secondaryColor ?? settingsDefaults.secondaryColor,
-    panNumber: tenant.settings?.panNumber ?? settingsDefaults.panNumber,
-    gstNumber: tenant.settings?.gstNumber ?? settingsDefaults.gstNumber,
-    defaultTimezone:
-      tenant.settings?.defaultTimezone ?? settingsDefaults.defaultTimezone,
-    onboardingCompleted:
-      tenant.settings?.onboardingCompleted ??
-      settingsDefaults.onboardingCompleted
+    commuteAddressSameAsOffice: settings?.commuteAddressSameAsOffice ?? settingsDefaults.commuteAddressSameAsOffice,
+    adminMobileNumber: settings?.adminMobileNumber ?? settingsDefaults.adminMobileNumber,
+    brandingName: settings?.brandingName ?? tenant.name,
+    logoUrl: settings?.logoUrl ?? settingsDefaults.logoUrl,
+    primaryColor: settings?.primaryColor ?? settingsDefaults.primaryColor,
+    secondaryColor: settings?.secondaryColor ?? settingsDefaults.secondaryColor,
+    panNumber: settings?.panNumber ?? settingsDefaults.panNumber,
+    gstNumber: settings?.gstNumber ?? settingsDefaults.gstNumber,
+    defaultTimezone: settings?.defaultTimezone ?? settingsDefaults.defaultTimezone,
+    dateFormat: settings?.dateFormat ?? settingsDefaults.dateFormat,
+    timeFormat: settings?.timeFormat ?? settingsDefaults.timeFormat,
+    onboardingCompleted: settings?.onboardingCompleted ?? settingsDefaults.onboardingCompleted
   };
 });
 
@@ -307,7 +344,9 @@ const areRequiredOnboardingFieldsComplete = ({
   companySize,
   officeAddress,
   adminMobileNumber,
-  defaultTimezone
+  defaultTimezone,
+  dateFormat,
+  timeFormat
 }: {
   legalCompanyName: string | null;
   industryType: string | null;
@@ -315,6 +354,8 @@ const areRequiredOnboardingFieldsComplete = ({
   officeAddress: StructuredAddressForm;
   adminMobileNumber: string | null;
   defaultTimezone: string;
+  dateFormat: string;
+  timeFormat: string;
 }) =>
   Boolean(
     legalCompanyName &&
@@ -322,7 +363,9 @@ const areRequiredOnboardingFieldsComplete = ({
       companySize &&
       hasAddressValue(officeAddress) &&
       adminMobileNumber &&
-      defaultTimezone
+      defaultTimezone &&
+      dateFormat &&
+      timeFormat
   );
 
 const logAuditEvent = (
@@ -426,7 +469,9 @@ export const upsertTenantSettings = async (
       secondaryColor: parsedInput.secondaryColor ?? null,
       panNumber: parsedInput.panNumber ?? null,
       gstNumber: parsedInput.gstNumber ?? null,
-      defaultTimezone: parsedInput.defaultTimezone
+      defaultTimezone: parsedInput.defaultTimezone,
+      dateFormat: parsedInput.dateFormat,
+      timeFormat: parsedInput.timeFormat
     },
     create: {
       tenantId: parsedInput.tenantId,
@@ -474,7 +519,9 @@ export const upsertTenantSettings = async (
       secondaryColor: parsedInput.secondaryColor ?? null,
       panNumber: parsedInput.panNumber ?? null,
       gstNumber: parsedInput.gstNumber ?? null,
-      defaultTimezone: parsedInput.defaultTimezone
+      defaultTimezone: parsedInput.defaultTimezone,
+      dateFormat: parsedInput.dateFormat,
+      timeFormat: parsedInput.timeFormat
     }
   });
 
@@ -483,21 +530,25 @@ export const upsertTenantSettings = async (
     tenantId: parsedInput.tenantId
   });
 
+  const savedSettings = settings as TenantSettingsLike;
+
   return {
-    tenantId: settings.tenantId,
-    legalCompanyName: settings.legalCompanyName,
-    industryType: settings.industryType,
-    companySize: settings.companySize,
-    registeredAddress: settings.registeredAddress,
-    adminMobileNumber: settings.adminMobileNumber,
-    brandingName: settings.brandingName ?? tenant.name,
-    logoUrl: settings.logoUrl,
-    primaryColor: settings.primaryColor,
-    secondaryColor: settings.secondaryColor,
-    panNumber: settings.panNumber,
-    gstNumber: settings.gstNumber,
-    defaultTimezone: settings.defaultTimezone,
-    onboardingCompleted: settings.onboardingCompleted
+    tenantId: savedSettings.tenantId,
+    legalCompanyName: savedSettings.legalCompanyName,
+    industryType: savedSettings.industryType,
+    companySize: savedSettings.companySize,
+    registeredAddress: savedSettings.registeredAddress,
+    adminMobileNumber: savedSettings.adminMobileNumber,
+    brandingName: savedSettings.brandingName ?? tenant.name,
+    logoUrl: savedSettings.logoUrl,
+    primaryColor: savedSettings.primaryColor,
+    secondaryColor: savedSettings.secondaryColor,
+    panNumber: savedSettings.panNumber,
+    gstNumber: savedSettings.gstNumber,
+    defaultTimezone: savedSettings.defaultTimezone,
+    dateFormat: savedSettings.dateFormat,
+    timeFormat: savedSettings.timeFormat,
+    onboardingCompleted: savedSettings.onboardingCompleted
   };
 };
 
@@ -539,9 +590,11 @@ export const setTenantLogoUrl = async (
     tenantId: input.tenantId
   });
 
+  const savedSettings = settings as TenantSettingsLike;
+
   return {
-    tenantId: settings.tenantId,
-    logoUrl: settings.logoUrl
+    tenantId: savedSettings.tenantId,
+    logoUrl: savedSettings.logoUrl
   };
 };
 
@@ -580,9 +633,11 @@ export const clearTenantLogoUrl = async (
     tenantId
   });
 
+  const savedSettings = settings as TenantSettingsLike;
+
   return {
-    tenantId: settings.tenantId,
-    logoUrl: settings.logoUrl
+    tenantId: savedSettings.tenantId,
+    logoUrl: savedSettings.logoUrl
   };
 };
 
@@ -601,7 +656,9 @@ export const markOnboardingComplete = async (
       companySize: effectiveSettings.companySize,
       officeAddress: effectiveSettings.officeAddress,
       adminMobileNumber: effectiveSettings.adminMobileNumber,
-      defaultTimezone: effectiveSettings.defaultTimezone
+      defaultTimezone: effectiveSettings.defaultTimezone,
+      dateFormat: effectiveSettings.dateFormat,
+      timeFormat: effectiveSettings.timeFormat
     })
   ) {
     throw new ValidationError(
@@ -631,6 +688,8 @@ export const markOnboardingComplete = async (
         panNumber: effectiveSettings.panNumber,
         gstNumber: effectiveSettings.gstNumber,
         defaultTimezone: effectiveSettings.defaultTimezone,
+        dateFormat: effectiveSettings.dateFormat,
+        timeFormat: effectiveSettings.timeFormat,
         onboardingCompleted: true
       }
     });

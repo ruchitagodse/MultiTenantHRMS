@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
+import { TenantDateTimeFormatProvider } from '@/components/shared/tenant-date-time-format-provider';
 import { UnifiedShell } from '@/components/shared/unified-shell';
 
 type TenantShellProps = {
@@ -11,6 +12,10 @@ type TenantShellProps = {
     tenantId: string;
     membershipId: string;
   };
+  initialDateTimeSettings?: {
+    dateFormat?: string | null;
+    timeFormat?: string | null;
+  } | null;
   children: ReactNode;
 };
 
@@ -84,44 +89,50 @@ const navigationGroups = [
   }
 ];
 
-export function TenantShell({ user, children }: TenantShellProps) {
+export function TenantShell({
+  user,
+  initialDateTimeSettings = null,
+  children
+}: TenantShellProps) {
   return (
-    <UnifiedShell
-      workspaceLabel="Tenant workspace"
-      title="Operations, people, and organization in one admin frame"
-      subtitle="The tenant side now follows a white-first control plane. Use the left navigation to move between setup, people operations, and future HR modules without leaving the same product system."
-      showWorkspaceIntro={false}
-      user={{
-        displayName: user.displayName,
-        email: user.email,
-        tertiary: `${user.tenantStatus} / ${user.onboardingCompleted ? 'ready' : 'setup pending'}`
-      }}
-      navGroups={navigationGroups}
-      headerActions={
-        <Link
-          href="/app/helpdesk"
-          className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-[color:var(--sidebar-muted)] transition hover:bg-slate-50"
-          aria-label="Open helpdesk"
-        >
-          <svg viewBox="0 0 20 20" className="h-5 w-5" aria-hidden="true">
-            <path
-              d="M4 5.5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6.5a2 2 0 0 1-2 2H8l-3.5 2V5.5Z"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </Link>
-      }
-      notificationContext={{
-        tenantId: user.tenantId,
-        membershipId: user.membershipId,
-        href: '/app/notifications'
-      }}
-    >
-      {children}
-    </UnifiedShell>
+    <TenantDateTimeFormatProvider initialSettings={initialDateTimeSettings}>
+      <UnifiedShell
+        workspaceLabel="Tenant workspace"
+        title="Operations, people, and organization in one admin frame"
+        subtitle="The tenant side now follows a white-first control plane. Use the left navigation to move between setup, people operations, and future HR modules without leaving the same product system."
+        showWorkspaceIntro={false}
+        user={{
+          displayName: user.displayName,
+          email: user.email,
+          tertiary: `${user.tenantStatus} / ${user.onboardingCompleted ? 'ready' : 'setup pending'}`
+        }}
+        navGroups={navigationGroups}
+        headerActions={
+          <Link
+            href="/app/helpdesk"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-[color:var(--sidebar-muted)] transition hover:bg-slate-50"
+            aria-label="Open helpdesk"
+          >
+            <svg viewBox="0 0 20 20" className="h-5 w-5" aria-hidden="true">
+              <path
+                d="M4 5.5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6.5a2 2 0 0 1-2 2H8l-3.5 2V5.5Z"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </Link>
+        }
+        notificationContext={{
+          tenantId: user.tenantId,
+          membershipId: user.membershipId,
+          href: '/app/notifications'
+        }}
+      >
+        {children}
+      </UnifiedShell>
+    </TenantDateTimeFormatProvider>
   );
 }

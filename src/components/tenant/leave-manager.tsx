@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
 
@@ -190,6 +191,7 @@ export function LeaveManager({
   initialLeaveRequests,
   canCreateLeaveOnBehalf = false
 }: LeaveManagerProps) {
+  const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>(initialLeaveRequests ?? []);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [filters, setFilters] = useState<FiltersState>(DEFAULT_FILTERS);
@@ -567,8 +569,8 @@ export function LeaveManager({
           toCsvValue(request.employee?.displayName),
           toCsvValue(request.employee?.email),
           toCsvValue(request.leaveType),
-          toCsvValue(formatDisplayDate(request.startDateKey)),
-          toCsvValue(formatDisplayDate(request.endDateKey)),
+          toCsvValue(formatDisplayDate(request.startDateKey, '--', dateDisplaySettings)),
+          toCsvValue(formatDisplayDate(request.endDateKey, '--', dateDisplaySettings)),
           toCsvValue(getHalfDayPlacementLabel(request.halfDayPlacement)),
           toCsvValue(request.status),
           toCsvValue(String(request.accounting.paidDays)),

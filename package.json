@@ -6,7 +6,7 @@
   "scripts": {
     "postinstall": "prisma generate",
     "dev": "next dev",
-    "build": "next build --webpack",
+    "build": "npm run lint && next build --webpack",
     "build:only": "next build --webpack",
     "start": "next start",
     "lint": "eslint .",

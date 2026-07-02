@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
-import { formatDisplayDate } from '@/shared/config/date-display';
+import { formatDisplayDate, type DateDisplaySettings } from '@/shared/config/date-display';
 
 type ApprovalRequest = {
   id: string;
@@ -120,6 +121,8 @@ const toCsvValue = (value: string | null | undefined) =>
   `"${(value ?? '').replaceAll('"', '""')}"`;
 
 export function EssApprovalsManager() {
+  const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
+  const dateDisplaySettings: DateDisplaySettings = tenantDateTimeSettings;
   const [workspace, setWorkspace] = useState<ApprovalWorkspace | null>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [filters, setFilters] = useState<FiltersState>(DEFAULT_FILTERS);
@@ -262,8 +265,8 @@ export function EssApprovalsManager() {
             toCsvValue(request.employee?.displayName),
             toCsvValue(request.employee?.email),
           toCsvValue(request.leaveType),
-          toCsvValue(formatDisplayDate(request.startDateKey)),
-          toCsvValue(formatDisplayDate(request.endDateKey)),
+          toCsvValue(formatDisplayDate(request.startDateKey, '--', dateDisplaySettings)),
+          toCsvValue(formatDisplayDate(request.endDateKey, '--', dateDisplaySettings)),
           toCsvValue(request.status),
           toCsvValue(String(request.accounting.paidDays)),
           toCsvValue(String(request.accounting.lopDays)),
@@ -482,8 +485,12 @@ export function EssApprovalsManager() {
                   </div>
 
                   <p className="text-sm text-slate-700">{request.leaveType}</p>
-                  <p className="text-sm text-slate-700">{request.startDateKey}</p>
-                  <p className="text-sm text-slate-700">{request.endDateKey}</p>
+                  <p className="text-sm text-slate-700">
+                    {formatDisplayDate(request.startDateKey, '--', dateDisplaySettings)}
+                  </p>
+                  <p className="text-sm text-slate-700">
+                    {formatDisplayDate(request.endDateKey, '--', dateDisplaySettings)}
+                  </p>
                   <div className="space-y-2">
                     <span className={getApprovalStageClassName(request.approvals.manager.status)}>
                       {request.approvals.manager.label}
