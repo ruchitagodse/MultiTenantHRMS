@@ -431,7 +431,7 @@ function AttendanceHero({
       />
 
       <section className="surface-card overflow-hidden p-0">
-        <div className="bg-[linear-gradient(135deg,#123c36_0%,#10362f_52%,#0c2925_100%)] p-6 text-white md:p-8">
+        <div className="bg-[linear-gradient(135deg,var(--brand-deep)_0%,var(--brand)_52%,var(--accent)_100%)] p-6 text-white md:p-8">
           <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_18rem] xl:items-start">
             <div className="grid gap-5 md:grid-cols-3">
               <div>
