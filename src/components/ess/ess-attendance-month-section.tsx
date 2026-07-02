@@ -6,7 +6,12 @@ import type {
   getEssAttendancePageShellData,
   listEmployeeAttendanceCorrectionRequests
 } from '@/modules/attendance';
-import { formatDisplayDate, formatDisplayDateTimeInTimeZone } from '@/shared/config/date-display';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
+import {
+  formatDisplayDate,
+  formatDisplayDateTimeInTimeZone,
+  type DateDisplaySettings
+} from '@/shared/config/date-display';
 
 type AttendanceMonthSectionProps = {
   data: Awaited<ReturnType<typeof getEssAttendancePageShellData>>;
@@ -72,8 +77,10 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 
 const parseBusinessDate = (value: string) => new Date(`${value}T12:00:00.000Z`);
 
-const formatBusinessDate = (value: string | null) =>
-  value ? formatDisplayDate(parseBusinessDate(value)) : '--';
+const formatBusinessDate = (
+  value: string | null,
+  settings?: DateDisplaySettings
+) => (value ? formatDisplayDate(parseBusinessDate(value), '--', settings) : '--');
 
 const formatMonthLabel = (date: Date) =>
   new Intl.DateTimeFormat('en-US', {
@@ -91,8 +98,11 @@ const formatClock = (value: string | null, timeZone: string) =>
       }).format(new Date(value))
     : '--';
 
-const formatDateTime = (value: string | null, timeZone: string) =>
-  value ? formatDisplayDateTimeInTimeZone(value, timeZone) : 'Active';
+const formatDateTime = (
+  value: string | null,
+  timeZone: string,
+  settings?: DateDisplaySettings
+) => (value ? formatDisplayDateTimeInTimeZone(value, timeZone, '--', settings) : 'Active');
 
 const formatDateTimeLocalInput = (value: string | null) => {
   if (!value) {
@@ -261,11 +271,13 @@ function AttendanceMonthHeader({
 function AttendanceCalendarGrid({
   days,
   selectedDateKey,
-  onSelectDate
+  onSelectDate,
+  dateDisplaySettings
 }: {
   days: OverviewDay[];
   selectedDateKey: string | null;
   onSelectDate: (dateKey: string) => void;
+  dateDisplaySettings: DateDisplaySettings;
 }) {
   return (
     <div className="rounded-[1.75rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-5">
@@ -297,7 +309,7 @@ function AttendanceCalendarGrid({
             aria-label={
               day.status === 'empty'
                 ? 'Empty'
-                : `${formatBusinessDate(day.key)} ${getStatusLabel(day.status)}${
+                : `${formatBusinessDate(day.key, dateDisplaySettings)} ${getStatusLabel(day.status)}${
                     day.calendarDay?.holidayName ? ` ${day.calendarDay.holidayName}` : ''
                   }`
             }
@@ -446,6 +458,7 @@ function AttendanceCorrectionModal({
   employee,
   selectedDateKey,
   selectedEntry,
+  dateDisplaySettings,
   pending,
   error,
   formState,
@@ -461,6 +474,7 @@ function AttendanceCorrectionModal({
   employee: AttendanceMonthSectionProps['data']['employee'];
   selectedDateKey: string | null;
   selectedEntry: AttendanceEntry | null;
+  dateDisplaySettings: DateDisplaySettings;
   pending: boolean;
   error: string | null;
   formState: CorrectionFormState;
@@ -472,6 +486,8 @@ function AttendanceCorrectionModal({
   onSubmit: () => void;
   onCancel: () => void;
 }) {
+  const { dateTimeHint } = useTenantDateTimeFormat();
+
   if (!open) {
     return null;
   }
@@ -513,7 +529,7 @@ function AttendanceCorrectionModal({
               Attendance date
             </p>
             <p className="mt-1 font-semibold text-slate-900">
-              {formatBusinessDate(selectedDateKey)}
+              {formatBusinessDate(selectedDateKey, dateDisplaySettings)}
             </p>
           </div>
         </div>
@@ -528,8 +544,10 @@ function AttendanceCorrectionModal({
                 onChange('loginAt', event.target.value);
               }}
               className="mt-2 w-full rounded-2xl border border-[color:var(--border)] px-3 py-2 text-sm"
+              placeholder={dateTimeHint}
               required
             />
+            <p className="mt-2 text-xs font-normal text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
           </label>
           <label className="text-sm font-semibold text-slate-800">
             Logout time
@@ -540,8 +558,10 @@ function AttendanceCorrectionModal({
                 onChange('logoutAt', event.target.value);
               }}
               className="mt-2 w-full rounded-2xl border border-[color:var(--border)] px-3 py-2 text-sm"
+              placeholder={dateTimeHint}
               required
             />
+            <p className="mt-2 text-xs font-normal text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
             {!formState.logoutAt && latestBreakEndInput ? (
               <button
                 type="button"
@@ -588,7 +608,9 @@ function AttendanceCorrectionModal({
                       onBreakChange(index, { breakStartAt: event.target.value });
                     }}
                     className="mt-2 w-full rounded-2xl border border-[color:var(--border)] px-3 py-2 text-sm"
+                    placeholder={dateTimeHint}
                   />
+                  <p className="mt-2 text-xs font-normal text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                 </label>
                 <label className="text-sm font-semibold text-slate-800">
                   Break {index + 1} end
@@ -599,7 +621,9 @@ function AttendanceCorrectionModal({
                       onBreakChange(index, { breakEndAt: event.target.value });
                     }}
                     className="mt-2 w-full rounded-2xl border border-[color:var(--border)] px-3 py-2 text-sm"
+                    placeholder={dateTimeHint}
                   />
+                  <p className="mt-2 text-xs font-normal text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                 </label>
                 <button
                   type="button"
@@ -664,15 +688,19 @@ const getCorrectionStatusClassName = (status: CorrectionRequest['status']) => {
   }
 };
 
-const formatAuditDateTime = (value: string | null | undefined) =>
-  value ? formatDisplayDateTimeInTimeZone(value, 'Asia/Calcutta') : '--';
+const formatAuditDateTime = (
+  value: string | null | undefined,
+  settings?: DateDisplaySettings
+) => (value ? formatDisplayDateTimeInTimeZone(value, 'Asia/Calcutta', '--', settings) : '--');
 
 function CorrectionSnapshotPanel({
   title,
-  snapshot
+  snapshot,
+  dateDisplaySettings
 }: {
   title: string;
   snapshot: CorrectionSnapshot | null;
+  dateDisplaySettings: DateDisplaySettings;
 }) {
   return (
     <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-white p-4">
@@ -680,11 +708,15 @@ function CorrectionSnapshotPanel({
       <div className="mt-4 space-y-3 text-sm">
         <div className="flex items-start justify-between gap-4 border-b border-[color:var(--border)] pb-2">
           <span className="text-[color:var(--text-muted)]">Login</span>
-          <strong className="text-right text-slate-900">{formatAuditDateTime(snapshot?.loginAt)}</strong>
+          <strong className="text-right text-slate-900">
+            {formatAuditDateTime(snapshot?.loginAt, dateDisplaySettings)}
+          </strong>
         </div>
         <div className="flex items-start justify-between gap-4 border-b border-[color:var(--border)] pb-2">
           <span className="text-[color:var(--text-muted)]">Logout</span>
-          <strong className="text-right text-slate-900">{formatAuditDateTime(snapshot?.logoutAt)}</strong>
+          <strong className="text-right text-slate-900">
+            {formatAuditDateTime(snapshot?.logoutAt, dateDisplaySettings)}
+          </strong>
         </div>
         <div>
           <p className="font-semibold text-slate-900">Breaks</p>
@@ -695,10 +727,8 @@ function CorrectionSnapshotPanel({
                   key={`${attendanceBreak.id ?? 'break'}-${String(index)}`}
                   className="rounded-xl bg-[color:var(--surface-muted)] px-3 py-2"
                 >
-                  <p>
-                    Break {index + 1}: {formatAuditDateTime(attendanceBreak.breakStartAt)}
-                  </p>
-                  <p>End: {formatAuditDateTime(attendanceBreak.breakEndAt)}</p>
+                  <p>Break {index + 1}: {formatAuditDateTime(attendanceBreak.breakStartAt, dateDisplaySettings)}</p>
+                  <p>End: {formatAuditDateTime(attendanceBreak.breakEndAt, dateDisplaySettings)}</p>
                 </div>
               ))}
             </div>
@@ -714,6 +744,7 @@ function CorrectionSnapshotPanel({
 function AttendanceCorrectionAuditModal({
   open,
   selectedDateKey,
+  dateDisplaySettings,
   requests,
   selectedRequest,
   loading,
@@ -723,6 +754,7 @@ function AttendanceCorrectionAuditModal({
 }: {
   open: boolean;
   selectedDateKey: string | null;
+  dateDisplaySettings: DateDisplaySettings;
   requests: CorrectionRequestDetail[];
   selectedRequest: CorrectionRequestDetail | null;
   loading: boolean;
@@ -741,7 +773,7 @@ function AttendanceCorrectionAuditModal({
           <div>
             <p className="section-label">Correction audit</p>
             <h3 className="mt-2 text-xl font-semibold text-slate-900">
-              {formatBusinessDate(selectedDateKey)}
+              {formatBusinessDate(selectedDateKey, dateDisplaySettings)}
             </h3>
           </div>
           <button
@@ -782,7 +814,7 @@ function AttendanceCorrectionAuditModal({
                     {request.status}
                   </span>
                   <p className="mt-2 text-xs text-[color:var(--text-muted)]">
-                    Submitted {formatAuditDateTime(request.submittedAt)}
+                    Submitted {formatAuditDateTime(request.submittedAt, dateDisplaySettings)}
                   </p>
                 </button>
               ))}
@@ -794,10 +826,12 @@ function AttendanceCorrectionAuditModal({
                   <CorrectionSnapshotPanel
                     title="Existing attendance"
                     snapshot={selectedRequest.originalSnapshot}
+                    dateDisplaySettings={dateDisplaySettings}
                   />
                   <CorrectionSnapshotPanel
                     title="Requested correction"
                     snapshot={selectedRequest.requestedSnapshot}
+                    dateDisplaySettings={dateDisplaySettings}
                   />
                 </div>
                 {selectedRequest.finalSnapshot ? (
@@ -805,6 +839,7 @@ function AttendanceCorrectionAuditModal({
                     <CorrectionSnapshotPanel
                       title="Final approved attendance"
                       snapshot={selectedRequest.finalSnapshot}
+                      dateDisplaySettings={dateDisplaySettings}
                     />
                   </div>
                 ) : null}
@@ -828,7 +863,8 @@ function AttendanceCorrectionAuditModal({
                       </p>
                       <p className="mt-1 font-semibold text-slate-900">
                         {formatAuditDateTime(
-                          selectedRequest.approvedAt ?? selectedRequest.rejectedAt
+                          selectedRequest.approvedAt ?? selectedRequest.rejectedAt,
+                          dateDisplaySettings
                         )}
                       </p>
                     </div>
@@ -880,6 +916,7 @@ function AttendanceSelectedDayPanel({
   todayTimezone,
   employee,
   correctionRequests,
+  dateDisplaySettings,
   onCorrectionCreated
 }: {
   selectedDateKey: string | null;
@@ -888,6 +925,7 @@ function AttendanceSelectedDayPanel({
   todayTimezone: string;
   employee: AttendanceMonthSectionProps['data']['employee'];
   correctionRequests: CorrectionRequest[];
+  dateDisplaySettings: DateDisplaySettings;
   onCorrectionCreated: (request: CorrectionRequest) => void;
 }) {
   const selectedSession = selectedEntry?.sessions[0] ?? null;
@@ -1034,7 +1072,7 @@ function AttendanceSelectedDayPanel({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="section-label">Selected date</p>
         <span className="rounded-full border border-[color:var(--border)] bg-white px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
-          {selectedDateKey ? formatBusinessDate(selectedDateKey) : '--'}
+          {selectedDateKey ? formatBusinessDate(selectedDateKey, dateDisplaySettings) : '--'}
         </span>
       </div>
       <h3 className="mt-3 text-xl font-semibold text-slate-900">
@@ -1109,13 +1147,13 @@ function AttendanceSelectedDayPanel({
                 >
                   <p>
                     Break {breakIndex + 1}:{' '}
-                    {formatDateTime(attendanceBreak.breakStartAt, timezone)}
+                    {formatDateTime(attendanceBreak.breakStartAt, timezone, dateDisplaySettings)}
                   </p>
                   <p>
                     End:{' '}
                     {attendanceBreak.active
                       ? 'Active'
-                      : formatDateTime(attendanceBreak.breakEndAt, timezone)}
+                      : formatDateTime(attendanceBreak.breakEndAt, timezone, dateDisplaySettings)}
                   </p>
                 </div>
               ))}
@@ -1178,6 +1216,7 @@ function AttendanceSelectedDayPanel({
         employee={employee}
         selectedDateKey={selectedDateKey}
         selectedEntry={selectedEntry}
+        dateDisplaySettings={dateDisplaySettings}
         pending={correctionPending}
         error={correctionError}
         formState={formState}
@@ -1225,6 +1264,7 @@ function AttendanceSelectedDayPanel({
       <AttendanceCorrectionAuditModal
         open={auditModalOpen}
         selectedDateKey={selectedDateKey}
+        dateDisplaySettings={dateDisplaySettings}
         requests={auditRequests}
         selectedRequest={selectedAuditRequest}
         loading={auditLoading}
@@ -1242,6 +1282,8 @@ export function EssAttendanceMonthSection({
   data,
   initialCalendarMonth
 }: AttendanceMonthSectionProps) {
+  const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
+  const dateDisplaySettings: DateDisplaySettings = tenantDateTimeSettings;
   const [calendarMonth, setCalendarMonth] = useState(initialCalendarMonth);
   const [calendarRefreshing, setCalendarRefreshing] = useState(false);
   const [monthError, setMonthError] = useState<string | null>(null);
@@ -1488,6 +1530,7 @@ export function EssAttendanceMonthSection({
           days={attendanceOverview.days}
           selectedDateKey={selectedDateKey}
           onSelectDate={setSelectedDateKey}
+          dateDisplaySettings={dateDisplaySettings}
         />
         <AttendanceMonthStats
           attendanceRate={attendanceOverview.attendanceRate}
@@ -1502,6 +1545,7 @@ export function EssAttendanceMonthSection({
           todayTimezone={today.timezone}
           employee={employee}
           correctionRequests={selectedCorrectionRequests}
+          dateDisplaySettings={dateDisplaySettings}
           onCorrectionCreated={(request) => {
             setLocalCorrectionRequests((current) => {
               const existingRequests =

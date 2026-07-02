@@ -2,7 +2,12 @@
 
 import { useMemo, useState } from 'react';
 import type { listReviewableAttendanceCorrectionRequests } from '@/modules/attendance';
-import { formatDisplayDate, formatDisplayDateTimeInTimeZone } from '@/shared/config/date-display';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
+import {
+  formatDisplayDate,
+  formatDisplayDateTimeInTimeZone,
+  type DateDisplaySettings
+} from '@/shared/config/date-display';
 
 type CorrectionRequest = Awaited<ReturnType<typeof listReviewableAttendanceCorrectionRequests>>[number];
 type CorrectionStatus = CorrectionRequest['status'] | 'all';
@@ -44,16 +49,18 @@ const statusClassName = (status: CorrectionRequest['status']) => {
   }
 };
 
-const formatDateTime = (value: string | null | undefined) =>
-  value ? formatDisplayDateTimeInTimeZone(value, 'Asia/Calcutta') : '--';
-
 function SnapshotPanel({
   title,
-  snapshot
+  snapshot,
+  dateDisplaySettings
 }: {
   title: string;
   snapshot: CorrectionSnapshot | null;
+  dateDisplaySettings: DateDisplaySettings;
 }) {
+  const formatDateTime = (value: string | null | undefined) =>
+    value ? formatDisplayDateTimeInTimeZone(value, 'Asia/Calcutta', '--', dateDisplaySettings) : '--';
+
   return (
     <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-white p-4">
       <p className="section-label">{title}</p>
@@ -96,6 +103,10 @@ export function AttendanceCorrectionReviewWorkspace({
   title,
   subtitle
 }: AttendanceCorrectionReviewWorkspaceProps) {
+  const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
+  const dateDisplaySettings: DateDisplaySettings = tenantDateTimeSettings;
+  const formatDateTime = (value: string | null | undefined) =>
+    value ? formatDisplayDateTimeInTimeZone(value, 'Asia/Calcutta', '--', dateDisplaySettings) : '--';
   const [requests, setRequests] = useState(initialRequests);
   const [status, setStatus] = useState<CorrectionStatus>('pending');
   const [selectedRequest, setSelectedRequest] = useState<CorrectionRequest | null>(null);
@@ -247,7 +258,7 @@ export function AttendanceCorrectionReviewWorkspace({
                 </span>
                 <span className="text-[color:var(--text-muted)]">{request.employee.displayName}</span>
                 <span className="text-[color:var(--text-muted)]">
-                  {formatDisplayDate(request.businessDateKey)}
+                  {formatDisplayDate(request.businessDateKey, '--', dateDisplaySettings)}
                 </span>
                 <span className="font-semibold text-slate-900">
                   #{requestNumberById.get(request.id) ?? 1}
@@ -290,7 +301,7 @@ export function AttendanceCorrectionReviewWorkspace({
               <div>
                 <p className="section-label">Correction audit</p>
                 <h2 className="mt-2 text-xl font-semibold text-slate-900">
-                  {formatDisplayDate(selectedRequest.businessDateKey)}
+                  {formatDisplayDate(selectedRequest.businessDateKey, '--', dateDisplaySettings)}
                 </h2>
                 <p className="mt-2 text-sm text-[color:var(--text-muted)]">
                   {selectedRequest.employee.displayName} |{' '}
@@ -358,12 +369,24 @@ export function AttendanceCorrectionReviewWorkspace({
 
               <div>
                 <div className="grid gap-4 xl:grid-cols-2">
-                  <SnapshotPanel title="Existing attendance" snapshot={selectedRequest.originalSnapshot} />
-                  <SnapshotPanel title="Requested correction" snapshot={selectedRequest.requestedSnapshot} />
+                  <SnapshotPanel
+                    title="Existing attendance"
+                    snapshot={selectedRequest.originalSnapshot}
+                    dateDisplaySettings={dateDisplaySettings}
+                  />
+                  <SnapshotPanel
+                    title="Requested correction"
+                    snapshot={selectedRequest.requestedSnapshot}
+                    dateDisplaySettings={dateDisplaySettings}
+                  />
                 </div>
                 {selectedRequest.finalSnapshot ? (
                   <div className="mt-4">
-                    <SnapshotPanel title="Final approved attendance" snapshot={selectedRequest.finalSnapshot} />
+                    <SnapshotPanel
+                      title="Final approved attendance"
+                      snapshot={selectedRequest.finalSnapshot}
+                      dateDisplaySettings={dateDisplaySettings}
+                    />
                   </div>
                 ) : null}
 

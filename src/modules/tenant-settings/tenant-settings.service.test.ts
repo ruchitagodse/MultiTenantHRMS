@@ -34,7 +34,7 @@ describe('tenant-settings utilities', () => {
         },
         adminMobileNumber: '9999999999',
         defaultTimezone: 'Asia/Calcutta',
-        dateFormat: 'dd-mmm-yyyy',
+        dateFormat: 'dd-mm-yyyy',
         timeFormat: '12h'
       })
     ).toBe(true);
@@ -54,7 +54,7 @@ describe('tenant-settings utilities', () => {
         },
         adminMobileNumber: '9999999999',
         defaultTimezone: 'Asia/Calcutta',
-        dateFormat: 'dd-mmm-yyyy',
+        dateFormat: 'dd-mm-yyyy',
         timeFormat: '12h'
       })
     ).toBe(false);

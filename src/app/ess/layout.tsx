@@ -6,7 +6,7 @@ import { getCurrentServerSession } from '@/modules/auth-session/request';
 import { getTodayAttendance } from '@/modules/attendance';
 import { getEssPortalContext } from '@/modules/ess-portal';
 import { listScrumProjects } from '@/modules/scrum-task-management';
-import { getBrandingForTenant } from '@/modules/tenant-settings';
+import { getBrandingForTenant, getTenantSettings } from '@/modules/tenant-settings';
 import { NotFoundError } from '@/shared/errors';
 import { buildTenantThemeVariables } from '@/shared/theme/tenant-theme';
 
@@ -30,20 +30,23 @@ export default async function EssLayout({ children }: EssLayoutProps) {
 
   let portalContext: Awaited<ReturnType<typeof getEssPortalContext>>;
   let attendance: Awaited<ReturnType<typeof getTodayAttendance>>;
+  let settings: Awaited<ReturnType<typeof getTenantSettings>>;
   let canAccessProjects = false;
   let themeStyle: CSSProperties;
 
   try {
-    const [resolvedPortalContext, resolvedAttendance, projects, branding] = await Promise.all([
+    const [resolvedPortalContext, resolvedAttendance, projects, branding, resolvedSettings] = await Promise.all([
       getEssPortalContext(tenantSession),
       getTodayAttendance(tenantSession),
       listScrumProjects(tenantSession.tenantId, tenantSession),
-      getBrandingForTenant(tenantSession.tenantId)
+      getBrandingForTenant(tenantSession.tenantId),
+      getTenantSettings(tenantSession.tenantId, tenantSession)
     ]);
     portalContext = resolvedPortalContext;
     attendance = resolvedAttendance;
     canAccessProjects = projects.canCreateProject || projects.projects.length > 0;
     themeStyle = buildTenantThemeVariables(branding) as CSSProperties;
+    settings = resolvedSettings;
   } catch (error) {
     if (error instanceof NotFoundError) {
       redirect('/?tenantError=Employee%20access%20requires%20a%20linked%20HR%20employee%20record');
@@ -67,6 +70,10 @@ export default async function EssLayout({ children }: EssLayoutProps) {
           canAccessProjects
         }}
         initialAttendance={attendance}
+        initialDateTimeSettings={{
+          dateFormat: settings.dateFormat,
+          timeFormat: settings.timeFormat
+        }}
       >
         {children}
       </EssShell>

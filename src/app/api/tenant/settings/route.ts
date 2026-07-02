@@ -63,7 +63,7 @@ const toDisplayDateFormat = (value: string | undefined): DisplayDateFormat => {
   const normalized = toOptionalString(value);
   return DISPLAY_DATE_FORMATS.includes(normalized as DisplayDateFormat)
     ? (normalized as DisplayDateFormat)
-    : 'dd-mmm-yyyy';
+    : 'dd-mm-yyyy';
 };
 
 const toDisplayTimeFormat = (value: string | undefined): DisplayTimeFormat => {

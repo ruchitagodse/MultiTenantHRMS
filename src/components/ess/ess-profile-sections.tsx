@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import {
   InfoCard,
   SectionCard,
@@ -278,6 +279,7 @@ const renderAllocationAcknowledgements = ({
   assetName,
   onOpenImages,
   onOpenAcknowledgement,
+  dateDisplaySettings,
   showRecordedAcknowledgements = true,
   allowActions = true
 }: {
@@ -285,6 +287,7 @@ const renderAllocationAcknowledgements = ({
   assetName: string;
   onOpenImages: (viewer: NonNullable<AssetImageViewerState>) => void;
   onOpenAcknowledgement: (allocation: EssAssetAllocation, context: AcknowledgementContext) => void;
+  dateDisplaySettings: Parameters<typeof formatDisplayDate>[2];
   showRecordedAcknowledgements?: boolean;
   allowActions?: boolean;
 }) => {
@@ -312,7 +315,7 @@ const renderAllocationAcknowledgements = ({
                 <p className="text-sm font-medium text-slate-800">{item.statusLabel}</p>
                 <p className="mt-1 text-xs text-[color:var(--text-muted)]">
                   {item.maintenanceEvent
-                    ? `${getMaintenanceEventLabel(item.maintenanceEvent.eventType)} on ${formatDisplayDate(item.maintenanceEvent.eventDate)}`
+                    ? `${getMaintenanceEventLabel(item.maintenanceEvent.eventType)} on ${formatDisplayDate(item.maintenanceEvent.eventDate, '--', dateDisplaySettings)}`
                     : 'Employee confirmation required'}
                 </p>
                 {allowActions ? (
@@ -348,7 +351,7 @@ const renderAllocationAcknowledgements = ({
                 <p className="text-sm font-medium text-slate-800">{item.statusLabel}</p>
                 <p className="mt-1 text-xs text-[color:var(--text-muted)]">
                   {item.acknowledgedAt
-                    ? `Recorded on ${formatDisplayDate(item.acknowledgedAt)}`
+                    ? `Recorded on ${formatDisplayDate(item.acknowledgedAt, '--', dateDisplaySettings)}`
                     : 'Recorded'}
                 </p>
                 {item.evidenceImages.length ? (
@@ -391,6 +394,7 @@ export function ProfileOverviewTab({
   onPhotoUpload: (file: File) => void;
   onPhotoRemove: () => void;
 }) {
+  const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
   return (
     <SplitPanel
       main={
@@ -430,7 +434,9 @@ export function ProfileOverviewTab({
             <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               <span>Date of birth</span>
               <div className="surface-muted px-4 py-3 text-slate-800">
-                {profile.dateOfBirth ? formatDisplayDate(profile.dateOfBirth, 'Not set') : 'Not set'}
+                {profile.dateOfBirth
+                  ? formatDisplayDate(profile.dateOfBirth, 'Not set', dateDisplaySettings)
+                  : 'Not set'}
               </div>
             </div>
             <div className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -505,7 +511,10 @@ export function ProfileOverviewTab({
                 { label: 'Department', value: profile.departmentName },
                 { label: 'Office', value: profile.office },
                 { label: 'Line manager', value: profile.lineManagerName },
-                { label: 'Join date', value: formatDisplayDate(profile.joinDate, 'Not set') },
+                {
+                  label: 'Join date',
+                  value: formatDisplayDate(profile.joinDate, 'Not set', dateDisplaySettings)
+                },
                 { label: 'Tenure', value: profile.tenureLabel }
               ])}
             </div>
@@ -522,6 +531,7 @@ export function ProfileOverviewTab({
 }
 
 export function EmploymentTab({ profile }: { profile: EssProfileData['profile'] }) {
+  const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
   return (
     <SectionCard
       title="Employment details"
@@ -530,7 +540,7 @@ export function EmploymentTab({ profile }: { profile: EssProfileData['profile'] 
       <div className="grid gap-4 md:grid-cols-2">
         {renderRows([
           { label: 'Employee code', value: profile.employeeCode },
-          { label: 'Join date', value: formatDisplayDate(profile.joinDate, 'Not set') },
+          { label: 'Join date', value: formatDisplayDate(profile.joinDate, 'Not set', dateDisplaySettings) },
           { label: 'Tenure', value: profile.tenureLabel },
           { label: 'Designation', value: profile.designation },
           { label: 'Department', value: profile.departmentName },
@@ -550,6 +560,7 @@ export function EmploymentTab({ profile }: { profile: EssProfileData['profile'] 
 }
 
 export function WorkScheduleTab({ schedule }: { schedule: EssProfileData['schedule'] }) {
+  const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
   return (
     <SectionCard
       title="Work schedule"
@@ -561,8 +572,14 @@ export function WorkScheduleTab({ schedule }: { schedule: EssProfileData['schedu
             { label: 'Schedule', value: schedule.workSchedule.name },
             { label: 'Source', value: schedule.sourceLabel },
             { label: 'Timezone', value: schedule.workSchedule.timezone },
-            { label: 'Effective from', value: formatDisplayDate(schedule.effectiveFrom, 'Not set') },
-            { label: 'Effective to', value: formatDisplayDate(schedule.effectiveTo, 'Not set') },
+            {
+              label: 'Effective from',
+              value: formatDisplayDate(schedule.effectiveFrom, 'Not set', dateDisplaySettings)
+            },
+            {
+              label: 'Effective to',
+              value: formatDisplayDate(schedule.effectiveTo, 'Not set', dateDisplaySettings)
+            },
             {
               label: 'Weekly hours',
               value: schedule.workSchedule.totalWeeklyHoursLabel
@@ -583,6 +600,7 @@ export function WorkScheduleTab({ schedule }: { schedule: EssProfileData['schedu
 }
 
 export function DocumentsTab({ documents }: { documents: EssProfileData['documents'] }) {
+  const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
   return (
     <SectionCard title="Documents" description="Employee-visible documents shared by HR.">
       {documents.length ? (
@@ -605,7 +623,9 @@ export function DocumentsTab({ documents }: { documents: EssProfileData['documen
                 </p>
               </div>
               <p className="text-sm text-slate-700">{document.category.name}</p>
-              <p className="text-sm text-slate-700">{formatDisplayDate(document.createdAt)}</p>
+              <p className="text-sm text-slate-700">
+                {formatDisplayDate(document.createdAt, '--', dateDisplaySettings)}
+              </p>
               <a
                 href={document.fileUrl}
                 target="_blank"
@@ -709,6 +729,7 @@ export function AssetsTab({
   onAcknowledgementSubmitted: () => void;
   onOpenImages: (viewer: NonNullable<AssetImageViewerState>) => void;
 }) {
+  const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
   const [acknowledgeTarget, setAcknowledgeTarget] = useState<EssAssetAllocation | null>(null);
   const [acknowledgeContext, setAcknowledgeContext] =
     useState<AcknowledgementContext>('receipt');
@@ -852,7 +873,7 @@ export function AssetsTab({
                       {asset?.assetCategory ?? 'N/A'}
                     </p>
                     <p className="text-sm text-slate-700">
-                      {formatDisplayDate(allocation.allocationDate)}
+                      {formatDisplayDate(allocation.allocationDate, '--', dateDisplaySettings)}
                     </p>
                     <div className="space-y-2">
                       <span
@@ -868,7 +889,7 @@ export function AssetsTab({
                         <div className="space-y-1">
                           <p className="text-xs font-medium text-slate-700">
                             {getMaintenanceEventLabel(latestMaintenanceEvent.eventType)} on{' '}
-                            {formatDisplayDate(latestMaintenanceEvent.eventDate)}
+                            {formatDisplayDate(latestMaintenanceEvent.eventDate, '--', dateDisplaySettings)}
                           </p>
                           {latestMaintenanceEvent.notes ? (
                             <p className="text-xs text-[color:var(--text-muted)]">
@@ -898,6 +919,7 @@ export function AssetsTab({
                         assetName: asset?.assetName ?? 'Asset',
                         onOpenImages,
                         onOpenAcknowledgement: openAcknowledgementDrawer,
+                        dateDisplaySettings,
                         showRecordedAcknowledgements: false
                       })}
                     </div>
@@ -973,11 +995,11 @@ export function AssetsTab({
                       </p>
                     </div>
                     <p className="text-sm text-slate-700">
-                      {formatDisplayDate(allocation.allocationDate)}
+                      {formatDisplayDate(allocation.allocationDate, '--', dateDisplaySettings)}
                     </p>
                     <p className="text-sm text-slate-700">
                       {allocation.actualReturnDate
-                        ? formatDisplayDate(allocation.actualReturnDate)
+                        ? formatDisplayDate(allocation.actualReturnDate, '--', dateDisplaySettings)
                         : '-'}
                     </p>
                     <span
@@ -1078,7 +1100,7 @@ export function AssetsTab({
                 </p>
                 <p className="text-sm text-[color:var(--text-muted)]">
                   {acknowledgeTarget.asset?.assetCode ?? 'No code'} |{' '}
-                  {formatDisplayDate(acknowledgeTarget.allocationDate)}
+                  {formatDisplayDate(acknowledgeTarget.allocationDate, '--', dateDisplaySettings)}
                 </p>
               </div>
 

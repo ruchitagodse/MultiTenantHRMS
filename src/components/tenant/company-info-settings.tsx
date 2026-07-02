@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { FormLabel, SectionCard } from '@/components/ui/workspace-primitives';
 import { StructuredAddressFields } from '@/components/shared/structured-address-fields';
+import { applyTenantDateTimeFormatState } from '@/components/shared/tenant-date-time-format-state';
 import {
   DISPLAY_DATE_FORMATS,
   DISPLAY_TIME_FORMATS,
@@ -38,7 +39,7 @@ const COMPANY_SIZE_OPTIONS = [
 
 const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 const GST_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
-const DEFAULT_DATE_FORMAT = 'dd-mmm-yyyy';
+const DEFAULT_DATE_FORMAT = 'dd-mm-yyyy';
 const DEFAULT_TIME_FORMAT = '12h';
 const DATE_PREVIEW_SAMPLE = new Date('2026-06-30T15:45:00.000Z');
 
@@ -144,6 +145,8 @@ const normalizeTimeFormat = (value: string | null | undefined) =>
     : DEFAULT_TIME_FORMAT;
 
 export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProps) {
+  applyTenantDateTimeFormatState(initialSettings);
+
   const router = useRouter();
   const [settings, setSettings] = useState<TenantSettingsState | null>(
     initialSettings
@@ -196,6 +199,7 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
           dateFormat: normalizeDateFormat(settingsResponse.settings.dateFormat),
           timeFormat: normalizeTimeFormat(settingsResponse.settings.timeFormat)
         });
+        applyTenantDateTimeFormatState(settingsResponse.settings);
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load company settings');
       }
@@ -210,6 +214,7 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
         dateFormat: normalizeDateFormat(initialSettings.dateFormat),
         timeFormat: normalizeTimeFormat(initialSettings.timeFormat)
       });
+      applyTenantDateTimeFormatState(initialSettings);
       return;
     }
 
@@ -366,6 +371,7 @@ export function CompanyInfoSettings({ initialSettings }: CompanyInfoSettingsProp
           dateFormat: normalizeDateFormat(response.settings.dateFormat),
           timeFormat: normalizeTimeFormat(response.settings.timeFormat)
         });
+        applyTenantDateTimeFormatState(response.settings);
         setStatusMessage('Company information saved.');
         router.refresh();
       } catch (saveError) {

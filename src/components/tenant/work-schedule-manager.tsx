@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
@@ -343,6 +344,7 @@ const InlineSpinner = () => (
 );
 
 export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSchedules?: WorkSchedule[] }) {
+  const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
   const [workSchedules, setWorkSchedules] = useState<WorkSchedule[]>(
     (initialWorkSchedules ?? []).map((schedule) => ({
       ...schedule,
@@ -791,7 +793,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                         {schedule.scheduleType === 'duration_based'
                           ? 'Duration-based schedule'
                           : 'Clock-based schedule'}{' '}
-                        Effective {formatDisplayDate(schedule.effectiveFrom)}
+                        Effective {formatDisplayDate(schedule.effectiveFrom, '--', dateDisplaySettings)}
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -893,7 +895,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                         Updated
                       </p>
                       <p className="mt-2 text-sm text-slate-900">
-                        {formatDisplayDate(schedule.updatedAt)}
+                        {formatDisplayDate(schedule.updatedAt, '--', dateDisplaySettings)}
                       </p>
                     </div>
                   </div>

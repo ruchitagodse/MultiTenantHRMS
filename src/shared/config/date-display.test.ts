@@ -6,7 +6,7 @@ import {
 
 describe('date-display', () => {
   it('formats date-only values with the default tenant format', () => {
-    expect(formatDisplayDate('2026-06-30')).toBe('30-JUN-2026');
+    expect(formatDisplayDate('2026-06-30')).toBe('30-06-2026');
   });
 
   it('formats date-only values with alternate tenant formats', () => {
@@ -16,9 +16,6 @@ describe('date-display', () => {
     expect(formatDisplayDate('2026-06-30', '--', { dateFormat: 'mm-dd-yyyy' })).toBe(
       '06-30-2026'
     );
-    expect(formatDisplayDate('2026-06-30', '--', { dateFormat: 'yyyy-mm-dd' })).toBe(
-      '2026-06-30'
-    );
   });
 
   it('formats timestamps in a tenant timezone using the selected time format', () => {
@@ -26,10 +23,10 @@ describe('date-display', () => {
 
     expect(
       formatDisplayDateTimeInTimeZone(iso, 'Asia/Calcutta', '--', {
-        dateFormat: 'dd-mmm-yyyy',
+        dateFormat: 'dd-mm-yyyy',
         timeFormat: '12h'
       })
-    ).toBe('30-JUN-2026 09:15 PM');
+    ).toBe('30-06-2026 09:15 PM');
 
     expect(
       formatDisplayDateTimeInTimeZone(iso, 'Asia/Calcutta', '--', {

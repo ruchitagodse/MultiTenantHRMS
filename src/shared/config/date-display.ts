@@ -1,8 +1,6 @@
 export const DISPLAY_DATE_FORMATS = [
-  'dd-mmm-yyyy',
   'dd-mm-yyyy',
-  'mm-dd-yyyy',
-  'yyyy-mm-dd'
+  'mm-dd-yyyy'
 ] as const;
 
 export const DISPLAY_TIME_FORMATS = ['12h', '24h'] as const;
@@ -17,8 +15,8 @@ export type DateDisplaySettings = {
 
 type ParsedDateLike = Date | null;
 
-const DEFAULT_DATE_FORMAT: DisplayDateFormat = 'dd-mmm-yyyy';
-const DEFAULT_TIME_FORMAT: DisplayTimeFormat = '12h';
+export const DEFAULT_DATE_FORMAT: DisplayDateFormat = 'dd-mm-yyyy';
+export const DEFAULT_TIME_FORMAT: DisplayTimeFormat = '12h';
 
 const parseDateLike = (value: string | Date): ParsedDateLike => {
   if (value instanceof Date) {
@@ -35,11 +33,42 @@ const parseDateLike = (value: string | Date): ParsedDateLike => {
   return Number.isNaN(date.getTime()) ? null : date;
 };
 
+export const normalizeDisplayDateFormat = (
+  value: string | null | undefined
+): DisplayDateFormat =>
+  DISPLAY_DATE_FORMATS.includes(value as DisplayDateFormat)
+    ? (value as DisplayDateFormat)
+    : DEFAULT_DATE_FORMAT;
+
+export const normalizeDisplayTimeFormat = (
+  value: string | null | undefined
+): DisplayTimeFormat =>
+  DISPLAY_TIME_FORMATS.includes(value as DisplayTimeFormat)
+    ? (value as DisplayTimeFormat)
+    : DEFAULT_TIME_FORMAT;
+
 const getResolvedDateFormat = (settings?: DateDisplaySettings) =>
-  settings?.dateFormat ?? DEFAULT_DATE_FORMAT;
+  normalizeDisplayDateFormat(settings?.dateFormat);
 
 const getResolvedTimeFormat = (settings?: DateDisplaySettings) =>
-  settings?.timeFormat ?? DEFAULT_TIME_FORMAT;
+  normalizeDisplayTimeFormat(settings?.timeFormat);
+
+export const getDisplayDateFormatLabel = (settings?: DateDisplaySettings) => {
+  switch (getResolvedDateFormat(settings)) {
+    case 'dd-mm-yyyy':
+      return 'DD-MM-YYYY';
+    case 'mm-dd-yyyy':
+      return 'MM-DD-YYYY';
+    default:
+      return 'DD-MM-YYYY';
+  }
+};
+
+export const getDisplayTimeFormatLabel = (settings?: DateDisplaySettings) =>
+  getResolvedTimeFormat(settings) === '24h' ? 'HH:MM' : 'HH:MM AM/PM';
+
+export const getDisplayDateTimeFormatLabel = (settings?: DateDisplaySettings) =>
+  `${getDisplayDateFormatLabel(settings)} ${getDisplayTimeFormatLabel(settings)}`;
 
 const formatDateParts = (
   date: Date,
@@ -49,7 +78,7 @@ const formatDateParts = (
   const dateFormat = getResolvedDateFormat(settings);
   const formatter = new Intl.DateTimeFormat('en-GB', {
     day: '2-digit',
-    month: dateFormat === 'dd-mmm-yyyy' ? 'short' : '2-digit',
+    month: '2-digit',
     year: 'numeric',
     ...(timeZone ? { timeZone } : {})
   });
@@ -68,9 +97,6 @@ const formatDateParts = (
       return `${day}-${month}-${year}`;
     case 'mm-dd-yyyy':
       return `${month}-${day}-${year}`;
-    case 'yyyy-mm-dd':
-      return `${year}-${month}-${day}`;
-    case 'dd-mmm-yyyy':
     default:
       return `${day}-${month}-${year}`;
   }

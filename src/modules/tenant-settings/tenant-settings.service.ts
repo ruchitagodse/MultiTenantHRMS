@@ -16,9 +16,9 @@ import {
 } from '@/shared/structured-address';
 
 const DEFAULT_TIMEZONE = 'Asia/Calcutta';
-const DEFAULT_DATE_FORMAT = 'dd-mmm-yyyy';
+const DEFAULT_DATE_FORMAT = 'dd-mm-yyyy';
 const DEFAULT_TIME_FORMAT = '12h';
-const DISPLAY_DATE_FORMATS = ['dd-mmm-yyyy', 'dd-mm-yyyy', 'mm-dd-yyyy', 'yyyy-mm-dd'] as const;
+const DISPLAY_DATE_FORMATS = ['dd-mm-yyyy', 'mm-dd-yyyy'] as const;
 const DISPLAY_TIME_FORMATS = ['12h', '24h'] as const;
 
 type TenantSettingsLike = {

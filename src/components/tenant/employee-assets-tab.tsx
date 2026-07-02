@@ -2,6 +2,7 @@
 
 import Image from 'next/image';
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
 
@@ -165,6 +166,7 @@ type EmployeeAssetsTabCache = {
 const employeeAssetsTabCache = new Map<string, EmployeeAssetsTabCache>();
 
 export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
+  const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
   const cachedState = employeeAssetsTabCache.get(employeeId);
   const [loaded, setLoaded] = useState(() => cachedState?.loaded ?? false);
   const [allocations, setAllocations] = useState<EmployeeAssetAllocation[]>(
@@ -830,9 +832,9 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                       </td>
                       <td className="px-4 py-4">{allocation.asset?.assetCategory ?? 'N/A'}</td>
                       <td className="px-4 py-4">
-                        <p>{formatDisplayDate(allocation.allocationDate)}</p>
+                        <p>{formatDisplayDate(allocation.allocationDate, '--', dateDisplaySettings)}</p>
                         <p className="text-xs text-[color:var(--text-muted)]">
-                          Return: {allocation.expectedReturnDate ? formatDisplayDate(allocation.expectedReturnDate) : 'Not set'}
+                          Return: {allocation.expectedReturnDate ? formatDisplayDate(allocation.expectedReturnDate, '--', dateDisplaySettings) : 'Not set'}
                         </p>
                       </td>
                       <td className="px-4 py-4">
@@ -852,7 +854,7 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                         </p>
                         <p className="text-xs text-[color:var(--text-soft)]">
                           {allocation.employeeAcknowledgedAt
-                            ? `Recorded ${formatDisplayDate(allocation.employeeAcknowledgedAt)}`
+                            ? `Recorded ${formatDisplayDate(allocation.employeeAcknowledgedAt, '--', dateDisplaySettings)}`
                             : 'Awaiting employee receipt confirmation'}
                         </p>
                       </td>
@@ -967,9 +969,9 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                         {allocation.asset?.assetCode}
                       </p>
                     </td>
-                    <td className="px-4 py-4">{formatDisplayDate(allocation.allocationDate)}</td>
+                    <td className="px-4 py-4">{formatDisplayDate(allocation.allocationDate, '--', dateDisplaySettings)}</td>
                     <td className="px-4 py-4">
-                      {allocation.actualReturnDate ? formatDisplayDate(allocation.actualReturnDate) : '-'}
+                      {allocation.actualReturnDate ? formatDisplayDate(allocation.actualReturnDate, '-', dateDisplaySettings) : '-'}
                     </td>
                     <td className="px-4 py-4">
                       <span
@@ -988,7 +990,7 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                       </p>
                       <p className="text-xs text-[color:var(--text-soft)]">
                         {allocation.employeeAcknowledgedAt
-                          ? `Recorded ${formatDisplayDate(allocation.employeeAcknowledgedAt)}`
+                          ? `Recorded ${formatDisplayDate(allocation.employeeAcknowledgedAt, '--', dateDisplaySettings)}`
                           : 'Awaiting employee receipt confirmation'}
                       </p>
                     </td>
@@ -1059,7 +1061,7 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                 {drawerMode === 'evidence' && selectedEvidence ? (
                   <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
                     {getEvidenceButtonLabel(selectedEvidence.event)} captured on{' '}
-                    {formatDisplayDate(selectedEvidence.event.eventAt)}
+                    {formatDisplayDate(selectedEvidence.event.eventAt, '--', dateDisplaySettings)}
                   </p>
                 ) : null}
                 {drawerError ? <p className="feedback-error mt-4">{drawerError}</p> : null}
@@ -1115,7 +1117,7 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                                 {getEventLabel(event.eventType)}
                               </p>
                               <p className="text-xs text-[color:var(--text-muted)]">
-                                {formatDisplayDate(event.eventAt)}
+                                {formatDisplayDate(event.eventAt, '--', dateDisplaySettings)}
                               </p>
                             </div>
                             <span className="text-xs text-[color:var(--text-muted)]">

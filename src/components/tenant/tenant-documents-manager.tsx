@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDateTime } from '@/shared/config/date-display';
 
@@ -107,6 +108,7 @@ const formatFileSize = (size: number) => {
 };
 
 export function TenantDocumentsManager() {
+  const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
   const [documents, setDocuments] = useState<TenantDocument[]>([]);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -584,7 +586,7 @@ export function TenantDocumentsManager() {
                           <td className="px-4 py-4">
                             <p className="font-medium text-slate-900">{version.title}</p>
                             <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                              {formatDisplayDateTime(version.createdAt)}
+                              {formatDisplayDateTime(version.createdAt, '--', dateDisplaySettings)}
                             </p>
                           </td>
                           <td className="px-4 py-4 text-[color:var(--text-muted)]">

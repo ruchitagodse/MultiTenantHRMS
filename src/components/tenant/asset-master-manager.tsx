@@ -11,6 +11,7 @@ import {
   useTransition
 } from 'react';
 import { AssetImportPanel } from '@/components/tenant/asset-import-panel';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import {
   FormLabel,
@@ -582,6 +583,7 @@ const useFilePreviews = (files: File[]) => {
 };
 
 export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps) {
+  const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
   const PAGE_SIZE_OPTIONS = [10, 30, 50] as const;
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const [assets, setAssets] = useState<Asset[]>(initialResponse?.assets ?? []);
@@ -2508,7 +2510,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       asset.currentAllocation?.employee.displayName ?? asset.currentUserDisplayName ?? '',
       asset.currentAllocation?.employee.employeeCode ?? '',
       asset.currentAllocation?.employee.email ?? '',
-      formatDisplayDate(asset.currentAllocation?.allocationDate, ''),
+      formatDisplayDate(asset.currentAllocation?.allocationDate, '', dateDisplaySettings),
       String(asset.images.length)
     ]);
   };
@@ -3065,7 +3067,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                         <td className="px-4 py-4">
                           <p className="font-medium text-slate-900">{asset.assetName}</p>
                           <p className="text-xs text-[color:var(--text-muted)]">
-                            Updated {formatDisplayDate(asset.updatedAt)}
+                            Updated {formatDisplayDate(asset.updatedAt, '--', dateDisplaySettings)}
                           </p>
                         </td>
                         <td className="px-4 py-4">{asset.assetCategory}</td>
@@ -3123,7 +3125,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                                 Employee: {asset.currentAllocation.employee.displayName}
                               </p>
                               <p className="text-xs text-[color:var(--text-muted)]">
-                                Since {formatDisplayDate(asset.currentAllocation.allocationDate)}
+                                Since {formatDisplayDate(asset.currentAllocation.allocationDate, '--', dateDisplaySettings)}
                               </p>
                             </>
                           ) : asset.currentSpaceAllocation ? (
@@ -3132,7 +3134,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                                 Space: {asset.currentSpaceAllocation.assetSpace.name}
                               </p>
                               <p className="text-xs text-[color:var(--text-muted)]">
-                                Since {formatDisplayDate(asset.currentSpaceAllocation.allocationDate)}
+                                Since {formatDisplayDate(asset.currentSpaceAllocation.allocationDate, '--', dateDisplaySettings)}
                               </p>
                             </>
                           ) : (
@@ -3153,7 +3155,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                               </span>
                               <p className="text-xs text-[color:var(--text-muted)]">
                                 {asset.currentAllocation.employeeAcknowledgedAt
-                                  ? `Recorded ${formatDisplayDate(asset.currentAllocation.employeeAcknowledgedAt)}`
+                                  ? `Recorded ${formatDisplayDate(asset.currentAllocation.employeeAcknowledgedAt, '--', dateDisplaySettings)}`
                                   : 'Awaiting employee receipt acknowledgement'}
                               </p>
                             </div>
@@ -3346,9 +3348,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                               {item.employee?.employeeCode ?? item.employee?.email ?? '-'}
                             </p>
                           </td>
-                          <td className="px-4 py-4">{formatDisplayDate(item.allocationDate)}</td>
+                          <td className="px-4 py-4">{formatDisplayDate(item.allocationDate, '--', dateDisplaySettings)}</td>
                           <td className="px-4 py-4">
-                            {item.actualReturnDate ? formatDisplayDate(item.actualReturnDate) : '-'}
+                            {item.actualReturnDate ? formatDisplayDate(item.actualReturnDate, '-', dateDisplaySettings) : '-'}
                           </td>
                           <td className="px-4 py-4">
                             <span className="status-pill-neutral">{item.status}</span>
@@ -3359,7 +3361,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                             </p>
                             <p className="text-xs text-[color:var(--text-soft)]">
                               {item.employeeAcknowledgedAt
-                                ? `Recorded ${formatDisplayDate(item.employeeAcknowledgedAt)}`
+                                ? `Recorded ${formatDisplayDate(item.employeeAcknowledgedAt, '--', dateDisplaySettings)}`
                                 : 'Awaiting employee receipt acknowledgement'}
                             </p>
                           </td>
@@ -3455,7 +3457,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   </p>
                   <p>
                     <span className="font-medium text-slate-900">Disposed at:</span>{' '}
-                    {lifecycleAsset.disposedAt ? formatDisplayDate(lifecycleAsset.disposedAt) : '-'}
+                    {lifecycleAsset.disposedAt ? formatDisplayDate(lifecycleAsset.disposedAt, '-', dateDisplaySettings) : '-'}
                   </p>
                   <p>
                     <span className="font-medium text-slate-900">Disposal reason:</span>{' '}
@@ -3523,7 +3525,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                             ) : (
                               statusHistoryEvents.map((event) => (
                                 <tr key={event.id} className="border-t border-[color:var(--border)]">
-                                  <td className="px-4 py-4">{formatDisplayDate(event.createdAt)}</td>
+                                  <td className="px-4 py-4">{formatDisplayDate(event.createdAt, '--', dateDisplaySettings)}</td>
                                   <td className="px-4 py-4">{event.previousStatus?.replaceAll('_', ' ') ?? '-'}</td>
                                   <td className="px-4 py-4">{event.nextStatus?.replaceAll('_', ' ') ?? '-'}</td>
                                   <td className="px-4 py-4">{event.notes ?? '-'}</td>
@@ -3535,7 +3537,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                                         openLifecycleDeleteConfirm({
                                           type: 'status',
                                           eventId: event.id,
-                                          label: `status update on ${formatDisplayDate(event.createdAt)}`
+                                          label: `status update on ${formatDisplayDate(event.createdAt, '--', dateDisplaySettings)}`
                                         });
                                       }}
                                       className="btn-danger"
@@ -3618,7 +3620,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                             ) : (
                               maintenanceEvents.map((event) => (
                                 <tr key={event.id} className="border-t border-[color:var(--border)]">
-                                  <td className="px-4 py-4">{formatDisplayDate(event.eventDate)}</td>
+                                  <td className="px-4 py-4">{formatDisplayDate(event.eventDate, '--', dateDisplaySettings)}</td>
                                   <td className="px-4 py-4">{event.eventType.replaceAll('_', ' ')}</td>
                                   <td className="px-4 py-4">
                                     <span
@@ -3646,7 +3648,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                                       {event.eventType === 'issue_logged' ||
                                       event.eventType === 'issue_resolved'
                                         ? event.employeeAcknowledgedAt
-                                          ? `Recorded ${formatDisplayDate(event.employeeAcknowledgedAt)}`
+                                          ? `Recorded ${formatDisplayDate(event.employeeAcknowledgedAt, '--', dateDisplaySettings)}`
                                           : 'Employee confirmation required'
                                         : 'Log-only maintenance event'}
                                     </p>
@@ -3680,7 +3682,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                                         openLifecycleDeleteConfirm({
                                           type: 'maintenance',
                                           eventId: event.id,
-                                          label: `${event.eventType.replaceAll('_', ' ')} on ${formatDisplayDate(event.eventDate)}`
+                                          label: `${event.eventType.replaceAll('_', ' ')} on ${formatDisplayDate(event.eventDate, '--', dateDisplaySettings)}`
                                         });
                                       }}
                                       className="btn-danger"
@@ -3761,7 +3763,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                             ) : (
                               disposalEvents.map((event) => (
                                 <tr key={event.id} className="border-t border-[color:var(--border)]">
-                                  <td className="px-4 py-4">{formatDisplayDate(event.disposalDate)}</td>
+                                  <td className="px-4 py-4">{formatDisplayDate(event.disposalDate, '--', dateDisplaySettings)}</td>
                                   <td className="px-4 py-4">{event.disposalMethod}</td>
                                   <td className="px-4 py-4">{event.disposalReason}</td>
                                   <td className="px-4 py-4">{event.remarks ?? '-'}</td>
@@ -3773,7 +3775,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                                         openLifecycleDeleteConfirm({
                                           type: 'disposal',
                                           eventId: event.id,
-                                          label: `disposal record on ${formatDisplayDate(event.disposalDate)}`
+                                          label: `disposal record on ${formatDisplayDate(event.disposalDate, '--', dateDisplaySettings)}`
                                         });
                                       }}
                                       className="btn-danger"
@@ -3852,7 +3854,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   description={
                     (selectedAllocationEvidence.allocation.employee?.displayName ?? 'Employee') +
                     ' on ' +
-                    formatDisplayDate(selectedAllocationEvidence.event.eventAt)
+                    formatDisplayDate(selectedAllocationEvidence.event.eventAt, '--', dateDisplaySettings)
                   }
                   titleClassName="text-3xl font-semibold tracking-tight text-slate-900"
                   infoLabel="Show allocation evidence information"
@@ -3890,7 +3892,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 </p>
                 <p>
                   <span className="font-medium text-slate-900">Captured:</span>{' '}
-                  {formatDisplayDate(selectedAllocationEvidence.event.eventAt)}
+                  {formatDisplayDate(selectedAllocationEvidence.event.eventAt, '--', dateDisplaySettings)}
                 </p>
               </div>
             </div>
@@ -3916,7 +3918,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   title={selectedMaintenanceAcknowledgement.eventType.replaceAll('_', ' ')}
                   description={
                     'Recorded on ' +
-                    formatDisplayDate(selectedMaintenanceAcknowledgement.employeeAcknowledgement.eventAt)
+                    formatDisplayDate(selectedMaintenanceAcknowledgement.employeeAcknowledgement.eventAt, '--', dateDisplaySettings)
                   }
                   titleClassName="text-3xl font-semibold tracking-tight text-slate-900"
                   infoLabel="Show employee confirmation information"
@@ -3953,7 +3955,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 ) : null}
                 <p className="mt-2">
                   <span className="font-medium text-slate-900">Maintenance date:</span>{' '}
-                  {formatDisplayDate(selectedMaintenanceAcknowledgement.eventDate)}
+                  {formatDisplayDate(selectedMaintenanceAcknowledgement.eventDate, '--', dateDisplaySettings)}
                 </p>
               </div>
 
@@ -4717,9 +4719,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                             <td className="px-4 py-4">
                               {contract.vendor?.vendorName ?? contract.vendorId}
                             </td>
-                            <td className="px-4 py-4">{formatDisplayDate(contract.startDate)}</td>
+                            <td className="px-4 py-4">{formatDisplayDate(contract.startDate, '--', dateDisplaySettings)}</td>
                             <td className="px-4 py-4">
-                              {contract.endDate ? formatDisplayDate(contract.endDate) : '-'}
+                              {contract.endDate ? formatDisplayDate(contract.endDate, '-', dateDisplaySettings) : '-'}
                             </td>
                             <td className="px-4 py-4">{contract.billingCycle}</td>
                             <td className="px-4 py-4">
@@ -4855,9 +4857,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                             <td className="px-4 py-4">
                               {contract.vendor?.vendorName ?? contract.vendorId}
                             </td>
-                            <td className="px-4 py-4">{formatDisplayDate(contract.startDate)}</td>
+                            <td className="px-4 py-4">{formatDisplayDate(contract.startDate, '--', dateDisplaySettings)}</td>
                             <td className="px-4 py-4">
-                              {contract.endDate ? formatDisplayDate(contract.endDate) : '-'}
+                              {contract.endDate ? formatDisplayDate(contract.endDate, '-', dateDisplaySettings) : '-'}
                             </td>
                             <td className="px-4 py-4">{contract.billingCycle}</td>
                             <td className="px-4 py-4">

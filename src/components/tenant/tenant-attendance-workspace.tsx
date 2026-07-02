@@ -6,16 +6,23 @@ import {
   SectionCard,
   StatCard
 } from '@/components/ui/workspace-primitives';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import type { getTenantAttendanceWorkspaceData } from '@/modules/attendance';
 import {
   parseTimeZoneDateTimeLocalValue,
   toTimeZoneDateTimeLocalValue
 } from '@/shared/config/timezone-date-time';
-import { formatDisplayDate, formatDisplayDateTime } from '@/shared/config/date-display';
+import {
+  formatDisplayDate,
+  formatDisplayDateTime,
+  getDisplayDateTimeFormatLabel,
+  type DateDisplaySettings
+} from '@/shared/config/date-display';
 
 type TenantAttendanceWorkspaceProps = {
   data: Awaited<ReturnType<typeof getTenantAttendanceWorkspaceData>>;
   focusEmployeeId?: string | null;
+  initialDateDisplaySettings?: DateDisplaySettings;
 };
 
 type AttendanceReport = TenantAttendanceWorkspaceProps['data']['reports'][number];
@@ -261,9 +268,13 @@ const buildAttendanceDateTimeLocalValue = (
 
 export function TenantAttendanceWorkspace({
   data,
-  focusEmployeeId = null
+  focusEmployeeId = null,
+  initialDateDisplaySettings
 }: TenantAttendanceWorkspaceProps) {
   const router = useRouter();
+  const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
+  const dateDisplaySettings = initialDateDisplaySettings ?? tenantDateTimeSettings;
+  const dateTimeHint = getDisplayDateTimeFormatLabel(dateDisplaySettings);
   const todayDateKey = formatDateKeyInTimeZone(new Date(), 'Asia/Kolkata');
   const todayMonthKey = todayDateKey.slice(0, 7);
   const [pending, startTransition] = useTransition();
@@ -584,7 +595,9 @@ export function TenantAttendanceWorkspace({
         report.displayName,
         report.employeeCode,
         report.departmentName,
-        report.businessDateKey ? formatDisplayDate(report.businessDateKey) : '--',
+        report.businessDateKey
+          ? formatDisplayDate(report.businessDateKey, '--', dateDisplaySettings)
+          : '--',
         report.loginTimeLabel,
         report.logoutTimeLabel,
         report.totalWorkedLabel,
@@ -1243,7 +1256,9 @@ export function TenantAttendanceWorkspace({
                     <p className="text-sm text-slate-700">
                       {report.departmentName ?? 'Not linked'}
                     </p>
-                  <p className="text-sm text-slate-700">{formatDisplayDate(report.businessDateKey)}</p>
+                  <p className="text-sm text-slate-700">
+                    {formatDisplayDate(report.businessDateKey, '--', dateDisplaySettings)}
+                  </p>
                     <div className="min-w-0">
                       <p className="text-sm text-slate-700">{report.loginTimeLabel}</p>
                     </div>
@@ -1580,7 +1595,9 @@ export function TenantAttendanceWorkspace({
                       <div className="flex flex-wrap items-start justify-between gap-4">
                         <div>
                           <p className="section-label">
-                            {day.businessDateKey ? formatDisplayDate(day.businessDateKey, 'Attendance day') : 'Attendance day'}
+                            {day.businessDateKey
+                              ? formatDisplayDate(day.businessDateKey, 'Attendance day', dateDisplaySettings)
+                              : 'Attendance day'}
                           </p>
                           <h3 className="mt-2 text-lg font-semibold text-slate-900">{day.label}</h3>
                           <p className="mt-2 text-sm text-[color:var(--text-muted)]">
@@ -1616,10 +1633,12 @@ export function TenantAttendanceWorkspace({
                                     }));
                                   }}
                                   className="control-input"
+                                  placeholder={dateTimeHint}
                                 />
+                                <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                                 {createEdits[dayKey].loginAt ? (
                                   <p className="mt-1 text-xs font-semibold text-emerald-700">
-                                    Value: {formatDisplayDateTime(createEdits[dayKey].loginAt)}
+                                    Value: {formatDisplayDateTime(createEdits[dayKey].loginAt, '--', dateDisplaySettings)}
                                   </p>
                                 ) : null}
                               </label>
@@ -1638,10 +1657,12 @@ export function TenantAttendanceWorkspace({
                                     }));
                                   }}
                                   className="control-input"
+                                  placeholder={dateTimeHint}
                                 />
+                                <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                                 {createEdits[dayKey].logoutAt ? (
                                   <p className="mt-1 text-xs font-semibold text-emerald-700">
-                                    Value: {formatDisplayDateTime(createEdits[dayKey].logoutAt)}
+                                    Value: {formatDisplayDateTime(createEdits[dayKey].logoutAt, '--', dateDisplaySettings)}
                                   </p>
                                 ) : null}
                               </label>
@@ -1700,10 +1721,12 @@ export function TenantAttendanceWorkspace({
                                       }));
                                     }}
                                     className="control-input"
+                                    placeholder={dateTimeHint}
                                   />
+                                  <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                                   {sessionEdits[session.id].loginAt ? (
                                     <p className="mt-1 text-xs font-semibold text-emerald-700">
-                                      Value: {formatDisplayDateTime(sessionEdits[session.id].loginAt)}
+                                      Value: {formatDisplayDateTime(sessionEdits[session.id].loginAt, '--', dateDisplaySettings)}
                                     </p>
                                   ) : null}
                                 </label>
@@ -1725,10 +1748,12 @@ export function TenantAttendanceWorkspace({
                                       }));
                                     }}
                                     className="control-input"
+                                    placeholder={dateTimeHint}
                                   />
+                                  <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                                   {sessionEdits[session.id].logoutAt ? (
                                     <p className="mt-1 text-xs font-semibold text-emerald-700">
-                                      Value: {formatDisplayDateTime(sessionEdits[session.id].logoutAt)}
+                                      Value: {formatDisplayDateTime(sessionEdits[session.id].logoutAt, '--', dateDisplaySettings)}
                                     </p>
                                   ) : null}
                                 </label>
@@ -1809,10 +1834,16 @@ export function TenantAttendanceWorkspace({
                                               });
                                             }}
                                             className="control-input"
+                                            placeholder={dateTimeHint}
                                           />
+                                          <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                                           {breakEdits[attendanceBreak.id].breakStartAt ? (
                                             <p className="mt-1 text-xs font-semibold text-emerald-700">
-                                              Value: {formatDisplayDateTime(breakEdits[attendanceBreak.id].breakStartAt)}
+                                              Value: {formatDisplayDateTime(
+                                                breakEdits[attendanceBreak.id].breakStartAt,
+                                                '--',
+                                                dateDisplaySettings
+                                              )}
                                             </p>
                                           ) : null}
                                         </label>
@@ -1836,10 +1867,16 @@ export function TenantAttendanceWorkspace({
                                               });
                                             }}
                                             className="control-input"
+                                            placeholder={dateTimeHint}
                                           />
+                                          <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                                           {breakEdits[attendanceBreak.id].breakEndAt ? (
                                             <p className="mt-1 text-xs font-semibold text-emerald-700">
-                                              Value: {formatDisplayDateTime(breakEdits[attendanceBreak.id].breakEndAt)}
+                                              Value: {formatDisplayDateTime(
+                                                breakEdits[attendanceBreak.id].breakEndAt,
+                                                '--',
+                                                dateDisplaySettings
+                                              )}
                                             </p>
                                           ) : null}
                                         </label>
@@ -1930,11 +1967,17 @@ export function TenantAttendanceWorkspace({
                                             return next;
                                           });
                                         }}
-                                      className="control-input"
-                                    />
+                                        className="control-input"
+                                        placeholder={dateTimeHint}
+                                      />
+                                      <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                                     {createBreakEdits[session.id].breakStartAt ? (
                                       <p className="mt-1 text-xs font-semibold text-emerald-700">
-                                        Value: {formatDisplayDateTime(createBreakEdits[session.id].breakStartAt)}
+                                        Value: {formatDisplayDateTime(
+                                          createBreakEdits[session.id].breakStartAt,
+                                          '--',
+                                          dateDisplaySettings
+                                        )}
                                       </p>
                                     ) : null}
                                   </label>
@@ -1957,11 +2000,17 @@ export function TenantAttendanceWorkspace({
                                             return next;
                                           });
                                         }}
-                                      className="control-input"
-                                    />
+                                        className="control-input"
+                                        placeholder={dateTimeHint}
+                                      />
+                                      <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
                                     {createBreakEdits[session.id].breakEndAt ? (
                                       <p className="mt-1 text-xs font-semibold text-emerald-700">
-                                        Value: {formatDisplayDateTime(createBreakEdits[session.id].breakEndAt)}
+                                        Value: {formatDisplayDateTime(
+                                          createBreakEdits[session.id].breakEndAt,
+                                          '--',
+                                          dateDisplaySettings
+                                        )}
                                       </p>
                                     ) : null}
                                   </label>

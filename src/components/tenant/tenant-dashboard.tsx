@@ -16,8 +16,9 @@ import {
   mergeTimezoneOptions,
   normalizeTimezone
 } from '@/shared/config/timezones';
+import { applyTenantDateTimeFormatState } from '@/components/shared/tenant-date-time-format-state';
 
-const DEFAULT_DATE_FORMAT = 'dd-mmm-yyyy';
+const DEFAULT_DATE_FORMAT = 'dd-mm-yyyy';
 const DEFAULT_TIME_FORMAT = '12h';
 const DATE_PREVIEW_SAMPLE = new Date('2026-06-30T15:45:00.000Z');
 
@@ -143,6 +144,7 @@ export function TenantDashboard() {
           dateFormat: normalizeDateFormat(settingsResponse.settings.dateFormat),
           timeFormat: normalizeTimeFormat(settingsResponse.settings.timeFormat)
         });
+        applyTenantDateTimeFormatState(settingsResponse.settings);
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load tenant workspace');
       }
@@ -214,6 +216,7 @@ export function TenantDashboard() {
           dateFormat: normalizeDateFormat(response.settings.dateFormat),
           timeFormat: normalizeTimeFormat(response.settings.timeFormat)
         });
+        applyTenantDateTimeFormatState(response.settings);
         setStatusMessage('Tenant settings saved.');
       } catch (saveError) {
         setError(saveError instanceof Error ? saveError.message : 'Unable to save settings');

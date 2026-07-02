@@ -6,14 +6,15 @@ import {
   SplitPanel
 } from '@/components/ui/workspace-primitives';
 import type { EssDashboardData } from '@/modules/ess-portal';
-import { formatDisplayDate } from '@/shared/config/date-display';
+import { type DateDisplaySettings, formatDisplayDate } from '@/shared/config/date-display';
 
 type EssDashboardProps = {
   data: EssDashboardData;
   initialNowIso: string;
+  dateDisplaySettings: DateDisplaySettings;
 };
 
-export function EssDashboard({ data, initialNowIso }: EssDashboardProps) {
+export function EssDashboard({ data, initialNowIso, dateDisplaySettings }: EssDashboardProps) {
   const { employee, schedule, attendance, team, announcements, birthdays } = data;
   const celebrationGreeting = birthdays.currentEmployeeBirthday
     ? { type: 'birthday' as const }
@@ -139,7 +140,10 @@ export function EssDashboard({ data, initialNowIso }: EssDashboardProps) {
               <p>{attendance.label}</p>
               <p className="mt-3">
                 <span className="font-semibold text-slate-900">Today:</span>{' '}
-                {attendance.businessDateKey ? formatDisplayDate(attendance.businessDateKey) : 'Not resolved'} - {attendance.timezone}
+                {attendance.businessDateKey
+                  ? formatDisplayDate(attendance.businessDateKey, '--', dateDisplaySettings)
+                  : 'Not resolved'}{' '}
+                - {attendance.timezone}
               </p>
               <p className="mt-3 flex flex-wrap gap-3">
                 <Link href="/ess/attendance" className="text-[color:var(--brand)] no-underline">
