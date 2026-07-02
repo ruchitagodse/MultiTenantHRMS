@@ -567,7 +567,7 @@ export function EssAttendanceActionHero({
                   runAction('/api/tenant/attendance/login', 'Logged in successfully.');
                 }}
                 disabled={pending || today.state !== 'not_marked'}
-                className="group rounded-2xl border border-white/30 bg-white px-4 py-3 text-left text-[color:var(--brand-deep)] shadow-[0_10px_24px_rgba(0,0,0,0.16)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:border-white/8 disabled:bg-white/18 disabled:text-white/55 disabled:shadow-none"
+                className="group rounded-2xl border border-white/30 bg-white px-4 py-3 text-left text-[color:var(--brand-deep)] shadow-[0_10px_24px_rgba(0,0,0,0.16)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:border-white/8 disabled:bg-white/18 disabled:text-[color:var(--brand-deep)] disabled:shadow-none"
               >
                 <p className="text-lg font-semibold leading-tight">
                   {pending ? 'Updating...' : 'Login'}
@@ -617,7 +617,7 @@ export function EssAttendanceActionHero({
                 <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/45">
                   Login time
                 </p>
-                <p className="mt-2 whitespace-nowrap text-base font-semibold leading-tight text-white">
+                <p className="mt-2 text-base font-semibold leading-tight text-white">
                   {today.state === 'not_marked'
                     ? '--'
                     : formatDateTime(
