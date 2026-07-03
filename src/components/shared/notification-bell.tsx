@@ -19,6 +19,11 @@ type NotificationsResponse = {
   unreadCount: number;
 };
 
+type NotificationSnapshotData = {
+  unreadCount?: unknown;
+  updatedAt?: unknown;
+};
+
 type NotificationBellProps = {
   tenantId?: string;
   membershipId?: string;
@@ -180,7 +185,7 @@ export function NotificationBell({
             'latest'
           ),
           (snapshot) => {
-            const data = snapshot.data();
+            const data = snapshot.data() as NotificationSnapshotData | undefined;
             const snapshotKey = JSON.stringify({
               exists: snapshot.exists(),
               unreadCount: typeof data?.unreadCount === 'number' ? data.unreadCount : null,

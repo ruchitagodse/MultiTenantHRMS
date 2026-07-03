@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   SectionCard,
@@ -26,6 +26,9 @@ type TenantAttendanceWorkspaceProps = {
 };
 
 type AttendanceReport = TenantAttendanceWorkspaceProps['data']['reports'][number];
+
+const getDetailCacheKey = (employeeId: string, fromDate: string, toDate: string) =>
+  `${employeeId}:${fromDate}:${toDate}`;
 
 type AttendanceDetailResponse = {
   employee: {
@@ -683,7 +686,7 @@ export function TenantAttendanceWorkspace({
     );
   };
 
-  const hydrateDetailEditorState = (detail: AttendanceDetailResponse) => {
+  const hydrateDetailEditorState = useCallback((detail: AttendanceDetailResponse) => {
     setDetailData(detail);
     setSessionEdits(
       Object.fromEntries(
@@ -746,12 +749,9 @@ export function TenantAttendanceWorkspace({
     );
     setBreakEditErrors({});
     setBreakCreateErrors({});
-  };
+  }, []);
 
-  const getDetailCacheKey = (employeeId: string, fromDate: string, toDate: string) =>
-    `${employeeId}:${fromDate}:${toDate}`;
-
-  const loadDetail = async (
+  const loadDetail = useCallback(async (
     employeeId: string,
     fromDate: string,
     toDate: string,
@@ -786,9 +786,9 @@ export function TenantAttendanceWorkspace({
     } finally {
       setDetailPending(false);
     }
-  };
+  }, [hydrateDetailEditorState]);
 
-  const openDetail = async (report: AttendanceReport) => {
+  const openDetail = useCallback(async (report: AttendanceReport) => {
     const cacheKey = getDetailCacheKey(
       report.employeeId,
       report.businessDateKey,
@@ -810,7 +810,7 @@ export function TenantAttendanceWorkspace({
       cacheKey
     });
     setViewPendingReportId(null);
-  };
+  }, [detailCache, hydrateDetailEditorState, loadDetail]);
 
   useEffect(() => {
     if (
@@ -844,6 +844,7 @@ export function TenantAttendanceWorkspace({
     data.filters.toDateKey,
     detailOpen,
     focusEmployeeId,
+    openDetail,
     visibleReports
   ]);
 

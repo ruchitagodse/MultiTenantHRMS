@@ -282,7 +282,6 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 
 const normalizeLeaveWorkspace = (workspace: LeaveWorkspace): LeaveWorkspace => ({
   ...workspace,
-  bucketBalances: workspace.bucketBalances ?? [],
   leaveTypes: workspace.leaveTypes.map((leaveType) => ({
     ...leaveType,
     bucketId: leaveType.bucketId ?? null,
