@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   useEffect,
   type MouseEvent as ReactMouseEvent,
@@ -447,6 +447,9 @@ export function UnifiedShell({
 }: UnifiedShellProps) {
   const router = useRouter();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const searchParamString = searchParams.toString();
+  const currentRouteKey = searchParamString ? `${pathname}?${searchParamString}` : pathname;
   const storageKey = `shell:${workspaceLabel.toLowerCase().replace(/\s+/g, '-')}:collapsed`;
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -549,7 +552,7 @@ export function UnifiedShell({
     }
     setRoutePending(false);
     setPendingHref(null);
-  }, [pathname]);
+  }, [currentRouteKey]);
 
   useEffect(
     () => () => {
@@ -623,7 +626,7 @@ export function UnifiedShell({
   };
 
   const startNavigationFeedback = (href?: string) => {
-    if (!href || href === pathname) {
+    if (!href || href === currentRouteKey) {
       return;
     }
 
@@ -659,6 +662,17 @@ export function UnifiedShell({
       return;
     }
 
+    if (
+      anchor.target &&
+      anchor.target.toLowerCase() !== '_self'
+    ) {
+      return;
+    }
+
+    if (anchor.hasAttribute('download')) {
+      return;
+    }
+
     try {
       const url = new URL(anchor.href, window.location.origin);
       const targetPath = `${url.pathname}${url.search}`;
@@ -669,7 +683,7 @@ export function UnifiedShell({
         return;
       }
 
-      if (targetPath !== pathname) {
+      if (targetPath !== currentRouteKey) {
         setRoutePending(true);
         setPendingHref(targetPath);
       }
@@ -680,7 +694,7 @@ export function UnifiedShell({
     }
   };
   const beginRouteNavigation = (href?: string | null) => {
-    if (!href || href === pathname || href.startsWith('#')) {
+    if (!href || href === currentRouteKey || href.startsWith('#')) {
       return;
     }
 

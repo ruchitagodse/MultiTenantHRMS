@@ -17,7 +17,10 @@ export default async function EssHomePage() {
     <EssDashboard
       data={data}
       initialNowIso={initialNowIso}
-
+      dateDisplaySettings={{
+        dateFormat: normalizeDisplayDateFormat(settings.dateFormat),
+        timeFormat: normalizeDisplayTimeFormat(settings.timeFormat)
+      }}
     />
   );
 }

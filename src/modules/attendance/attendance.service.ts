@@ -7,7 +7,7 @@ import {
 import { cache } from 'react';
 import { HolidayType } from '@prisma/client';
 import { resolveHolidayForDepartment } from '@/modules/holidays';
-import type { TenantScopedSession } from '@/modules/auth-session/types';
+import type { PlatformAdminSession, TenantScopedSession } from '@/modules/auth-session/types';
 import { prisma } from '@/shared/db/prisma';
 import {
   ConflictError,
@@ -551,6 +551,14 @@ const formatMinutesAsHours = (minutes: number) => {
 };
 
 const BREAK_EXCEEDED_REMINDER_MINUTES = 60;
+const CHECKOUT_REMINDER_GRACE_MINUTES = 30;
+const INTERNAL_SCHEDULER_CONTEXT: PlatformAdminSession = {
+  scope: 'platform',
+  userId: 'internal-scheduler',
+  role: 'platform_admin',
+  email: 'scheduler@internal.local',
+  displayName: 'Internal scheduler'
+};
 
 const formatTimestamp = (value: Date | null) => (value ? value.toISOString() : null);
 
@@ -3807,6 +3815,231 @@ export const getTenantAttendanceWorkspaceData = async (
   };
 };
 
+const isValidAttendanceReportMonthKey = (value: string) =>
+  /^\d{4}-\d{2}$/.test(value);
+
+const getLastDateKeyOfAttendanceReportMonth = (monthKey: string) => {
+  const [yearPart, monthPart] = monthKey.split('-');
+  const year = Number(yearPart);
+  const month = Number(monthPart);
+
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+    throw new ValidationError('Report month is invalid');
+  }
+
+  const lastDate = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return `${monthKey}-${lastDate.toString().padStart(2, '0')}`;
+};
+
+const formatAttendanceReportMonthLabel = (monthKey: string) => {
+  const [yearPart, monthPart] = monthKey.split('-');
+  return new Intl.DateTimeFormat('en', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC'
+  }).format(new Date(Date.UTC(Number(yearPart), Number(monthPart) - 1, 1)));
+};
+
+const formatAttendanceReportWeekday = (dateKey: string) =>
+  new Intl.DateTimeFormat('en', {
+    weekday: 'short',
+    timeZone: 'UTC'
+  }).format(new Date(`${dateKey}T00:00:00.000Z`)).slice(0, 1);
+
+const mapAttendanceStateToReportCode = (
+  report: Awaited<ReturnType<typeof getTenantAttendanceWorkspaceData>>['reports'][number]
+) => {
+  if (
+    report.attendanceState === 'full_day' ||
+    report.attendanceState === 'present' ||
+    report.attendanceState === 'logged_in'
+  ) {
+    return 'P';
+  }
+
+  if (report.attendanceState === 'half_day' || report.attendanceState === 'short_day') {
+    return 'HD';
+  }
+
+  if (report.attendanceState === 'on_leave') {
+    const leaveDetail = report.liveActivity.detail.toLowerCase();
+    return leaveDetail.includes('lop') ||
+      leaveDetail.includes('loss of pay') ||
+      leaveDetail.includes('unpaid')
+      ? 'LOP'
+      : 'PL';
+  }
+
+  if (report.attendanceState === 'holiday') {
+    return 'NH';
+  }
+
+  if (report.attendanceState === 'off_day') {
+    return 'WO';
+  }
+
+  if (report.attendanceState === 'missed') {
+    return 'A';
+  }
+
+  return '';
+};
+
+const getAttendanceReportPresentAdjustedValue = (code: string) => {
+  if (code === 'P' || code === 'PL') {
+    return 1;
+  }
+
+  if (code === 'HD') {
+    return 0.5;
+  }
+
+  return 0;
+};
+
+export const getTenantMonthlyAttendanceReportData = async (
+  session: TenantScopedSession,
+  filters?: {
+    month?: string;
+  }
+) => {
+  const tenantSettings = await prisma.tenantSettings.findUnique({
+    where: {
+      tenantId: session.tenantId
+    },
+    select: {
+      defaultTimezone: true
+    }
+  });
+  const tenantDefaultTimezone = tenantSettings?.defaultTimezone ?? 'Asia/Calcutta';
+  const todayKey = getBusinessDateKey(new Date(), tenantDefaultTimezone);
+  const requestedMonth = filters?.month?.trim() || todayKey.slice(0, 7);
+
+  if (!isValidAttendanceReportMonthKey(requestedMonth)) {
+    throw new ValidationError('Report month must use YYYY-MM format');
+  }
+
+  const fromDateKey = `${requestedMonth}-01`;
+  const toDateKey = getLastDateKeyOfAttendanceReportMonth(requestedMonth);
+  const monthStart = toBusinessDate(fromDateKey);
+  const monthEnd = toBusinessDate(toDateKey);
+  const dateKeys = buildBusinessDateKeysInRange(monthStart, monthEnd);
+  const workspaceData = await getTenantAttendanceWorkspaceData(session, {
+    fromDate: fromDateKey,
+    toDate: toDateKey
+  });
+  const reportByEmployeeAndDate = new Map<
+    string,
+    (typeof workspaceData.reports)[number]
+  >();
+
+  for (const report of workspaceData.reports) {
+    reportByEmployeeAndDate.set(`${report.employeeId}:${report.businessDateKey}`, report);
+  }
+
+  const employees = Array.from(
+    workspaceData.reports
+      .reduce((employeeMap, report) => {
+        if (!employeeMap.has(report.employeeId)) {
+          employeeMap.set(report.employeeId, {
+            employeeId: report.employeeId,
+            employeeCode: report.employeeCode,
+            displayName: report.displayName,
+            departmentName: report.departmentName
+          });
+        }
+
+        return employeeMap;
+      }, new Map<string, {
+        employeeId: string;
+        employeeCode: string | null;
+        displayName: string;
+        departmentName: string | null;
+      }>())
+      .values()
+  ).sort((left, right) => left.displayName.localeCompare(right.displayName));
+
+  const rows = employees.map((employee) => {
+    const cells = dateKeys.map((dateKey) => {
+      const report = reportByEmployeeAndDate.get(`${employee.employeeId}:${dateKey}`);
+      const code = report ? mapAttendanceStateToReportCode(report) : '';
+
+      return {
+        dateKey,
+        code
+      };
+    });
+    const workingDays = cells.filter((cell) => cell.code !== 'WO' && cell.code !== 'NH').length;
+    const presentAdjustedLeaves = cells.reduce(
+      (total, cell) => total + getAttendanceReportPresentAdjustedValue(cell.code),
+      0
+    );
+    const lop = cells.filter((cell) => cell.code === 'LOP').length;
+
+    return {
+      ...employee,
+      cells,
+      summary: {
+        workingDays,
+        presentAdjustedLeaves,
+        lop
+      }
+    };
+  });
+
+  return {
+    filters: {
+      month: requestedMonth,
+      monthLabel: formatAttendanceReportMonthLabel(requestedMonth),
+      fromDateKey,
+      toDateKey
+    },
+    days: dateKeys.map((dateKey) => ({
+      dateKey,
+      dayNumber: Number(dateKey.slice(8, 10)),
+      weekday: formatAttendanceReportWeekday(dateKey)
+    })),
+    rows,
+    legend: [
+      {
+        code: 'P',
+        meaning: 'Present',
+        explanation: 'Employee completed attendance for the day.'
+      },
+      {
+        code: 'A',
+        meaning: 'Absent',
+        explanation: 'Past working day where attendance was not marked.'
+      },
+      {
+        code: 'PL',
+        meaning: 'Paid leaves',
+        explanation: 'Approved paid leave.'
+      },
+      {
+        code: 'HD',
+        meaning: 'Half Day',
+        explanation: 'Half-day or short-day attendance; counts as 0.5.'
+      },
+      {
+        code: 'LOP',
+        meaning: 'LOP',
+        explanation: 'Approved leave marked as loss of pay or unpaid.'
+      },
+      {
+        code: 'WO',
+        meaning: 'Weekly off',
+        explanation: 'Configured off day in the employee work schedule.'
+      },
+      {
+        code: 'NH',
+        meaning: 'National Holiday',
+        explanation: 'Tenant or department holiday.'
+      }
+    ]
+  };
+};
+
 const correctionRequestInclude = {
   employee: {
     select: {
@@ -5010,6 +5243,139 @@ export const runAttendanceBreakReminderJob = async (
     sentCount,
     skippedCount,
     thresholdMinutes: BREAK_EXCEEDED_REMINDER_MINUTES
+  };
+};
+
+export const runAttendanceCheckoutReminderJob = async (
+  referenceNow = new Date()
+) => {
+  const openSessions = await prisma.attendanceSession.findMany({
+    where: {
+      logoutAt: null,
+      checkoutReminderSentAt: null
+    },
+    include: {
+      attendanceDay: {
+        include: {
+          employee: {
+            select: {
+              id: true,
+              displayName: true,
+              membershipId: true
+            }
+          }
+        }
+      }
+    },
+    orderBy: {
+      loginAt: 'asc'
+    },
+    take: 300
+  });
+
+  let sentCount = 0;
+  let skippedCount = 0;
+
+  for (const session of openSessions) {
+    const attendanceDay = session.attendanceDay;
+    const employee = attendanceDay.employee;
+
+    if (!employee.membershipId) {
+      skippedCount += 1;
+      continue;
+    }
+
+    const scheduleResolution = await resolveWorkScheduleForEmployee(
+      employee.id,
+      attendanceDay.businessDate,
+      INTERNAL_SCHEDULER_CONTEXT
+    ).catch(() => null);
+    const scheduleDay = scheduleResolution
+      ? getScheduleDaySnapshot(
+          {
+            source: scheduleResolution.source,
+            sourceLabel: scheduleResolution.sourceLabel,
+            assignmentId: scheduleResolution.assignmentId,
+            effectiveFrom: '',
+            effectiveTo: null,
+            workSchedule: scheduleResolution.workSchedule
+          },
+          attendanceDay.businessDateKey
+        )
+      : null;
+
+    if (!scheduleDay?.enabled || !scheduleDay.endTime) {
+      skippedCount += 1;
+      continue;
+    }
+
+    const scheduledEndAt = localDateTimeToUtc(
+      attendanceDay.businessDateKey,
+      scheduleDay.endTime,
+      attendanceDay.timezone
+    );
+    const reminderAfter = new Date(
+      scheduledEndAt.getTime() + CHECKOUT_REMINDER_GRACE_MINUTES * 60 * 1000
+    );
+
+    if (referenceNow < reminderAfter) {
+      skippedCount += 1;
+      continue;
+    }
+
+    const claimed = await prisma.attendanceSession.updateMany({
+      where: {
+        id: session.id,
+        logoutAt: null,
+        checkoutReminderSentAt: null
+      },
+      data: {
+        checkoutReminderSentAt: referenceNow
+      }
+    });
+
+    if (claimed.count === 0) {
+      skippedCount += 1;
+      continue;
+    }
+
+    await notifyEvent({
+      tenantId: attendanceDay.tenantId,
+      eventType: 'attendance.checkout.reminder',
+      actorMembershipId: null,
+      recipientMembershipIds: [employee.membershipId],
+      recipientEmployeeIds: [employee.id],
+      entityType: 'attendance_session',
+      entityId: session.id,
+      title: 'Checkout reminder',
+      message: `You are still checked in after your scheduled end time (${scheduleDay.endTime}). Please check out if your workday is complete.`,
+      actionUrl: '/ess/attendance',
+      metadata: {
+        attendanceDayId: attendanceDay.id,
+        attendanceSessionId: session.id,
+        employeeId: employee.id,
+        employeeName: employee.displayName,
+        businessDateKey: attendanceDay.businessDateKey,
+        scheduledEndAt: scheduledEndAt.toISOString(),
+        graceMinutes: CHECKOUT_REMINDER_GRACE_MINUTES
+      }
+    });
+
+    sentCount += 1;
+  }
+
+  logOperationalEvent('Attendance checkout reminder job completed', {
+    scannedCount: openSessions.length,
+    sentCount,
+    skippedCount,
+    graceMinutes: CHECKOUT_REMINDER_GRACE_MINUTES
+  });
+
+  return {
+    scannedCount: openSessions.length,
+    sentCount,
+    skippedCount,
+    graceMinutes: CHECKOUT_REMINDER_GRACE_MINUTES
   };
 };
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   SectionCard,
@@ -304,6 +304,7 @@ export function TenantAttendanceWorkspace({
   const [breakCreateErrors, setBreakCreateErrors] = useState<Record<string, string>>({});
   const [viewPendingReportId, setViewPendingReportId] = useState<string | null>(null);
   const [detailCache, setDetailCache] = useState<Record<string, AttendanceDetailResponse>>({});
+  const autoOpenedDetailKeyRef = useRef<string | null>(null);
   const [filters, setFilters] = useState({
     search: '',
     department: '',
@@ -810,6 +811,41 @@ export function TenantAttendanceWorkspace({
     });
     setViewPendingReportId(null);
   };
+
+  useEffect(() => {
+    if (
+      !focusEmployeeId ||
+      data.filters.fromDateKey !== data.filters.toDateKey ||
+      detailOpen
+    ) {
+      return;
+    }
+
+    const autoOpenKey = `${focusEmployeeId}:${data.filters.fromDateKey}`;
+
+    if (autoOpenedDetailKeyRef.current === autoOpenKey) {
+      return;
+    }
+
+    const focusedReport = visibleReports.find(
+      (report) =>
+        report.employeeId === focusEmployeeId &&
+        report.businessDateKey === data.filters.fromDateKey
+    );
+
+    if (!focusedReport) {
+      return;
+    }
+
+    autoOpenedDetailKeyRef.current = autoOpenKey;
+    void openDetail(focusedReport);
+  }, [
+    data.filters.fromDateKey,
+    data.filters.toDateKey,
+    detailOpen,
+    focusEmployeeId,
+    visibleReports
+  ]);
 
   const closeDetail = () => {
     setDetailOpen(false);

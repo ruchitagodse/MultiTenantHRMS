@@ -3484,12 +3484,13 @@ model AttendanceDay {
 }
 
 model AttendanceSession {
-  id              String    @id @default(cuid())
-  attendanceDayId String    @map("attendance_day_id")
-  loginAt         DateTime  @map("login_at")
-  logoutAt        DateTime? @map("logout_at")
-  createdAt       DateTime  @default(now()) @map("created_at")
-  updatedAt       DateTime  @updatedAt @map("updated_at")
+  id                         String    @id @default(cuid())
+  attendanceDayId            String    @map("attendance_day_id")
+  loginAt                    DateTime  @map("login_at")
+  logoutAt                   DateTime? @map("logout_at")
+  checkoutReminderSentAt     DateTime? @map("checkout_reminder_sent_at")
+  createdAt                  DateTime  @default(now()) @map("created_at")
+  updatedAt                  DateTime  @updatedAt @map("updated_at")
 
   attendanceDay      AttendanceDay                 @relation(fields: [attendanceDayId], references: [id], onDelete: Cascade)
   breaks             AttendanceBreak[]
@@ -3498,6 +3499,7 @@ model AttendanceSession {
 
   @@index([attendanceDayId])
   @@index([logoutAt])
+  @@index([logoutAt, checkoutReminderSentAt])
   @@map("attendance_sessions")
 }
 

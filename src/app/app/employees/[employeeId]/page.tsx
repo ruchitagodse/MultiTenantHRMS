@@ -9,13 +9,19 @@ type EmployeeDetailPageProps = {
   params: Promise<{
     employeeId: string;
   }>;
+  searchParams?: Promise<{
+    tab?: string;
+  }>;
 };
 
 export default async function TenantEmployeeDetailPage({
-  params
+  params,
+  searchParams
 }: EmployeeDetailPageProps) {
   const session = assertTenantSession(await getCurrentServerSession());
   const { employeeId } = await params;
+  const query = (await searchParams) ?? {};
+  const initialTab = query.tab === 'leave' ? 'leave' : 'general';
   const initialData = await getEmployeeTabDataById(
     employeeId,
     session.tenantId,
@@ -31,6 +37,7 @@ export default async function TenantEmployeeDetailPage({
     <EmployeeDetail
       employeeId={employeeId}
       initialData={initialData}
+      initialTab={initialTab}
     />
   );
 }

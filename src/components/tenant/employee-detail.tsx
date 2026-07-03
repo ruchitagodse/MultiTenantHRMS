@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { EmployeeAssetsTab } from '@/components/tenant/employee-assets-tab';
 import { InternationalPhoneInput } from '@/components/shared/international-phone-input';
@@ -863,6 +863,7 @@ const createInitialEditState = (): Record<EditControlledTab, boolean> => ({
 type EmployeeDetailProps = {
   employeeId: string;
   initialData?: EmployeeDetailInitialData | null;
+  initialTab?: EmployeeTab;
 };
 
 type PendingConfirmation = {
@@ -971,12 +972,17 @@ const EmployeeDetailTabSkeleton = ({ label }: { label: string }) => (
   </SectionCard>
 );
 
-export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps) {
+export function EmployeeDetail({
+  employeeId,
+  initialData,
+  initialTab = 'general'
+}: EmployeeDetailProps) {
   const initialGeneral = initialData?.general ?? null;
   const [employeeShell, setEmployeeShell] = useState<EmployeeShellResponse | null>(
     initialData?.shell ?? null
   );
-  const [activeTab, setActiveTab] = useState<EmployeeTab>('general');
+  const [activeTab, setActiveTab] = useState<EmployeeTab>(initialTab);
+  const initialTabLoadedRef = useRef<EmployeeTab | null>(initialTab === 'general' ? 'general' : null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [savingSection, setSavingSection] = useState<EmployeeTab | null>(null);
   const [profilePhotoDownloadPending, setProfilePhotoDownloadPending] = useState(false);
@@ -1429,6 +1435,20 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     },
     [employeeId, tabState, updateTabState]
   );
+
+  useEffect(() => {
+    if (initialTab === 'general') {
+      return;
+    }
+
+    if (initialTabLoadedRef.current === initialTab) {
+      return;
+    }
+
+    initialTabLoadedRef.current = initialTab;
+    setActiveTab(initialTab);
+    void loadTab(initialTab);
+  }, [initialTab, loadTab]);
 
   useEffect(() => {
     if (!initialData) {

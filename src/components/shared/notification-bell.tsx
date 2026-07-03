@@ -94,19 +94,57 @@ export function NotificationBell({
   const [unreadCount, setUnreadCount] = useState(0);
   const [loadFailed, setLoadFailed] = useState(false);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const mountedRef = useRef(true);
+  const loadingRef = useRef(false);
+  const latestSnapshotKeyRef = useRef<string | null>(null);
+  const latestResponseKeyRef = useRef<string | null>(null);
 
   const loadNotifications = useCallback(async () => {
+    if (loadingRef.current) {
+      return;
+    }
+
+    loadingRef.current = true;
+
     try {
       const response = await requestJson<NotificationsResponse>(
         '/api/tenant/notifications?page=1&pageSize=5'
       );
-      setNotifications(response.notifications);
-      setUnreadCount(response.unreadCount);
+      const responseKey = JSON.stringify({
+        unreadCount: response.unreadCount,
+        notifications: response.notifications.map((notification) => ({
+          id: notification.id,
+          readAt: notification.readAt,
+          createdAt: notification.createdAt
+        }))
+      });
+
+      if (!mountedRef.current) {
+        return;
+      }
+
+      if (latestResponseKeyRef.current !== responseKey) {
+        latestResponseKeyRef.current = responseKey;
+        setNotifications(response.notifications);
+        setUnreadCount(response.unreadCount);
+      }
+
       setLoadFailed(false);
     } catch {
-      setLoadFailed(true);
+      if (mountedRef.current) {
+        setLoadFailed(true);
+      }
+    } finally {
+      loadingRef.current = false;
     }
   }, []);
+
+  useEffect(
+    () => () => {
+      mountedRef.current = false;
+    },
+    []
+  );
 
   useEffect(() => {
     const initialLoadId = window.setTimeout(() => {
@@ -143,6 +181,18 @@ export function NotificationBell({
           ),
           (snapshot) => {
             const data = snapshot.data();
+            const snapshotKey = JSON.stringify({
+              exists: snapshot.exists(),
+              unreadCount: typeof data?.unreadCount === 'number' ? data.unreadCount : null,
+              updatedAt: data?.updatedAt ?? null
+            });
+
+            if (latestSnapshotKeyRef.current === snapshotKey) {
+              return;
+            }
+
+            latestSnapshotKeyRef.current = snapshotKey;
+
             if (typeof data?.unreadCount === 'number') {
               setUnreadCount(data.unreadCount);
             }

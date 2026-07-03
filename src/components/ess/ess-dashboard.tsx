@@ -9,6 +9,7 @@ import { type DateDisplaySettings, formatDisplayDate } from '@/shared/config/dat
 type EssDashboardProps = {
   data: EssDashboardData;
   initialNowIso: string;
+  dateDisplaySettings: DateDisplaySettings;
 };
 
 const pluralize = (count: number, singular: string, plural = `${singular}s`) =>
@@ -143,7 +144,13 @@ function PerformanceReviewCard({
 
 type AnnouncementItem = EssDashboardData['announcements']['items'][number];
 
-function AnnouncementsAsideCard({ items }: { items: AnnouncementItem[] }) {
+function AnnouncementsAsideCard({
+  items,
+  dateDisplaySettings
+}: {
+  items: AnnouncementItem[];
+  dateDisplaySettings: DateDisplaySettings;
+}) {
   const latest = items.slice(0, 2);
 
   return (
@@ -180,7 +187,7 @@ function AnnouncementsAsideCard({ items }: { items: AnnouncementItem[] }) {
                 <p className="line-clamp-1 text-xs text-[color:var(--text-muted)]">{item.subject}</p>
                 {item.publishedAt ? (
                   <p className="mt-1 text-[11px] text-[color:var(--text-soft)]">
-                    {formatDisplayDate(item.publishedAt.slice(0, 10))}
+                    {formatDisplayDate(item.publishedAt.slice(0, 10), '--', dateDisplaySettings)}
                   </p>
                 ) : null}
               </div>
@@ -470,7 +477,7 @@ function AttentionGroup({
   );
 }
 
-export function EssDashboard({ data, initialNowIso }: EssDashboardProps) {
+export function EssDashboard({ data, initialNowIso, dateDisplaySettings }: EssDashboardProps) {
   const {
     employee,
     attendance,
@@ -494,7 +501,7 @@ export function EssDashboard({ data, initialNowIso }: EssDashboardProps) {
   const holidayValue = nextHoliday
     ? nextHoliday.isToday
       ? 'Today'
-      : formatDisplayDate(nextHoliday.holidayDateKey)
+      : formatDisplayDate(nextHoliday.holidayDateKey, '--', dateDisplaySettings)
     : '--';
   const holidayHint = nextHoliday ? nextHoliday.name : 'None scheduled';
   const celebrationGreeting = birthdays.currentEmployeeBirthday
@@ -643,7 +650,10 @@ export function EssDashboard({ data, initialNowIso }: EssDashboardProps) {
               pendingCount={performanceReview.pendingCount}
             />
 
-            <AnnouncementsAsideCard items={announcements.items} />
+            <AnnouncementsAsideCard
+              items={announcements.items}
+              dateDisplaySettings={dateDisplaySettings}
+            />
 
             {team ? (
               <ManagerSnapshotCard
