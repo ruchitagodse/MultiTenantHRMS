@@ -118,7 +118,7 @@ const formatTimeParts = (
   const parts = formatter.formatToParts(date);
   const hour = parts.find((part) => part.type === 'hour')?.value;
   const minute = parts.find((part) => part.type === 'minute')?.value;
-  const dayPeriod = parts.find((part) => part.type === 'dayPeriod')?.value?.toUpperCase();
+  const dayPeriod = parts.find((part) => part.type === 'dayPeriod')?.value.toUpperCase();
 
   if (!hour || !minute) {
     return null;

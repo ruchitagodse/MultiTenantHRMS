@@ -12,8 +12,9 @@ export const getDateDisplayRuntimeSettings = () => cachedSettings;
 
 export const setDateDisplayRuntimeSettings = (settings: DateDisplayRuntimeSettings) => {
   if (
-    cachedSettings?.dateFormat === settings.dateFormat &&
-    cachedSettings?.timeFormat === settings.timeFormat
+    cachedSettings !== null &&
+    cachedSettings.dateFormat === settings.dateFormat &&
+    cachedSettings.timeFormat === settings.timeFormat
   ) {
     return;
   }

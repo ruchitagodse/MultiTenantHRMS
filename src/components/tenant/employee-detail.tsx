@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { EmployeeAssetsTab } from '@/components/tenant/employee-assets-tab';
 import { InternationalPhoneInput } from '@/components/shared/international-phone-input';
@@ -310,11 +310,22 @@ type LeaveBalanceSummary = {
   calculatedAt: string;
 };
 
+type LeaveBucketBalanceSummary = LeaveBalanceSummary & {
+  bucketId: string;
+  bucketCode: string;
+  bucketName: string;
+};
+
 type LeaveLedgerEntry = {
   id: string;
   tenantId: string;
   employeeId: string;
   leaveYear: number;
+  bucketId: string | null;
+  bucketName: string | null;
+  bucketCode: string | null;
+  bucketCreditFrequency: 'none' | 'monthly' | 'quarterly' | 'yearly' | null;
+  bucketCreditTiming: 'period_start' | 'period_end' | null;
   entryType: 'opening_balance' | 'carry_forward' | 'accrual' | 'reserve' | 'consume' | 'release' | 'correction';
   amount: number;
   paidDays: number;
@@ -324,6 +335,11 @@ type LeaveLedgerEntry = {
   requestStartDate: string | null;
   requestEndDate: string | null;
   requestHalfDayPlacement: 'none' | 'start' | 'end' | null;
+  accrualMonthKey: string | null;
+  accrualPeriodLabel: string | null;
+  accrualPeriodStart: string | null;
+  accrualPeriodEnd: string | null;
+  accrualCreditedOn: string | null;
   reason: string | null;
   createdAt: string;
 };
@@ -333,9 +349,18 @@ type LeaveAccrualRun = {
   tenantId: string;
   employeeId: string;
   leaveYear: number;
+  bucketId: string | null;
+  bucketName: string | null;
+  bucketCode: string | null;
+  bucketCreditFrequency: 'none' | 'monthly' | 'quarterly' | 'yearly' | null;
+  bucketCreditTiming: 'period_start' | 'period_end' | null;
   accrualMonthKey: string;
   amount: number;
   status: string;
+  accrualPeriodLabel: string | null;
+  accrualPeriodStart: string | null;
+  accrualPeriodEnd: string | null;
+  accrualCreditedOn: string | null;
   createdAt: string;
 };
 
@@ -349,6 +374,7 @@ type EmployeeLeaveTabData = {
     employeeStatus: EmployeeStatus;
   };
   balance: LeaveBalanceSummary;
+  bucketBalances: LeaveBucketBalanceSummary[];
   ledgerEntries: LeaveLedgerEntry[];
   accrualRuns: LeaveAccrualRun[];
 };
@@ -863,6 +889,7 @@ const createInitialEditState = (): Record<EditControlledTab, boolean> => ({
 type EmployeeDetailProps = {
   employeeId: string;
   initialData?: EmployeeDetailInitialData | null;
+  initialTab?: EmployeeTab;
 };
 
 type PendingConfirmation = {
@@ -971,12 +998,17 @@ const EmployeeDetailTabSkeleton = ({ label }: { label: string }) => (
   </SectionCard>
 );
 
-export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps) {
+export function EmployeeDetail({
+  employeeId,
+  initialData,
+  initialTab = 'general'
+}: EmployeeDetailProps) {
   const initialGeneral = initialData?.general ?? null;
   const [employeeShell, setEmployeeShell] = useState<EmployeeShellResponse | null>(
     initialData?.shell ?? null
   );
-  const [activeTab, setActiveTab] = useState<EmployeeTab>('general');
+  const [activeTab, setActiveTab] = useState<EmployeeTab>(initialTab);
+  const initialTabLoadedRef = useRef<EmployeeTab | null>(initialTab === 'general' ? 'general' : null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [savingSection, setSavingSection] = useState<EmployeeTab | null>(null);
   const [profilePhotoDownloadPending, setProfilePhotoDownloadPending] = useState(false);
@@ -1429,6 +1461,20 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
     },
     [employeeId, tabState, updateTabState]
   );
+
+  useEffect(() => {
+    if (initialTab === 'general') {
+      return;
+    }
+
+    if (initialTabLoadedRef.current === initialTab) {
+      return;
+    }
+
+    initialTabLoadedRef.current = initialTab;
+    setActiveTab(initialTab);
+    void loadTab(initialTab);
+  }, [initialTab, loadTab]);
 
   useEffect(() => {
     if (!initialData) {
@@ -2027,7 +2073,7 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
       try {
         const parsedOpeningBalance = Number(leaveOpeningBalanceForm.openingBalance);
         if (!Number.isFinite(parsedOpeningBalance) || parsedOpeningBalance < 0) {
-          throw new Error('Opening balance must be zero or greater.');
+          throw new Error('Starting balance must be zero or greater.');
         }
 
         await requestJson(`/api/tenant/employees/${employeeId}/leave-balance`, {
@@ -2038,12 +2084,12 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           })
         });
 
-        setStatusMessage('Opening balance updated.');
+        setStatusMessage('Starting balance updated.');
         finishEditingTab('leave');
         await loadTab('leave', true);
       } catch (error) {
         updateTabState('leave', {
-          error: error instanceof Error ? error.message : 'Unable to update opening balance'
+          error: error instanceof Error ? error.message : 'Unable to update starting balance'
         });
       } finally {
         setSavingSection(null);
@@ -2444,8 +2490,8 @@ export function EmployeeDetail({ employeeId, initialData }: EmployeeDetailProps)
           onCancelEdit={() => { void cancelEditingTab('leave'); }}
           onSaveOpeningBalance={() => {
             confirmAction({
-              title: 'Save leave opening balance',
-              message: 'Save the Leave opening balance changes?',
+              title: 'Save starting balance',
+              message: 'Save the starting balance changes?',
               confirmLabel: 'Save changes',
               onConfirm: saveLeaveOpeningBalance
             });
@@ -4083,8 +4129,8 @@ const leaveLedgerGroupMeta: Record<
     tone: 'brand'
   },
   accrual: {
-    title: 'Monthly accrual',
-    description: 'Leave earned automatically each month.',
+    title: 'Accrual credits',
+    description: 'Leave credited automatically into the employee bucket based on the configured cycle.',
     tone: 'success'
   },
   request_flow: {
@@ -4114,13 +4160,23 @@ const formatMonthKeyLabel = (monthKey: string) => {
   }).format(new Date(Date.UTC(year, month - 1, 1)));
 };
 
-const getAccrualReasonMonthLabel = (reason: string | null) => {
-  if (!reason) {
-    return null;
+const formatAccrualEntryTitle = (entry: LeaveLedgerEntry) => {
+  const bucketLabel = entry.bucketCode || entry.bucketName || 'Leave';
+  return `${bucketLabel} accrual`;
+};
+
+const formatAccrualEntryTiming = (
+  timing: LeaveLedgerEntry['bucketCreditTiming'] | LeaveAccrualRun['bucketCreditTiming']
+) => {
+  if (timing === 'period_end') {
+    return 'Credited after the cycle completed';
   }
 
-  const match = reason.match(/Monthly accrual for (\d{4}-\d{2})/i);
-  return match?.[1] ? formatMonthKeyLabel(match[1]) : null;
+  if (timing === 'period_start') {
+    return 'Credited at the cycle start';
+  }
+
+  return 'Credited by system accrual';
 };
 
 const formatLeaveRequestRange = (startDate: string | null, endDate: string | null) => {
@@ -4211,6 +4267,102 @@ function LeaveTab({
       .filter((group) => group.entries.length > 0);
   }, [data]);
 
+  const ledgerTableRows = useMemo(() => {
+    if (!data) {
+      return [];
+    }
+
+    return groupedLedgerEntries.flatMap((group) =>
+      group.entries.map((entry) => {
+        const requestRange =
+          formatLeaveRequestRange(entry.requestStartDate, entry.requestEndDate) ?? null;
+        const requestFlowMeta =
+          group.key === 'request_flow' ? getRequestFlowStepMeta(entry.entryType) : null;
+
+        return {
+          id: entry.id,
+          clusterTitle: group.meta.title,
+          clusterDescription: group.meta.description,
+          eventDate:
+            entry.entryType === 'accrual'
+              ? entry.accrualCreditedOn ?? entry.createdAt
+              : entry.createdAt,
+          entryLabel:
+            entry.entryType === 'accrual'
+              ? formatAccrualEntryTitle(entry)
+              : requestFlowMeta?.label ?? leaveEntryTypeLabels[entry.entryType],
+          bucketLabel: entry.bucketCode ?? entry.bucketName ?? 'System',
+          requestLabel: entry.requestId ? entry.requestId.slice(0, 8) : 'System',
+          leaveTypeLabel: entry.requestLeaveType ?? null,
+          periodLabel:
+            entry.entryType === 'accrual'
+              ? entry.accrualPeriodLabel
+              : requestRange,
+          reasonLabel:
+            entry.entryType === 'accrual'
+              ? `${formatAccrualEntryTiming(entry.bucketCreditTiming)}${
+                  entry.accrualPeriodLabel ? ` for ${entry.accrualPeriodLabel}.` : '.'
+                }`
+              : entry.reason ?? requestFlowMeta?.description ?? null,
+          leaveYear: entry.leaveYear,
+          amount: entry.amount,
+          paidDays: entry.paidDays,
+          lopDays: entry.lopDays
+        };
+      })
+    );
+  }, [data, groupedLedgerEntries]);
+
+  const balanceSummaryRows = useMemo(() => {
+    if (!data) {
+      return [];
+    }
+
+    const rows = data.bucketBalances.map((bucket) => {
+      const totalCredit =
+        bucket.openingBalance + bucket.carryForward + bucket.accrued + bucket.released;
+      const totalDebit = bucket.reserved + bucket.consumed + bucket.loPDays;
+
+      return {
+        id: bucket.bucketId,
+        label: bucket.bucketCode || bucket.bucketName,
+        openingBalance: bucket.openingBalance,
+        carryForward: bucket.carryForward,
+        accrued: bucket.accrued,
+        released: bucket.released,
+        totalCredit,
+        reserved: bucket.reserved,
+        consumed: bucket.consumed,
+        loPDays: bucket.loPDays,
+        totalDebit,
+        availablePaid: bucket.availablePaid,
+        isTotal: false
+      };
+    });
+
+    rows.push({
+      id: 'total',
+      label: 'Total',
+      openingBalance: data.balance.openingBalance,
+      carryForward: data.balance.carryForward,
+      accrued: data.balance.accrued,
+      released: data.balance.released,
+      totalCredit:
+        data.balance.openingBalance +
+        data.balance.carryForward +
+        data.balance.accrued +
+        data.balance.released,
+      reserved: data.balance.reserved,
+      consumed: data.balance.consumed,
+      loPDays: data.balance.loPDays,
+      totalDebit: data.balance.reserved + data.balance.consumed + data.balance.loPDays,
+      availablePaid: data.balance.availablePaid,
+      isTotal: true
+    });
+
+    return rows;
+  }, [data]);
+
   return (
     <SectionCard
       title="Leave ledger"
@@ -4292,10 +4444,10 @@ function LeaveTab({
             >
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="section-label">Opening balance</p>
+                <p className="section-label">Starting Balance</p>
                 <p className="text-sm text-[color:var(--text-muted)]">
-                  Set the imported starting balance for this employee. This writes an auditable
-                  opening balance ledger entry for the current leave year.
+                  Add starting balance for the current leave year. Useful for first-time setup,
+                  migration, or balance correction during the year.
                 </p>
               </div>
               <span className="status-pill-brand">Admin only</span>
@@ -4303,7 +4455,7 @@ function LeaveTab({
 
             <fieldset disabled={!isEditing || saving} className="grid gap-4 md:grid-cols-2">
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Opening balance
+                Starting Balance
                 <input
                   type="number"
                   min="0"
@@ -4328,7 +4480,7 @@ function LeaveTab({
                     });
                   }}
                   className="control-input"
-                  placeholder="e.g. Legacy carry forward / migration note"
+                  placeholder="Short purpose, e.g. migration setup, carry forward, or balance correction"
                 />
               </label>
             </fieldset>
@@ -4341,12 +4493,11 @@ function LeaveTab({
                   disabled={saving}
                   className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {saving ? 'Saving...' : 'Save Opening Balance'}
+                  {saving ? 'Saving...' : 'Save Starting Balance'}
                 </button>
               ) : null}
               <p className="text-xs text-[color:var(--text-soft)]">
-                This value will be stored as an opening balance adjustment and reflected in the
-                employee leave ledger.
+                Saved as an auditable opening-balance entry in the leave ledger.
               </p>
             </div>
             </div>
@@ -4392,9 +4543,7 @@ function LeaveTab({
               <div>
                 <h3 className="text-base font-semibold text-slate-900">Leave balance summary</h3>
                 <p className="text-sm text-[color:var(--text-muted)]">
-                  Starting balance and carry forward are shown together, with available paid leave
-                  split into its own column and the remaining balance metrics laid out in a single
-                  horizontal row.
+                  Bucket-wise credit and debit summary for the current leave year.
                 </p>
               </div>
               <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
@@ -4402,74 +4551,83 @@ function LeaveTab({
               </span>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="min-w-full border-separate border-spacing-0">
+            <div className="overflow-x-auto rounded-[var(--radius-lg)] border border-[color:var(--border)]">
+              <table className="min-w-[1180px] border-separate border-spacing-0">
                 <thead>
                   <tr>
-                    <th className="border-b border-[color:var(--border)] px-4 py-3 text-center text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-                      Starting balance / Carry forward
+                    <th className="border-b border-[color:var(--border)] bg-slate-100 px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-900">
+                      Bucket
                     </th>
-                    <th className="border-b border-[color:var(--border)] px-4 py-3 text-center text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-                      Available paid leave
+                    <th className="border-b border-[color:var(--border)] bg-emerald-900 px-4 py-3 text-right text-xs font-semibold uppercase tracking-[0.18em] text-white">
+                      Manual Adjustment
                     </th>
-                    <th className="border-b border-[color:var(--border)] px-4 py-3 text-center text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                    <th className="border-b border-[color:var(--border)] bg-emerald-900 px-4 py-3 text-right text-xs font-semibold uppercase tracking-[0.18em] text-white">
+                      Carry Forward Yearly
+                    </th>
+                    <th className="border-b border-[color:var(--border)] bg-emerald-900 px-4 py-3 text-right text-xs font-semibold uppercase tracking-[0.18em] text-white">
                       Accrued
                     </th>
-                    <th className="border-b border-[color:var(--border)] px-4 py-3 text-center text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-                      Reserved
-                    </th>
-                    <th className="border-b border-[color:var(--border)] px-4 py-3 text-center text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-                      Consumed
-                    </th>
-                    <th className="border-b border-[color:var(--border)] px-4 py-3 text-center text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                    <th className="border-b border-[color:var(--border)] bg-emerald-900 px-4 py-3 text-right text-xs font-semibold uppercase tracking-[0.18em] text-white">
                       Released
                     </th>
-                    <th className="border-b border-[color:var(--border)] px-4 py-3 text-center text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-                      Pending reserved
+                    <th className="border-b border-[color:var(--border)] bg-emerald-900 px-4 py-3 text-right text-xs font-semibold uppercase tracking-[0.18em] text-white">
+                      Total Credit
                     </th>
-                    <th className="border-b border-[color:var(--border)] px-4 py-3 text-center text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                    <th className="border-b border-[color:var(--border)] bg-yellow-300 px-4 py-3 text-right text-xs font-semibold uppercase tracking-[0.18em] text-slate-900">
+                      Reserved
+                    </th>
+                    <th className="border-b border-[color:var(--border)] bg-red-700 px-4 py-3 text-right text-xs font-semibold uppercase tracking-[0.18em] text-white">
+                      Consumed
+                    </th>
+                    <th className="border-b border-[color:var(--border)] bg-red-700 px-4 py-3 text-right text-xs font-semibold uppercase tracking-[0.18em] text-white">
                       LOP days
+                    </th>
+                    <th className="border-b border-[color:var(--border)] bg-red-700 px-4 py-3 text-right text-xs font-semibold uppercase tracking-[0.18em] text-white">
+                      Total Debit
+                    </th>
+                    <th className="border-b border-[color:var(--border)] bg-emerald-900 px-4 py-3 text-right text-xs font-semibold uppercase tracking-[0.18em] text-white">
+                      Available
                     </th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr className="bg-slate-50/60">
-                    <td className="border-b border-[color:var(--border)] px-4 py-3 text-sm text-slate-900">
-                      <div className="text-center font-semibold">Starting balance</div>
-                      <div className="text-center text-xs text-[color:var(--text-muted)]">
-                        Carry forward included
-                      </div>
-                      <div className="mt-2 flex flex-wrap justify-center gap-3 text-sm">
-                        <span className="rounded-full bg-white px-2.5 py-1 font-medium text-slate-900 ring-1 ring-[color:var(--border)]">
-                          OB {formatLeaveBalanceAmount(data.balance.openingBalance)}
-                        </span>
-                        <span className="rounded-full bg-white px-2.5 py-1 font-medium text-slate-900 ring-1 ring-[color:var(--border)]">
-                          CF {formatLeaveBalanceAmount(data.balance.carryForward)}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="border-b border-[color:var(--border)] px-4 py-3 text-center text-sm font-semibold text-slate-900">
-                      {formatLeaveBalanceAmount(data.balance.availablePaid)}
-                    </td>
-                    <td className="border-b border-[color:var(--border)] px-4 py-3 text-center text-sm font-semibold text-slate-900">
-                      {formatLeaveBalanceAmount(data.balance.accrued)}
-                    </td>
-                    <td className="border-b border-[color:var(--border)] px-4 py-3 text-center text-sm font-semibold text-slate-900">
-                      {formatLeaveBalanceAmount(data.balance.reserved)}
-                    </td>
-                    <td className="border-b border-[color:var(--border)] px-4 py-3 text-center text-sm font-semibold text-slate-900">
-                      {formatLeaveBalanceAmount(data.balance.consumed)}
-                    </td>
-                    <td className="border-b border-[color:var(--border)] px-4 py-3 text-center text-sm font-semibold text-slate-900">
-                      {formatLeaveBalanceAmount(data.balance.released)}
-                    </td>
-                    <td className="border-b border-[color:var(--border)] px-4 py-3 text-center text-sm font-semibold text-slate-900">
-                      {formatLeaveBalanceAmount(data.balance.pendingReserved)}
-                    </td>
-                    <td className="border-b border-[color:var(--border)] px-4 py-3 text-center text-sm font-semibold text-slate-900">
-                      {formatLeaveBalanceAmount(data.balance.loPDays)}
-                    </td>
-                  </tr>
+                  {balanceSummaryRows.map((row) => (
+                    <tr key={row.id} className={row.isTotal ? 'bg-slate-100 font-semibold' : 'bg-white'}>
+                      <td className="border-b border-[color:var(--border)] px-4 py-3 text-sm text-slate-900">
+                        {row.label}
+                      </td>
+                      <td className="border-b border-[color:var(--border)] px-4 py-3 text-right text-sm text-slate-900">
+                        {formatLeaveBalanceAmount(row.openingBalance)}
+                      </td>
+                      <td className="border-b border-[color:var(--border)] px-4 py-3 text-right text-sm text-slate-900">
+                        {formatLeaveBalanceAmount(row.carryForward)}
+                      </td>
+                      <td className="border-b border-[color:var(--border)] px-4 py-3 text-right text-sm text-slate-900">
+                        {formatLeaveBalanceAmount(row.accrued)}
+                      </td>
+                      <td className="border-b border-[color:var(--border)] px-4 py-3 text-right text-sm text-slate-900">
+                        {formatLeaveBalanceAmount(row.released)}
+                      </td>
+                      <td className="border-b border-[color:var(--border)] px-4 py-3 text-right text-sm font-semibold text-slate-900">
+                        {formatLeaveBalanceAmount(row.totalCredit)}
+                      </td>
+                      <td className="border-b border-[color:var(--border)] px-4 py-3 text-right text-sm text-slate-900">
+                        {formatLeaveBalanceAmount(row.reserved)}
+                      </td>
+                      <td className="border-b border-[color:var(--border)] px-4 py-3 text-right text-sm text-slate-900">
+                        {formatLeaveBalanceAmount(row.consumed)}
+                      </td>
+                      <td className="border-b border-[color:var(--border)] px-4 py-3 text-right text-sm text-slate-900">
+                        {formatLeaveBalanceAmount(row.loPDays)}
+                      </td>
+                      <td className="border-b border-[color:var(--border)] px-4 py-3 text-right text-sm font-semibold text-slate-900">
+                        {formatLeaveBalanceAmount(row.totalDebit)}
+                      </td>
+                      <td className="border-b border-[color:var(--border)] px-4 py-3 text-right text-sm font-semibold text-slate-900">
+                        {formatLeaveBalanceAmount(row.availablePaid)}
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -4478,10 +4636,9 @@ function LeaveTab({
           <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="text-base font-semibold text-slate-900">Ledger clusters</h3>
+                <h3 className="text-base font-semibold text-slate-900">Leave Balance Transactions</h3>
                 <p className="text-sm text-[color:var(--text-muted)]">
-                  Grouped balance movements for the current leave year so the flow is easier to
-                  read.
+                  Leave balance movements for the current leave year in an HR-friendly table view.
                 </p>
               </div>
               <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
@@ -4494,139 +4651,98 @@ function LeaveTab({
                 No leave ledger entries have been recorded for this employee yet.
               </p>
             ) : (
-              <div className="space-y-4">
-                {groupedLedgerEntries.map((group) => (
-                  <section
-                    key={group.key}
-                    className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-slate-50/70 p-4"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <p className="section-label">{group.meta.title}</p>
-                        <p className="text-sm text-[color:var(--text-muted)]">
-                          {group.meta.description}
-                        </p>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-                          {group.entries.length} rows
-                        </p>
-                        <p className="text-sm font-semibold text-slate-900">
-                          {group.totalAmount >= 0 ? '+' : ''}
-                          {group.totalAmount}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="mt-4 space-y-3">
-                      {group.key === 'request_flow' ? (
-                        <div className="relative space-y-4">
-                          <div className="absolute bottom-0 left-[18px] top-3 hidden w-px bg-[color:var(--border)] md:block" />
-                          {group.entries.map((entry) => {
-                            const stepMeta = getRequestFlowStepMeta(entry.entryType);
-                            return (
-                              <div key={entry.id} className="relative pl-0 md:pl-12">
-                                <div className="absolute left-[9px] top-6 hidden h-5 w-5 rounded-full border-4 border-white bg-[color:var(--border)] shadow-sm md:block" />
-                                <div className="rounded-[var(--radius-lg)] border border-white/80 bg-white p-4 shadow-[0_1px_0_rgba(15,23,42,0.02)]">
-                                  <div className="flex flex-wrap items-start justify-between gap-3">
-                                    <div className="min-w-0">
-                                      <div className="flex flex-wrap items-center gap-2">
-                                        <p className="font-semibold text-slate-900">
-                                          {stepMeta.label}
-                                        </p>
-                                        <span className={stepMeta.toneClass}>
-                                          {formatLeaveRequestRange(
-                                            entry.requestStartDate,
-                                            entry.requestEndDate
-                                          ) ?? formatDisplayDate(entry.createdAt)}
-                                        </span>
-                                        {entry.requestLeaveType ? (
-                                          <span className="status-pill-neutral">
-                                            {entry.requestLeaveType}
-                                          </span>
-                                        ) : null}
-                                        <span className="status-pill-neutral">
-                                          Year {entry.leaveYear}
-                                        </span>
-                                      </div>
-                                      <p className="mt-2 text-sm text-[color:var(--text-muted)]">
-                                        Request:{' '}
-                                        <strong className="text-slate-900">
-                                          {entry.requestId ? entry.requestId.slice(0, 8) : 'System'}
-                                        </strong>
-                                      </p>
-                                      <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                                        {stepMeta.description}
-                                      </p>
-                                      {entry.reason ? (
-                                        <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                                          Reason: {entry.reason}
-                                        </p>
-                                      ) : null}
-                                    </div>
-                                    <div className="text-right">
-                                      <p className="text-sm font-semibold text-slate-900">
-                                        {entry.amount >= 0 ? '+' : ''}
-                                        {entry.amount}
-                                      </p>
-                                      <p className="text-xs text-[color:var(--text-soft)]">
-                                        Paid {entry.paidDays} | LOP {entry.lopDays}
-                                      </p>
-                                    </div>
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        group.entries.map((entry) => (
-                          <div
-                            key={entry.id}
-                            className="rounded-[var(--radius-lg)] border border-white/80 bg-white p-4 shadow-[0_1px_0_rgba(15,23,42,0.02)]"
-                          >
-                            <div className="flex flex-wrap items-start justify-between gap-3">
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <p className="font-semibold text-slate-900">
-                                    {leaveEntryTypeLabels[entry.entryType]}
-                                  </p>
-                                  <span className="status-pill-neutral">
-                                    {entry.entryType === 'accrual'
-                                      ? getAccrualReasonMonthLabel(entry.reason) ??
-                                        formatDisplayDate(entry.createdAt)
-                                      : formatDisplayDate(entry.createdAt)}
-                                  </span>
-                                  <span className="status-pill-neutral">Year {entry.leaveYear}</span>
-                                </div>
-                                <p className="mt-2 text-sm text-[color:var(--text-muted)]">
-                                  Request:{' '}
-                                  <strong className="text-slate-900">
-                                    {entry.requestId ? entry.requestId.slice(0, 8) : 'System'}
-                                  </strong>
-                                </p>
-                                {entry.reason ? (
-                                  <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                                    Reason: {entry.reason}
-                                  </p>
-                                ) : null}
-                              </div>
-                              <div className="text-right">
-                                <p className="text-sm font-semibold text-slate-900">
-                                  {entry.amount >= 0 ? '+' : ''}
-                                  {entry.amount}
-                                </p>
-                                <p className="text-xs text-[color:var(--text-soft)]">
-                                  Paid {entry.paidDays} | LOP {entry.lopDays}
-                                </p>
-                              </div>
-                            </div>
+              <div className="overflow-x-auto rounded-[var(--radius-lg)] border border-[color:var(--border)]">
+                <table className="min-w-[1180px] border-separate border-spacing-0">
+                  <thead className="bg-slate-50/80">
+                    <tr>
+                      <th className="border-b border-[color:var(--border)] px-3 py-3 text-left text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
+                        Cluster
+                      </th>
+                      <th className="border-b border-[color:var(--border)] px-3 py-3 text-left text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
+                        Date
+                      </th>
+                      <th className="border-b border-[color:var(--border)] px-3 py-3 text-left text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
+                        Entry
+                      </th>
+                      <th className="border-b border-[color:var(--border)] px-3 py-3 text-left text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
+                        Bucket
+                      </th>
+                      <th className="border-b border-[color:var(--border)] px-3 py-3 text-left text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
+                        Request
+                      </th>
+                      <th className="border-b border-[color:var(--border)] px-3 py-3 text-left text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
+                        Leave Type
+                      </th>
+                      <th className="border-b border-[color:var(--border)] px-3 py-3 text-left text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
+                        Period
+                      </th>
+                      <th className="border-b border-[color:var(--border)] px-3 py-3 text-left text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
+                        Notes
+                      </th>
+                      <th className="border-b border-[color:var(--border)] px-3 py-3 text-right text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
+                        Amount
+                      </th>
+                      <th className="border-b border-[color:var(--border)] px-3 py-3 text-right text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
+                        Paid
+                      </th>
+                      <th className="border-b border-[color:var(--border)] px-3 py-3 text-right text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
+                        LOP
+                      </th>
+                      <th className="border-b border-[color:var(--border)] px-3 py-3 text-right text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
+                        Year
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="bg-white">
+                    {ledgerTableRows.map((row, index) => (
+                      <tr
+                        key={row.id}
+                        className={index % 2 === 0 ? 'bg-white' : 'bg-slate-50/40'}
+                      >
+                        <td className="border-b border-[color:var(--border)] px-3 py-3 align-top text-sm">
+                          <div className="font-medium text-slate-900">{row.clusterTitle}</div>
+                          <div className="mt-1 text-xs text-[color:var(--text-muted)]">
+                            {row.clusterDescription}
                           </div>
-                        ))
-                      )}
-                    </div>
-                  </section>
-                ))}
+                        </td>
+                        <td className="border-b border-[color:var(--border)] px-3 py-3 align-top text-sm text-slate-700">
+                          {formatDisplayDate(row.eventDate)}
+                        </td>
+                        <td className="border-b border-[color:var(--border)] px-3 py-3 align-top text-sm font-medium text-slate-900">
+                          {row.entryLabel}
+                        </td>
+                        <td className="border-b border-[color:var(--border)] px-3 py-3 align-top text-sm text-slate-700">
+                          {row.bucketLabel}
+                        </td>
+                        <td className="border-b border-[color:var(--border)] px-3 py-3 align-top text-sm text-slate-700">
+                          {row.requestLabel}
+                        </td>
+                        <td className="border-b border-[color:var(--border)] px-3 py-3 align-top text-sm text-slate-700">
+                          {row.leaveTypeLabel ?? '—'}
+                        </td>
+                        <td className="border-b border-[color:var(--border)] px-3 py-3 align-top text-sm text-slate-700">
+                          {row.periodLabel ?? '—'}
+                        </td>
+                        <td className="border-b border-[color:var(--border)] px-3 py-3 align-top text-sm text-[color:var(--text-muted)]">
+                          {row.reasonLabel ?? '—'}
+                        </td>
+                        <td className="border-b border-[color:var(--border)] px-3 py-3 align-top text-right text-sm font-semibold text-slate-900">
+                          {row.amount >= 0 ? '+' : ''}
+                          {formatLeaveBalanceAmount(row.amount)}
+                        </td>
+                        <td className="border-b border-[color:var(--border)] px-3 py-3 align-top text-right text-sm text-slate-700">
+                          {formatLeaveBalanceAmount(row.paidDays)}
+                        </td>
+                        <td className="border-b border-[color:var(--border)] px-3 py-3 align-top text-right text-sm text-slate-700">
+                          {formatLeaveBalanceAmount(row.lopDays)}
+                        </td>
+                        <td className="border-b border-[color:var(--border)] px-3 py-3 align-top text-right text-sm text-slate-700">
+                          {row.leaveYear}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>
@@ -4657,10 +4773,18 @@ function LeaveTab({
                   >
                     <div>
                       <p className="font-medium text-slate-900">
-                        {formatMonthKeyLabel(run.accrualMonthKey)}
+                        {run.bucketCode || run.bucketName || 'Leave'} accrual
                       </p>
                       <p className="text-[color:var(--text-muted)]">
-                        {run.status} · {formatDisplayDate(run.createdAt)}
+                        {run.accrualPeriodLabel
+                          ? `Credited for ${run.accrualPeriodLabel}`
+                          : formatMonthKeyLabel(run.accrualMonthKey)}
+                      </p>
+                      <p className="text-[color:var(--text-muted)]">
+                        {run.status} |{' '}
+                        {run.accrualCreditedOn
+                          ? formatDisplayDate(run.accrualCreditedOn)
+                          : formatDisplayDate(run.createdAt)}
                       </p>
                     </div>
                     <p className="font-semibold text-slate-900">

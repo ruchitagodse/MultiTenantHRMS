@@ -1,5 +1,10 @@
 import { LeaveAccountingEntryType, LeaveRequestAllocationStatus } from '@prisma/client';
 import type { Prisma } from '@prisma/client';
+import {
+  ensureEmployeeLeaveBucketHistory,
+  ensureTenantLeaveBuckets,
+  getLeaveBucketById
+} from '@/modules/leave-buckets/leave-buckets.service';
 import { prisma } from '@/shared/db/prisma';
 import { NotFoundError, ValidationError } from '@/shared/errors';
 
@@ -45,6 +50,21 @@ export type LeaveBalanceSummary = {
   calculatedAt: string;
 };
 
+export type LeaveBucketConfig = {
+  id: string;
+  tenantId: string;
+  name: string;
+  code: string;
+  status: 'active' | 'archived';
+  creditFrequency: 'none' | 'monthly' | 'quarterly' | 'yearly';
+  creditTiming: 'period_start' | 'period_end';
+  creditCount: number;
+  carryForwardEnabled: boolean;
+  carryForwardLimit: number | null;
+  yearlyBalanceCap: number | null;
+  isDefault: boolean;
+};
+
 export type LeaveAccountingDay = {
   dateKey: string;
   leaveYear: number;
@@ -68,6 +88,11 @@ export type LeaveLedgerEntry = {
   tenantId: string;
   employeeId: string;
   leaveYear: number;
+  bucketId: string | null;
+  bucketName: string | null;
+  bucketCode: string | null;
+  bucketCreditFrequency: LeaveBucketConfig['creditFrequency'] | null;
+  bucketCreditTiming: LeaveBucketConfig['creditTiming'] | null;
   entryType: LeaveAccountingEntryType;
   amount: number;
   paidDays: number;
@@ -77,6 +102,11 @@ export type LeaveLedgerEntry = {
   requestStartDate: string | null;
   requestEndDate: string | null;
   requestHalfDayPlacement: LeaveDayFractionPlacement | null;
+  accrualMonthKey: string | null;
+  accrualPeriodLabel: string | null;
+  accrualPeriodStart: string | null;
+  accrualPeriodEnd: string | null;
+  accrualCreditedOn: string | null;
   reason: string | null;
   createdAt: string;
 };
@@ -86,14 +116,24 @@ export type LeaveAccrualRunEntry = {
   tenantId: string;
   employeeId: string;
   leaveYear: number;
+  bucketId: string | null;
+  bucketName: string | null;
+  bucketCode: string | null;
+  bucketCreditFrequency: LeaveBucketConfig['creditFrequency'] | null;
+  bucketCreditTiming: LeaveBucketConfig['creditTiming'] | null;
   accrualMonthKey: string;
   amount: number;
   status: string;
+  accrualPeriodLabel: string | null;
+  accrualPeriodStart: string | null;
+  accrualPeriodEnd: string | null;
+  accrualCreditedOn: string | null;
   createdAt: string;
 };
 
 export type LeaveLedgerView = {
   snapshot: LeaveBalanceSummary;
+  bucketBalances: LeaveBucketBalanceSnapshot[];
   ledgerEntries: LeaveLedgerEntry[];
   accrualRuns: LeaveAccrualRunEntry[];
 };
@@ -101,6 +141,7 @@ export type LeaveLedgerView = {
 export type SetEmployeeOpeningBalanceInput = {
   tenantId: string;
   employeeId: string;
+  bucketId?: string | null;
   openingBalance: number;
   reason?: string | null;
   asOfDate?: Date;
@@ -110,8 +151,17 @@ export type SetEmployeeOpeningBalanceInput = {
 type YearBalanceContext = {
   tenantId: string;
   employeeId: string;
+  bucketId: string;
   year: number;
 };
+
+type LeaveBucketBalanceSummary = LeaveBalanceSummary & {
+  bucketId: string;
+  bucketCode: string;
+  bucketName: string;
+};
+
+export type LeaveBucketBalanceSnapshot = LeaveBucketBalanceSummary;
 
 const toNumber = (value: { toNumber(): number } | number | null | undefined) => {
   if (value === null || value === undefined) {
@@ -144,7 +194,188 @@ const getMonthStart = (date: Date) =>
 const getMonthKey = (date: Date) =>
   `${String(date.getUTCFullYear())}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
 
+const extractAccrualMonthKeyFromReason = (reason: string | null) => {
+  if (!reason) {
+    return null;
+  }
+
+  const match = reason.match(/(\d{4}-\d{2})/);
+  return match?.[1] ?? null;
+};
+
 const getYear = (date: Date) => date.getUTCFullYear();
+
+const getDaysInMonth = (year: number, monthIndex: number) =>
+  new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+
+const getCycleBoundaryForMonth = (year: number, monthIndex: number, anchorDay: number) =>
+  new Date(Date.UTC(year, monthIndex, Math.min(anchorDay, getDaysInMonth(year, monthIndex))));
+
+const getCycleStartForDate = (
+  date: Date,
+  policy: Pick<LeaveBalancePolicy, 'accrualYearStartDay'>
+) => {
+  const currentBoundary = getCycleBoundaryForMonth(
+    date.getUTCFullYear(),
+    date.getUTCMonth(),
+    policy.accrualYearStartDay
+  );
+
+  if (date >= currentBoundary) {
+    return currentBoundary;
+  }
+
+  const previousMonth = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 1, 1));
+  return getCycleBoundaryForMonth(
+    previousMonth.getUTCFullYear(),
+    previousMonth.getUTCMonth(),
+    policy.accrualYearStartDay
+  );
+};
+
+const getFirstCycleStartOnOrAfter = (
+  date: Date,
+  policy: Pick<LeaveBalancePolicy, 'accrualYearStartDay'>
+) => {
+  const currentBoundary = getCycleBoundaryForMonth(
+    date.getUTCFullYear(),
+    date.getUTCMonth(),
+    policy.accrualYearStartDay
+  );
+
+  if (date <= currentBoundary) {
+    return currentBoundary;
+  }
+
+  const nextMonth = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1));
+  return getCycleBoundaryForMonth(
+    nextMonth.getUTCFullYear(),
+    nextMonth.getUTCMonth(),
+    policy.accrualYearStartDay
+  );
+};
+
+const addCycleMonths = (
+  date: Date,
+  months: number,
+  policy: Pick<LeaveBalancePolicy, 'accrualYearStartDay'>
+) => {
+  const shiftedMonth = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, 1));
+  return getCycleBoundaryForMonth(
+    shiftedMonth.getUTCFullYear(),
+    shiftedMonth.getUTCMonth(),
+    policy.accrualYearStartDay
+  );
+};
+
+const getFrequencyMonthStep = (frequency: LeaveBucketConfig['creditFrequency']) => {
+  switch (frequency) {
+    case 'quarterly':
+      return 3;
+    case 'yearly':
+      return 12;
+    case 'monthly':
+      return 1;
+    default:
+      return 0;
+  }
+};
+
+const formatAccrualPeriodLabel = (
+  cycleStart: Date,
+  cycleEnd: Date,
+  bucket: Pick<LeaveBucketConfig, 'creditFrequency'>,
+  policy: Pick<LeaveBalancePolicy, 'accrualYearStartDay'>
+) => {
+  const isMonthlyCalendarCycle =
+    bucket.creditFrequency === 'monthly' &&
+    policy.accrualYearStartDay === 1 &&
+    cycleStart.getUTCDate() === 1 &&
+    cycleEnd.getUTCDate() ===
+      getDaysInMonth(cycleEnd.getUTCFullYear(), cycleEnd.getUTCMonth()) &&
+    cycleStart.getUTCMonth() === cycleEnd.getUTCMonth() &&
+    cycleStart.getUTCFullYear() === cycleEnd.getUTCFullYear();
+
+  if (isMonthlyCalendarCycle) {
+    return new Intl.DateTimeFormat('en-US', {
+      month: 'long',
+      year: 'numeric'
+    }).format(cycleStart);
+  }
+
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric'
+  });
+  return `${formatter.format(cycleStart)} - ${formatter.format(cycleEnd)}`;
+};
+
+const getAccrualPeriodDetails = (
+  accrualMonthKey: string,
+  bucket: Pick<LeaveBucketConfig, 'creditFrequency' | 'creditTiming'>,
+  policy: Pick<LeaveBalancePolicy, 'accrualYearStartDay'>
+) => {
+  const [yearPart, monthPart] = accrualMonthKey.split('-');
+  const year = Number(yearPart);
+  const month = Number(monthPart);
+
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+    return null;
+  }
+
+  const creditedOn = getCycleBoundaryForMonth(year, month - 1, policy.accrualYearStartDay);
+  const cycleStepMonths = getFrequencyMonthStep(bucket.creditFrequency);
+  if (cycleStepMonths <= 0) {
+    return null;
+  }
+
+  const cycleStart =
+    bucket.creditTiming === 'period_end'
+      ? addCycleMonths(creditedOn, -cycleStepMonths, policy)
+      : creditedOn;
+  const cycleEndExclusive =
+    bucket.creditTiming === 'period_end'
+      ? creditedOn
+      : addCycleMonths(creditedOn, cycleStepMonths, policy);
+  const cycleEnd = addDays(cycleEndExclusive, -1);
+
+  return {
+    accrualMonthKey,
+    periodLabel: formatAccrualPeriodLabel(cycleStart, cycleEnd, bucket, policy),
+    periodStart: cycleStart.toISOString(),
+    periodEnd: cycleEnd.toISOString(),
+    creditedOn: creditedOn.toISOString()
+  };
+};
+
+const formatLeaveBucketConfig = (bucket: {
+  id: string;
+  tenantId: string;
+  name: string;
+  code: string;
+  status: 'active' | 'archived';
+  creditFrequency: 'none' | 'monthly' | 'quarterly' | 'yearly';
+  creditTiming: 'period_start' | 'period_end';
+  creditCount: { toNumber(): number };
+  carryForwardEnabled: boolean;
+  carryForwardLimit: { toNumber(): number } | null;
+  yearlyBalanceCap: { toNumber(): number } | null;
+  isDefault: boolean;
+}): LeaveBucketConfig => ({
+  id: bucket.id,
+  tenantId: bucket.tenantId,
+  name: bucket.name,
+  code: bucket.code,
+  status: bucket.status,
+  creditFrequency: bucket.creditFrequency,
+  creditTiming: bucket.creditTiming,
+  creditCount: bucket.creditCount.toNumber(),
+  carryForwardEnabled: bucket.carryForwardEnabled,
+  carryForwardLimit: bucket.carryForwardLimit?.toNumber() ?? null,
+  yearlyBalanceCap: bucket.yearlyBalanceCap?.toNumber() ?? null,
+  isDefault: bucket.isDefault
+});
 
 export const getPolicyLeaveYear = (
   date: Date,
@@ -300,26 +531,27 @@ const getFirstEligibleMonthAccrualAmount = (
   return matchingSlab?.accrualAmount ?? null;
 };
 
-const getPolicyPaidBalanceCap = (
-  policy: LeaveBalancePolicy,
+const getBucketPaidBalanceCap = (
+  bucket: LeaveBucketConfig,
   currentAvailable: number
 ) => {
-  if (policy.yearlyBalanceCap === null) {
+  if (bucket.yearlyBalanceCap === null) {
     return null;
   }
 
-  return Math.max(0, policy.yearlyBalanceCap - currentAvailable);
+  return Math.max(0, bucket.yearlyBalanceCap - currentAvailable);
 };
 
 const ensureCarryForwardLedgerEntry = async (
   tx: Prisma.TransactionClient,
   context: YearBalanceContext,
-  policy: LeaveBalancePolicy
+  bucket: LeaveBucketConfig
 ) => {
   const existingCarryForward = await tx.leaveBalanceLedger.findFirst({
     where: {
       tenantId: context.tenantId,
       employeeId: context.employeeId,
+      bucketId: context.bucketId,
       leaveYear: context.year,
       entryType: LeaveAccountingEntryType.carry_forward
     }
@@ -332,9 +564,10 @@ const ensureCarryForwardLedgerEntry = async (
 
   const previousSnapshot = await tx.leaveBalanceSnapshot.findUnique({
     where: {
-      tenantId_employeeId_leaveYear: {
+      tenantId_employeeId_bucketId_leaveYear: {
         tenantId: context.tenantId,
         employeeId: context.employeeId,
+        bucketId: context.bucketId,
         leaveYear: previousYear
       }
     }
@@ -347,18 +580,19 @@ const ensureCarryForwardLedgerEntry = async (
           where: {
             tenantId: context.tenantId,
             employeeId: context.employeeId,
+            bucketId: context.bucketId,
             leaveYear: previousYear
           }
         }),
         (row) => row.amount
       );
 
-  const carryForwardAmount = policy.carryForwardEnabled
+  const carryForwardAmount = bucket.carryForwardEnabled
     ? Math.max(
         0,
-        policy.carryForwardLimit === null
+        bucket.carryForwardLimit === null
           ? previousClosing
-          : Math.min(previousClosing, policy.carryForwardLimit)
+          : Math.min(previousClosing, bucket.carryForwardLimit)
       )
     : 0;
 
@@ -371,6 +605,7 @@ const ensureCarryForwardLedgerEntry = async (
         data: {
           tenantId: context.tenantId,
           employeeId: context.employeeId,
+          bucketId: context.bucketId,
           leaveYear: context.year,
           entryType: LeaveAccountingEntryType.correction,
           amount: delta,
@@ -392,6 +627,7 @@ const ensureCarryForwardLedgerEntry = async (
     data: {
       tenantId: context.tenantId,
       employeeId: context.employeeId,
+      bucketId: context.bucketId,
       leaveYear: context.year,
       entryType: LeaveAccountingEntryType.carry_forward,
       amount: carryForwardAmount,
@@ -402,7 +638,7 @@ const ensureCarryForwardLedgerEntry = async (
   });
 };
 
-const ensureMonthlyAccruals = async (
+const ensureBucketAccruals = async (
   tx: Prisma.TransactionClient,
   context: YearBalanceContext,
   employee: {
@@ -411,9 +647,10 @@ const ensureMonthlyAccruals = async (
     actualConfirmationDate: Date | null;
   },
   policy: LeaveBalancePolicy,
+  bucket: LeaveBucketConfig,
   asOfDate: Date
 ) => {
-  if (!policy.accrualEnabled) {
+  if (!policy.accrualEnabled || bucket.creditFrequency === 'none' || bucket.creditCount <= 0) {
     return;
   }
 
@@ -422,38 +659,43 @@ const ensureMonthlyAccruals = async (
     return;
   }
 
-  const yearStart = getPolicyYearStart(context.year, policy);
-  const asOfMonthStart = getMonthStart(asOfDate);
-  const firstEligibleMonthStart = getMonthStart(accrualAnchor);
-  const activeAccrualSlabs = getActiveAccrualSlabs(policy);
-  const shouldApplyFirstMonthSlab = activeAccrualSlabs.length > 0;
-  let cursor: Date;
-
-  if (firstEligibleMonthStart < yearStart) {
-    cursor = yearStart;
-  } else if (shouldApplyFirstMonthSlab) {
-    cursor = firstEligibleMonthStart;
-  } else {
-    const accrualStartDate = getAccrualStartDate(employee, policy);
-    if (!accrualStartDate) {
-      return;
-    }
-
-    cursor =
-      accrualStartDate.getUTCDate() === 1
-        ? getMonthStart(accrualStartDate)
-        : addMonths(getMonthStart(accrualStartDate), 1);
+  const cycleStepMonths = getFrequencyMonthStep(bucket.creditFrequency);
+  if (cycleStepMonths <= 0) {
+    return;
   }
 
-  while (cursor <= asOfMonthStart) {
-    const accrualMonthKey = getMonthKey(cursor);
-    const accrualYear = getPolicyLeaveYear(cursor, policy);
+  const yearStart = getPolicyYearStart(context.year, policy);
+  const activeAccrualSlabs = getActiveAccrualSlabs(policy);
+  const shouldApplyFirstMonthSlab = bucket.isDefault && activeAccrualSlabs.length > 0;
+  const accrualStartDate = getAccrualStartDate(employee, policy);
+  if (!accrualStartDate) {
+    return;
+  }
+
+  const firstEligibleCycleBoundary = shouldApplyFirstMonthSlab
+    ? getCycleStartForDate(accrualAnchor, policy)
+    : getFirstCycleStartOnOrAfter(accrualStartDate, policy);
+  let cursor = firstEligibleCycleBoundary < yearStart ? yearStart : firstEligibleCycleBoundary;
+
+  while (cursor <= asOfDate) {
+    const postingDate =
+      bucket.creditTiming === 'period_end'
+        ? addCycleMonths(cursor, cycleStepMonths, policy)
+        : cursor;
+
+    if (postingDate > asOfDate) {
+      break;
+    }
+
+    const accrualMonthKey = getMonthKey(postingDate);
+    const accrualYear = getPolicyLeaveYear(postingDate, policy);
 
     const existingRun = await tx.leaveAccrualRun.findUnique({
       where: {
-        tenantId_employeeId_accrualMonthKey: {
+        tenantId_employeeId_bucketId_accrualMonthKey: {
           tenantId: context.tenantId,
           employeeId: context.employeeId,
+          bucketId: context.bucketId,
           accrualMonthKey
         }
       }
@@ -464,19 +706,20 @@ const ensureMonthlyAccruals = async (
         where: {
           tenantId: context.tenantId,
           employeeId: context.employeeId,
+          bucketId: context.bucketId,
           leaveYear: accrualYear
         }
       });
       const currentAvailable = aggregateDecimal(currentLedger, (row) => row.amount);
-      const remainingCap = getPolicyPaidBalanceCap(policy, currentAvailable);
-      const isFirstEligibleMonth =
-        cursor.getUTCFullYear() === firstEligibleMonthStart.getUTCFullYear() &&
-        cursor.getUTCMonth() === firstEligibleMonthStart.getUTCMonth();
+      const remainingCap = getBucketPaidBalanceCap(bucket, currentAvailable);
+      const isFirstEligibleCycle =
+        cursor.getUTCFullYear() === firstEligibleCycleBoundary.getUTCFullYear() &&
+        cursor.getUTCMonth() === firstEligibleCycleBoundary.getUTCMonth();
       const scheduledAccrualAmount =
-        isFirstEligibleMonth && shouldApplyFirstMonthSlab
+        isFirstEligibleCycle && shouldApplyFirstMonthSlab
           ? getFirstEligibleMonthAccrualAmount(activeAccrualSlabs, accrualAnchor) ??
-            policy.paidLeavesPerMonth
-          : policy.paidLeavesPerMonth;
+            bucket.creditCount
+          : bucket.creditCount;
       const accrualAmount =
         remainingCap === null
           ? scheduledAccrualAmount
@@ -486,6 +729,7 @@ const ensureMonthlyAccruals = async (
         data: {
           tenantId: context.tenantId,
           employeeId: context.employeeId,
+          bucketId: context.bucketId,
           leaveYear: accrualYear,
           accrualMonthKey,
           amount: accrualAmount,
@@ -498,31 +742,33 @@ const ensureMonthlyAccruals = async (
           data: {
             tenantId: context.tenantId,
             employeeId: context.employeeId,
+            bucketId: context.bucketId,
             leaveYear: accrualYear,
             entryType: LeaveAccountingEntryType.accrual,
             amount: accrualAmount,
             paidDays: accrualAmount,
             lopDays: 0,
             reason:
-              isFirstEligibleMonth && shouldApplyFirstMonthSlab
+              isFirstEligibleCycle && shouldApplyFirstMonthSlab
                 ? `First eligible month accrual for ${accrualMonthKey}`
-                : `Monthly accrual for ${accrualMonthKey}`
+                : `${bucket.creditFrequency} accrual for ${accrualMonthKey}`
           }
         });
       }
     }
 
-    cursor = addMonths(cursor, 1);
+    cursor = addCycleMonths(cursor, cycleStepMonths, policy);
   }
 };
 
-export const refreshEmployeeLeaveBalanceSnapshot = async (
+const refreshEmployeeLeaveBucketBalanceSnapshot = async (
   tx: Prisma.TransactionClient,
   tenantId: string,
   employeeId: string,
   asOfDate: Date,
-  policy: LeaveBalancePolicy
-) => {
+  policy: LeaveBalancePolicy,
+  bucket: LeaveBucketConfig
+): Promise<LeaveBucketBalanceSummary> => {
   const employee = await getEmployeeForAccounting(tx, tenantId, employeeId);
   const leaveYear = getPolicyLeaveYear(asOfDate, policy);
 
@@ -531,20 +777,23 @@ export const refreshEmployeeLeaveBalanceSnapshot = async (
     {
       tenantId,
       employeeId,
+      bucketId: bucket.id,
       year: leaveYear
     },
-    policy
+    bucket
   );
 
-  await ensureMonthlyAccruals(
+  await ensureBucketAccruals(
     tx,
     {
       tenantId,
       employeeId,
+      bucketId: bucket.id,
       year: leaveYear
     },
     employee,
     policy,
+    bucket,
     asOfDate
   );
 
@@ -553,6 +802,7 @@ export const refreshEmployeeLeaveBalanceSnapshot = async (
       where: {
         tenantId,
         employeeId,
+        bucketId: bucket.id,
         leaveYear
       }
     }),
@@ -560,6 +810,7 @@ export const refreshEmployeeLeaveBalanceSnapshot = async (
       where: {
         tenantId,
         employeeId,
+        bucketId: bucket.id,
         leaveYear
       }
     })
@@ -606,9 +857,10 @@ export const refreshEmployeeLeaveBalanceSnapshot = async (
 
   const snapshot = await tx.leaveBalanceSnapshot.upsert({
     where: {
-      tenantId_employeeId_leaveYear: {
+      tenantId_employeeId_bucketId_leaveYear: {
         tenantId,
         employeeId,
+        bucketId: bucket.id,
         leaveYear
       }
     },
@@ -626,6 +878,7 @@ export const refreshEmployeeLeaveBalanceSnapshot = async (
     create: {
       tenantId,
       employeeId,
+      bucketId: bucket.id,
       leaveYear,
       openingBalance,
       carryForward,
@@ -639,23 +892,139 @@ export const refreshEmployeeLeaveBalanceSnapshot = async (
     }
   });
 
-  return formatSnapshot(snapshot, {
-    pendingReserved,
-    approvedConsumed,
-    loPDays
-  });
+  return {
+    ...formatSnapshot(snapshot, {
+      pendingReserved,
+      approvedConsumed,
+      loPDays
+    }),
+    bucketId: bucket.id,
+    bucketCode: bucket.code,
+    bucketName: bucket.name
+  };
+};
+
+const aggregateBucketSnapshots = (
+  snapshots: LeaveBucketBalanceSummary[],
+  tenantId: string,
+  employeeId: string,
+  leaveYear: number,
+  calculatedAt: Date
+) =>
+  formatSnapshot(
+    {
+      tenantId,
+      employeeId,
+      leaveYear,
+      openingBalance: snapshots.reduce((total, snapshot) => total + snapshot.openingBalance, 0),
+      carryForward: snapshots.reduce((total, snapshot) => total + snapshot.carryForward, 0),
+      accrued: snapshots.reduce((total, snapshot) => total + snapshot.accrued, 0),
+      reserved: snapshots.reduce((total, snapshot) => total + snapshot.reserved, 0),
+      consumed: snapshots.reduce((total, snapshot) => total + snapshot.consumed, 0),
+      released: snapshots.reduce((total, snapshot) => total + snapshot.released, 0),
+      correction: snapshots.reduce((total, snapshot) => total + snapshot.correction, 0),
+      availablePaid: snapshots.reduce((total, snapshot) => total + snapshot.availablePaid, 0),
+      calculatedAt
+    },
+    {
+      pendingReserved: snapshots.reduce(
+        (total, snapshot) => total + snapshot.pendingReserved,
+        0
+      ),
+      approvedConsumed: snapshots.reduce(
+        (total, snapshot) => total + snapshot.approvedConsumed,
+        0
+      ),
+      loPDays: snapshots.reduce((total, snapshot) => total + snapshot.loPDays, 0)
+    }
+  );
+
+export const refreshEmployeeLeaveBalanceSnapshot = async (
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  employeeId: string,
+  asOfDate: Date,
+  policy: LeaveBalancePolicy
+) => {
+  await ensureEmployeeLeaveBucketHistory(tx, tenantId, employeeId);
+  const { buckets } = await ensureTenantLeaveBuckets(tx, tenantId);
+  const leaveYear = getPolicyLeaveYear(asOfDate, policy);
+  const bucketSnapshots = await Promise.all(
+    buckets.map((bucket) =>
+      refreshEmployeeLeaveBucketBalanceSnapshot(
+        tx,
+        tenantId,
+        employeeId,
+        asOfDate,
+        policy,
+        formatLeaveBucketConfig(bucket as Parameters<typeof formatLeaveBucketConfig>[0])
+      )
+    )
+  );
+
+  return aggregateBucketSnapshots(bucketSnapshots, tenantId, employeeId, leaveYear, new Date());
+};
+
+export const getEmployeeLeaveBucketBalanceSnapshot = async (
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  employeeId: string,
+  bucketId: string,
+  asOfDate: Date,
+  policy: LeaveBalancePolicy
+) => {
+  await ensureEmployeeLeaveBucketHistory(tx, tenantId, employeeId);
+  const bucket = formatLeaveBucketConfig(
+    await getLeaveBucketById(tx, tenantId, bucketId)
+  );
+
+  return refreshEmployeeLeaveBucketBalanceSnapshot(
+    tx,
+    tenantId,
+    employeeId,
+    asOfDate,
+    policy,
+    bucket
+  );
+};
+
+export const getEmployeeLeaveBucketBalanceSnapshots = async (
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  employeeId: string,
+  asOfDate: Date,
+  policy: LeaveBalancePolicy
+) => {
+  await ensureEmployeeLeaveBucketHistory(tx, tenantId, employeeId);
+  const { buckets } = await ensureTenantLeaveBuckets(tx, tenantId);
+
+  return Promise.all(
+    buckets.map((bucket) =>
+      refreshEmployeeLeaveBucketBalanceSnapshot(
+        tx,
+        tenantId,
+        employeeId,
+        asOfDate,
+        policy,
+        formatLeaveBucketConfig(bucket as Parameters<typeof formatLeaveBucketConfig>[0])
+      )
+    )
+  );
 };
 
 export const setEmployeeOpeningBalance = async (
   tx: Prisma.TransactionClient,
   input: SetEmployeeOpeningBalanceInput
 ) => {
+  const defaultBucket = await ensureEmployeeLeaveBucketHistory(tx, input.tenantId, input.employeeId);
+  const bucketId = input.bucketId ?? defaultBucket.id;
   const leaveYear = input.leaveYear ?? getYear(input.asOfDate ?? new Date());
   const normalizedOpeningBalance = Math.max(0, input.openingBalance);
   const existingOpeningBalance = await tx.leaveBalanceLedger.findFirst({
     where: {
       tenantId: input.tenantId,
       employeeId: input.employeeId,
+      bucketId,
       leaveYear,
       entryType: LeaveAccountingEntryType.opening_balance
     }
@@ -667,6 +1036,7 @@ export const setEmployeeOpeningBalance = async (
         data: {
           tenantId: input.tenantId,
           employeeId: input.employeeId,
+          bucketId,
           leaveYear,
           entryType: LeaveAccountingEntryType.opening_balance,
           amount: normalizedOpeningBalance,
@@ -691,6 +1061,7 @@ export const setEmployeeOpeningBalance = async (
     data: {
       tenantId: input.tenantId,
       employeeId: input.employeeId,
+      bucketId,
       leaveYear,
       entryType: LeaveAccountingEntryType.correction,
       amount: delta,
@@ -747,10 +1118,11 @@ export const getEmployeeLeaveBalanceSnapshot = async (
   policy: LeaveBalancePolicy
 ) => refreshEmployeeLeaveBalanceSnapshot(tx, tenantId, employeeId, asOfDate, policy);
 
-export const getStoredEmployeeLeaveBalanceSnapshot = async (
+const getStoredEmployeeLeaveBucketBalanceSnapshot = async (
   tx: Prisma.TransactionClient,
   tenantId: string,
   employeeId: string,
+  bucket: LeaveBucketConfig,
   asOfDate: Date,
   policy: Pick<LeaveBalancePolicy, 'accrualYearStartMonth' | 'accrualYearStartDay'>
 ) => {
@@ -758,9 +1130,10 @@ export const getStoredEmployeeLeaveBalanceSnapshot = async (
   const [snapshot, ledgerEntries, allocations] = await Promise.all([
     tx.leaveBalanceSnapshot.findUnique({
       where: {
-        tenantId_employeeId_leaveYear: {
+        tenantId_employeeId_bucketId_leaveYear: {
           tenantId,
           employeeId,
+          bucketId: bucket.id,
           leaveYear
         }
       }
@@ -769,6 +1142,7 @@ export const getStoredEmployeeLeaveBalanceSnapshot = async (
       where: {
         tenantId,
         employeeId,
+        bucketId: bucket.id,
         leaveYear
       }
     }),
@@ -776,6 +1150,7 @@ export const getStoredEmployeeLeaveBalanceSnapshot = async (
       where: {
         tenantId,
         employeeId,
+        bucketId: bucket.id,
         leaveYear
       }
     })
@@ -792,11 +1167,16 @@ export const getStoredEmployeeLeaveBalanceSnapshot = async (
   const loPDays = aggregateDecimal(allocations, (allocation) => allocation.lopDays);
 
   if (snapshot) {
-    return formatSnapshot(snapshot, {
-      pendingReserved,
-      approvedConsumed,
-      loPDays
-    });
+    return {
+      ...formatSnapshot(snapshot, {
+        pendingReserved,
+        approvedConsumed,
+        loPDays
+      }),
+      bucketId: bucket.id,
+      bucketCode: bucket.code,
+      bucketName: bucket.name
+    } satisfies LeaveBucketBalanceSummary;
   }
 
   const openingBalance = aggregateDecimal(
@@ -829,26 +1209,81 @@ export const getStoredEmployeeLeaveBalanceSnapshot = async (
     openingBalance + carryForward + accrued + released + correction - reserved
   );
 
-  return formatSnapshot(
-    {
-      tenantId,
-      employeeId,
-      leaveYear,
-      openingBalance,
-      carryForward,
-      accrued,
-      reserved,
-      consumed,
-      released,
-      correction,
-      availablePaid,
-      calculatedAt: asOfDate
-    },
-    {
-      pendingReserved,
-      approvedConsumed,
-      loPDays
-    }
+  return {
+    ...formatSnapshot(
+      {
+        tenantId,
+        employeeId,
+        leaveYear,
+        openingBalance,
+        carryForward,
+        accrued,
+        reserved,
+        consumed,
+        released,
+        correction,
+        availablePaid,
+        calculatedAt: asOfDate
+      },
+      {
+        pendingReserved,
+        approvedConsumed,
+        loPDays
+      }
+    ),
+    bucketId: bucket.id,
+    bucketCode: bucket.code,
+    bucketName: bucket.name
+  } satisfies LeaveBucketBalanceSummary;
+};
+
+export const getStoredEmployeeLeaveBalanceSnapshot = async (
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  employeeId: string,
+  asOfDate: Date,
+  policy: Pick<LeaveBalancePolicy, 'accrualYearStartMonth' | 'accrualYearStartDay'>
+) => {
+  await ensureEmployeeLeaveBucketHistory(tx, tenantId, employeeId);
+  const { buckets } = await ensureTenantLeaveBuckets(tx, tenantId);
+  const leaveYear = getPolicyLeaveYear(asOfDate, policy);
+  const bucketSnapshots = await Promise.all(
+    buckets.map((bucket) =>
+      getStoredEmployeeLeaveBucketBalanceSnapshot(
+        tx,
+        tenantId,
+        employeeId,
+        formatLeaveBucketConfig(bucket as Parameters<typeof formatLeaveBucketConfig>[0]),
+        asOfDate,
+        policy
+      )
+    )
+  );
+
+  return aggregateBucketSnapshots(bucketSnapshots, tenantId, employeeId, leaveYear, asOfDate);
+};
+
+export const getStoredEmployeeLeaveBucketBalanceSnapshots = async (
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  employeeId: string,
+  asOfDate: Date,
+  policy: Pick<LeaveBalancePolicy, 'accrualYearStartMonth' | 'accrualYearStartDay'>
+) => {
+  await ensureEmployeeLeaveBucketHistory(tx, tenantId, employeeId);
+  const { buckets } = await ensureTenantLeaveBuckets(tx, tenantId);
+
+  return Promise.all(
+    buckets.map((bucket) =>
+      getStoredEmployeeLeaveBucketBalanceSnapshot(
+        tx,
+        tenantId,
+        employeeId,
+        formatLeaveBucketConfig(bucket as Parameters<typeof formatLeaveBucketConfig>[0]),
+        asOfDate,
+        policy
+      )
+    )
   );
 };
 
@@ -860,7 +1295,27 @@ export const getEmployeeLeaveLedgerView = async (
   policy: LeaveBalancePolicy
 ) => {
   const snapshot = await refreshEmployeeLeaveBalanceSnapshot(tx, tenantId, employeeId, asOfDate, policy);
+  const bucketBalances = await getEmployeeLeaveBucketBalanceSnapshots(
+    tx,
+    tenantId,
+    employeeId,
+    asOfDate,
+    policy
+  );
   const leaveYear = snapshot.leaveYear;
+
+  const { buckets } = await ensureTenantLeaveBuckets(tx, tenantId);
+  const bucketById = new Map(
+    buckets.map((bucket) => [
+      bucket.id,
+      {
+        code: bucket.code,
+        name: bucket.name,
+        creditFrequency: bucket.creditFrequency,
+        creditTiming: bucket.creditTiming
+      }
+    ])
+  );
 
   const [ledgerEntries, accrualRuns] = await Promise.all([
     tx.leaveBalanceLedger.findMany({
@@ -926,35 +1381,88 @@ export const getEmployeeLeaveLedgerView = async (
 
   return {
     snapshot,
-    ledgerEntries: ledgerEntries.map((entry) => ({
-      id: entry.id,
-      tenantId: entry.tenantId,
-      employeeId: entry.employeeId,
-      leaveYear: entry.leaveYear,
-      entryType: entry.entryType,
-      amount: toNumber(entry.amount),
-      paidDays: toNumber(entry.paidDays),
-      lopDays: toNumber(entry.lopDays),
-      requestId: entry.requestId,
-      requestLeaveType: entry.requestId ? requestById.get(entry.requestId)?.leaveType ?? null : null,
-      requestStartDate: entry.requestId ? requestById.get(entry.requestId)?.startDate ?? null : null,
-      requestEndDate: entry.requestId ? requestById.get(entry.requestId)?.endDate ?? null : null,
-      requestHalfDayPlacement: entry.requestId
-        ? requestById.get(entry.requestId)?.halfDayPlacement ?? null
-        : null,
-      reason: entry.reason,
-      createdAt: entry.createdAt.toISOString()
-    })),
-    accrualRuns: accrualRuns.map((run) => ({
-      id: run.id,
-      tenantId: run.tenantId,
-      employeeId: run.employeeId,
-      leaveYear: run.leaveYear,
-      accrualMonthKey: run.accrualMonthKey,
-      amount: toNumber(run.amount),
-      status: run.status,
-      createdAt: run.createdAt.toISOString()
-    }))
+    bucketBalances,
+    ledgerEntries: ledgerEntries.map((entry) => {
+      const bucketMeta = entry.bucketId ? bucketById.get(entry.bucketId) ?? null : null;
+      const accrualMonthKey =
+        entry.entryType === LeaveAccountingEntryType.accrual
+          ? extractAccrualMonthKeyFromReason(entry.reason)
+          : null;
+      const accrualPeriod =
+        accrualMonthKey && bucketMeta
+          ? getAccrualPeriodDetails(
+              accrualMonthKey,
+              {
+                creditFrequency: bucketMeta.creditFrequency,
+                creditTiming: bucketMeta.creditTiming
+              },
+              policy
+            )
+          : null;
+
+      return {
+        id: entry.id,
+        tenantId: entry.tenantId,
+        employeeId: entry.employeeId,
+        leaveYear: entry.leaveYear,
+        bucketId: entry.bucketId,
+        bucketName: bucketMeta?.name ?? null,
+        bucketCode: bucketMeta?.code ?? null,
+        bucketCreditFrequency: bucketMeta?.creditFrequency ?? null,
+        bucketCreditTiming: bucketMeta?.creditTiming ?? null,
+        entryType: entry.entryType,
+        amount: toNumber(entry.amount),
+        paidDays: toNumber(entry.paidDays),
+        lopDays: toNumber(entry.lopDays),
+        requestId: entry.requestId,
+        requestLeaveType: entry.requestId ? requestById.get(entry.requestId)?.leaveType ?? null : null,
+        requestStartDate: entry.requestId ? requestById.get(entry.requestId)?.startDate ?? null : null,
+        requestEndDate: entry.requestId ? requestById.get(entry.requestId)?.endDate ?? null : null,
+        requestHalfDayPlacement: entry.requestId
+          ? requestById.get(entry.requestId)?.halfDayPlacement ?? null
+          : null,
+        accrualMonthKey: accrualPeriod?.accrualMonthKey ?? null,
+        accrualPeriodLabel: accrualPeriod?.periodLabel ?? null,
+        accrualPeriodStart: accrualPeriod?.periodStart ?? null,
+        accrualPeriodEnd: accrualPeriod?.periodEnd ?? null,
+        accrualCreditedOn: accrualPeriod?.creditedOn ?? null,
+        reason: entry.reason,
+        createdAt: entry.createdAt.toISOString()
+      };
+    }),
+    accrualRuns: accrualRuns.map((run) => {
+      const bucketMeta = run.bucketId ? bucketById.get(run.bucketId) ?? null : null;
+      const accrualPeriod = bucketMeta
+        ? getAccrualPeriodDetails(
+            run.accrualMonthKey,
+            {
+              creditFrequency: bucketMeta.creditFrequency,
+              creditTiming: bucketMeta.creditTiming
+            },
+            policy
+          )
+        : null;
+
+      return {
+        id: run.id,
+        tenantId: run.tenantId,
+        employeeId: run.employeeId,
+        leaveYear: run.leaveYear,
+        bucketId: run.bucketId,
+        bucketName: bucketMeta?.name ?? null,
+        bucketCode: bucketMeta?.code ?? null,
+        bucketCreditFrequency: bucketMeta?.creditFrequency ?? null,
+        bucketCreditTiming: bucketMeta?.creditTiming ?? null,
+        accrualMonthKey: run.accrualMonthKey,
+        amount: toNumber(run.amount),
+        status: run.status,
+        accrualPeriodLabel: accrualPeriod?.periodLabel ?? null,
+        accrualPeriodStart: accrualPeriod?.periodStart ?? null,
+        accrualPeriodEnd: accrualPeriod?.periodEnd ?? null,
+        accrualCreditedOn: accrualPeriod?.creditedOn ?? null,
+        createdAt: run.createdAt.toISOString()
+      };
+    })
   } satisfies LeaveLedgerView;
 };
 
@@ -972,7 +1480,27 @@ export const getStoredEmployeeLeaveLedgerView = async (
     asOfDate,
     policy
   );
+  const bucketBalances = await getStoredEmployeeLeaveBucketBalanceSnapshots(
+    tx,
+    tenantId,
+    employeeId,
+    asOfDate,
+    policy
+  );
   const leaveYear = snapshot.leaveYear;
+
+  const { buckets } = await ensureTenantLeaveBuckets(tx, tenantId);
+  const bucketById = new Map(
+    buckets.map((bucket) => [
+      bucket.id,
+      {
+        code: bucket.code,
+        name: bucket.name,
+        creditFrequency: bucket.creditFrequency,
+        creditTiming: bucket.creditTiming
+      }
+    ])
+  );
 
   const [ledgerEntries, accrualRuns] = await Promise.all([
     tx.leaveBalanceLedger.findMany({
@@ -1038,35 +1566,88 @@ export const getStoredEmployeeLeaveLedgerView = async (
 
   return {
     snapshot,
-    ledgerEntries: ledgerEntries.map((entry) => ({
-      id: entry.id,
-      tenantId: entry.tenantId,
-      employeeId: entry.employeeId,
-      leaveYear: entry.leaveYear,
-      entryType: entry.entryType,
-      amount: toNumber(entry.amount),
-      paidDays: toNumber(entry.paidDays),
-      lopDays: toNumber(entry.lopDays),
-      requestId: entry.requestId,
-      requestLeaveType: entry.requestId ? requestById.get(entry.requestId)?.leaveType ?? null : null,
-      requestStartDate: entry.requestId ? requestById.get(entry.requestId)?.startDate ?? null : null,
-      requestEndDate: entry.requestId ? requestById.get(entry.requestId)?.endDate ?? null : null,
-      requestHalfDayPlacement: entry.requestId
-        ? requestById.get(entry.requestId)?.halfDayPlacement ?? null
-        : null,
-      reason: entry.reason,
-      createdAt: entry.createdAt.toISOString()
-    })),
-    accrualRuns: accrualRuns.map((run) => ({
-      id: run.id,
-      tenantId: run.tenantId,
-      employeeId: run.employeeId,
-      leaveYear: run.leaveYear,
-      accrualMonthKey: run.accrualMonthKey,
-      amount: toNumber(run.amount),
-      status: run.status,
-      createdAt: run.createdAt.toISOString()
-    }))
+    bucketBalances,
+    ledgerEntries: ledgerEntries.map((entry) => {
+      const bucketMeta = entry.bucketId ? bucketById.get(entry.bucketId) ?? null : null;
+      const accrualMonthKey =
+        entry.entryType === LeaveAccountingEntryType.accrual
+          ? extractAccrualMonthKeyFromReason(entry.reason)
+          : null;
+      const accrualPeriod =
+        accrualMonthKey && bucketMeta
+          ? getAccrualPeriodDetails(
+              accrualMonthKey,
+              {
+                creditFrequency: bucketMeta.creditFrequency,
+                creditTiming: bucketMeta.creditTiming
+              },
+              policy
+            )
+          : null;
+
+      return {
+        id: entry.id,
+        tenantId: entry.tenantId,
+        employeeId: entry.employeeId,
+        leaveYear: entry.leaveYear,
+        bucketId: entry.bucketId,
+        bucketName: bucketMeta?.name ?? null,
+        bucketCode: bucketMeta?.code ?? null,
+        bucketCreditFrequency: bucketMeta?.creditFrequency ?? null,
+        bucketCreditTiming: bucketMeta?.creditTiming ?? null,
+        entryType: entry.entryType,
+        amount: toNumber(entry.amount),
+        paidDays: toNumber(entry.paidDays),
+        lopDays: toNumber(entry.lopDays),
+        requestId: entry.requestId,
+        requestLeaveType: entry.requestId ? requestById.get(entry.requestId)?.leaveType ?? null : null,
+        requestStartDate: entry.requestId ? requestById.get(entry.requestId)?.startDate ?? null : null,
+        requestEndDate: entry.requestId ? requestById.get(entry.requestId)?.endDate ?? null : null,
+        requestHalfDayPlacement: entry.requestId
+          ? requestById.get(entry.requestId)?.halfDayPlacement ?? null
+          : null,
+        accrualMonthKey: accrualPeriod?.accrualMonthKey ?? null,
+        accrualPeriodLabel: accrualPeriod?.periodLabel ?? null,
+        accrualPeriodStart: accrualPeriod?.periodStart ?? null,
+        accrualPeriodEnd: accrualPeriod?.periodEnd ?? null,
+        accrualCreditedOn: accrualPeriod?.creditedOn ?? null,
+        reason: entry.reason,
+        createdAt: entry.createdAt.toISOString()
+      };
+    }),
+    accrualRuns: accrualRuns.map((run) => {
+      const bucketMeta = run.bucketId ? bucketById.get(run.bucketId) ?? null : null;
+      const accrualPeriod = bucketMeta
+        ? getAccrualPeriodDetails(
+            run.accrualMonthKey,
+            {
+              creditFrequency: bucketMeta.creditFrequency,
+              creditTiming: bucketMeta.creditTiming
+            },
+            policy
+          )
+        : null;
+
+      return {
+        id: run.id,
+        tenantId: run.tenantId,
+        employeeId: run.employeeId,
+        leaveYear: run.leaveYear,
+        bucketId: run.bucketId,
+        bucketName: bucketMeta?.name ?? null,
+        bucketCode: bucketMeta?.code ?? null,
+        bucketCreditFrequency: bucketMeta?.creditFrequency ?? null,
+        bucketCreditTiming: bucketMeta?.creditTiming ?? null,
+        accrualMonthKey: run.accrualMonthKey,
+        amount: toNumber(run.amount),
+        status: run.status,
+        accrualPeriodLabel: accrualPeriod?.periodLabel ?? null,
+        accrualPeriodStart: accrualPeriod?.periodStart ?? null,
+        accrualPeriodEnd: accrualPeriod?.periodEnd ?? null,
+        accrualCreditedOn: accrualPeriod?.creditedOn ?? null,
+        createdAt: run.createdAt.toISOString()
+      };
+    })
   } satisfies LeaveLedgerView;
 };
 
@@ -1112,6 +1693,7 @@ export const createLeaveRequestAccounting = async (
     tenantId: string;
     employeeId: string;
     requestId: string;
+    bucketId?: string | null;
     segments: LeaveAccountingSegment[];
   }
 ) => {
@@ -1122,6 +1704,7 @@ export const createLeaveRequestAccounting = async (
           tenantId: input.tenantId,
           employeeId: input.employeeId,
           requestId: input.requestId,
+          bucketId: input.bucketId ?? null,
           leaveYear: segment.leaveYear,
           startDate: segment.startDate,
           endDate: segment.endDate,
@@ -1137,6 +1720,7 @@ export const createLeaveRequestAccounting = async (
           data: {
             tenantId: input.tenantId,
             employeeId: input.employeeId,
+            bucketId: input.bucketId ?? null,
             leaveYear: segment.leaveYear,
             requestId: input.requestId,
             entryType: LeaveAccountingEntryType.reserve,
@@ -1185,6 +1769,7 @@ export const markLeaveRequestAccountingConsumed = async (
         data: {
           tenantId: input.tenantId,
           employeeId: input.employeeId,
+          bucketId: allocation.bucketId,
           leaveYear: allocation.leaveYear,
           requestId: input.requestId,
           entryType: LeaveAccountingEntryType.consume,
@@ -1235,6 +1820,7 @@ export const releaseLeaveRequestAccounting = async (
           data: {
             tenantId: input.tenantId,
             employeeId: input.employeeId,
+            bucketId: allocation.bucketId,
             leaveYear: allocation.leaveYear,
             requestId: input.requestId,
             entryType: LeaveAccountingEntryType.release,

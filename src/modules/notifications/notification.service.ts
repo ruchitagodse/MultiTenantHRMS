@@ -63,9 +63,20 @@ const dedupe = (values: string[]) => Array.from(new Set(values.filter(Boolean)))
 
 const resolvePreferenceCategoryForEvent = (
   eventType: string
-): 'announcements' | 'onboarding' | 'leave_management' | 'helpdesk' | 'asset_management' | null => {
+):
+  | 'announcements'
+  | 'onboarding'
+  | 'leave_management'
+  | 'attendance'
+  | 'helpdesk'
+  | 'asset_management'
+  | null => {
   if (eventType.startsWith('asset.')) {
     return 'asset_management';
+  }
+
+  if (eventType.startsWith('attendance.')) {
+    return 'attendance';
   }
 
   if (eventType.startsWith('helpdesk.')) {
@@ -930,7 +941,7 @@ export const notifyLeaveSubmitted = async (input: {
     entityId: leaveRequest.id,
     title: 'Leave request submitted',
     message: `${leaveRequest.employee.displayName} submitted a ${leaveRequest.leaveType} leave request.`,
-    actionUrl: '/app/leave',
+    actionUrl: `/leave?view=approvals&leaveRequestId=${encodeURIComponent(leaveRequest.id)}`,
     metadata: {
       leaveRequestId: leaveRequest.id,
       employeeId: leaveRequest.employeeId,
@@ -1001,7 +1012,7 @@ export const notifyLeaveReviewed = async (input: {
     entityId: leaveRequest.id,
     title: 'Leave request updated',
     message: `Your ${leaveRequest.leaveType} leave request was ${reviewLabel}.`,
-    actionUrl: '/app/leave',
+    actionUrl: `/leave?view=request&leaveRequestId=${encodeURIComponent(leaveRequest.id)}`,
     metadata: {
       leaveRequestId: leaveRequest.id,
       employeeId: leaveRequest.employeeId,
@@ -1069,7 +1080,7 @@ export const notifyLeaveCancelled = async (input: {
       entityId: leaveRequest.id,
       title: 'Leave request cancelled',
       message: `${leaveRequest.employee.displayName} cancelled a ${leaveRequest.leaveType} leave request.`,
-      actionUrl: '/app/leave',
+      actionUrl: `/leave?view=approvals&leaveRequestId=${encodeURIComponent(leaveRequest.id)}`,
       metadata: {
         leaveRequestId: leaveRequest.id,
         employeeId: leaveRequest.employeeId,
@@ -1091,7 +1102,7 @@ export const notifyLeaveCancelled = async (input: {
     entityId: leaveRequest.id,
     title: 'Leave request cancelled',
     message: `Your ${leaveRequest.leaveType} leave request was cancelled.`,
-    actionUrl: '/app/leave',
+    actionUrl: `/leave?view=request&leaveRequestId=${encodeURIComponent(leaveRequest.id)}`,
     metadata: {
       leaveRequestId: leaveRequest.id,
       employeeId: leaveRequest.employeeId,

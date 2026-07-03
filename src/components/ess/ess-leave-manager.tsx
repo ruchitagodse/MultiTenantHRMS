@@ -64,6 +64,9 @@ export type LeavePolicy = {
 
 export type LeaveTypeOption = {
   id: string;
+  bucketId: string | null;
+  bucketCode: string | null;
+  bucketName: string | null;
   code: string;
   name: string;
   description: string | null;
@@ -100,6 +103,17 @@ export type LeaveWorkspace = {
   policy: LeavePolicy;
   leaveTypes: LeaveTypeOption[];
   balance: LeaveBalanceSummary;
+  bucketBalances: Array<{
+    bucketId: string;
+    bucketCode: string;
+    bucketName: string;
+    availablePaid: number;
+    carryForward: number;
+    accrued: number;
+    pendingReserved: number;
+    approvedConsumed: number;
+    released: number;
+  }>;
   employeeContext: {
     employeeId: string;
     employeeStatus: string;
@@ -264,6 +278,52 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   }
 
   return data as T;
+};
+
+const normalizeLeaveWorkspace = (workspace: LeaveWorkspace): LeaveWorkspace => ({
+  ...workspace,
+  bucketBalances: workspace.bucketBalances ?? [],
+  leaveTypes: workspace.leaveTypes.map((leaveType) => ({
+    ...leaveType,
+    bucketId: leaveType.bucketId ?? null,
+    bucketCode: leaveType.bucketCode ?? null,
+    bucketName: leaveType.bucketName ?? null
+  }))
+});
+
+const hasBucketActivity = (bucket: LeaveWorkspace['bucketBalances'][number]) =>
+  bucket.carryForward > 0 ||
+  bucket.accrued > 0 ||
+  bucket.pendingReserved > 0 ||
+  bucket.approvedConsumed > 0 ||
+  bucket.released > 0;
+
+const formatPreviewResultTone = (preview: LeavePreview) => {
+  if (preview.blocks.length > 0) {
+    return 'border-rose-200 bg-rose-50';
+  }
+
+  if (preview.accountingSummary.lopDays > 0) {
+    return 'border-amber-200 bg-amber-50';
+  }
+
+  return 'border-emerald-200 bg-emerald-50';
+};
+
+const formatPreviewResultTitle = (preview: LeavePreview) => {
+  if (preview.blocks.length > 0) {
+    return 'This request is blocked by policy';
+  }
+
+  if (preview.accountingSummary.lopDays > 0 && preview.accountingSummary.paidDays > 0) {
+    return 'This request will be split between paid leave and LOP';
+  }
+
+  if (preview.accountingSummary.lopDays > 0) {
+    return 'This request will be treated as LOP';
+  }
+
+  return 'This request can be covered by paid leave';
 };
 
 const getStatusClassName = (status: LeaveRequest['status']) =>
@@ -949,6 +1009,16 @@ function LeaveRequestForm({
               ? 'Consumes leave balance'
               : 'Does not consume leave balance'}
           </p>
+          <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+            Bucket:{' '}
+            <strong className="text-slate-900">
+              {selectedLeaveType.countsTowardBalance
+                ? selectedLeaveType.bucketCode ??
+                  selectedLeaveType.bucketName ??
+                  'Not mapped'
+                : 'Not required'}
+            </strong>
+          </p>
           <div className="mt-3 grid gap-2 text-sm text-[color:var(--text-muted)] sm:grid-cols-2">
             <p>
               Yearly allocation:{' '}
@@ -1081,10 +1151,14 @@ function LeaveRequestForm({
 
 function LeaveSidebar({
   workspace,
-  preview
+  preview,
+  dateDisplaySettings,
+  onShowPolicySignals
 }: {
   workspace: LeaveWorkspace;
   preview: LeavePreview | null;
+  dateDisplaySettings: DateDisplaySettings;
+  onShowPolicySignals: () => void;
 }) {
   return (
     <div className="space-y-6">
@@ -1097,82 +1171,171 @@ function LeaveSidebar({
       </InfoCard>
 
       <InfoCard label="Leave Balance">
-        <div className="space-y-3">
-          <p>
-            Available paid leave:{' '}
-            <strong className="text-slate-900">{workspace.balance.availablePaid}</strong>
+        <div className="rounded-2xl border border-[color:var(--border)] bg-white p-4">
+          <p className="text-xs uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+            Total available
           </p>
-          <p>
-            Carry forward:{' '}
-            <strong className="text-slate-900">{workspace.balance.carryForward}</strong>
+          <p className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+            {workspace.balance.availablePaid}
           </p>
-          <p>
-            Accrued this year:{' '}
-            <strong className="text-slate-900">{workspace.balance.accrued}</strong>
+          <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+            Leave year {workspace.balance.leaveYear}
           </p>
-          <p>
-            Pending reserved:{' '}
-            <strong className="text-slate-900">{workspace.balance.pendingReserved}</strong>
-          </p>
-          <p>
-            Approved consumed:{' '}
-            <strong className="text-slate-900">{workspace.balance.approvedConsumed}</strong>
-          </p>
-          <p>
-            Released balance:{' '}
-            <strong className="text-slate-900">{workspace.balance.released}</strong>
-          </p>
-          <p>
-            Calculated for year:{' '}
-            <strong className="text-slate-900">{workspace.balance.leaveYear}</strong>
-          </p>
+          <div className="mt-3 flex flex-wrap gap-2 text-xs text-[color:var(--text-muted)]">
+            {workspace.balance.carryForward > 0 ? (
+              <span className="status-pill-neutral">
+                CF {workspace.balance.carryForward}
+              </span>
+            ) : null}
+            {workspace.balance.accrued > 0 ? (
+              <span className="status-pill-neutral">
+                Accrued {workspace.balance.accrued}
+              </span>
+            ) : null}
+            {workspace.balance.pendingReserved > 0 ? (
+              <span className="status-pill-neutral">
+                Reserved {workspace.balance.pendingReserved}
+              </span>
+            ) : null}
+            {workspace.balance.approvedConsumed > 0 ? (
+              <span className="status-pill-neutral">
+                Used {workspace.balance.approvedConsumed}
+              </span>
+            ) : null}
+            {workspace.balance.released > 0 ? (
+              <span className="status-pill-neutral">
+                Released {workspace.balance.released}
+              </span>
+            ) : null}
+            {workspace.balance.carryForward <= 0 &&
+            workspace.balance.accrued <= 0 &&
+            workspace.balance.pendingReserved <= 0 &&
+            workspace.balance.approvedConsumed <= 0 &&
+            workspace.balance.released <= 0 ? (
+              <span className="text-[color:var(--text-soft)]">No leave activity yet.</span>
+            ) : null}
+          </div>
         </div>
+        {workspace.bucketBalances.length > 0 ? (
+          <div className="mt-4 space-y-3 rounded-2xl border border-[color:var(--border)] bg-white p-3">
+            <p className="text-sm font-semibold text-slate-900">By bucket</p>
+            <div className="space-y-3">
+              {workspace.bucketBalances.map((bucket) => (
+                <div
+                  key={bucket.bucketId}
+                  className="rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-3"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">{bucket.bucketCode}</p>
+                      <p className="text-xs text-[color:var(--text-muted)]">{bucket.bucketName}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-lg font-semibold text-slate-900">{bucket.availablePaid}</p>
+                      <p className="text-xs text-[color:var(--text-muted)]">available</p>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2 text-xs text-[color:var(--text-muted)]">
+                    {bucket.carryForward > 0 ? (
+                      <span className="status-pill-neutral">CF {bucket.carryForward}</span>
+                    ) : null}
+                    {bucket.accrued > 0 ? (
+                      <span className="status-pill-neutral">Accrued {bucket.accrued}</span>
+                    ) : null}
+                    {bucket.pendingReserved > 0 ? (
+                      <span className="status-pill-neutral">Reserved {bucket.pendingReserved}</span>
+                    ) : null}
+                    {bucket.approvedConsumed > 0 ? (
+                      <span className="status-pill-neutral">Used {bucket.approvedConsumed}</span>
+                    ) : null}
+                    {bucket.released > 0 ? (
+                      <span className="status-pill-neutral">Released {bucket.released}</span>
+                    ) : null}
+                    {!hasBucketActivity(bucket) ? (
+                      <span className="text-[color:var(--text-soft)]">No activity yet.</span>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </InfoCard>
 
       <InfoCard label="Policy Preview">
         {preview ? (
           <div className="space-y-3">
-            <p>
-              <strong className="text-slate-900">{preview.countedLeaveDays}</strong> leave day(s)
-              will be counted from <strong className="text-slate-900">{preview.startDateKey}</strong>{' '}
-              to <strong className="text-slate-900">{preview.endDateKey}</strong>.
-            </p>
-            <p>
-              Work schedule:{' '}
-              <strong className="text-slate-900">
-                {preview.workScheduleName ?? 'Not resolved yet'}
-              </strong>
-            </p>
-            <p>Schedule source: {preview.workScheduleSourceLabel ?? preview.workScheduleSource}</p>
-            <div className="space-y-1 rounded-2xl border border-[color:var(--border)] bg-white p-3 text-sm text-[color:var(--text-muted)]">
-              {preview.resolutionChain.map((item) => (
-                <div key={item.source} className={item.selected ? 'font-semibold text-slate-900' : ''}>
-                  <p>
-                    {item.label}: {item.workScheduleName ?? 'No direct assignment'}
-                    {item.selected ? ' [selected]' : ''}
-                  </p>
-                  {item.timezone ? <p className="text-xs text-[color:var(--text-soft)]">Timezone: {item.timezone}</p> : null}
-                </div>
-              ))}
+            <div className={`rounded-2xl border p-4 ${formatPreviewResultTone(preview)}`}>
+              <p className="text-sm font-semibold text-slate-900">
+                {formatPreviewResultTitle(preview)}
+              </p>
+              <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                <strong className="text-slate-900">{preview.countedLeaveDays}</strong> leave day(s)
+                from{' '}
+                <strong className="text-slate-900">
+                  {formatDisplayDate(preview.startDateKey, '--', dateDisplaySettings)}
+                </strong>{' '}
+                to{' '}
+                <strong className="text-slate-900">
+                  {formatDisplayDate(preview.endDateKey, '--', dateDisplaySettings)}
+                </strong>{' '}
+                will be counted.
+              </p>
+              <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                Paid <strong className="text-slate-900">{preview.accountingSummary.paidDays}</strong>
+                {' | '}
+                LOP <strong className="text-slate-900">{preview.accountingSummary.lopDays}</strong>
+              </p>
             </div>
-            <p>Calendar span: {preview.totalCalendarDays} day(s)</p>
-            <p>
-              Timezone used: {preview.calculationTimezone}
-              {preview.usesMultipleTimezones ? ' (multiple schedule timezones in this range)' : ''}
-            </p>
-            <p>Off-day exclusions: {preview.excludedOffDays}</p>
-            <p>Holiday exclusions: {preview.excludedHolidayDays}</p>
-            <p>Sandwich-counted days: {preview.sandwichDays}</p>
-            <p>Applied in advance: {preview.requestLeadDays} day(s)</p>
-            <div className="rounded-2xl border border-[color:var(--border)] bg-white p-3">
-              <p className="text-sm font-semibold text-slate-900">Policy result</p>
-              <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+            <div className="rounded-2xl border border-[color:var(--border)] bg-white p-4">
+              <p className="text-sm font-semibold text-slate-900">What affected this count</p>
+              <div className="mt-3 space-y-2 text-sm text-[color:var(--text-muted)]">
+                <p>
+                  Work schedule:{' '}
+                  <strong className="text-slate-900">
+                    {preview.workScheduleName ?? 'Not resolved yet'}
+                  </strong>
+                </p>
+                <p>
+                  Applied in advance:{' '}
+                  <strong className="text-slate-900">{preview.requestLeadDays}</strong> day(s)
+                </p>
+                {preview.excludedOffDays > 0 ? (
+                  <p>
+                    Off days excluded:{' '}
+                    <strong className="text-slate-900">{preview.excludedOffDays}</strong>
+                  </p>
+                ) : null}
+                {preview.excludedHolidayDays > 0 ? (
+                  <p>
+                    Holidays excluded:{' '}
+                    <strong className="text-slate-900">{preview.excludedHolidayDays}</strong>
+                  </p>
+                ) : null}
+                {preview.sandwichDays > 0 ? (
+                  <p>
+                    Sandwich-counted days:{' '}
+                    <strong className="text-slate-900">{preview.sandwichDays}</strong>
+                  </p>
+                ) : null}
+                {preview.usesMultipleTimezones ? (
+                  <p>
+                    Timezone used:{' '}
+                    <strong className="text-slate-900">{preview.calculationTimezone}</strong>
+                  </p>
+                ) : null}
+              </div>
+              <p className="mt-3 text-sm text-[color:var(--text-muted)]">
                 {preview.accountingSummary.label}
               </p>
-              <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                Paid {preview.accountingSummary.paidDays} | LOP {preview.accountingSummary.lopDays}
-              </p>
             </div>
+            <button
+              type="button"
+              onClick={onShowPolicySignals}
+              className="btn-secondary !rounded-full !px-4 !py-2"
+            >
+              View detailed calculation
+            </button>
           </div>
         ) : (
           <p>Select dates and a leave type to see the policy-aware preview.</p>
@@ -1510,12 +1673,13 @@ function LeavePolicyModal({
 export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
   const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
   const dateDisplaySettings: DateDisplaySettings = tenantDateTimeSettings;
+  const initialWorkspace = normalizeLeaveWorkspace(initialData.workspace);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>(initialData.leaveRequests);
-  const [workspace, setWorkspace] = useState<LeaveWorkspace>(initialData.workspace);
+  const [workspace, setWorkspace] = useState<LeaveWorkspace>(initialWorkspace);
   const [preview, setPreview] = useState<LeavePreview | null>(null);
   const [showPolicySignals, setShowPolicySignals] = useState(false);
   const [formState, setFormState] = useState<LeaveFormState>({
-    leaveType: initialData.workspace.leaveTypes[0]?.code ?? '',
+    leaveType: initialWorkspace.leaveTypes[0]?.code ?? '',
     startDate: todayKey,
     endDate: todayKey,
     halfDayPlacement: 'none',
@@ -1544,10 +1708,11 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
         const response = await requestJson<LeaveRequestsResponse>('/api/tenant/leave-requests');
         setLeaveRequests(response.leaveRequests);
         if (response.workspace) {
-          setWorkspace(response.workspace);
+          const nextWorkspace = normalizeLeaveWorkspace(response.workspace);
+          setWorkspace(nextWorkspace);
           setFormState((current) => ({
             ...current,
-            leaveType: current.leaveType || response.workspace?.leaveTypes[0]?.code || ''
+            leaveType: current.leaveType || nextWorkspace.leaveTypes[0]?.code || ''
           }));
         }
       } catch (loadError) {
@@ -1709,7 +1874,16 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
             }}
           />
         }
-        aside={<LeaveSidebar workspace={workspace} preview={effectivePreview} />}
+        aside={
+          <LeaveSidebar
+            workspace={workspace}
+            preview={effectivePreview}
+            dateDisplaySettings={dateDisplaySettings}
+            onShowPolicySignals={() => {
+              setShowPolicySignals(true);
+            }}
+          />
+        }
       />
 
       <LeaveHistory

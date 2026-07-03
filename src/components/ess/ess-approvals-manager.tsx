@@ -516,7 +516,7 @@ export function EssApprovalsManager() {
                   </div>
 
                   {request.approvals.manager.status === 'pending' ? (
-                    <div className="w-full max-w-md space-y-3">
+                    <div className="w-full max-w-xl space-y-3">
                       <input
                         value={reviewNotes[request.id] ?? ''}
                         onChange={(event) => {
@@ -525,29 +525,29 @@ export function EssApprovalsManager() {
                             [request.id]: event.target.value
                           }));
                         }}
-                        className="control-input"
+                        className="control-input min-w-[16rem]"
                         placeholder="Optional review note"
                       />
-                      <div className="flex flex-wrap gap-3">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            reviewRequest(request, 'approve');
-                          }}
-                          disabled={pending}
-                          className="btn-primary"
-                        >
-                          Approve
-                        </button>
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() => {
                             reviewRequest(request, 'decline');
                           }}
                           disabled={pending}
-                          className="btn-accent"
+                          className="inline-flex min-h-10 items-center justify-center rounded-xl border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 transition hover:border-red-300 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           Decline
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            reviewRequest(request, 'approve');
+                          }}
+                          disabled={pending}
+                          className="inline-flex min-h-10 items-center justify-center rounded-xl bg-[color:var(--success)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          Approve
                         </button>
                         <button
                           type="button"
@@ -555,7 +555,7 @@ export function EssApprovalsManager() {
                             cancelRequest(request.id);
                           }}
                           disabled={pending}
-                          className="btn-secondary"
+                          className="btn-secondary !rounded-xl !px-4 !py-2"
                         >
                           Cancel
                         </button>
