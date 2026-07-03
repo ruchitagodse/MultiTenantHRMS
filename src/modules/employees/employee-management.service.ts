@@ -1000,6 +1000,7 @@ const employeePersonalSelect = {
   id: true,
   displayName: true,
   profilePhotoUrl: true,
+  professionalReferences: true,
   parentGuardianName: true,
   parentGuardianPhone: true,
   parentGuardianDateOfBirth: true,
@@ -1314,6 +1315,7 @@ const formatEmployeeGeneral = (employee: EmployeeGeneralRecord) => ({
 });
 
 const formatEmployeePersonal = (employee: EmployeePersonalRecord) => ({
+  professionalReferences: parseProfessionalReferences(employee.professionalReferences),
   parentGuardianName: employee.parentGuardianName,
   parentGuardianPhone: employee.parentGuardianPhone,
   parentGuardianDateOfBirth: formatDate(employee.parentGuardianDateOfBirth),
