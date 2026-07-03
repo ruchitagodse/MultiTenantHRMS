@@ -383,7 +383,7 @@ export function LeaveManager({
     startCreatePreviewTransition(async () => {
       try {
         const response = await requestJson<{ preview: LeavePreview }>(
-          '/api/tenant/leave-requests/preview',
+          '/api/tenant/leave-request-preview',
           {
             method: 'POST',
             body: JSON.stringify({
