@@ -18,6 +18,7 @@
   --border-strong: #d6dee8;
   --brand: #0b6e69;
   --brand-deep: #075e59;
+  --brand-strong: var(--brand-deep);
   --brand-soft: #ebf8f6;
   --brand-ring: rgba(11, 110, 105, 0.16);
   --brand-selection: rgba(11, 110, 105, 0.18);

@@ -15,6 +15,7 @@ type LeaveRequest = {
   reason: string | null;
   status: 'pending' | 'approved' | 'declined' | 'cancelled';
   reviewReason: string | null;
+  createdAt: string;
   cancelledAt?: string | null;
   cancelReason?: string | null;
   cancelSource?: 'employee' | 'manager' | 'hr_admin' | null;
@@ -42,6 +43,7 @@ type LeaveRequest = {
     id: string;
     displayName: string;
     email: string;
+    employeeCode: string | null;
   } | null;
 };
 
@@ -170,6 +172,18 @@ const getApprovalStageClassName = (
 const toCsvValue = (value: string | null | undefined) =>
   `"${(value ?? '').replaceAll('"', '""')}"`;
 
+const eyeIcon = (
+  <svg viewBox="0 0 20 20" className="h-4 w-4" aria-hidden="true">
+    <path
+      d="M1.7 10c1.8-3 4.8-4.8 8.3-4.8S16.5 7 18.3 10c-1.8 3-4.8 4.8-8.3 4.8S3.5 13 1.7 10Z"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+    />
+    <circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" strokeWidth="1.5" />
+  </svg>
+);
+
 type LeaveManagerProps = {
   initialLeaveRequests?: LeaveRequest[];
   canCreateLeaveOnBehalf?: boolean;
@@ -199,9 +213,8 @@ export function LeaveManager({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingActionIds, setLoadingActionIds] = useState<Set<string>>(new Set());
-  const [cancelDrawerRequest, setCancelDrawerRequest] = useState<LeaveRequest | null>(null);
+  const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('');
-  const [cancelDrawerError, setCancelDrawerError] = useState<string | null>(null);
   const [createDrawerOpen, setCreateDrawerOpen] = useState(false);
   const [createEmployees, setCreateEmployees] = useState<EmployeeOption[]>([]);
   const [createLeaveTypes, setCreateLeaveTypes] = useState<LeaveTypeOption[]>([]);
@@ -330,6 +343,11 @@ export function LeaveManager({
     createState.startDate &&
     createState.endDate;
 
+  const selectedRequest = useMemo(
+    () => leaveRequests.find((request) => request.id === selectedRequestId) ?? null,
+    [leaveRequests, selectedRequestId]
+  );
+
   useEffect(() => {
     if (!createDrawerOpen) {
       return;
@@ -419,6 +437,7 @@ export function LeaveManager({
         !search ||
         request.employee?.displayName.toLowerCase().includes(search) ||
         request.employee?.email.toLowerCase().includes(search) ||
+        request.employee?.employeeCode?.toLowerCase().includes(search) ||
         request.leaveType.toLowerCase().includes(search) ||
         request.startDateKey.includes(search) ||
         request.endDateKey.includes(search);
@@ -492,57 +511,47 @@ export function LeaveManager({
     })();
   };
 
-  const openCancelDrawer = (request: LeaveRequest) => {
-    setCancelDrawerRequest(request);
+  const openRequestDrawer = (request: LeaveRequest) => {
+    setSelectedRequestId(request.id);
     setCancelReason('');
-    setCancelDrawerError(null);
     setStatusMessage(null);
     setError(null);
   };
 
-  const closeCancelDrawer = () => {
-    if (cancelDrawerRequest && isActionLoading(`cancel:${cancelDrawerRequest.id}`)) {
-      return;
-    }
-    setCancelDrawerRequest(null);
+  const closeRequestDrawer = () => {
     setCancelReason('');
-    setCancelDrawerError(null);
+    setSelectedRequestId(null);
   };
 
-  const submitCancelLeaveRequest = () => {
-    if (!cancelDrawerRequest) {
+  const submitCancelLeaveRequest = (request: LeaveRequest) => {
+    if (isActionLoading(`cancel:${request.id}`)) {
       return;
     }
 
     const trimmedReason = cancelReason.trim();
     if (!trimmedReason) {
-      setCancelDrawerError('Cancellation reason is required for HR/Admin.');
+      setError('Cancellation reason is required for HR/Admin.');
       return;
     }
 
-    const actionId = `cancel:${cancelDrawerRequest.id}`;
+    const actionId = `cancel:${request.id}`;
     startAction(actionId);
     setStatusMessage(null);
     setError(null);
-    setCancelDrawerError(null);
 
     void (async () => {
       try {
-        await requestJson(`/api/tenant/leave-requests/${cancelDrawerRequest.id}`, {
+        await requestJson(`/api/tenant/leave-requests/${request.id}`, {
           method: 'DELETE',
           body: JSON.stringify({ reason: trimmedReason })
         });
 
         setStatusMessage('Leave request cancelled.');
-        setCancelDrawerRequest(null);
         setCancelReason('');
-        setCancelDrawerError(null);
+        setSelectedRequestId(null);
         await loadLeaveRequests();
       } catch (cancelError) {
-        const message =
-          cancelError instanceof Error ? cancelError.message : 'Unable to cancel request';
-        setCancelDrawerError(message);
-        setError(message);
+        setError(cancelError instanceof Error ? cancelError.message : 'Unable to cancel request');
       } finally {
         finishAction(actionId);
       }
@@ -784,14 +793,13 @@ export function LeaveManager({
           </div>
 
           <div className="table-shell">
-            <div className="table-grid-header lg:grid-cols-[1.2fr_0.85fr_1fr_1.15fr_1fr_0.7fr_1.15fr]">
+            <div className="table-grid-header lg:grid-cols-[1.5fr_0.9fr_1fr_1fr_1fr_0.6fr]">
               <span>Employee</span>
-              <span>Leave</span>
-              <span>Dates</span>
-              <span>Request details</span>
-              <span>Approvals</span>
-              <span>Status</span>
-              <span>Action</span>
+              <span>Code</span>
+              <span>Applied</span>
+              <span>Start date</span>
+              <span>End date</span>
+              <span>View</span>
             </div>
 
             {filteredRequests.length === 0 ? (
@@ -800,174 +808,297 @@ export function LeaveManager({
               </div>
             ) : (
               filteredRequests.map((request) => (
-                (() => {
-                  const approveActionId = `approve:${request.id}`;
-                  const declineActionId = `decline:${request.id}`;
-                  const cancelActionId = `cancel:${request.id}`;
-                  const rowBusy =
-                    isActionLoading(approveActionId) ||
-                    isActionLoading(declineActionId) ||
-                    isActionLoading(cancelActionId);
+                <div
+                  key={request.id}
+                  className="table-grid-row items-center lg:grid-cols-[1.5fr_0.9fr_1fr_1fr_1fr_0.6fr]"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900">
+                      {request.employee?.displayName ?? 'Employee'}
+                    </p>
+                  </div>
 
-                  return (
-                    <div
-                      key={request.id}
-                      className="table-grid-row items-start lg:grid-cols-[1.2fr_0.85fr_1fr_1.15fr_1fr_0.7fr_1.15fr]"
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-slate-900">
+                      {request.employee?.employeeCode ?? '-'}
+                    </p>
+                  </div>
+
+                  <div className="text-sm text-slate-700">
+                    {formatDisplayDate(request.createdAt, '--', dateDisplaySettings)}
+                  </div>
+
+                  <div className="text-sm text-slate-700">
+                    {formatDisplayDate(request.startDateKey, '--', dateDisplaySettings)}
+                  </div>
+
+                  <div className="text-sm text-slate-700">
+                    {formatDisplayDate(request.endDateKey, '--', dateDisplaySettings)}
+                  </div>
+
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        openRequestDrawer(request);
+                      }}
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[color:var(--border)] bg-white text-slate-700 transition hover:border-[color:var(--border-strong)] hover:bg-[color:var(--surface-muted)]"
+                      aria-label={`View leave request for ${request.employee?.displayName ?? 'employee'}`}
                     >
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-slate-900">
-                          {request.employee?.displayName ?? 'Employee'}
-                        </p>
-                        <p className="mt-1 break-words text-sm text-[color:var(--text-muted)]">
-                          {request.employee?.email ?? 'No email'}
-                        </p>
-                      </div>
-
-                      <div className="space-y-2">
-                        <p className="text-sm font-semibold text-slate-900">{request.leaveType}</p>
-                        <p className="text-xs text-[color:var(--text-muted)]">
-                          {getHalfDayPlacementLabel(request.halfDayPlacement)}
-                        </p>
-                      </div>
-
-                      <div className="space-y-2 text-sm text-slate-700">
-                        <div>
-                          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
-                            Start
-                          </p>
-                          <p className="mt-1">{formatDisplayDate(request.startDateKey)}</p>
-                        </div>
-                        <div>
-                          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
-                            End
-                          </p>
-                          <p className="mt-1">{formatDisplayDate(request.endDateKey)}</p>
-                        </div>
-                      </div>
-
-                      <div className="space-y-2 text-sm text-[color:var(--text-muted)]">
-                        {request.reason ? (
-                          <p>
-                            Reason: {request.reason}
-                          </p>
-                        ) : null}
-                        {request.reviewReason ? (
-                          <p>
-                            Review note: {request.reviewReason}
-                          </p>
-                        ) : null}
-                        <p>
-                          Policy result: {request.accounting.label}
-                        </p>
-                        <p>
-                          Paid {request.accounting.paidDays} | LOP {request.accounting.lopDays}
-                        </p>
-                      </div>
-
-                      <div className="space-y-3">
-                        <div className="space-y-2">
-                          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
-                            Manager
-                          </p>
-                          <span className={getApprovalStageClassName(request.approvals.manager.status)}>
-                            {request.approvals.manager.label}
-                          </span>
-                          {request.approvals.manager.reviewReason ? (
-                            <p className="text-xs text-[color:var(--text-muted)]">
-                              {request.approvals.manager.reviewReason}
-                            </p>
-                          ) : null}
-                        </div>
-                        <div className="space-y-2">
-                          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
-                            HR
-                          </p>
-                          <span className={getApprovalStageClassName(request.approvals.hr.status)}>
-                            {request.approvals.hr.label}
-                          </span>
-                          {request.approvals.hr.reviewReason ? (
-                            <p className="text-xs text-[color:var(--text-muted)]">
-                              {request.approvals.hr.reviewReason}
-                            </p>
-                          ) : null}
-                        </div>
-                      </div>
-                      <div>
-                        <span className={getStatusClassName(request.status)}>{request.status}</span>
-                      </div>
-
-                      {request.approvals.hr.status === 'pending' ? (
-                        <div className="w-full max-w-xl space-y-3">
-                          <input
-                            value={reviewNotes[request.id] ?? ''}
-                            onChange={(event) => {
-                              setReviewNotes((current) => ({
-                                ...current,
-                                [request.id]: event.target.value
-                              }));
-                            }}
-                            className="control-input min-w-[16rem]"
-                            placeholder="Optional review note"
-                          />
-                          <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                reviewLeaveRequest(request, 'decline');
-                              }}
-                              disabled={rowBusy}
-                              className="inline-flex min-h-10 items-center justify-center rounded-xl border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 transition hover:border-red-300 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
-                            >
-                              {isActionLoading(declineActionId) ? 'Declining...' : 'Decline'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                reviewLeaveRequest(request, 'approve');
-                              }}
-                              disabled={rowBusy}
-                              className="inline-flex min-h-10 items-center justify-center rounded-xl bg-[color:var(--success)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
-                            >
-                              {isActionLoading(approveActionId) ? 'Approving...' : 'Approve'}
-                            </button>
-                          </div>
-                        </div>
-                      ) : request.status === 'approved' || request.status === 'pending' ? (
-                        <div className="w-full max-w-md space-y-3">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              openCancelDrawer(request);
-                            }}
-                            disabled={rowBusy}
-                            className="btn-secondary"
-                          >
-                            {isActionLoading(cancelActionId) ? 'Cancelling...' : 'Cancel leave'}
-                          </button>
-                        </div>
-                      ) : (
-                        <p className="text-sm text-[color:var(--text-muted)]">
-                          {request.status === 'cancelled'
-                            ? request.cancelSource === 'employee'
-                              ? 'Cancelled by employee'
-                              : request.cancelSource === 'manager'
-                                ? 'Cancelled by manager'
-                                : 'Cancelled by HR/Admin'
-                            : request.approvals.hr.status === 'waiting'
-                              ? 'Waiting for manager approval'
-                              : request.reviewReason
-                              ? 'Reviewed with a note'
-                              : 'No action needed'}
-                        </p>
-                      )}
-                    </div>
-                  );
-                })()
+                      {eyeIcon}
+                    </button>
+                  </div>
+                </div>
               ))
             )}
           </div>
         </div>
       </SectionCard>
+      {selectedRequestId ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close leave request drawer"
+            className="app-drawer-backdrop"
+            onClick={closeRequestDrawer}
+          />
+          <aside className="app-drawer-panel">
+            {!selectedRequest ? (
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="section-label">Leave request</p>
+                    <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                      Request details
+                    </h2>
+                  </div>
+                  <button type="button" onClick={closeRequestDrawer} className="btn-secondary !px-4 !py-2">
+                    Close
+                  </button>
+                </div>
+                <p className="text-sm text-[color:var(--text-muted)]">Leave request not found.</p>
+              </div>
+            ) : (
+              <div className="space-y-6">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="section-label">Leave request</p>
+                    <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                      {selectedRequest.employee?.displayName ?? 'Employee'} - {selectedRequest.leaveType}
+                    </h2>
+                    <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                      Full request information, review history, and available actions.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={closeRequestDrawer}
+                    className="btn-secondary !px-4 !py-2"
+                  >
+                    Close
+                  </button>
+                </div>
+
+                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  <div className="rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                      Employee
+                    </p>
+                    <p className="mt-2 text-base font-semibold text-slate-900">
+                      {selectedRequest.employee?.displayName ?? '-'}
+                    </p>
+                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                      {selectedRequest.employee?.email ?? '-'}
+                    </p>
+                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                      Code: {selectedRequest.employee?.employeeCode ?? '-'}
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                      Dates
+                    </p>
+                    <div className="mt-2 space-y-2 text-sm text-slate-700">
+                      <p>Applied: {formatDisplayDate(selectedRequest.createdAt, '--', dateDisplaySettings)}</p>
+                      <p>Start: {formatDisplayDate(selectedRequest.startDateKey, '--', dateDisplaySettings)}</p>
+                      <p>End: {formatDisplayDate(selectedRequest.endDateKey, '--', dateDisplaySettings)}</p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                      Status
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <span className={getStatusClassName(selectedRequest.status)}>
+                        {selectedRequest.status}
+                      </span>
+                      <span className="status-pill-neutral">
+                        {getHalfDayPlacementLabel(selectedRequest.halfDayPlacement)}
+                      </span>
+                    </div>
+                    <p className="mt-3 text-sm text-[color:var(--text-muted)]">
+                      {selectedRequest.status === 'cancelled'
+                        ? selectedRequest.cancelSource === 'employee'
+                          ? 'Cancelled by employee'
+                          : selectedRequest.cancelSource === 'manager'
+                            ? 'Cancelled by manager'
+                            : 'Cancelled by HR/Admin'
+                        : selectedRequest.approvals.hr.status === 'waiting'
+                          ? 'Waiting for manager approval'
+                          : selectedRequest.reviewReason
+                            ? 'Reviewed with a note'
+                            : 'No action needed'}
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl border border-[color:var(--border)] bg-white p-4">
+                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                      Accounting
+                    </p>
+                    <p className="mt-2 text-sm font-semibold text-slate-900">
+                      {selectedRequest.accounting.label}
+                    </p>
+                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                      Total {selectedRequest.accounting.totalDays} | Paid {selectedRequest.accounting.paidDays} | LOP{' '}
+                      {selectedRequest.accounting.lopDays}
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl border border-[color:var(--border)] bg-white p-4">
+                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                      Approvals
+                    </p>
+                    <div className="mt-3 space-y-3 text-sm">
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                          Manager
+                        </p>
+                        <span className={getApprovalStageClassName(selectedRequest.approvals.manager.status)}>
+                          {selectedRequest.approvals.manager.label}
+                        </span>
+                        {selectedRequest.approvals.manager.reviewReason ? (
+                          <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                            {selectedRequest.approvals.manager.reviewReason}
+                          </p>
+                        ) : null}
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                          HR
+                        </p>
+                        <span className={getApprovalStageClassName(selectedRequest.approvals.hr.status)}>
+                          {selectedRequest.approvals.hr.label}
+                        </span>
+                        {selectedRequest.approvals.hr.reviewReason ? (
+                          <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                            {selectedRequest.approvals.hr.reviewReason}
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-[color:var(--border)] bg-white p-4">
+                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                      Request note
+                    </p>
+                    <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-[color:var(--text-muted)]">
+                      {selectedRequest.reason ?? 'No reason provided.'}
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl border border-[color:var(--border)] bg-white p-4 md:col-span-2 xl:col-span-3">
+                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                      Review and cancellation
+                    </p>
+
+                    {selectedRequest.approvals.hr.status === 'pending' ? (
+                      <div className="mt-4 space-y-3">
+                        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                          Optional review note
+                          <textarea
+                            value={reviewNotes[selectedRequest.id] ?? ''}
+                            onChange={(event) => {
+                              setReviewNotes((current) => ({
+                                ...current,
+                                [selectedRequest.id]: event.target.value
+                              }));
+                            }}
+                            className="control-input min-h-28"
+                            placeholder="Add a note for this review"
+                          />
+                        </label>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              reviewLeaveRequest(selectedRequest, 'decline');
+                            }}
+                            disabled={
+                              isActionLoading(`approve:${selectedRequest.id}`) ||
+                              isActionLoading(`decline:${selectedRequest.id}`)
+                            }
+                            className="inline-flex min-h-10 items-center justify-center rounded-xl border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 transition hover:border-red-300 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {isActionLoading(`decline:${selectedRequest.id}`) ? 'Declining...' : 'Decline'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              reviewLeaveRequest(selectedRequest, 'approve');
+                            }}
+                            disabled={
+                              isActionLoading(`approve:${selectedRequest.id}`) ||
+                              isActionLoading(`decline:${selectedRequest.id}`)
+                            }
+                            className="inline-flex min-h-10 items-center justify-center rounded-xl bg-[color:var(--success)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {isActionLoading(`approve:${selectedRequest.id}`) ? 'Approving...' : 'Approve'}
+                          </button>
+                        </div>
+                      </div>
+                    ) : selectedRequest.status === 'approved' || selectedRequest.status === 'pending' ? (
+                      <div className="mt-4 space-y-3">
+                        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                          Cancellation reason
+                          <textarea
+                            value={cancelReason}
+                            onChange={(event) => {
+                              setCancelReason(event.target.value);
+                            }}
+                            className="control-input min-h-28"
+                            placeholder="Explain why this leave should be cancelled"
+                          />
+                        </label>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              submitCancelLeaveRequest(selectedRequest);
+                            }}
+                            disabled={isActionLoading(`cancel:${selectedRequest.id}`)}
+                            className="btn-secondary"
+                          >
+                            {isActionLoading(`cancel:${selectedRequest.id}`) ? 'Cancelling...' : 'Cancel leave'}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="mt-4 text-sm text-[color:var(--text-muted)]">
+                        {selectedRequest.status === 'cancelled'
+                          ? 'This leave request has already been cancelled.'
+                          : 'No action needed for this request.'}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </aside>
+        </>
+      ) : null}
       {createDrawerOpen ? (
         <>
           <button
@@ -1339,94 +1470,6 @@ export function LeaveManager({
               >
                 Cancel
               </button>
-            </div>
-          </aside>
-        </>
-      ) : null}
-      {cancelDrawerRequest ? (
-        <>
-          <button
-            type="button"
-            aria-label="Close cancellation drawer"
-            className="app-drawer-backdrop"
-            onClick={closeCancelDrawer}
-          />
-          <aside className="app-drawer-panel">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="section-label">Leave cancellation</p>
-                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  Cancel leave request
-                </h2>
-                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Add a cancellation reason before submitting this action.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={closeCancelDrawer}
-                disabled={isActionLoading(`cancel:${cancelDrawerRequest.id}`)}
-                className="btn-secondary !px-4 !py-2"
-              >
-                Close
-              </button>
-            </div>
-
-            <div className="mt-8 space-y-5">
-              <div className="surface-muted rounded-2xl p-4">
-                <p className="text-sm font-semibold text-slate-900">
-                  {cancelDrawerRequest.employee?.displayName ?? 'Employee'}
-                </p>
-                <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                  {cancelDrawerRequest.leaveType}: {cancelDrawerRequest.startDateKey} to{' '}
-                  {cancelDrawerRequest.endDateKey}
-                </p>
-              </div>
-
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                <span className="inline-flex items-center gap-1">
-                  <span>Cancellation reason</span>
-                  <span className="text-[color:var(--danger)]">*</span>
-                </span>
-                <textarea
-                  value={cancelReason}
-                  onChange={(event) => {
-                    setCancelReason(event.target.value);
-                  }}
-                  rows={5}
-                  className="control-input min-h-28"
-                  placeholder="Add why this leave request is being cancelled"
-                />
-              </label>
-
-              {cancelDrawerError ? (
-                <p className="feedback-error" role="alert">
-                  {cancelDrawerError}
-                </p>
-              ) : null}
-
-              <div className="flex flex-wrap gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    submitCancelLeaveRequest();
-                  }}
-                  disabled={isActionLoading(`cancel:${cancelDrawerRequest.id}`)}
-                  className="btn-accent"
-                >
-                  {isActionLoading(`cancel:${cancelDrawerRequest.id}`)
-                    ? 'Cancelling...'
-                    : 'Confirm cancel'}
-                </button>
-                <button
-                  type="button"
-                  onClick={closeCancelDrawer}
-                  disabled={isActionLoading(`cancel:${cancelDrawerRequest.id}`)}
-                  className="btn-secondary"
-                >
-                  Back
-                </button>
-              </div>
             </div>
           </aside>
         </>
