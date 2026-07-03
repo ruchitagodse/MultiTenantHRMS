@@ -1390,6 +1390,7 @@ const formatEmployeeLeave = (
     )
   },
   balance: ledgerView.snapshot,
+  bucketBalances: ledgerView.bucketBalances,
   ledgerEntries: ledgerView.ledgerEntries,
   accrualRuns: ledgerView.accrualRuns
 });

@@ -15,14 +15,18 @@ import type {
 import { resolveHolidayForDepartment } from '@/modules/holidays';
 import {
   buildLeaveAccountingPlan,
-  getPolicyLeaveYear,
   createLeaveRequestAccounting,
-  type LeaveBalanceSummary,
+  getEmployeeLeaveBucketBalanceSnapshot,
+  getEmployeeLeaveBucketBalanceSnapshots,
+  getPolicyLeaveYear,
   markLeaveRequestAccountingConsumed,
   refreshEmployeeLeaveBalanceSnapshot,
   releaseLeaveRequestAccounting,
+  type LeaveBalanceSummary,
+  type LeaveBucketBalanceSnapshot,
   type LeaveDayFractionPlacement
 } from '@/modules/leave-balance/leave-balance.service';
+import { ensureTenantLeaveBuckets } from '@/modules/leave-buckets/leave-buckets.service';
 import { leaveSettingsUtils } from '@/modules/leave-settings/leave-settings.service';
 import { resolveWorkScheduleForEmployee } from '@/modules/work-schedules';
 import {
@@ -77,6 +81,9 @@ type LeavePolicySummary = {
 };
 type ActiveLeaveType = {
   id: string;
+  bucketId: string | null;
+  bucketCode: string | null;
+  bucketName: string | null;
   code: string;
   name: string;
   description: string | null;
@@ -90,10 +97,24 @@ type ActiveLeaveType = {
   maxDaysPerRequest: number | null;
   minimumAdvanceNoticeDays: number | null;
 };
+
+type EmployeeLeaveBucketWorkspace = {
+  bucketId: string;
+  bucketCode: string;
+  bucketName: string;
+  availablePaid: number;
+  carryForward: number;
+  accrued: number;
+  pendingReserved: number;
+  approvedConsumed: number;
+  released: number;
+};
+
 type EmployeeLeaveWorkspace = {
   policy: LeavePolicySummary;
   leaveTypes: ActiveLeaveType[];
   balance: LeaveBalanceSummary;
+  bucketBalances: EmployeeLeaveBucketWorkspace[];
   employeeContext: {
     employeeId: string;
     employeeStatus: string;
@@ -736,6 +757,11 @@ const formatLeavePolicySummary = (
 
 const formatActiveLeaveType = (leaveType: {
   id: string;
+  bucketId: string | null;
+  bucket?: {
+    code: string;
+    name: string;
+  } | null;
   code: string;
   name: string;
   description: string | null;
@@ -750,6 +776,9 @@ const formatActiveLeaveType = (leaveType: {
   yearlyRemainingDays?: number | null;
 }): ActiveLeaveType => ({
   id: leaveType.id,
+  bucketId: leaveType.bucketId,
+  bucketCode: leaveType.bucket?.code ?? null,
+  bucketName: leaveType.bucket?.name ?? null,
   code: leaveType.code,
   name: leaveType.name,
   description: leaveType.description,
@@ -793,18 +822,29 @@ const getEffectiveLeavePolicy = async (tenantId: string) =>
     };
   };
 
-const getActiveLeaveTypes = async (tenantId: string) =>
-  (
+const getActiveLeaveTypes = async (tenantId: string) => {
+  await ensureTenantLeaveBuckets(prisma, tenantId);
+
+  return (
     await prisma.leaveType.findMany({
       where: {
         tenantId,
         status: LeaveTypeStatus.active
+      },
+      include: {
+        bucket: {
+          select: {
+            code: true,
+            name: true
+          }
+        }
       },
       orderBy: [{ name: 'asc' }]
     })
   ).map((leaveType) =>
     formatActiveLeaveType(leaveType as unknown as Parameters<typeof formatActiveLeaveType>[0])
   );
+};
 
 const getApprovalFlowLabel = (policy: LeavePolicySummary) => {
   switch (policy.approvalMode) {
@@ -838,6 +878,20 @@ const getLopPolicyLabel = (policy: LeavePolicySummary) => {
 
   return 'Loss of Pay is allowed when paid balance is exhausted.';
 };
+
+const formatBucketWorkspaceBalance = (
+  snapshot: LeaveBucketBalanceSnapshot
+): EmployeeLeaveBucketWorkspace => ({
+  bucketId: snapshot.bucketId,
+  bucketCode: snapshot.bucketCode,
+  bucketName: snapshot.bucketName,
+  availablePaid: snapshot.availablePaid,
+  carryForward: snapshot.carryForward,
+  accrued: snapshot.accrued,
+  pendingReserved: snapshot.pendingReserved,
+  approvedConsumed: snapshot.approvedConsumed,
+  released: snapshot.released
+});
 
 const normalizeHalfDayPlacement = (
   placement: LeaveDayFractionPlacement | undefined
@@ -1286,8 +1340,29 @@ const buildEmployeeLeaveWorkspace = async (
     getEffectiveLeavePolicy(tenantId),
     getActiveLeaveTypes(tenantId)
   ]);
-  const balance = await prisma.$transaction(
-    (tx) => refreshEmployeeLeaveBalanceSnapshot(tx, tenantId, employee.id, new Date(), policy),
+  const { balance, bucketBalances } = await prisma.$transaction(
+    async (tx) => {
+      const asOfDate = new Date();
+      const nextBalance = await refreshEmployeeLeaveBalanceSnapshot(
+        tx,
+        tenantId,
+        employee.id,
+        asOfDate,
+        policy
+      );
+      const nextBucketBalances = await getEmployeeLeaveBucketBalanceSnapshots(
+        tx,
+        tenantId,
+        employee.id,
+        asOfDate,
+        policy
+      );
+
+      return {
+        balance: nextBalance,
+        bucketBalances: nextBucketBalances
+      };
+    },
     {
       timeout: 20000
     }
@@ -1304,6 +1379,7 @@ const buildEmployeeLeaveWorkspace = async (
     policy,
     leaveTypes: leaveTypesWithUsage,
     balance,
+    bucketBalances: bucketBalances.map(formatBucketWorkspaceBalance),
     employeeContext: {
       employeeId: employee.id,
       employeeStatus: employee.employeeStatus,
@@ -1613,8 +1689,28 @@ const evaluateLeaveRequest = async (
       timeout: 20000
     }
   );
+  let bucketBalance: Awaited<ReturnType<typeof getEmployeeLeaveBucketBalanceSnapshot>> | null = null;
+  if (leaveType.isPaid && leaveType.countsTowardBalance && leaveType.bucketId) {
+    const leaveTypeBucketId = leaveType.bucketId;
+    bucketBalance = await prisma.$transaction(
+      (tx) =>
+        getEmployeeLeaveBucketBalanceSnapshot(
+          tx,
+          parsedInput.tenantId,
+          employee.id,
+          leaveTypeBucketId,
+          new Date(),
+          policy
+        ),
+      {
+        timeout: 20000
+      }
+    );
+  }
   const balanceAvailableForType =
-    leaveType.isPaid && leaveType.countsTowardBalance ? balance.availablePaid : 0;
+    leaveType.isPaid && leaveType.countsTowardBalance
+      ? bucketBalance?.availablePaid ?? 0
+      : 0;
   const canUseLossOfPay = policy.allowLossOfPay || !leaveType.isPaid || !leaveType.countsTowardBalance;
   const accountingPlan = buildLeaveAccountingPlan(
     accountingDays,
@@ -1875,6 +1971,7 @@ export const submitLeaveRequest = async (
       tenantId: parsedInput.tenantId,
       employeeId: employee.id,
       requestId: createdRequest.id,
+      bucketId: leaveType.bucketId,
       segments: accountingPlan.segments
     });
 

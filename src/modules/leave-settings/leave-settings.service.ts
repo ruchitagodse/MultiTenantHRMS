@@ -9,6 +9,13 @@ import type {
   PlatformAdminSession,
   TenantScopedSession
 } from '@/modules/auth-session/types';
+import {
+  createLeaveBucket,
+  ensureTenantLeaveBuckets,
+  getLeaveBucketById,
+  listLeaveBuckets,
+  updateLeaveBucket
+} from '@/modules/leave-buckets/leave-buckets.service';
 import { refreshEmployeeLeaveBalanceSnapshot } from '@/modules/leave-balance/leave-balance.service';
 import { prisma } from '@/shared/db/prisma';
 import {
@@ -141,6 +148,7 @@ const upsertLeavePolicySchema = z.object({
 
 const createLeaveTypeSchema = z.object({
   tenantId: z.string().min(1),
+  bucketId: z.string().min(1).nullable().optional(),
   name: z
     .string()
     .trim()
@@ -280,6 +288,7 @@ const formatLeavePolicy = (
 const formatLeaveType = (leaveType: {
   id: string;
   tenantId: string;
+  bucketId: string | null;
   name: string;
   code: string;
   description: string | null;
@@ -296,6 +305,7 @@ const formatLeaveType = (leaveType: {
 }) => ({
   id: leaveType.id,
   tenantId: leaveType.tenantId,
+  bucketId: leaveType.bucketId,
   name: leaveType.name,
   code: leaveType.code,
   description: leaveType.description,
@@ -339,6 +349,7 @@ const getSeedLeaveTypes = (tenantId: string) =>
   leaveTypeSeedDefaults.map((leaveType, index) => ({
     id: 'seed-' + String(index + 1),
     tenantId,
+    bucketId: null,
     ...leaveType,
     yearlyAllocatedDays: null,
     minDaysPerRequest: null,
@@ -482,6 +493,66 @@ const assertLeaveTypeRuleBounds = (input: {
   }
 };
 
+const formatLeaveBucketResponse = (bucket: {
+  id: string;
+  tenantId: string;
+  name: string;
+  code: string;
+  status: 'active' | 'archived';
+  creditFrequency: 'none' | 'monthly' | 'quarterly' | 'yearly';
+  creditTiming: 'period_start' | 'period_end';
+  creditCount: { toNumber(): number };
+  carryForwardEnabled: boolean;
+  carryForwardLimit: { toNumber(): number } | null;
+  yearlyBalanceCap: { toNumber(): number } | null;
+  isDefault: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}) => ({
+  id: bucket.id,
+  tenantId: bucket.tenantId,
+  name: bucket.name,
+  code: bucket.code,
+  status: bucket.status,
+  creditFrequency: bucket.creditFrequency,
+  creditTiming: bucket.creditTiming,
+  creditCount: bucket.creditCount.toNumber(),
+  carryForwardEnabled: bucket.carryForwardEnabled,
+  carryForwardLimit: bucket.carryForwardLimit?.toNumber() ?? null,
+  yearlyBalanceCap: bucket.yearlyBalanceCap?.toNumber() ?? null,
+  isDefault: bucket.isDefault,
+  createdAt: bucket.createdAt.toISOString(),
+  updatedAt: bucket.updatedAt.toISOString()
+});
+
+const resolveLeaveTypeBucketId = async (
+  db: Prisma.TransactionClient | typeof prisma,
+  input: {
+    tenantId: string;
+    bucketId?: string | null;
+    isPaid: boolean;
+    countsTowardBalance: boolean;
+  }
+) => {
+  const { defaultBucket } = await ensureTenantLeaveBuckets(db, input.tenantId);
+  const nextBucketId =
+    input.bucketId === undefined
+      ? input.isPaid && input.countsTowardBalance
+        ? defaultBucket.id
+        : null
+      : input.bucketId;
+
+  if (nextBucketId) {
+    await getLeaveBucketById(db, input.tenantId, nextBucketId);
+  }
+
+  if (input.isPaid && input.countsTowardBalance && !nextBucketId) {
+    throw new ValidationError('Select a leave bucket for paid leave types that consume balance');
+  }
+
+  return nextBucketId;
+};
+
 const logAuditEvent = (message: string, payload: Record<string, unknown>) => {
   logger.info({
     service: 'leave-settings',
@@ -498,7 +569,7 @@ export const getLeaveSettings = async (
   ensureTenantAdmin(ctx);
   ensureTenantScope(tenantId, ctx);
 
-  const [policy, leaveTypes] = await Promise.all([
+  const [policy, leaveTypes, bucketSetup] = await Promise.all([
     prisma.leavePolicySettings.findUnique({
       where: {
         tenantId
@@ -509,7 +580,8 @@ export const getLeaveSettings = async (
         tenantId
       },
       orderBy: [{ status: 'asc' }, { name: 'asc' }]
-    })
+    }),
+    ensureTenantLeaveBuckets(prisma, tenantId)
   ]);
 
   const accrualSlabs = await prisma.leavePolicyAccrualSlab.findMany({
@@ -527,6 +599,9 @@ export const getLeaveSettings = async (
       tenantId,
       accrualSlabs: formattedAccrualSlabs
     },
+    buckets: bucketSetup.buckets.map((bucket) =>
+      formatLeaveBucketResponse(bucket as Parameters<typeof formatLeaveBucketResponse>[0])
+    ),
     leaveTypes: leaveTypes.map((leaveType) =>
       formatLeaveType(leaveType as Parameters<typeof formatLeaveType>[0])
     ),
@@ -666,6 +741,7 @@ export const listLeaveTypes = async (
   ensureTenantAdmin(ctx);
   ensureTenantScope(tenantId, ctx);
 
+  await ensureTenantLeaveBuckets(prisma, tenantId);
   const leaveTypes = await prisma.leaveType.findMany({
     where: {
       tenantId
@@ -690,6 +766,12 @@ export const createLeaveType = async (
   const parsedInput = createLeaveTypeSchema.parse(input);
   const normalizedCode = normalizeCode(parsedInput.code);
   assertLeaveTypeRuleBounds(parsedInput);
+  const bucketId = await resolveLeaveTypeBucketId(prisma, {
+    tenantId: parsedInput.tenantId,
+    bucketId: parsedInput.bucketId,
+    isPaid: parsedInput.isPaid,
+    countsTowardBalance: parsedInput.countsTowardBalance
+  });
 
   await ensureUniqueLeaveType({
     tenantId: parsedInput.tenantId,
@@ -700,6 +782,7 @@ export const createLeaveType = async (
   const leaveType = await prisma.leaveType.create({
     data: {
       tenantId: parsedInput.tenantId,
+      bucketId,
       name: parsedInput.name,
       code: normalizedCode,
       description: parsedInput.description ?? null,
@@ -748,6 +831,16 @@ export const updateLeaveType = async (
     parsedInput.code === undefined
       ? existingType.code
       : normalizeCode(parsedInput.code);
+  const nextIsPaid = parsedInput.isPaid ?? existingType.isPaid;
+  const nextCountsTowardBalance =
+    parsedInput.countsTowardBalance ?? existingType.countsTowardBalance;
+  const nextBucketId = await resolveLeaveTypeBucketId(prisma, {
+    tenantId: parsedInput.tenantId,
+    bucketId:
+      parsedInput.bucketId === undefined ? existingType.bucketId : parsedInput.bucketId,
+    isPaid: nextIsPaid,
+    countsTowardBalance: nextCountsTowardBalance
+  });
 
   await ensureUniqueLeaveType({
     tenantId: parsedInput.tenantId,
@@ -778,14 +871,14 @@ export const updateLeaveType = async (
       data: {
         name: nextName,
         code: nextCode,
+        bucketId: nextBucketId,
         description:
           parsedInput.description === undefined
             ? existingType.description
             : parsedInput.description ?? null,
         status: parsedInput.status ?? existingType.status,
-        isPaid: parsedInput.isPaid ?? existingType.isPaid,
-        countsTowardBalance:
-          parsedInput.countsTowardBalance ?? existingType.countsTowardBalance,
+        isPaid: nextIsPaid,
+        countsTowardBalance: nextCountsTowardBalance,
         defaultColor:
           parsedInput.defaultColor === undefined
             ? existingTypeWithRules.defaultColor
@@ -837,6 +930,12 @@ export const leaveSettingsUtils = {
   leavePolicyDefaults,
   leaveTypeSeedDefaults,
   assertApprovalCombination
+};
+
+export {
+  createLeaveBucket,
+  listLeaveBuckets,
+  updateLeaveBucket
 };
 
 export const runTenantAccrualRefresh = async (
