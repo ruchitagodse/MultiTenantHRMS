@@ -12,6 +12,7 @@ import { ValidationError } from '@/shared/errors';
 import { toErrorResponse } from '@/shared/http/error-response';
 
 type LeaveTypeBody = {
+  bucketId?: string | null;
   name?: string;
   code?: string;
   description?: string | null;
@@ -59,6 +60,7 @@ export async function POST(request: NextRequest) {
     const leaveType = await createLeaveType(
       {
         tenantId: tenant.tenantId,
+        bucketId: body.bucketId ?? null,
         name: body.name ?? '',
         code: body.code ?? '',
         description: body.description ?? null,

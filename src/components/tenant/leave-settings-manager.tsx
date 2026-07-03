@@ -52,6 +52,7 @@ type AccrualSlab = {
 type LeaveType = {
   id: string;
   tenantId: string;
+  bucketId: string | null;
   name: string;
   code: string;
   description: string | null;
@@ -68,8 +69,26 @@ type LeaveType = {
   isSeed?: boolean;
 };
 
+type LeaveBucket = {
+  id: string;
+  tenantId: string;
+  name: string;
+  code: string;
+  status: 'active' | 'archived';
+  creditFrequency: 'none' | 'monthly' | 'quarterly' | 'yearly';
+  creditTiming: 'period_start' | 'period_end';
+  creditCount: number;
+  carryForwardEnabled: boolean;
+  carryForwardLimit: number | null;
+  yearlyBalanceCap: number | null;
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
 type LeaveSettingsResponse = {
   policy: LeavePolicy;
+  buckets: LeaveBucket[];
   leaveTypes: LeaveType[];
   seedLeaveTypes: LeaveType[];
 };
@@ -79,6 +98,7 @@ type LeaveSettingsManagerProps = {
 };
 
 type LeaveTypeFormState = {
+  bucketId: string;
   name: string;
   code: string;
   description: string;
@@ -92,7 +112,20 @@ type LeaveTypeFormState = {
   minimumAdvanceNoticeDays: number | null;
 };
 
+type LeaveBucketFormState = {
+  name: string;
+  code: string;
+  status: 'active' | 'archived';
+  creditFrequency: 'none' | 'monthly' | 'quarterly' | 'yearly';
+  creditTiming: 'period_start' | 'period_end';
+  creditCount: number;
+  carryForwardEnabled: boolean;
+  carryForwardLimit: number | null;
+  yearlyBalanceCap: number | null;
+};
+
 const DEFAULT_TYPE_FORM_STATE: LeaveTypeFormState = {
+  bucketId: '',
   name: '',
   code: '',
   description: '',
@@ -104,6 +137,18 @@ const DEFAULT_TYPE_FORM_STATE: LeaveTypeFormState = {
   minDaysPerRequest: null,
   maxDaysPerRequest: null,
   minimumAdvanceNoticeDays: null
+};
+
+const DEFAULT_BUCKET_FORM_STATE: LeaveBucketFormState = {
+  name: '',
+  code: '',
+  status: 'active',
+  creditFrequency: 'none',
+  creditTiming: 'period_start',
+  creditCount: 0,
+  carryForwardEnabled: false,
+  carryForwardLimit: null,
+  yearlyBalanceCap: null
 };
 
 const createAccrualSlabClientId = () =>
@@ -120,8 +165,22 @@ const sortLeaveTypes = (types: LeaveType[]) =>
     return left.name.localeCompare(right.name);
   });
 
+const sortLeaveBuckets = (buckets: LeaveBucket[]) =>
+  [...buckets].sort((left, right) => {
+    if (left.isDefault !== right.isDefault) {
+      return left.isDefault ? -1 : 1;
+    }
+
+    if (left.status !== right.status) {
+      return left.status.localeCompare(right.status);
+    }
+
+    return left.name.localeCompare(right.name);
+  });
+
 const toLeaveTypeFormState = (leaveType: Pick<
   LeaveType,
+  | 'bucketId'
   | 'name'
   | 'code'
   | 'description'
@@ -134,6 +193,7 @@ const toLeaveTypeFormState = (leaveType: Pick<
   | 'maxDaysPerRequest'
   | 'minimumAdvanceNoticeDays'
 >): LeaveTypeFormState => ({
+  bucketId: leaveType.bucketId ?? '',
   name: leaveType.name,
   code: leaveType.code,
   description: leaveType.description ?? '',
@@ -148,6 +208,7 @@ const toLeaveTypeFormState = (leaveType: Pick<
 });
 
 const areLeaveTypeFormsEqual = (left: LeaveTypeFormState, right: LeaveTypeFormState) =>
+  left.bucketId === right.bucketId &&
   left.name === right.name &&
   left.code === right.code &&
   left.description === right.description &&
@@ -159,6 +220,29 @@ const areLeaveTypeFormsEqual = (left: LeaveTypeFormState, right: LeaveTypeFormSt
   left.minDaysPerRequest === right.minDaysPerRequest &&
   left.maxDaysPerRequest === right.maxDaysPerRequest &&
   left.minimumAdvanceNoticeDays === right.minimumAdvanceNoticeDays;
+
+const toLeaveBucketFormState = (bucket: LeaveBucket): LeaveBucketFormState => ({
+  name: bucket.name,
+  code: bucket.code,
+  status: bucket.status,
+  creditFrequency: bucket.creditFrequency,
+  creditTiming: bucket.creditTiming,
+  creditCount: bucket.creditCount,
+  carryForwardEnabled: bucket.carryForwardEnabled,
+  carryForwardLimit: bucket.carryForwardLimit,
+  yearlyBalanceCap: bucket.yearlyBalanceCap
+});
+
+const areLeaveBucketFormsEqual = (left: LeaveBucketFormState, right: LeaveBucketFormState) =>
+  left.name === right.name &&
+  left.code === right.code &&
+  left.status === right.status &&
+  left.creditFrequency === right.creditFrequency &&
+  left.creditTiming === right.creditTiming &&
+  left.creditCount === right.creditCount &&
+  left.carryForwardEnabled === right.carryForwardEnabled &&
+  left.carryForwardLimit === right.carryForwardLimit &&
+  left.yearlyBalanceCap === right.yearlyBalanceCap;
 
 const normalizeAccrualSlabs = (slabs: AccrualSlab[]) =>
   [...slabs]
@@ -310,7 +394,7 @@ const policyFieldLabels: Array<{ key: keyof LeavePolicy; label: string }> = [
   { key: 'sandwichRuleEnabled', label: 'Enable sandwich rule' },
   { key: 'sandwichAppliesToWeekends', label: 'Apply sandwich rule to weekends' },
   { key: 'sandwichAppliesToHolidays', label: 'Apply sandwich rule to holidays' },
-  { key: 'sandwichAdvanceNoticeExemptionDays', label: 'Exemption days when applied in advance' },
+  { key: 'sandwichAdvanceNoticeExemptionDays', label: 'Skip sandwich if applied at least this many days in advance' },
   { key: 'sandwichMode', label: 'Sandwich mode' },
   { key: 'approvalMode', label: 'Approval mode' },
   { key: 'finalApprovalAuthority', label: 'Final approval authority' }
@@ -490,17 +574,19 @@ const policyToggleSections: Record<string, PolicyToggleConfig[]> = {
     {
       key: 'excludeWeekends',
       label: 'Exclude weekends from standard count',
-      description: 'Normal leave day calculation skips weekends unless another rule like sandwich changes the count.',
+      description:
+        'This is the normal leave-day rule. Weekend dates are skipped in the standard count unless sandwich policy adds them back later.',
       example:
-        'Example: a Friday-to-Monday leave request counts as 2 days, because Saturday and Sunday are skipped in the standard count.',
+        'Example: a Friday-to-Monday leave request counts as 2 days in standard counting because Saturday and Sunday are skipped first.',
       badge: 'WE'
     },
     {
       key: 'excludeHolidays',
       label: 'Exclude holidays from standard count',
-      description: 'Tenant and department holidays are not counted as leave days in standard calculation.',
+      description:
+        'This is the normal leave-day rule for holidays. Holiday dates are skipped in the standard count unless sandwich policy adds them back later.',
       example:
-        'Example: if Monday is a company holiday, a Sunday-to-Tuesday leave request counts only the working leave days around that holiday.',
+        'Example: if Monday is a company holiday, a Sunday-to-Tuesday leave request counts only the working leave days unless sandwich policy changes it.',
       badge: 'HD'
     },
     {
@@ -516,25 +602,28 @@ const policyToggleSections: Record<string, PolicyToggleConfig[]> = {
     {
       key: 'sandwichRuleEnabled',
       label: 'Enable sandwich rule',
-      description: 'Turns on sandwich logic for leave spanning non-working days between working days.',
+      description:
+        'Turns on the special sandwich rule after standard counting is done. It can add in-between non-working days back into the final leave count.',
       example:
-        'Example: if someone takes Friday and Monday off around a weekend, the policy can flag or count the weekend as part of the leave span.',
+        'Example: if someone takes Friday and Monday off around a weekend, the weekend can also count depending on the sandwich settings below.',
       badge: 'SW'
     },
     {
       key: 'sandwichAppliesToWeekends',
       label: 'Apply sandwich rule to weekends',
-      description: 'Weekend days inside a sandwich pattern are included by the sandwich policy.',
+      description:
+        'If a weekend falls between leave days in a sandwich pattern, this rule can add that weekend back into the final count.',
       example:
-        'Example: with this on, Saturday and Sunday inside a Friday-to-Monday sandwich can be treated as part of the leave impact.',
+        'Example: with this on, Saturday and Sunday between Friday and Monday leave can be counted even if weekends are skipped in standard counting.',
       badge: 'WK'
     },
     {
       key: 'sandwichAppliesToHolidays',
       label: 'Apply sandwich rule to holidays',
-      description: 'Holiday dates inside a sandwich pattern are also considered by the sandwich policy.',
+      description:
+        'If a holiday falls between leave days in a sandwich pattern, this rule can add that holiday back into the final count.',
       example:
-        'Example: if a public holiday falls between two leave days, the holiday can also be included by the sandwich logic when this rule is enabled.',
+        'Example: if a public holiday falls between two leave days, the holiday can also be counted when sandwich logic applies.',
       badge: 'HO'
     }
   ]
@@ -646,6 +735,9 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
   const [initialPolicyForm, setInitialPolicyForm] = useState<LeavePolicy | null>(
     initialData?.policy ? normalizeLeavePolicy(initialData.policy) : null
   );
+  const [buckets, setBuckets] = useState<LeaveBucket[]>(
+    sortLeaveBuckets(initialData?.buckets ?? [])
+  );
   const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>(
     sortLeaveTypes(initialData?.leaveTypes ?? [])
   );
@@ -656,15 +748,21 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
   const [isTypeDrawerOpen, setIsTypeDrawerOpen] = useState(false);
   const [typeForm, setTypeForm] = useState<LeaveTypeFormState>(DEFAULT_TYPE_FORM_STATE);
   const [initialTypeForm, setInitialTypeForm] = useState<LeaveTypeFormState | null>(null);
+  const [editingBucketId, setEditingBucketId] = useState<string | null>(null);
+  const [isBucketDrawerOpen, setIsBucketDrawerOpen] = useState(false);
+  const [bucketForm, setBucketForm] = useState<LeaveBucketFormState>(DEFAULT_BUCKET_FORM_STATE);
+  const [initialBucketForm, setInitialBucketForm] = useState<LeaveBucketFormState | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const [drawerError, setDrawerError] = useState<string | null>(null);
+  const [bucketDrawerError, setBucketDrawerError] = useState<string | null>(null);
   const [activeHelp, setActiveHelp] = useState<PolicyHelpConfig | null>(null);
   const [isLoadingSettings, setIsLoadingSettings] = useState(!initialData);
   const [isPolicyEditing, setIsPolicyEditing] = useState(false);
   const [isPolicyConfirmOpen, setIsPolicyConfirmOpen] = useState(false);
   const [isSavingPolicy, setIsSavingPolicy] = useState(false);
   const [isSavingLeaveType, setIsSavingLeaveType] = useState(false);
+  const [isSavingBucket, setIsSavingBucket] = useState(false);
 
   const loadSettings = useCallback(async () => {
     setIsLoadingSettings(true);
@@ -677,6 +775,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
       setInitialPolicyForm(normalizedPolicy);
       setIsPolicyEditing(false);
       setIsPolicyConfirmOpen(false);
+      setBuckets(sortLeaveBuckets(response.buckets));
       setLeaveTypes(sortLeaveTypes(response.leaveTypes));
       setSeedLeaveTypes(response.seedLeaveTypes);
     } catch (loadError) {
@@ -696,12 +795,23 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
   const stats = useMemo(() => {
     const activeTypes = leaveTypes.filter((leaveType) => leaveType.status === 'active').length;
     const paidTypes = leaveTypes.filter((leaveType) => leaveType.isPaid).length;
+    const activeBuckets = buckets.filter((bucket) => bucket.status === 'active').length;
 
     return {
       activeTypes,
-      paidTypes
+      paidTypes,
+      activeBuckets
     };
-  }, [leaveTypes]);
+  }, [buckets, leaveTypes]);
+
+  const defaultBucketId = useMemo(
+    () => buckets.find((bucket) => bucket.isDefault)?.id ?? buckets[0]?.id ?? '',
+    [buckets]
+  );
+  const bucketById = useMemo(
+    () => new Map(buckets.map((bucket) => [bucket.id, bucket])),
+    [buckets]
+  );
 
   const policyIsDirty = useMemo(() => {
     if (!policyForm || !initialPolicyForm) {
@@ -722,7 +832,10 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
   const closeTypeDrawer = () => {
     setIsTypeDrawerOpen(false);
     setEditingTypeId(null);
-    setTypeForm(DEFAULT_TYPE_FORM_STATE);
+    setTypeForm({
+      ...DEFAULT_TYPE_FORM_STATE,
+      bucketId: defaultBucketId
+    });
     setInitialTypeForm(null);
     setDrawerError(null);
   };
@@ -732,7 +845,10 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
     setPageError(null);
     setDrawerError(null);
     setEditingTypeId(null);
-    setTypeForm(DEFAULT_TYPE_FORM_STATE);
+    setTypeForm({
+      ...DEFAULT_TYPE_FORM_STATE,
+      bucketId: defaultBucketId
+    });
     setInitialTypeForm(null);
     setIsTypeDrawerOpen(true);
   };
@@ -753,10 +869,42 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
     setPageError(null);
     setDrawerError(null);
     setEditingTypeId(null);
-    const nextForm = toLeaveTypeFormState(seedType);
+    const nextForm = {
+      ...toLeaveTypeFormState(seedType),
+      bucketId: seedType.bucketId ?? defaultBucketId
+    };
     setTypeForm(nextForm);
     setInitialTypeForm(null);
     setIsTypeDrawerOpen(true);
+  };
+
+  const closeBucketDrawer = () => {
+    setIsBucketDrawerOpen(false);
+    setEditingBucketId(null);
+    setBucketForm(DEFAULT_BUCKET_FORM_STATE);
+    setInitialBucketForm(null);
+    setBucketDrawerError(null);
+  };
+
+  const openCreateBucketDrawer = () => {
+    setStatusMessage(null);
+    setPageError(null);
+    setBucketDrawerError(null);
+    setEditingBucketId(null);
+    setBucketForm(DEFAULT_BUCKET_FORM_STATE);
+    setInitialBucketForm(null);
+    setIsBucketDrawerOpen(true);
+  };
+
+  const startEditBucket = (bucket: LeaveBucket) => {
+    setStatusMessage(null);
+    setPageError(null);
+    setBucketDrawerError(null);
+    setEditingBucketId(bucket.id);
+    const nextForm = toLeaveBucketFormState(bucket);
+    setBucketForm(nextForm);
+    setInitialBucketForm(nextForm);
+    setIsBucketDrawerOpen(true);
   };
 
   const savePolicy = async () => {
@@ -847,6 +995,11 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
       return;
     }
 
+    if (typeForm.isPaid && typeForm.countsTowardBalance && !typeForm.bucketId) {
+      setDrawerError('Select a leave bucket for paid leave types that consume balance.');
+      return;
+    }
+
     setIsSavingLeaveType(true);
 
     void (async () => {
@@ -854,6 +1007,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
         const isEditingType = Boolean(editingTypeId);
         const payload = {
           ...typeForm,
+          bucketId: typeForm.bucketId || null,
           description: typeForm.description || null,
           defaultColor: typeForm.defaultColor || null
         };
@@ -893,6 +1047,64 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
     })();
   };
 
+  const saveLeaveBucket = () => {
+    setStatusMessage(null);
+    setBucketDrawerError(null);
+
+    if (
+      editingBucketId &&
+      initialBucketForm &&
+      areLeaveBucketFormsEqual(bucketForm, initialBucketForm)
+    ) {
+      closeBucketDrawer();
+      setStatusMessage('No bucket changes to save.');
+      return;
+    }
+
+    setIsSavingBucket(true);
+
+    void (async () => {
+      try {
+        const isEditingBucket = Boolean(editingBucketId);
+        const payload = {
+          ...bucketForm,
+          carryForwardLimit: bucketForm.carryForwardEnabled ? bucketForm.carryForwardLimit : null
+        };
+
+        const response = isEditingBucket
+          ? await requestJson<{ leaveBucket: LeaveBucket }>(
+              `/api/tenant/leave-settings/buckets/${String(editingBucketId)}`,
+              {
+                method: 'PATCH',
+                body: JSON.stringify(payload)
+              }
+            )
+          : await requestJson<{ leaveBucket: LeaveBucket }>('/api/tenant/leave-settings/buckets', {
+              method: 'POST',
+              body: JSON.stringify(payload)
+            });
+
+        setBuckets((current) =>
+          sortLeaveBuckets(
+            editingBucketId
+              ? current.map((bucket) =>
+                  bucket.id === response.leaveBucket.id ? response.leaveBucket : bucket
+                )
+              : [...current, response.leaveBucket]
+          )
+        );
+        closeBucketDrawer();
+        setStatusMessage(isEditingBucket ? 'Leave bucket updated.' : 'Leave bucket created.');
+      } catch (saveError) {
+        setBucketDrawerError(
+          saveError instanceof Error ? saveError.message : 'Unable to save leave bucket'
+        );
+      } finally {
+        setIsSavingBucket(false);
+      }
+    })();
+  };
+
   if (!policyForm) {
     return (
       <SectionCard
@@ -915,7 +1127,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 xl:grid-cols-3">
+      <div className="grid gap-4 xl:grid-cols-4">
         <StatCard
           label="Accrual"
           value={`${String(policyForm.paidLeavesPerMonth)}/month`}
@@ -934,6 +1146,12 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
           hint="Active leave types marked as paid under the current policy."
           tone="neutral"
         />
+        <StatCard
+          label="Active buckets"
+          value={stats.activeBuckets}
+          hint="Leave balance buckets currently available for accrual and deduction."
+          tone="neutral"
+        />
       </div>
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
@@ -942,7 +1160,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
       <SectionCard
         label="Policy Rules"
         title="Leave policy"
-        description="These rules define how accrual, probation, LOP, sandwich logic, and approvals should behave for this tenant."
+        description="These rules define how leave is counted first, when sandwich can override non-working days, and how accrual, probation, LOP, and approvals behave for this tenant."
         actions={
           isPolicyEditing ? (
             <>
@@ -1453,6 +1671,9 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
 
             <SectionCard title="Date Counting">
               <div className="grid gap-3">
+                <p className="text-sm text-[color:var(--text-muted)]">
+                  These are the normal counting rules. The system calculates the base leave days here first.
+                </p>
                 {policyToggleSections.dateCounting.map((config) => (
                   <PolicyToggleRow
                     key={config.key}
@@ -1479,6 +1700,9 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
           <div className="grid gap-4 md:grid-cols-2">
             <SectionCard title="Sandwich Rule">
               <div className="grid gap-3">
+                <p className="text-sm text-[color:var(--text-muted)]">
+                  These rules apply after standard counting. If sandwich conditions are met, weekends or holidays can be added back into the final leave count.
+                </p>
                 {policyToggleSections.sandwich.map((config) => (
                   <PolicyToggleRow
                     key={config.key}
@@ -1503,7 +1727,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                     isPolicyEditing ? '' : 'cursor-not-allowed'
                   }`}
                 >
-                  Exemption days when applied in advance
+                  Skip sandwich if applied at least this many days in advance
                   <input
                     type="number"
                     min="0"
@@ -1521,6 +1745,9 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                     }}
                 className={`control-input ${isPolicyEditing ? '' : 'cursor-not-allowed'}`}
               />
+                  <span className="text-xs text-[color:var(--text-muted)]">
+                    Example: 15 means requests submitted 15 or more days before the leave start date will skip sandwich and use normal date counting only.
+                  </span>
             </label>
                 <label
                   className={`grid gap-2 text-sm text-[color:var(--text-muted)] ${
@@ -1546,6 +1773,9 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                     <option value="warning_only">Warning only</option>
                     <option value="count_as_leave">Count as leave</option>
                   </select>
+                  <span className="text-xs text-[color:var(--text-muted)]">
+                    Choose whether sandwich days should only warn the user or actually increase the leave days counted.
+                  </span>
                 </label>
               </div>
             </SectionCard>
@@ -1700,6 +1930,96 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
       ) : null}
 
       <SectionCard
+        label="Balance Buckets"
+        title="Manage leave buckets"
+        description="Buckets define where leave balance is credited, whether it carries forward, and which pool a leave type consumes when approved."
+        actions={
+          <button type="button" onClick={openCreateBucketDrawer} className="btn-primary">
+            Add bucket
+          </button>
+        }
+      >
+        <div className="space-y-6">
+          <div className="overflow-hidden rounded-[2rem] border border-[color:var(--border)] bg-white">
+            {buckets.length === 0 ? (
+              <div className="px-6 py-12 text-sm text-[color:var(--text-muted)]">
+                No leave buckets have been created yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="min-w-[72rem] w-full border-collapse">
+                  <thead className="bg-[color:var(--surface-muted)]">
+                    <tr className="text-left text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                      <th className="px-6 py-4">Bucket</th>
+                      <th className="px-6 py-4">Frequency</th>
+                      <th className="px-6 py-4">Timing</th>
+                      <th className="px-6 py-4">Credit</th>
+                      <th className="px-6 py-4">Carry forward</th>
+                      <th className="px-6 py-4">Cap</th>
+                      <th className="px-6 py-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {buckets.map((bucket) => (
+                      <tr
+                        key={bucket.id}
+                        className="border-t border-[color:var(--border)] transition hover:bg-[color:var(--surface-muted)]/60"
+                      >
+                        <td className="px-6 py-5 align-top">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-sm font-semibold text-slate-900">{bucket.name}</p>
+                              <span className="inline-flex rounded-full bg-[color:var(--surface-muted)] px-3 py-1 text-xs font-semibold tracking-[0.08em] text-[color:var(--brand-deep)]">
+                                {bucket.code}
+                              </span>
+                              {bucket.isDefault ? (
+                                <span className="status-pill-neutral">default</span>
+                              ) : null}
+                            </div>
+                            <p className="text-sm text-[color:var(--text-muted)]">{bucket.status}</p>
+                          </div>
+                        </td>
+                        <td className="px-6 py-5 align-top text-sm text-slate-700">
+                          {bucket.creditFrequency}
+                        </td>
+                        <td className="px-6 py-5 align-top text-sm text-slate-700">
+                          {bucket.creditTiming === 'period_start' ? 'Period start' : 'Period end'}
+                        </td>
+                        <td className="px-6 py-5 align-top text-sm text-slate-700">
+                          {bucket.creditCount}
+                        </td>
+                        <td className="px-6 py-5 align-top text-sm text-slate-700">
+                          {bucket.carryForwardEnabled
+                            ? bucket.carryForwardLimit === null
+                              ? 'Enabled (no limit)'
+                              : `Enabled (${String(bucket.carryForwardLimit)} max)`
+                            : 'Disabled'}
+                        </td>
+                        <td className="px-6 py-5 align-top text-sm text-slate-700">
+                          {bucket.yearlyBalanceCap ?? 'Not set'}
+                        </td>
+                        <td className="px-6 py-5 text-right align-top">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              startEditBucket(bucket);
+                            }}
+                            className="btn-secondary !rounded-full !px-4 !py-2"
+                          >
+                            Edit
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      </SectionCard>
+
+      <SectionCard
         label="Leave Types"
         title="Manage leave types"
         description="Leave types define the categories future leave requests can use, including whether a type is paid and whether it consumes leave balance."
@@ -1748,6 +2068,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                       <th className="px-6 py-4">Status</th>
                       <th className="px-6 py-4">Paid</th>
                       <th className="px-6 py-4">Balance</th>
+                      <th className="px-6 py-4">Bucket</th>
                       <th className="px-6 py-4">Color</th>
                       <th className="px-6 py-4 text-right">Actions</th>
                     </tr>
@@ -1792,6 +2113,15 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                             {leaveType.countsTowardBalance
                               ? 'Consumes balance'
                               : 'Does not consume balance'}
+                          </span>
+                        </td>
+                        <td className="px-6 py-5 align-top">
+                          <span className="text-sm text-slate-700">
+                            {leaveType.bucketId
+                              ? bucketById.get(leaveType.bucketId)?.code ??
+                                bucketById.get(leaveType.bucketId)?.name ??
+                                'Mapped'
+                              : 'Not required'}
                           </span>
                         </td>
                         <td className="px-6 py-5 align-top">
@@ -1920,6 +2250,34 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                       >
                         <option value="active">Active</option>
                         <option value="archived">Archived</option>
+                      </select>
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required={typeForm.isPaid && typeForm.countsTowardBalance}>
+                        Leave bucket
+                      </FormLabel>
+                      <select
+                        value={typeForm.bucketId}
+                        onChange={(event) => {
+                          setTypeForm((current) => ({
+                            ...current,
+                            bucketId: event.target.value
+                          }));
+                        }}
+                        className="control-input"
+                      >
+                        <option value="">
+                          {typeForm.isPaid && typeForm.countsTowardBalance
+                            ? 'Select leave bucket'
+                            : 'No bucket required'}
+                        </option>
+                        {buckets
+                          .filter((bucket) => bucket.status === 'active')
+                          .map((bucket) => (
+                            <option key={bucket.id} value={bucket.id}>
+                              {bucket.name} ({bucket.code})
+                            </option>
+                          ))}
                       </select>
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -2057,6 +2415,225 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                       : editingTypeId
                         ? 'Update type'
                         : 'Create type'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      ) : null}
+
+      {isBucketDrawerOpen ? (
+        <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/40 backdrop-blur-sm">
+          <button
+            type="button"
+            aria-label="Close leave bucket drawer"
+            onClick={closeBucketDrawer}
+            className="absolute inset-0 z-0 cursor-default"
+          />
+          <aside
+            role="dialog"
+            aria-modal="true"
+            className="relative z-10 flex h-full w-full max-w-2xl flex-col overflow-hidden border-l border-[color:var(--border)] bg-[linear-gradient(180deg,rgba(255,255,255,0.99),rgba(244,247,250,0.98))] shadow-[0_24px_80px_rgba(15,23,42,0.22)]"
+          >
+            <div className="border-b border-[color:var(--border)] px-6 py-5 sm:px-8">
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="section-label">Leave Buckets</p>
+                  <h3 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
+                    {editingBucketId ? 'Edit leave bucket' : 'Create leave bucket'}
+                  </h3>
+                  <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                    Buckets define how leave is credited, capped, and carried forward before leave
+                    types consume the balance.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close leave bucket drawer"
+                  onClick={closeBucketDrawer}
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-slate-500 transition hover:border-[color:var(--brand)] hover:text-[color:var(--brand-deep)]"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 stroke-current">
+                    <path d="M5 5l10 10M15 5L5 15" strokeWidth="1.75" strokeLinecap="round" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-6 py-6 sm:px-8">
+              <div className="space-y-5">
+                {bucketDrawerError ? <p className="feedback-error">{bucketDrawerError}</p> : null}
+
+                <div className="grid gap-4">
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Name</FormLabel>
+                      <input
+                        value={bucketForm.name}
+                        onChange={(event) => {
+                          setBucketForm((current) => ({ ...current, name: event.target.value }));
+                        }}
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Code</FormLabel>
+                      <input
+                        value={bucketForm.code}
+                        onChange={(event) => {
+                          setBucketForm((current) => ({ ...current, code: event.target.value }));
+                        }}
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Status
+                      <select
+                        value={bucketForm.status}
+                        onChange={(event) => {
+                          setBucketForm((current) => ({
+                            ...current,
+                            status: event.target.value as LeaveBucketFormState['status']
+                          }));
+                        }}
+                        className="control-input"
+                      >
+                        <option value="active">Active</option>
+                        <option value="archived">Archived</option>
+                      </select>
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Credit frequency
+                      <select
+                        value={bucketForm.creditFrequency}
+                        onChange={(event) => {
+                          setBucketForm((current) => ({
+                            ...current,
+                            creditFrequency: event.target
+                              .value as LeaveBucketFormState['creditFrequency']
+                          }));
+                        }}
+                        className="control-input"
+                      >
+                        <option value="none">None</option>
+                        <option value="monthly">Monthly</option>
+                        <option value="quarterly">Quarterly</option>
+                        <option value="yearly">Yearly</option>
+                      </select>
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Credit timing
+                      <select
+                        value={bucketForm.creditTiming}
+                        onChange={(event) => {
+                          setBucketForm((current) => ({
+                            ...current,
+                            creditTiming: event.target.value as LeaveBucketFormState['creditTiming']
+                          }));
+                        }}
+                        className="control-input"
+                      >
+                        <option value="period_start">Period start</option>
+                        <option value="period_end">Period end</option>
+                      </select>
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Credit count
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        value={bucketForm.creditCount}
+                        onChange={(event) => {
+                          setBucketForm((current) => ({
+                            ...current,
+                            creditCount: Number(event.target.value)
+                          }));
+                        }}
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Carry forward limit
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        value={bucketForm.carryForwardLimit ?? ''}
+                        disabled={!bucketForm.carryForwardEnabled}
+                        onChange={(event) => {
+                          setBucketForm((current) => ({
+                            ...current,
+                            carryForwardLimit: parseNullableDecimalInput(event.target.value)
+                          }));
+                        }}
+                        className="control-input"
+                        placeholder="Optional"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Yearly balance cap
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        value={bucketForm.yearlyBalanceCap ?? ''}
+                        onChange={(event) => {
+                          setBucketForm((current) => ({
+                            ...current,
+                            yearlyBalanceCap: parseNullableDecimalInput(event.target.value)
+                          }));
+                        }}
+                        className="control-input"
+                        placeholder="Optional"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="grid gap-3 rounded-3xl border border-[color:var(--border)] bg-white p-4">
+                    <label className="flex items-center gap-3 text-sm font-medium text-slate-900">
+                      <input
+                        type="checkbox"
+                        checked={bucketForm.carryForwardEnabled}
+                        onChange={(event) => {
+                          setBucketForm((current) => ({
+                            ...current,
+                            carryForwardEnabled: event.target.checked,
+                            carryForwardLimit: event.target.checked
+                              ? current.carryForwardLimit
+                              : null
+                          }));
+                        }}
+                        className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                      />
+                      Carry forward enabled
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="border-t border-[color:var(--border)] bg-white px-6 py-5 sm:px-8">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm text-[color:var(--text-muted)]">
+                  Changes apply only after the server accepts the update.
+                </p>
+                <div className="flex flex-wrap gap-3">
+                  <button type="button" onClick={closeBucketDrawer} className="btn-secondary">
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={saveLeaveBucket}
+                    disabled={isSavingBucket}
+                    className="btn-primary"
+                  >
+                    {isSavingBucket
+                      ? 'Saving...'
+                      : editingBucketId
+                        ? 'Update bucket'
+                        : 'Create bucket'}
                   </button>
                 </div>
               </div>

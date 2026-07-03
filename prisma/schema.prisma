@@ -212,6 +212,23 @@ enum LeaveTypeStatus {
   archived
 }
 
+enum LeaveBucketStatus {
+  active
+  archived
+}
+
+enum LeaveBucketCreditFrequency {
+  none
+  monthly
+  quarterly
+  yearly
+}
+
+enum LeaveBucketCreditTiming {
+  period_start
+  period_end
+}
+
 enum LeaveDayFractionPlacement {
   none
   start
@@ -629,6 +646,7 @@ model Tenant {
   leaveRequests                        LeaveRequest[]
   leavePolicySettings                  LeavePolicySettings?
   leavePolicyAccrualSlabs              LeavePolicyAccrualSlab[]
+  leaveBuckets                         LeaveBucket[]
   leaveTypes                           LeaveType[]
   leaveBalanceSnapshots                LeaveBalanceSnapshot[]
   leaveBalanceLedger                   LeaveBalanceLedger[]
@@ -3077,6 +3095,7 @@ model LeaveBalanceSnapshot {
   id             String   @id @default(cuid())
   tenantId       String   @map("tenant_id")
   employeeId     String   @map("employee_id")
+  bucketId       String?  @map("bucket_id")
   leaveYear      Int      @map("leave_year")
   openingBalance Decimal  @default(0) @map("opening_balance") @db.Decimal(8, 2)
   carryForward   Decimal  @default(0) @map("carry_forward") @db.Decimal(8, 2)
@@ -3092,9 +3111,11 @@ model LeaveBalanceSnapshot {
 
   tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  bucket   LeaveBucket? @relation(fields: [bucketId], references: [id], onDelete: SetNull)
 
-  @@unique([tenantId, employeeId, leaveYear])
+  @@unique([tenantId, employeeId, bucketId, leaveYear])
   @@index([tenantId, leaveYear])
+  @@index([bucketId])
   @@map("leave_balance_snapshots")
 }
 
@@ -3102,6 +3123,7 @@ model LeaveBalanceLedger {
   id         String                   @id @default(cuid())
   tenantId   String                   @map("tenant_id")
   employeeId String                   @map("employee_id")
+  bucketId   String?                  @map("bucket_id")
   leaveYear  Int                      @map("leave_year")
   requestId  String?                  @map("request_id")
   entryType  LeaveAccountingEntryType @map("entry_type")
@@ -3113,9 +3135,11 @@ model LeaveBalanceLedger {
 
   tenant   Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   employee Employee      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  bucket   LeaveBucket?  @relation(fields: [bucketId], references: [id], onDelete: SetNull)
   request  LeaveRequest? @relation(fields: [requestId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, employeeId, leaveYear, createdAt])
+  @@index([bucketId])
   @@index([requestId])
   @@map("leave_balance_ledger")
 }
@@ -3125,6 +3149,7 @@ model LeaveRequestAllocation {
   tenantId   String                       @map("tenant_id")
   requestId  String                       @map("request_id")
   employeeId String                       @map("employee_id")
+  bucketId   String?                      @map("bucket_id")
   leaveYear  Int                          @map("leave_year")
   startDate  DateTime                     @map("start_date")
   endDate    DateTime                     @map("end_date")
@@ -3137,9 +3162,11 @@ model LeaveRequestAllocation {
 
   tenant   Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   employee Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  bucket   LeaveBucket? @relation(fields: [bucketId], references: [id], onDelete: SetNull)
   request  LeaveRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, employeeId, leaveYear])
+  @@index([bucketId])
   @@index([requestId])
   @@map("leave_request_allocations")
 }
@@ -3148,6 +3175,7 @@ model LeaveAccrualRun {
   id              String   @id @default(cuid())
   tenantId        String   @map("tenant_id")
   employeeId      String   @map("employee_id")
+  bucketId        String?  @map("bucket_id")
   leaveYear       Int      @map("leave_year")
   accrualMonthKey String   @map("accrual_month_key")
   amount          Decimal  @db.Decimal(8, 2)
@@ -3158,9 +3186,11 @@ model LeaveAccrualRun {
 
   tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  bucket   LeaveBucket? @relation(fields: [bucketId], references: [id], onDelete: SetNull)
 
-  @@unique([tenantId, employeeId, accrualMonthKey])
+  @@unique([tenantId, employeeId, bucketId, accrualMonthKey])
   @@index([tenantId, employeeId, leaveYear])
+  @@index([bucketId])
   @@map("leave_accrual_runs")
 }
 
@@ -3221,6 +3251,7 @@ model LeavePolicyAccrualSlab {
 model LeaveType {
   id                       String          @id @default(cuid())
   tenantId                 String          @map("tenant_id")
+  bucketId                 String?         @map("bucket_id")
   name                     String
   code                     String
   description              String?         @map("description")
@@ -3236,12 +3267,44 @@ model LeaveType {
   updatedAt                DateTime        @updatedAt @map("updated_at")
 
   tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  bucket        LeaveBucket?   @relation(fields: [bucketId], references: [id], onDelete: SetNull)
   leaveRequests LeaveRequest[]
 
   @@unique([tenantId, name])
   @@unique([tenantId, code])
   @@index([tenantId])
+  @@index([bucketId])
   @@map("leave_types")
+}
+
+model LeaveBucket {
+  id                  String                     @id @default(cuid())
+  tenantId            String                     @map("tenant_id")
+  name                String
+  code                String
+  status              LeaveBucketStatus         @default(active)
+  creditFrequency     LeaveBucketCreditFrequency @default(none) @map("credit_frequency")
+  creditTiming        LeaveBucketCreditTiming    @default(period_start) @map("credit_timing")
+  creditCount         Decimal                    @default(0) @map("credit_count") @db.Decimal(8, 2)
+  carryForwardEnabled Boolean                    @default(false) @map("carry_forward_enabled")
+  carryForwardLimit   Decimal?                   @map("carry_forward_limit") @db.Decimal(8, 2)
+  yearlyBalanceCap    Decimal?                   @map("yearly_balance_cap") @db.Decimal(8, 2)
+  isDefault           Boolean                    @default(false) @map("is_default")
+  createdAt           DateTime                   @default(now()) @map("created_at")
+  updatedAt           DateTime                   @updatedAt @map("updated_at")
+
+  tenant              Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  leaveTypes          LeaveType[]
+  balanceSnapshots    LeaveBalanceSnapshot[]
+  balanceLedger       LeaveBalanceLedger[]
+  requestAllocations  LeaveRequestAllocation[]
+  accrualRuns         LeaveAccrualRun[]
+
+  @@unique([tenantId, name])
+  @@unique([tenantId, code])
+  @@index([tenantId, status])
+  @@index([tenantId, isDefault])
+  @@map("leave_buckets")
 }
 
 model EmailTemplate {

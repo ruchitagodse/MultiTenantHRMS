@@ -15,6 +15,7 @@ type RouteParams = {
 };
 
 type LeaveTypeBody = {
+  bucketId?: string | null;
   name?: string;
   code?: string;
   description?: string | null;
@@ -46,6 +47,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       {
         typeId,
         tenantId: tenant.tenantId,
+        bucketId: body.bucketId,
         name: body.name,
         code: body.code,
         description: body.description,

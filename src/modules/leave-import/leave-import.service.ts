@@ -9,8 +9,10 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '@/shared/db/prisma';
 import { ConflictError, ForbiddenError, ValidationError } from '@/shared/errors';
 import { getEffectiveLeavePolicy } from '@/modules/leave-settings/leave-settings.service';
+import { ensureTenantLeaveBuckets } from '@/modules/leave-buckets/leave-buckets.service';
 import {
   createLeaveRequestAccounting,
+  getEmployeeLeaveBucketBalanceSnapshot,
   markLeaveRequestAccountingConsumed,
   releaseLeaveRequestAccounting,
   refreshEmployeeLeaveBalanceSnapshot
@@ -70,6 +72,7 @@ export type LeaveImportCommitResult = LeaveImportPreview & {
 type ResolvedLeaveType = {
   id: string;
   tenantId: string;
+  bucketId: string | null;
   name: string;
   code: string;
   status: LeaveTypeStatus;
@@ -793,6 +796,7 @@ const analyzeLeaveImportRows = async (
   }
 
   const policy = await resolveLeaveImportPolicy(tenantId);
+  await ensureTenantLeaveBuckets(tx, tenantId);
   const employeeCodes = Array.from(new Set(rawRows.map((row) => normalizeCode(row.employeeCode)).filter(Boolean)));
   const leaveCodes = Array.from(new Set(rawRows.map((row) => normalizeCode(row.leaveCode)).filter(Boolean)));
 
@@ -822,6 +826,7 @@ const analyzeLeaveImportRows = async (
       select: {
         id: true,
         tenantId: true,
+        bucketId: true,
         name: true,
         code: true,
         status: true,
@@ -838,6 +843,7 @@ const analyzeLeaveImportRows = async (
           select: {
             id: true,
             tenantId: true,
+            bucketId: true,
             name: true,
             code: true,
             status: true,
@@ -1047,8 +1053,22 @@ const importLeaveRequestRow = async (
     endDate,
     policy
   );
+  const bucketBalanceSnapshot =
+    leaveType.isPaid && leaveType.countsTowardBalance && leaveType.bucketId
+      ? await getEmployeeLeaveBucketBalanceSnapshot(
+          tx,
+          tenantId,
+          employee.id,
+          leaveType.bucketId,
+          endDate,
+          policy
+        )
+      : null;
   const totalDays = row.leavesDuration;
-  const paidDays = Math.min(totalDays, Math.max(0, balanceSnapshot.availablePaid));
+  const paidDays = Math.min(
+    totalDays,
+    Math.max(0, bucketBalanceSnapshot?.availablePaid ?? balanceSnapshot.availablePaid)
+  );
   const lopDays = totalDays - paidDays;
 
   if (lopDays > 0 && !policy.allowLossOfPay) {
@@ -1097,6 +1117,7 @@ const importLeaveRequestRow = async (
     tenantId,
     employeeId: employee.id,
     requestId: leaveRequest.id,
+    bucketId: leaveType.bucketId,
     segments: [
       {
         leaveYear: startDate.getUTCFullYear(),
