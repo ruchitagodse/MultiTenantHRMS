@@ -75,6 +75,8 @@ export function PayrollStructuresManager({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [componentForm, setComponentForm] = useState<Record<string, StructureLineForm>>({});
+  const [calculatedValueDrafts, setCalculatedValueDrafts] = useState<Record<string, string>>({});
+  const [previewSalary, setPreviewSalary] = useState('');
 
   const baseComponentForm = useMemo(
     () =>
@@ -96,6 +98,78 @@ export function PayrollStructuresManager({
     setIsActive(true);
     setEditingId(null);
     setComponentForm(baseComponentForm);
+    setCalculatedValueDrafts({});
+    setPreviewSalary('');
+  };
+
+  const previewSalaryAmount = Number(previewSalary || 0);
+
+  const getPreviewAmount = (row: StructureLineForm) => {
+    const configuredValue = Number(row.amountOrPercent || 0);
+
+    if (row.valueMode === 'amount') {
+      return configuredValue;
+    }
+
+    return previewSalaryAmount > 0 ? previewSalaryAmount * (configuredValue / 100) : 0;
+  };
+
+  const updateCalculatedValue = (componentId: string, nextValue: string) => {
+    const row = usableComponentForm[componentId];
+
+    if (!row) {
+      return;
+    }
+
+    setCalculatedValueDrafts((current) => ({
+      ...current,
+      [componentId]: nextValue
+    }));
+
+    if (row.valueMode === 'amount') {
+      setComponentForm((current) => ({
+        ...usableComponentForm,
+        ...current,
+        [componentId]: {
+          ...row,
+          amountOrPercent: nextValue
+        }
+      }));
+      return;
+    }
+
+    const amount = Number(nextValue || 0);
+    const nextPercent =
+      previewSalaryAmount > 0 ? String(Number(((amount / previewSalaryAmount) * 100).toFixed(2))) : '0';
+
+    setComponentForm((current) => ({
+      ...usableComponentForm,
+      ...current,
+      [componentId]: {
+        ...row,
+        amountOrPercent: nextPercent
+      }
+    }));
+  };
+
+  const commitCalculatedValue = (componentId: string) => {
+    const row = usableComponentForm[componentId];
+
+    if (!row) {
+      return;
+    }
+
+    setCalculatedValueDrafts((current) => {
+      const next = { ...current };
+
+      if (!row.selected) {
+        delete next[componentId];
+        return next;
+      }
+
+      next[componentId] = getPreviewAmount(row).toFixed(2);
+      return next;
+    });
   };
 
   const load = () => {
@@ -107,6 +181,7 @@ export function PayrollStructuresManager({
         ]);
         setSalaryStructures(structureResponse.salaryStructures);
         setSalaryComponents(componentResponse.salaryComponents);
+        setCalculatedValueDrafts({});
         setComponentForm((current) =>
           Object.keys(current).length === 0 ? baseComponentForm : current
         );
@@ -196,6 +271,15 @@ export function PayrollStructuresManager({
   const usableComponentForm =
     Object.keys(componentForm).length === 0 ? baseComponentForm : componentForm;
 
+  const selectedPreviewTotal = Number(
+    Object.values(usableComponentForm)
+      .filter((component) => component.selected)
+      .reduce((total, component) => total + getPreviewAmount(component), 0)
+      .toFixed(2)
+  );
+  const previewDifference =
+    previewSalaryAmount > 0 ? Number((previewSalaryAmount - selectedPreviewTotal).toFixed(2)) : null;
+
   return (
     <SectionCard
       title="Salary Structure Master"
@@ -218,6 +302,16 @@ export function PayrollStructuresManager({
               className="control-input"
             />
           </label>
+          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+            Preview salary
+            <input
+              value={previewSalary}
+              onChange={(event) => { setPreviewSalary(event.target.value); }}
+              className="control-input"
+              inputMode="decimal"
+              placeholder="e.g. 28000"
+            />
+          </label>
           <label className="flex items-center gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
             <input type="checkbox" checked={isActive} onChange={(event) => { setIsActive(event.target.checked); }} />
             Active
@@ -234,7 +328,7 @@ export function PayrollStructuresManager({
             };
 
             return (
-              <div key={component.id} className="grid gap-3 rounded-2xl border border-[color:var(--border)] p-3 md:grid-cols-[1fr_10rem_10rem]">
+              <div key={component.id} className="grid gap-3 rounded-2xl border border-[color:var(--border)] p-3 md:grid-cols-[1fr_10rem_10rem_12rem]">
                 <label className="flex items-center gap-3 text-sm text-[color:var(--text-muted)]">
                   <input
                     type="checkbox"
@@ -293,9 +387,51 @@ export function PayrollStructuresManager({
                   <option value="amount">Amount</option>
                   <option value="percent">Percent</option>
                 </select>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Calculated value
+                  <input
+                    value={
+                      row.selected
+                        ? (calculatedValueDrafts[component.id] ?? getPreviewAmount(row).toFixed(2))
+                        : ''
+                    }
+                    onChange={(event) => {
+                      updateCalculatedValue(component.id, event.target.value);
+                    }}
+                    onBlur={() => {
+                      commitCalculatedValue(component.id);
+                    }}
+                    className="control-input"
+                    inputMode="decimal"
+                    placeholder={row.selected ? '0.00' : 'Select component'}
+                    disabled={!row.selected}
+                  />
+                  {row.selected && row.valueMode === 'percent' && previewSalaryAmount <= 0 ? (
+                    <span className="text-xs text-[color:var(--text-soft)]">
+                      Enter preview salary to reverse-calculate percentages.
+                    </span>
+                  ) : null}
+                </label>
               </div>
             );
           })}
+        </div>
+
+        <div className="mt-4 grid gap-3 rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4 md:grid-cols-2">
+          <div>
+            <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+              Preview total
+            </p>
+            <p className="text-lg font-semibold text-slate-900">{selectedPreviewTotal.toFixed(2)}</p>
+          </div>
+          <div>
+            <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+              Difference vs preview salary
+            </p>
+            <p className="text-lg font-semibold text-slate-900">
+              {previewDifference === null ? 'Enter preview salary' : previewDifference.toFixed(2)}
+            </p>
+          </div>
         </div>
 
         <div className="mt-4 flex flex-wrap gap-3">
@@ -343,6 +479,7 @@ export function PayrollStructuresManager({
                       };
                     });
                     setComponentForm(nextForm);
+                    setCalculatedValueDrafts({});
                   }}
                 >
                   Edit

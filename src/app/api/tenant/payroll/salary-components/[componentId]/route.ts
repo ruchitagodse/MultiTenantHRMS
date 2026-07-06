@@ -11,8 +11,18 @@ type UpdateSalaryComponentBody = {
   componentType?: 'earning' | 'deduction';
   calculationMode?: 'fixed' | 'formula' | 'input_based';
   isTaxable?: boolean;
-  isProratable?: boolean;
   isActive?: boolean;
+};
+
+const toApiSalaryComponent = <
+  T extends {
+    isProratable?: boolean;
+  }
+>(
+  component: T
+) => {
+  const { isProratable: _isProratable, ...rest } = component;
+  return rest;
 };
 
 type RouteParams = {
@@ -41,13 +51,12 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         componentType: body.componentType,
         calculationMode: body.calculationMode,
         isTaxable: body.isTaxable,
-        isProratable: body.isProratable,
         isActive: body.isActive
       },
       session
     );
 
-    return NextResponse.json({ salaryComponent });
+    return NextResponse.json({ salaryComponent: toApiSalaryComponent(salaryComponent) });
   } catch (error) {
     return toErrorResponse(error);
   }
