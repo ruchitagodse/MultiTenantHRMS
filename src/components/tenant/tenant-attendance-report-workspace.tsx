@@ -14,6 +14,14 @@ type TenantAttendanceReportWorkspaceProps = {
 };
 
 type AttendanceReportRow = TenantAttendanceReportWorkspaceProps['data']['rows'][number];
+type ReportDisplayOption = 'attendance' | 'login' | 'logout' | 'break';
+
+const displayOptionMeta: Array<{ key: ReportDisplayOption; label: string }> = [
+  { key: 'attendance', label: 'Attendance' },
+  { key: 'login', label: 'Login' },
+  { key: 'logout', label: 'Logout' },
+  { key: 'break', label: 'Break' }
+];
 
 const toCsvValue = (value: string | number | null | undefined) =>
   `"${String(value ?? '').replaceAll('"', '""')}"`;
@@ -26,6 +34,8 @@ const getStatusClassName = (code: string) => {
     case 'P':
       return 'bg-emerald-50 text-emerald-700';
     case 'PL':
+    case 'SL':
+    case 'CL':
       return 'bg-sky-50 text-sky-700';
     case 'HD':
       return 'bg-amber-50 text-amber-700';
@@ -45,7 +55,7 @@ const getCellHref = (employeeId: string, dateKey: string, code: string) => {
     return null;
   }
 
-  if (code === 'PL' || code === 'LOP') {
+  if (code === 'PL' || code === 'SL' || code === 'CL' || code === 'LOP') {
     return `/app/employees/${employeeId}?tab=leave`;
   }
 
@@ -58,6 +68,44 @@ const getCellHref = (employeeId: string, dateKey: string, code: string) => {
   return `/app/attendance?${params.toString()}`;
 };
 
+const getCellValue = (
+  cell: AttendanceReportRow['cells'][number],
+  option: ReportDisplayOption
+) => {
+  if (option === 'attendance') {
+    return cell.code;
+  }
+
+  if (option === 'login') {
+    return cell.loginTimeLabel;
+  }
+
+  if (option === 'logout') {
+    return cell.logoutTimeLabel;
+  }
+
+  return cell.breakTimeLabel;
+};
+
+const getDetailCellClassName = (
+  cell: AttendanceReportRow['cells'][number],
+  option: ReportDisplayOption
+) => {
+  if (option === 'attendance') {
+    return getStatusClassName(cell.code);
+  }
+
+  if (option === 'login' && cell.isLateLogin) {
+    return 'bg-amber-50 text-amber-800';
+  }
+
+  if (option === 'break' && cell.isLongBreak) {
+    return 'bg-rose-50 text-rose-700';
+  }
+
+  return 'bg-white text-slate-700';
+};
+
 export function TenantAttendanceReportWorkspace({
   data
 }: TenantAttendanceReportWorkspaceProps) {
@@ -66,6 +114,18 @@ export function TenantAttendanceReportWorkspace({
   const [month, setMonth] = useState(data.filters.month);
   const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('');
+  const [legendOpen, setLegendOpen] = useState(false);
+  const [displayOptions, setDisplayOptions] = useState<Record<ReportDisplayOption, boolean>>({
+    attendance: true,
+    login: false,
+    logout: false,
+    break: false
+  });
+
+  const selectedDisplayOptions = useMemo(
+    () => displayOptionMeta.filter((option) => displayOptions[option.key]),
+    [displayOptions]
+  );
 
   const departments = useMemo(
     () =>
@@ -125,6 +185,9 @@ export function TenantAttendanceReportWorkspace({
   };
 
   const downloadCsv = (rows: AttendanceReportRow[]) => {
+    const activeOptions = selectedDisplayOptions.length
+      ? selectedDisplayOptions
+      : [displayOptionMeta[0]];
     const weekdayRow = [
       '',
       ...data.days.map((day) => day.weekday),
@@ -139,13 +202,15 @@ export function TenantAttendanceReportWorkspace({
       '',
       ''
     ];
-    const employeeRows = rows.map((row) => [
-      row.displayName,
-      ...row.cells.map((cell) => cell.code),
-      row.summary.workingDays,
-      formatNumber(row.summary.presentAdjustedLeaves),
-      row.summary.lop
-    ]);
+    const employeeRows = rows.flatMap((row) =>
+      activeOptions.map((option) => [
+        `${row.displayName} - ${option.label}`,
+        ...row.cells.map((cell) => getCellValue(cell, option.key)),
+        option.key === 'attendance' ? row.summary.workingDays : '',
+        option.key === 'attendance' ? formatNumber(row.summary.presentAdjustedLeaves) : '',
+        option.key === 'attendance' ? row.summary.lop : ''
+      ])
+    );
     const spacerRow = [''];
     const legendHeader = ['Leave type', 'Meaning', 'Explanation'];
     const legendRows = data.legend.map((item) => [
@@ -193,6 +258,25 @@ export function TenantAttendanceReportWorkspace({
           </button>
         }
       />
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-3">
+        <div>
+          <p className="text-sm font-semibold text-slate-900">Report codes</p>
+          <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+            Hover codes in the report or open the full reference.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn-secondary !rounded-full !px-4 !py-2"
+          title="View attendance code meanings"
+          onClick={() => {
+            setLegendOpen(true);
+          }}
+        >
+          Codes
+        </button>
+      </div>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatCard
@@ -269,48 +353,78 @@ export function TenantAttendanceReportWorkspace({
               </option>
             ))}
           </select>
+          <div className="flex flex-wrap items-center gap-3 xl:col-span-2">
+            {displayOptionMeta.map((option) => (
+              <label
+                key={option.key}
+                className="inline-flex items-center gap-2 rounded-2xl border border-[color:var(--border)] bg-white px-3 py-2 text-sm font-medium text-slate-700"
+              >
+                <input
+                  type="checkbox"
+                  checked={displayOptions[option.key]}
+                  onChange={(event) => {
+                    setDisplayOptions((current) => ({
+                      ...current,
+                      [option.key]: event.target.checked
+                    }));
+                  }}
+                  className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                />
+                {option.label}
+              </label>
+            ))}
+          </div>
         </div>
 
-        <div className="mt-5 overflow-x-auto rounded-2xl border border-[color:var(--border)] bg-white">
+        <div className="mt-4 flex flex-wrap gap-2 text-xs text-[color:var(--text-muted)]">
+          <span className="status-pill-warning">
+            Login warning after {data.warningRules.lateLoginGraceMinutes} min from {data.warningRules.defaultStartTime}
+          </span>
+          <span className="status-pill-warning">
+            Break warning above {data.warningRules.breakWarningMinutes} min
+          </span>
+        </div>
+
+        <div className="mt-5 max-h-[calc(100vh-13rem)] overflow-auto rounded-2xl border border-[color:var(--border)] bg-white">
           <table className="min-w-max border-collapse text-sm">
             <thead>
               <tr>
-                <th className="sticky left-0 z-20 border-b border-r border-[color:var(--border)] bg-white px-4 py-3 text-left font-semibold text-slate-900">
+                <th className="sticky left-0 top-0 z-40 border-b border-r border-[color:var(--border)] bg-white px-4 py-3 text-left font-semibold text-slate-900">
                   &nbsp;
                 </th>
                 {data.days.map((day) => (
                   <th
                     key={`weekday-${day.dateKey}`}
-                    className="border-b border-r border-[color:var(--border-soft)] px-3 py-2 text-center text-xs font-semibold text-[color:var(--text-muted)]"
+                    className="sticky top-0 z-30 border-b border-r border-[color:var(--border-soft)] bg-white px-3 py-2 text-center text-xs font-semibold text-[color:var(--text-muted)]"
                   >
                     {day.weekday}
                   </th>
                 ))}
-                <th className="border-b border-r border-[color:var(--border)] px-4 py-2 text-center text-xs font-semibold text-slate-900">
+                <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-white px-4 py-2 text-center text-xs font-semibold text-slate-900">
                   Working days
                 </th>
-                <th className="border-b border-r border-[color:var(--border)] px-4 py-2 text-center text-xs font-semibold text-slate-900">
+                <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-white px-4 py-2 text-center text-xs font-semibold text-slate-900">
                   Present + adjusted leaves
                 </th>
-                <th className="border-b border-[color:var(--border)] px-4 py-2 text-center text-xs font-semibold text-slate-900">
+                <th className="sticky top-0 z-30 border-b border-[color:var(--border)] bg-white px-4 py-2 text-center text-xs font-semibold text-slate-900">
                   LOP
                 </th>
               </tr>
               <tr>
-                <th className="sticky left-0 z-20 border-b border-r border-[color:var(--border)] bg-white px-4 py-3 text-left font-semibold text-slate-900">
+                <th className="sticky left-0 top-[2.375rem] z-40 border-b border-r border-[color:var(--border)] bg-white px-4 py-3 text-left font-semibold text-slate-900">
                   Employee Name
                 </th>
                 {data.days.map((day) => (
                   <th
                     key={`day-${day.dateKey}`}
-                    className="border-b border-r border-[color:var(--border-soft)] px-3 py-2 text-center text-xs font-semibold text-slate-900"
+                    className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border-soft)] bg-white px-3 py-2 text-center text-xs font-semibold text-slate-900"
                   >
                     {day.dayNumber}
                   </th>
                 ))}
-                <th className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
-                <th className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
-                <th className="border-b border-[color:var(--border)] bg-slate-50 px-4 py-2" />
+                <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
+                <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
+                <th className="sticky top-[2.375rem] z-30 border-b border-[color:var(--border)] bg-slate-50 px-4 py-2" />
               </tr>
             </thead>
             <tbody>
@@ -324,88 +438,146 @@ export function TenantAttendanceReportWorkspace({
                   </td>
                 </tr>
               ) : (
-                visibleRows.map((row) => (
-                  <tr key={row.employeeId}>
-                    <th className="sticky left-0 z-10 min-w-52 border-b border-r border-[color:var(--border)] bg-white px-4 py-3 text-left font-medium text-slate-900">
-                      <span className="block">{row.displayName}</span>
-                      <span className="mt-1 block text-xs font-normal text-[color:var(--text-muted)]">
-                        {[row.employeeCode, row.departmentName]
-                          .filter((value): value is string => Boolean(value))
-                          .join(' / ') || 'No department'}
-                      </span>
-                    </th>
-                    {row.cells.map((cell) => (
-                      <td
-                        key={`${row.employeeId}-${cell.dateKey}`}
-                        className={[
-                          'h-11 min-w-11 border-b border-r border-[color:var(--border-soft)] px-2 text-center text-xs font-semibold',
-                          getStatusClassName(cell.code)
-                        ].join(' ')}
-                      >
-                        {(() => {
-                          const href = getCellHref(row.employeeId, cell.dateKey, cell.code);
+                visibleRows.flatMap((row) => {
+                  const activeOptions = selectedDisplayOptions.length
+                    ? selectedDisplayOptions
+                    : [displayOptionMeta[0]];
 
-                          return href ? (
-                            <a
-                              href={href}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex h-8 min-w-8 items-center justify-center rounded-lg text-inherit no-underline transition hover:bg-white/80 hover:shadow-sm"
-                              title={
-                                cell.code === 'PL' || cell.code === 'LOP'
-                                  ? 'Open employee leave details'
-                                  : 'Open employee attendance detail'
-                              }
-                            >
-                              {cell.code}
-                            </a>
+                  return activeOptions.map((option, optionIndex) => (
+                    <tr key={`${row.employeeId}-${option.key}`}>
+                      <th className="sticky left-0 z-10 min-w-60 border-b border-r border-[color:var(--border)] bg-white px-4 py-3 text-left font-medium text-slate-900">
+                        {optionIndex === 0 ? (
+                          <>
+                            <span className="block">{row.displayName}</span>
+                            <span className="mt-1 block text-xs font-normal text-[color:var(--text-muted)]">
+                              {[row.employeeCode, row.departmentName]
+                                .filter((value): value is string => Boolean(value))
+                                .join(' / ') || 'No department'}
+                            </span>
+                          </>
+                        ) : null}
+                        <span
+                          className={[
+                            'block text-xs font-semibold uppercase text-[color:var(--text-soft)]',
+                            optionIndex === 0 ? 'mt-2' : ''
+                          ].join(' ')}
+                        >
+                          {option.label}
+                        </span>
+                      </th>
+                      {row.cells.map((cell) => (
+                        <td
+                          key={`${row.employeeId}-${option.key}-${cell.dateKey}`}
+                          className={[
+                            'h-11 min-w-14 border-b border-r border-[color:var(--border-soft)] px-2 text-center text-xs font-semibold',
+                            getDetailCellClassName(cell, option.key)
+                          ].join(' ')}
+                          title={
+                            option.key === 'login' && cell.isLateLogin
+                              ? `Late by ${String(cell.loginLateMinutes ?? 0)} minutes. Scheduled start ${cell.scheduleStartTime ?? '--'}.`
+                              : option.key === 'break' && cell.isLongBreak
+                                ? `Break exceeded ${String(data.warningRules.breakWarningMinutes)} minutes.`
+                                : undefined
+                          }
+                        >
+                          {option.key === 'attendance' ? (
+                            (() => {
+                              const href = getCellHref(row.employeeId, cell.dateKey, cell.code);
+
+                              return href ? (
+                                <a
+                                  href={href}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex h-8 min-w-8 items-center justify-center rounded-lg text-inherit no-underline transition hover:bg-white/80 hover:shadow-sm"
+                                  title={
+                                    cell.code === 'PL' || cell.code === 'LOP'
+                                      ? 'Open employee leave details'
+                                      : 'Open employee attendance detail'
+                                  }
+                                >
+                                  {cell.code}
+                                </a>
+                              ) : (
+                                cell.code
+                              );
+                            })()
                           ) : (
-                            cell.code
-                          );
-                        })()}
+                            getCellValue(cell, option.key)
+                          )}
+                        </td>
+                      ))}
+                      <td className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
+                        {option.key === 'attendance' ? row.summary.workingDays : ''}
                       </td>
-                    ))}
-                    <td className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
-                      {row.summary.workingDays}
-                    </td>
-                    <td className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
-                      {formatNumber(row.summary.presentAdjustedLeaves)}
-                    </td>
-                    <td className="border-b border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
-                      {row.summary.lop}
-                    </td>
-                  </tr>
-                ))
+                      <td className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
+                        {option.key === 'attendance'
+                          ? formatNumber(row.summary.presentAdjustedLeaves)
+                          : ''}
+                      </td>
+                      <td className="border-b border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
+                        {option.key === 'attendance' ? row.summary.lop : ''}
+                      </td>
+                    </tr>
+                  ));
+                })
               )}
             </tbody>
           </table>
         </div>
       </SectionCard>
 
-      <SectionCard title="Attendance code legend">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[42rem] border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-[color:var(--border)] text-left">
-                <th className="px-4 py-3 font-semibold text-slate-900">Leave type</th>
-                <th className="px-4 py-3 font-semibold text-slate-900">Meaning</th>
-                <th className="px-4 py-3 font-semibold text-slate-900">Explanation</th>
-              </tr>
-            </thead>
-            <tbody>
+      {legendOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close attendance code legend"
+            className="app-drawer-backdrop"
+            onClick={() => {
+              setLegendOpen(false);
+            }}
+          />
+          <aside className="app-drawer-panel">
+            <div className="flex items-start justify-between gap-4 border-b border-[color:var(--border)] p-5">
+              <div>
+                <p className="section-label">Attendance report</p>
+                <h2 className="mt-2 text-xl font-semibold text-slate-900">
+                  Attendance code legend
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  setLegendOpen(false);
+                }}
+              >
+                Close
+              </button>
+            </div>
+            <div className="space-y-3 overflow-y-auto p-5">
               {data.legend.map((item) => (
-                <tr key={item.code} className="border-b border-[color:var(--border-soft)]">
-                  <td className="px-4 py-3 font-semibold text-slate-900">{item.code}</td>
-                  <td className="px-4 py-3 text-slate-800">{item.meaning}</td>
-                  <td className="px-4 py-3 text-[color:var(--text-muted)]">
-                    {item.explanation}
-                  </td>
-                </tr>
+                <div
+                  key={item.code}
+                  className="rounded-2xl border border-[color:var(--border)] bg-white p-4"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="inline-flex min-w-12 justify-center rounded-xl bg-[color:var(--surface-muted)] px-3 py-2 text-sm font-semibold text-slate-900">
+                      {item.code}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold text-slate-900">{item.meaning}</p>
+                      <p className="mt-1 text-sm leading-6 text-[color:var(--text-muted)]">
+                        {item.explanation}
+                      </p>
+                    </div>
+                  </div>
+                </div>
               ))}
-            </tbody>
-          </table>
-        </div>
-      </SectionCard>
+            </div>
+          </aside>
+        </>
+      ) : null}
     </div>
   );
 }

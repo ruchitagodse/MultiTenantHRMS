@@ -805,7 +805,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
   }, [buckets, leaveTypes]);
 
   const defaultBucketId = useMemo(
-    () => buckets.find((bucket) => bucket.isDefault)?.id ?? buckets[0]?.id ?? '',
+    () => buckets.find((bucket) => bucket.isDefault)?.id ?? buckets[0]?.id,
     [buckets]
   );
   const bucketById = useMemo(

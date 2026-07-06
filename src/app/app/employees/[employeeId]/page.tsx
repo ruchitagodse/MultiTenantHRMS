@@ -5,6 +5,9 @@ import {
   getEmployeeTabDataById
 } from '@/modules/employees';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 type EmployeeDetailPageProps = {
   params: Promise<{
     employeeId: string;

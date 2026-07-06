@@ -785,6 +785,7 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 
   const response = await fetch(input, {
     ...init,
+    cache: 'no-store',
     credentials: 'include',
     headers
   });
@@ -1292,7 +1293,7 @@ export function EmployeeDetail({
           if (tab === 'general' && response.general) {
             setGeneralForm({
               namePrefix: response.general.namePrefix ?? '',
-              professionalReferences: response.general.professionalReferences.map(
+              professionalReferences: (response.general.professionalReferences ?? []).map(
                 normalizeProfessionalReferenceForm
               ),
               firstName: response.general.firstName ?? '',
@@ -1309,7 +1310,7 @@ export function EmployeeDetail({
 
           if (tab === 'personal' && response.personal) {
             setPersonalForm({
-              professionalReferences: response.personal.professionalReferences.map(
+              professionalReferences: (response.personal.professionalReferences ?? []).map(
                 normalizeProfessionalReferenceForm
               ),
               parentGuardianName: response.personal.parentGuardianName ?? '',
@@ -4165,9 +4166,7 @@ const formatAccrualEntryTitle = (entry: LeaveLedgerEntry) => {
   return `${bucketLabel} accrual`;
 };
 
-const formatAccrualEntryTiming = (
-  timing: LeaveLedgerEntry['bucketCreditTiming'] | LeaveAccrualRun['bucketCreditTiming']
-) => {
+const formatAccrualEntryTiming = (timing: LeaveLedgerEntry['bucketCreditTiming']) => {
   if (timing === 'period_end') {
     return 'Credited after the cycle completed';
   }

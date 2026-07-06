@@ -242,7 +242,7 @@ const maybeSyncDefaultBucket = async (
   }
 
   const nextCreditFrequency =
-    policy.accrualEnabled === false
+    !policy.accrualEnabled
       ? LeaveBucketCreditFrequency.none
       : LeaveBucketCreditFrequency.monthly;
   const nextCreditCount = policy.paidLeavesPerMonth.toNumber();

@@ -282,7 +282,6 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 
 const normalizeLeaveWorkspace = (workspace: LeaveWorkspace): LeaveWorkspace => ({
   ...workspace,
-  bucketBalances: workspace.bucketBalances ?? [],
   leaveTypes: workspace.leaveTypes.map((leaveType) => ({
     ...leaveType,
     bucketId: leaveType.bucketId ?? null,
@@ -1732,7 +1731,7 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
       startPreviewTransition(async () => {
         try {
           const response = await requestJson<{ preview: LeavePreview }>(
-            '/api/tenant/leave-requests/preview',
+            '/api/tenant/leave-request-preview',
             {
               method: 'POST',
               body: JSON.stringify({
