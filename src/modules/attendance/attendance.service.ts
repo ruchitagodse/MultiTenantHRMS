@@ -552,6 +552,9 @@ const formatMinutesAsHours = (minutes: number) => {
 
 const BREAK_EXCEEDED_REMINDER_MINUTES = 60;
 const CHECKOUT_REMINDER_GRACE_MINUTES = 30;
+const ATTENDANCE_REPORT_DEFAULT_START_TIME = '09:00';
+const ATTENDANCE_REPORT_LATE_LOGIN_GRACE_MINUTES = 30;
+const ATTENDANCE_REPORT_BREAK_WARNING_MINUTES = 60;
 const INTERNAL_SCHEDULER_CONTEXT: PlatformAdminSession = {
   scope: 'platform',
   userId: 'internal-scheduler',
@@ -3545,6 +3548,7 @@ export const getTenantAttendanceWorkspaceData = async (
     timezone: string;
     scheduleName: string;
     scheduleSourceLabel: string;
+    scheduleStartTime: string | null;
     loginTimeLabel: string;
     logoutTimeLabel: string;
     attendanceState: TenantAttendanceStatusKey;
@@ -3552,6 +3556,8 @@ export const getTenantAttendanceWorkspaceData = async (
     nextAction: string;
     totalWorkedLabel: string;
     totalBreakLabel: string;
+    totalBreakMinutes: number;
+    loginLateMinutes: number | null;
     liveActivity: {
       state: TenantAttendanceLiveActivityKey;
       label: string;
@@ -3638,6 +3644,20 @@ export const getTenantAttendanceWorkspaceData = async (
       }
       const totalWorkedMinutes = dayState?.totalWorkedMinutes ?? 0;
       const totalBreakMinutes = dayState?.totalBreakMinutes ?? 0;
+      const scheduleStartTime =
+        scheduleContext?.scheduleDay.startTime ??
+        (scheduleContext?.scheduleDay.enabled ? ATTENDANCE_REPORT_DEFAULT_START_TIME : null);
+      const loginLateMinutes =
+        firstLoginAt && scheduleStartTime
+          ? Math.max(
+              0,
+              Math.round(
+                (firstLoginAt.getTime() -
+                  localDateTimeToUtc(businessDateKey, scheduleStartTime, timezone).getTime()) /
+                  60_000
+              )
+            )
+          : null;
       const liveActivity = (() => {
         if (dayState?.state === 'on_break' && activeBreak) {
           return {
@@ -3741,6 +3761,7 @@ export const getTenantAttendanceWorkspaceData = async (
           scheduleContext?.resolution.sourceLabel ??
           day?.workScheduleSourceLabel ??
           'Unresolved',
+        scheduleStartTime,
         loginTimeLabel: formatTimestampTimeOnlyInTimezone(firstLoginAt, timezone),
         logoutTimeLabel: hasActiveSession
           ? 'Active'
@@ -3750,6 +3771,8 @@ export const getTenantAttendanceWorkspaceData = async (
         nextAction,
         totalWorkedLabel: formatMinutesAsHours(totalWorkedMinutes),
         totalBreakLabel: formatMinutesAsHours(totalBreakMinutes),
+        totalBreakMinutes,
+        loginLateMinutes,
         liveActivity,
         active: hasActiveSession
       });
@@ -3863,11 +3886,23 @@ const mapAttendanceStateToReportCode = (
 
   if (report.attendanceState === 'on_leave') {
     const leaveDetail = report.liveActivity.detail.toLowerCase();
-    return leaveDetail.includes('lop') ||
+    if (
+      leaveDetail.includes('lop') ||
       leaveDetail.includes('loss of pay') ||
       leaveDetail.includes('unpaid')
-      ? 'LOP'
-      : 'PL';
+    ) {
+      return 'LOP';
+    }
+
+    if (leaveDetail.includes('sick') || /\bsl\b/i.test(report.liveActivity.detail)) {
+      return 'SL';
+    }
+
+    if (leaveDetail.includes('casual') || /\bcl\b/i.test(report.liveActivity.detail)) {
+      return 'CL';
+    }
+
+    return 'PL';
   }
 
   if (report.attendanceState === 'holiday') {
@@ -3886,7 +3921,7 @@ const mapAttendanceStateToReportCode = (
 };
 
 const getAttendanceReportPresentAdjustedValue = (code: string) => {
-  if (code === 'P' || code === 'PL') {
+  if (code === 'P' || code === 'PL' || code === 'SL' || code === 'CL') {
     return 1;
   }
 
@@ -3966,7 +4001,17 @@ export const getTenantMonthlyAttendanceReportData = async (
 
       return {
         dateKey,
-        code
+        code,
+        loginTimeLabel: report?.loginTimeLabel ?? '--',
+        logoutTimeLabel: report?.logoutTimeLabel ?? '--',
+        breakTimeLabel: report?.totalBreakLabel ?? '--',
+        breakMinutes: report?.totalBreakMinutes ?? 0,
+        scheduleStartTime: report?.scheduleStartTime ?? null,
+        loginLateMinutes: report?.loginLateMinutes ?? null,
+        isLateLogin:
+          (report?.loginLateMinutes ?? 0) > ATTENDANCE_REPORT_LATE_LOGIN_GRACE_MINUTES,
+        isLongBreak:
+          (report?.totalBreakMinutes ?? 0) > ATTENDANCE_REPORT_BREAK_WARNING_MINUTES
       };
     });
     const workingDays = cells.filter((cell) => cell.code !== 'WO' && cell.code !== 'NH').length;
@@ -4013,8 +4058,18 @@ export const getTenantMonthlyAttendanceReportData = async (
       },
       {
         code: 'PL',
-        meaning: 'Paid leaves',
-        explanation: 'Approved paid leave.'
+        meaning: 'Privilege leave',
+        explanation: 'Approved privilege leave. Sick leave and casual leave are shown as SL/CL when configured with those leave type names or codes.'
+      },
+      {
+        code: 'SL',
+        meaning: 'Sick leave',
+        explanation: 'Approved sick leave.'
+      },
+      {
+        code: 'CL',
+        meaning: 'Casual leave',
+        explanation: 'Approved casual leave.'
       },
       {
         code: 'HD',
@@ -4036,7 +4091,12 @@ export const getTenantMonthlyAttendanceReportData = async (
         meaning: 'National Holiday',
         explanation: 'Tenant or department holiday.'
       }
-    ]
+    ],
+    warningRules: {
+      defaultStartTime: ATTENDANCE_REPORT_DEFAULT_START_TIME,
+      lateLoginGraceMinutes: ATTENDANCE_REPORT_LATE_LOGIN_GRACE_MINUTES,
+      breakWarningMinutes: ATTENDANCE_REPORT_BREAK_WARNING_MINUTES
+    }
   };
 };
 

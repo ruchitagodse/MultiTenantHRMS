@@ -4166,9 +4166,7 @@ const formatAccrualEntryTitle = (entry: LeaveLedgerEntry) => {
   return `${bucketLabel} accrual`;
 };
 
-const formatAccrualEntryTiming = (
-  timing: LeaveLedgerEntry['bucketCreditTiming'] | LeaveAccrualRun['bucketCreditTiming']
-) => {
+const formatAccrualEntryTiming = (timing: LeaveLedgerEntry['bucketCreditTiming']) => {
   if (timing === 'period_end') {
     return 'Credited after the cycle completed';
   }
