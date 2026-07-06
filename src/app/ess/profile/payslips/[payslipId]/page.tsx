@@ -157,17 +157,18 @@ export default async function EssPayslipDetailPage({ params }: PayslipDetailPage
         <SectionCard title="Salary lines" description="Component-by-component payroll breakdown.">
           {detail.lines.length ? (
             <div className="table-shell">
-              <div className="table-grid-header lg:grid-cols-[1.5fr_0.75fr_0.8fr_0.8fr_0.6fr]">
+              <div className="table-grid-header lg:grid-cols-[1.5fr_0.75fr_0.8fr_0.8fr_0.6fr_0.6fr]">
                 <span>Component</span>
                 <span>Code</span>
                 <span>Type</span>
                 <span>Mode</span>
-                <span>Amount</span>
+                <span>Planned</span>
+                <span>Credited</span>
               </div>
               {detail.lines.map((line) => (
                 <div
                   key={`${line.componentCode}-${line.componentId ?? 'custom'}`}
-                  className="table-grid-row lg:grid-cols-[1.5fr_0.75fr_0.8fr_0.8fr_0.6fr]"
+                  className="table-grid-row lg:grid-cols-[1.5fr_0.75fr_0.8fr_0.8fr_0.6fr_0.6fr]"
                 >
                   <span className="font-medium text-slate-900">{line.componentName}</span>
                   <span className="text-[color:var(--text-muted)]">{line.componentCode}</span>
@@ -179,8 +180,11 @@ export default async function EssPayslipDetailPage({ params }: PayslipDetailPage
                     </span>
                   </span>
                   <span className="text-[color:var(--text-muted)]">{line.calculationMode}</span>
-                  <span className={line.amount < 0 ? 'font-semibold text-rose-700' : 'font-semibold text-slate-900'}>
-                    {line.amount.toFixed(2)}
+                  <span className="text-[color:var(--text-muted)]">
+                    {line.plannedAmount.toFixed(2)}
+                  </span>
+                  <span className={line.creditedAmount < 0 ? 'font-semibold text-rose-700' : 'font-semibold text-slate-900'}>
+                    {line.creditedAmount.toFixed(2)}
                   </span>
                 </div>
               ))}

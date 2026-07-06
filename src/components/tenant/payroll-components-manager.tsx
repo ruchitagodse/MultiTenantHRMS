@@ -10,7 +10,6 @@ type SalaryComponent = {
   componentType: 'earning' | 'deduction';
   calculationMode: 'fixed' | 'formula' | 'input_based';
   isTaxable: boolean;
-  isProratable: boolean;
   isActive: boolean;
 };
 
@@ -20,7 +19,6 @@ type SalaryComponentForm = {
   componentType: 'earning' | 'deduction';
   calculationMode: 'fixed' | 'formula' | 'input_based';
   isTaxable: boolean;
-  isProratable: boolean;
   isActive: boolean;
 };
 
@@ -30,7 +28,6 @@ const DEFAULT_FORM: SalaryComponentForm = {
   componentType: 'earning',
   calculationMode: 'fixed',
   isTaxable: false,
-  isProratable: false,
   isActive: true
 };
 
@@ -212,16 +209,6 @@ export function PayrollComponentsManager({
           <label className="flex items-center gap-2 text-sm text-[color:var(--text-muted)]">
             <input
               type="checkbox"
-              checked={form.isProratable}
-              onChange={(event) =>
-                { setForm((current) => ({ ...current, isProratable: event.target.checked })); }
-              }
-            />
-            Proratable
-          </label>
-          <label className="flex items-center gap-2 text-sm text-[color:var(--text-muted)]">
-            <input
-              type="checkbox"
               checked={form.isActive}
               onChange={(event) => { setForm((current) => ({ ...current, isActive: event.target.checked })); }}
             />
@@ -273,7 +260,6 @@ export function PayrollComponentsManager({
                       componentType: component.componentType,
                       calculationMode: component.calculationMode,
                       isTaxable: component.isTaxable,
-                      isProratable: component.isProratable,
                       isActive: component.isActive
                     });
                   }}

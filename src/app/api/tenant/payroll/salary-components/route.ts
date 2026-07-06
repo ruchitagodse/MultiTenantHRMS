@@ -14,8 +14,18 @@ type CreateSalaryComponentBody = {
   componentType?: 'earning' | 'deduction';
   calculationMode?: 'fixed' | 'formula' | 'input_based';
   isTaxable?: boolean;
-  isProratable?: boolean;
   isActive?: boolean;
+};
+
+const toApiSalaryComponent = <
+  T extends {
+    isProratable?: boolean;
+  }
+>(
+  component: T
+) => {
+  const { isProratable: _isProratable, ...rest } = component;
+  return rest;
 };
 
 export async function GET(request: NextRequest) {
@@ -28,7 +38,9 @@ export async function GET(request: NextRequest) {
     }
 
     const salaryComponents = await listSalaryComponents(tenant.tenantId, session);
-    return NextResponse.json({ salaryComponents });
+    return NextResponse.json({
+      salaryComponents: salaryComponents.map(toApiSalaryComponent)
+    });
   } catch (error) {
     return toErrorResponse(error);
   }
@@ -52,13 +64,15 @@ export async function POST(request: NextRequest) {
         componentType: body.componentType ?? 'earning',
         calculationMode: body.calculationMode ?? 'fixed',
         isTaxable: body.isTaxable ?? false,
-        isProratable: body.isProratable ?? false,
         isActive: body.isActive ?? true
       },
       session
     );
 
-    return NextResponse.json({ salaryComponent }, { status: 201 });
+    return NextResponse.json(
+      { salaryComponent: toApiSalaryComponent(salaryComponent) },
+      { status: 201 }
+    );
   } catch (error) {
     return toErrorResponse(error);
   }

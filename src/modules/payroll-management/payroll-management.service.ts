@@ -1692,7 +1692,7 @@ export const getPayrollPeriodDetail = async (periodId: string, session: TenantSc
   const period = await getPayrollPeriodOrThrow(periodId, session.tenantId);
   ensureTenantScope(period.tenantId, session);
 
-  const [runs, inputs, payslips] = await Promise.all([
+  const [runs, inputs, payslips, activeAssignments] = await Promise.all([
     prisma.payrollRun.findMany({
       where: {
         payrollPeriodId: period.id
@@ -1728,8 +1728,80 @@ export const getPayrollPeriodDetail = async (periodId: string, session: TenantSc
       where: {
         payrollPeriodId: period.id
       }
+    }),
+    prisma.employeeSalaryAssignment.findMany({
+      where: {
+        tenantId: period.tenantId,
+        isActive: true,
+        effectiveFrom: {
+          lte: period.endDate
+        },
+        OR: [
+          {
+            effectiveTo: null
+          },
+          {
+            effectiveTo: {
+              gte: period.endDate
+            }
+          }
+        ]
+      },
+      include: {
+        salaryStructure: {
+          include: {
+            components: {
+              include: {
+                salaryComponent: true
+              },
+              orderBy: {
+                sortOrder: 'asc'
+              }
+            }
+          }
+        }
+      },
+      orderBy: [
+        {
+          employeeId: 'asc'
+        },
+        {
+          effectiveFrom: 'desc'
+        }
+      ]
     })
   ]);
+
+  const variableComponentsByEmployee = activeAssignments.reduce<
+    Record<
+      string,
+      Array<{
+        componentId: string;
+        code: string;
+        name: string;
+        componentType: 'earning' | 'deduction';
+      }>
+    >
+  >((acc, assignment) => {
+    if (acc[assignment.employeeId]) {
+      return acc;
+    }
+
+    acc[assignment.employeeId] = assignment.salaryStructure.components
+      .filter(
+        (component) =>
+          component.salaryComponent.isActive &&
+          component.salaryComponent.calculationMode === 'input_based'
+      )
+      .map((component) => ({
+        componentId: component.salaryComponent.id,
+        code: component.salaryComponent.code,
+        name: component.salaryComponent.name,
+        componentType: component.salaryComponent.componentType
+      }));
+
+    return acc;
+  }, {});
 
   const attendanceSummaryInputs = inputs.filter((input) => input.inputType === 'attendance_summary');
   const attendanceSummaryOffDaysEntries = await Promise.all(
@@ -1789,7 +1861,8 @@ export const getPayrollPeriodDetail = async (periodId: string, session: TenantSc
           : null
       };
     }),
-    payslipCount: payslips
+    payslipCount: payslips,
+    variableComponentsByEmployee
   };
 };
 
@@ -2170,19 +2243,23 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
         componentCode: string;
         componentType: 'earning' | 'deduction';
         calculationMode: 'fixed' | 'formula' | 'input_based';
+        plannedAmount: number;
+        creditedAmount: number;
         amount: number;
       }> = assignment.salaryStructure.components.map((structureComponent) => {
         const component = structureComponent.salaryComponent;
-        let amount =
+        const plannedAmount =
           structureComponent.valueMode === 'percent'
             ? assignment.monthlyGross.toNumber() * (structureComponent.amountOrPercent.toNumber() / 100)
             : structureComponent.amountOrPercent.toNumber();
+        let creditedAmount = plannedAmount;
 
         if (component.calculationMode === 'input_based') {
-          amount = inputTotals[normalizeCode(component.code)] ?? 0;
+          creditedAmount = inputTotals[normalizeCode(component.code)] ?? 0;
         }
 
-        amount = Number(amount.toFixed(2));
+        const roundedPlannedAmount = Number(plannedAmount.toFixed(2));
+        creditedAmount = Number(creditedAmount.toFixed(2));
 
         return {
           componentId: component.id,
@@ -2190,7 +2267,9 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
           componentCode: component.code,
           componentType: component.componentType,
           calculationMode: component.calculationMode,
-          amount
+          plannedAmount: roundedPlannedAmount,
+          creditedAmount,
+          amount: creditedAmount
         };
       });
 
@@ -2201,7 +2280,7 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
               line.componentType === 'earning' &&
               line.calculationMode !== 'input_based'
           )
-          .reduce((total, line) => total + Math.max(0, line.amount), 0)
+          .reduce((total, line) => total + Math.max(0, line.creditedAmount), 0)
           .toFixed(2)
       );
       const lossOfPayDeduction = Number(
@@ -2225,6 +2304,8 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
           componentCode: key,
           componentType: value < 0 ? 'deduction' : 'earning',
           calculationMode: 'input_based',
+          plannedAmount: 0,
+          creditedAmount: Number(value.toFixed(2)),
           amount: Number(value.toFixed(2))
         });
       });
@@ -2236,6 +2317,8 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
           componentCode: 'LOP',
           componentType: 'deduction',
           calculationMode: 'formula',
+          plannedAmount: 0,
+          creditedAmount: lossOfPayDeduction,
           amount: lossOfPayDeduction
         });
       }
@@ -2243,13 +2326,13 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
       const earningsTotal = Number(
         lines
           .filter((line) => line.componentType === 'earning')
-          .reduce((total, line) => total + Math.max(0, line.amount), 0)
+          .reduce((total, line) => total + Math.max(0, line.creditedAmount), 0)
           .toFixed(2)
       );
       const deductionsTotal = Number(
         lines
           .filter((line) => line.componentType === 'deduction')
-          .reduce((total, line) => total + Math.abs(line.amount), 0)
+          .reduce((total, line) => total + Math.abs(line.creditedAmount), 0)
           .toFixed(2)
       );
       const netPay = Number((earningsTotal - deductionsTotal).toFixed(2));
@@ -2392,6 +2475,8 @@ export const getPayrollRunDetail = async (runId: string, session: TenantScopedSe
             componentCode: string;
             componentType: 'earning' | 'deduction';
             calculationMode: 'fixed' | 'formula' | 'input_based';
+            plannedAmount: number;
+            creditedAmount: number;
             amount: number;
           }>;
         },

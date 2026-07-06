@@ -1549,6 +1549,8 @@ export const getEssEmployeePayslipDetail = async (payslipId: string, session: Te
             componentCode: string;
             componentType: 'earning' | 'deduction';
             calculationMode: 'fixed' | 'formula' | 'input_based';
+            plannedAmount: number;
+            creditedAmount: number;
             amount: number;
           }>;
         }
