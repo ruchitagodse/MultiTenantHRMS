@@ -785,6 +785,7 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 
   const response = await fetch(input, {
     ...init,
+    cache: 'no-store',
     credentials: 'include',
     headers
   });

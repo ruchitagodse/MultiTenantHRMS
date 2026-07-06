@@ -13,6 +13,9 @@ import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
 import { toErrorResponse } from '@/shared/http/error-response';
 import { ValidationError } from '@/shared/errors';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 type RouteParams = {
   params: Promise<{
     employeeId: string;
