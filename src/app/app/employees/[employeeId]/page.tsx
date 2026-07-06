@@ -21,7 +21,7 @@ export default async function TenantEmployeeDetailPage({
   const session = assertTenantSession(await getCurrentServerSession());
   const { employeeId } = await params;
   const query = (await searchParams) ?? {};
-  const initialTab = query.tab === 'leave' ? 'leave' : 'general';
+  const initialTab = query.tab === 'leave' || query.tab === 'payroll' ? query.tab : 'general';
   const initialData = await getEmployeeTabDataById(
     employeeId,
     session.tenantId,

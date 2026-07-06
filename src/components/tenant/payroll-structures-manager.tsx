@@ -32,6 +32,16 @@ type StructureLineForm = {
   amountOrPercent: string;
   valueMode: 'amount' | 'percent';
   selected: boolean;
+  sortOrder: string;
+};
+
+type StructureStatusFilter = 'all' | 'active' | 'inactive';
+type StructureComponentCoverageFilter = 'all' | 'empty' | 'light' | 'medium' | 'heavy';
+
+type StructureFilters = {
+  search: string;
+  status: StructureStatusFilter;
+  coverage: StructureComponentCoverageFilter;
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -58,6 +68,14 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
+const DEFAULT_STRUCTURE_FILTERS: StructureFilters = {
+  search: '',
+  status: 'all',
+  coverage: 'all'
+};
+
+const toSortOrderLabel = (sortOrder: number) => String(sortOrder + 1);
+
 export function PayrollStructuresManager({
   initialStructures,
   initialComponents
@@ -71,6 +89,8 @@ export function PayrollStructuresManager({
   const [description, setDescription] = useState('');
   const [isActive, setIsActive] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [filters, setFilters] = useState<StructureFilters>(DEFAULT_STRUCTURE_FILTERS);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -78,14 +98,79 @@ export function PayrollStructuresManager({
   const [calculatedValueDrafts, setCalculatedValueDrafts] = useState<Record<string, string>>({});
   const [previewSalary, setPreviewSalary] = useState('');
 
+  const filteredStructures = useMemo(() => {
+    const search = filters.search.trim().toLowerCase();
+
+    return salaryStructures.filter((structure) => {
+      if (filters.status === 'active' && !structure.isActive) {
+        return false;
+      }
+
+      if (filters.status === 'inactive' && structure.isActive) {
+        return false;
+      }
+
+      const componentCount = structure.components.length;
+
+      if (filters.coverage === 'empty' && componentCount !== 0) {
+        return false;
+      }
+
+      if (filters.coverage === 'light' && (componentCount < 1 || componentCount > 2)) {
+        return false;
+      }
+
+      if (filters.coverage === 'medium' && (componentCount < 3 || componentCount > 5)) {
+        return false;
+      }
+
+      if (filters.coverage === 'heavy' && componentCount < 6) {
+        return false;
+      }
+
+      if (!search) {
+        return true;
+      }
+
+      const haystack = [structure.name, structure.description ?? '', String(componentCount)]
+        .join(' ')
+        .toLowerCase();
+
+      return haystack.includes(search);
+    });
+  }, [filters, salaryStructures]);
+
+  const structureKpis = useMemo(() => {
+    const totalComponents = salaryStructures.reduce((sum, structure) => sum + structure.components.length, 0);
+    const activeCount = salaryStructures.filter((structure) => structure.isActive).length;
+    const emptyCount = salaryStructures.filter((structure) => structure.components.length === 0).length;
+    const averageComponents = salaryStructures.length > 0 ? totalComponents / salaryStructures.length : 0;
+
+    return {
+      total: salaryStructures.length,
+      active: activeCount,
+      empty: emptyCount,
+      mappedComponents: totalComponents,
+      averageComponents
+    };
+  }, [salaryStructures]);
+
+  const hasStructureFilters =
+    filters.search.trim().length > 0 || filters.status !== 'all' || filters.coverage !== 'all';
+
+  const resetStructureFilters = () => {
+    setFilters(DEFAULT_STRUCTURE_FILTERS);
+  };
+
   const baseComponentForm = useMemo(
     () =>
-      salaryComponents.reduce<Record<string, StructureLineForm>>((acc, component) => {
+      salaryComponents.reduce<Record<string, StructureLineForm>>((acc, component, index) => {
         acc[component.id] = {
           salaryComponentId: component.id,
           amountOrPercent: '',
           valueMode: 'amount',
-          selected: false
+          selected: false,
+          sortOrder: String(index + 1)
         };
         return acc;
       }, {}),
@@ -97,9 +182,50 @@ export function PayrollStructuresManager({
     setDescription('');
     setIsActive(true);
     setEditingId(null);
+    setDrawerOpen(false);
     setComponentForm(baseComponentForm);
     setCalculatedValueDrafts({});
     setPreviewSalary('');
+  };
+
+  const openCreateDrawer = () => {
+    setStatusMessage(null);
+    setError(null);
+    setEditingId(null);
+    setName('');
+    setDescription('');
+    setIsActive(true);
+    setComponentForm(baseComponentForm);
+    setCalculatedValueDrafts({});
+    setPreviewSalary('');
+    setDrawerOpen(true);
+  };
+
+  const openEditDrawer = (structure: SalaryStructure) => {
+    setStatusMessage(null);
+    setError(null);
+    setEditingId(structure.id);
+    setName(structure.name);
+    setDescription(structure.description ?? '');
+    setIsActive(structure.isActive);
+    const nextForm = { ...baseComponentForm };
+    structure.components.forEach((component) => {
+      nextForm[component.salaryComponent.id] = {
+        salaryComponentId: component.salaryComponent.id,
+        amountOrPercent: String(component.amountOrPercent),
+        valueMode: component.valueMode,
+        selected: true,
+        sortOrder: toSortOrderLabel(component.sortOrder)
+      };
+    });
+    setComponentForm(nextForm);
+    setCalculatedValueDrafts({});
+    setPreviewSalary('');
+    setDrawerOpen(true);
+  };
+
+  const closeDrawer = () => {
+    resetForm();
   };
 
   const previewSalaryAmount = Number(previewSalary || 0);
@@ -116,10 +242,6 @@ export function PayrollStructuresManager({
 
   const updateCalculatedValue = (componentId: string, nextValue: string) => {
     const row = usableComponentForm[componentId];
-
-    if (!row) {
-      return;
-    }
 
     setCalculatedValueDrafts((current) => ({
       ...current,
@@ -155,20 +277,17 @@ export function PayrollStructuresManager({
   const commitCalculatedValue = (componentId: string) => {
     const row = usableComponentForm[componentId];
 
-    if (!row) {
-      return;
-    }
-
     setCalculatedValueDrafts((current) => {
-      const next = { ...current };
-
       if (!row.selected) {
-        delete next[componentId];
-        return next;
+        return Object.fromEntries(
+          Object.entries(current).filter(([key]) => key !== componentId)
+        ) as Record<string, string>;
       }
 
-      next[componentId] = getPreviewAmount(row).toFixed(2);
-      return next;
+      return {
+        ...current,
+        [componentId]: getPreviewAmount(row).toFixed(2)
+      };
     });
   };
 
@@ -197,6 +316,16 @@ export function PayrollStructuresManager({
 
     const components = Object.values(componentForm)
       .filter((component) => component.selected)
+      .sort((left, right) => {
+        const leftOrder = Number(left.sortOrder || 0);
+        const rightOrder = Number(right.sortOrder || 0);
+
+        if (leftOrder !== rightOrder) {
+          return leftOrder - rightOrder;
+        }
+
+        return left.salaryComponentId.localeCompare(right.salaryComponentId);
+      })
       .map((component, index) => ({
         salaryComponentId: component.salaryComponentId,
         amountOrPercent: Number(component.amountOrPercent || 0),
@@ -230,7 +359,7 @@ export function PayrollStructuresManager({
           setStatusMessage('Salary structure created.');
         }
 
-        resetForm();
+        closeDrawer();
         load();
       } catch (saveError) {
         setError(saveError instanceof Error ? saveError.message : 'Unable to save salary structure');
@@ -257,7 +386,7 @@ export function PayrollStructuresManager({
         });
         setStatusMessage('Salary structure deleted.');
         if (editingId === structure.id) {
-          resetForm();
+          closeDrawer();
         }
         setSalaryStructures((current) => current.filter((entry) => entry.id !== structure.id));
       } catch (deleteError) {
@@ -270,6 +399,62 @@ export function PayrollStructuresManager({
 
   const usableComponentForm =
     Object.keys(componentForm).length === 0 ? baseComponentForm : componentForm;
+
+  const orderedComponentRows = useMemo(
+    () =>
+      salaryComponents
+        .map((component, index) => ({
+          component,
+          row:
+            usableComponentForm[component.id] ?? {
+              salaryComponentId: component.id,
+              amountOrPercent: '',
+              valueMode: 'amount',
+              selected: false,
+              sortOrder: String(index + 1)
+            }
+        }))
+        .sort((left, right) => {
+          const leftOrder = Number(left.row.sortOrder || 0);
+          const rightOrder = Number(right.row.sortOrder || 0);
+
+          if (leftOrder !== rightOrder) {
+            return leftOrder - rightOrder;
+          }
+
+          return left.component.name.localeCompare(right.component.name);
+        }),
+    [salaryComponents, usableComponentForm]
+  );
+
+  const moveComponentOrder = (componentId: string, direction: -1 | 1) => {
+    const selectedRows = orderedComponentRows.filter(({ row }) => row.selected);
+    const currentIndex = selectedRows.findIndex(({ component }) => component.id === componentId);
+
+    if (currentIndex < 0) {
+      return;
+    }
+
+    const nextIndex = currentIndex + direction;
+    if (nextIndex < 0 || nextIndex >= selectedRows.length) {
+      return;
+    }
+
+    const currentRow = selectedRows[currentIndex];
+    const targetRow = selectedRows[nextIndex];
+
+    setComponentForm((current) => ({
+      ...current,
+      [currentRow.component.id]: {
+        ...currentRow.row,
+        sortOrder: targetRow.row.sortOrder
+      },
+      [targetRow.component.id]: {
+        ...targetRow.row,
+        sortOrder: currentRow.row.sortOrder
+      }
+    }));
+  };
 
   const selectedPreviewTotal = Number(
     Object.values(usableComponentForm)
@@ -288,166 +473,127 @@ export function PayrollStructuresManager({
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
 
-      <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
-        <div className="grid gap-4 md:grid-cols-2">
-          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-            Structure name
-            <input value={name} onChange={(event) => { setName(event.target.value); }} className="control-input" />
-          </label>
-          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-            Description
-            <input
-              value={description}
-              onChange={(event) => { setDescription(event.target.value); }}
-              className="control-input"
-            />
-          </label>
-          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-            Preview salary
-            <input
-              value={previewSalary}
-              onChange={(event) => { setPreviewSalary(event.target.value); }}
-              className="control-input"
-              inputMode="decimal"
-              placeholder="e.g. 28000"
-            />
-          </label>
-          <label className="flex items-center gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
-            <input type="checkbox" checked={isActive} onChange={(event) => { setIsActive(event.target.checked); }} />
-            Active
-          </label>
-        </div>
-
-        <div className="mt-4 space-y-3">
-          {salaryComponents.map((component) => {
-            const row = usableComponentForm[component.id] ?? {
-              salaryComponentId: component.id,
-              amountOrPercent: '',
-              valueMode: 'amount',
-              selected: false
-            };
-
-            return (
-              <div key={component.id} className="grid gap-3 rounded-2xl border border-[color:var(--border)] p-3 md:grid-cols-[1fr_10rem_10rem_12rem]">
-                <label className="flex items-center gap-3 text-sm text-[color:var(--text-muted)]">
-                  <input
-                    type="checkbox"
-                    checked={row.selected}
-                    onChange={(event) => {
-                      setComponentForm((current) => ({
-                        ...usableComponentForm,
-                        ...current,
-                        [component.id]: {
-                          ...row,
-                          selected: event.target.checked
-                        }
-                      }));
-                    }}
-                  />
-                  <span>
-                    <span className="font-medium text-slate-900">{component.name}</span>
-                    <span className="ml-2 text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-                      {component.code}
-                    </span>
-                  </span>
-                </label>
-                <input
-                  value={row.amountOrPercent}
-                  onChange={(event) =>
-                    {
-                      setComponentForm((current) => ({
-                        ...usableComponentForm,
-                        ...current,
-                        [component.id]: {
-                          ...row,
-                          amountOrPercent: event.target.value
-                        }
-                      }));
-                    }
-                  }
-                  className="control-input"
-                  placeholder="0.00"
-                />
-                <select
-                  value={row.valueMode}
-                  onChange={(event) =>
-                    {
-                      setComponentForm((current) => ({
-                        ...usableComponentForm,
-                        ...current,
-                        [component.id]: {
-                          ...row,
-                          valueMode: event.target.value as 'amount' | 'percent'
-                        }
-                      }));
-                    }
-                  }
-                  className="control-input"
-                >
-                  <option value="amount">Amount</option>
-                  <option value="percent">Percent</option>
-                </select>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Calculated value
-                  <input
-                    value={
-                      row.selected
-                        ? (calculatedValueDrafts[component.id] ?? getPreviewAmount(row).toFixed(2))
-                        : ''
-                    }
-                    onChange={(event) => {
-                      updateCalculatedValue(component.id, event.target.value);
-                    }}
-                    onBlur={() => {
-                      commitCalculatedValue(component.id);
-                    }}
-                    className="control-input"
-                    inputMode="decimal"
-                    placeholder={row.selected ? '0.00' : 'Select component'}
-                    disabled={!row.selected}
-                  />
-                  {row.selected && row.valueMode === 'percent' && previewSalaryAmount <= 0 ? (
-                    <span className="text-xs text-[color:var(--text-soft)]">
-                      Enter preview salary to reverse-calculate percentages.
-                    </span>
-                  ) : null}
-                </label>
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="mt-4 grid gap-3 rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4 md:grid-cols-2">
-          <div>
-            <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-              Preview total
-            </p>
-            <p className="text-lg font-semibold text-slate-900">{selectedPreviewTotal.toFixed(2)}</p>
-          </div>
-          <div>
-            <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-              Difference vs preview salary
-            </p>
-            <p className="text-lg font-semibold text-slate-900">
-              {previewDifference === null ? 'Enter preview salary' : previewDifference.toFixed(2)}
+      <div className="rounded-[1.75rem] border border-[color:var(--border)] bg-white/90 p-5 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-2xl">
+            <p className="section-label">Structure library</p>
+            <h3 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
+              Reusable payroll structures
+            </h3>
+            <p className="mt-2 text-sm leading-7 text-[color:var(--text-muted)]">
+              Keep the structure list visible and edit each structure from a side drawer for a consistent system
+              feel.
             </p>
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="status-pill-brand">{structureKpis.total} structures</span>
+            <span className="status-pill-neutral">{structureKpis.active} active</span>
+            <span className="status-pill-neutral">{filteredStructures.length} shown</span>
+            <button type="button" className="btn-primary !rounded-full !px-4 !py-2" onClick={openCreateDrawer}>
+              Add structure
+            </button>
+          </div>
         </div>
+      </div>
 
-        <div className="mt-4 flex flex-wrap gap-3">
-          <button type="button" onClick={save} disabled={pending} className="btn-primary">
-            {editingId ? 'Update structure' : 'Create structure'}
-          </button>
-          {editingId ? (
-            <button type="button" onClick={resetForm} className="btn-secondary">
-              Cancel edit
+      <div className="mt-6 rounded-[1.75rem] border border-[color:var(--border)] bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="section-label">Filters and KPI</p>
+            <h4 className="mt-2 text-lg font-semibold text-slate-900">Monitor structure coverage and complexity</h4>
+            <p className="mt-2 text-sm leading-7 text-[color:var(--text-muted)]">
+              Filter by status and component density to quickly spot empty or high-complexity salary structures.
+            </p>
+          </div>
+          {hasStructureFilters ? (
+            <button type="button" className="btn-secondary !rounded-full !px-4 !py-2" onClick={resetStructureFilters}>
+              Clear filters
             </button>
           ) : null}
+        </div>
+
+        <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+            Search
+            <input
+              value={filters.search}
+              onChange={(event) => {
+                setFilters((current) => ({ ...current, search: event.target.value }));
+              }}
+              className="control-input"
+              placeholder="Search structure name or description"
+            />
+          </label>
+          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+            Status
+            <select
+              value={filters.status}
+              onChange={(event) => {
+                setFilters((current) => ({
+                  ...current,
+                  status: event.target.value as StructureStatusFilter
+                }));
+              }}
+              className="control-input"
+            >
+              <option value="all">All</option>
+              <option value="active">Active only</option>
+              <option value="inactive">Inactive only</option>
+            </select>
+          </label>
+          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+            Coverage
+            <select
+              value={filters.coverage}
+              onChange={(event) => {
+                setFilters((current) => ({
+                  ...current,
+                  coverage: event.target.value as StructureComponentCoverageFilter
+                }));
+              }}
+              className="control-input"
+            >
+              <option value="all">All structures</option>
+              <option value="empty">Empty structures</option>
+              <option value="light">Light mapping 1-2 components</option>
+              <option value="medium">Medium mapping 3-5 components</option>
+              <option value="heavy">Heavy mapping 6+ components</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+            <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Total structures</p>
+            <p className="mt-2 text-2xl font-semibold text-slate-900">{structureKpis.total}</p>
+          </div>
+          <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+            <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Active structures</p>
+            <p className="mt-2 text-2xl font-semibold text-slate-900">{structureKpis.active}</p>
+          </div>
+          <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+            <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Empty structures</p>
+            <p className="mt-2 text-2xl font-semibold text-slate-900">{structureKpis.empty}</p>
+          </div>
+          <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+            <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Avg. components</p>
+            <p className="mt-2 text-2xl font-semibold text-slate-900">
+              {structureKpis.averageComponents.toFixed(1)}
+            </p>
+          </div>
         </div>
       </div>
 
       <div className="mt-6 space-y-3">
-        {salaryStructures.map((structure) => (
+        {filteredStructures.length === 0 ? (
+          <div className="rounded-[1.75rem] border border-dashed border-[color:var(--border)] bg-white p-6 text-sm text-[color:var(--text-muted)]">
+            {salaryStructures.length === 0
+              ? 'No salary structures yet. Use Add structure to create the first one.'
+              : 'No salary structures match the current filters.'}
+          </div>
+        ) : null}
+
+        {filteredStructures.map((structure) => (
           <div key={structure.id} className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -465,21 +611,7 @@ export function PayrollStructuresManager({
                   className="btn-secondary"
                   disabled={pending}
                   onClick={() => {
-                    setEditingId(structure.id);
-                    setName(structure.name);
-                    setDescription(structure.description ?? '');
-                    setIsActive(structure.isActive);
-                    const nextForm = { ...baseComponentForm };
-                    structure.components.forEach((component) => {
-                      nextForm[component.salaryComponent.id] = {
-                        salaryComponentId: component.salaryComponent.id,
-                        amountOrPercent: String(component.amountOrPercent),
-                        valueMode: component.valueMode,
-                        selected: true
-                      };
-                    });
-                    setComponentForm(nextForm);
-                    setCalculatedValueDrafts({});
+                    openEditDrawer(structure);
                   }}
                 >
                   Edit
@@ -501,17 +633,244 @@ export function PayrollStructuresManager({
                 <p>No components mapped yet.</p>
               ) : (
                 <div className="flex flex-wrap gap-2">
-                  {structure.components.map((component) => (
+                  {structure.components
+                    .slice()
+                    .sort((left, right) => left.sortOrder - right.sortOrder)
+                    .map((component) => (
                     <span key={component.id} className="status-pill-brand">
-                      {component.salaryComponent.name}: {component.amountOrPercent} {component.valueMode}
+                      {toSortOrderLabel(component.sortOrder)}. {component.salaryComponent.name}:{' '}
+                      {component.amountOrPercent} {component.valueMode}
                     </span>
-                  ))}
+                    ))}
                 </div>
               )}
             </div>
           </div>
         ))}
       </div>
+
+      {drawerOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close salary structure drawer"
+            className="app-drawer-backdrop"
+            onClick={closeDrawer}
+          />
+          <aside
+            className="app-drawer-panel xl:max-w-5xl"
+            role="dialog"
+            aria-modal="true"
+            aria-label={editingId ? 'Edit salary structure' : 'Create salary structure'}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Salary structure</p>
+                <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
+                  {editingId ? 'Edit salary structure' : 'Create salary structure'}
+                </h2>
+                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                  Edit the structure metadata and component mapping in a focused drawer without leaving the list.
+                </p>
+              </div>
+              <button type="button" onClick={closeDrawer} className="btn-secondary !rounded-full !px-4 !py-2">
+                Close
+              </button>
+            </div>
+
+            <div className="mt-8 rounded-[1.5rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Structure name
+                  <input
+                    value={name}
+                    onChange={(event) => {
+                      setName(event.target.value);
+                    }}
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Description
+                  <input
+                    value={description}
+                    onChange={(event) => {
+                      setDescription(event.target.value);
+                    }}
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Preview salary
+                  <input
+                    value={previewSalary}
+                    onChange={(event) => {
+                      setPreviewSalary(event.target.value);
+                    }}
+                    className="control-input"
+                    inputMode="decimal"
+                    placeholder="e.g. 28000"
+                  />
+                </label>
+                <label className="flex items-center gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={isActive}
+                    onChange={(event) => {
+                      setIsActive(event.target.checked);
+                    }}
+                  />
+                  Active
+                </label>
+              </div>
+
+              <div className="mt-5 space-y-3">
+                {orderedComponentRows.map(({ component, row }, index) => (
+                  <div
+                    key={component.id}
+                    className="grid min-w-0 gap-3 rounded-2xl border border-[color:var(--border)] bg-white p-3 md:grid-cols-[minmax(0,1fr)_8.5rem_10rem_10rem_minmax(0,12rem)]"
+                  >
+                    <label className="flex min-w-0 items-center gap-3 text-sm text-[color:var(--text-muted)]">
+                      <input
+                        type="checkbox"
+                        checked={row.selected}
+                        onChange={(event) => {
+                          setComponentForm((current) => ({
+                            ...usableComponentForm,
+                            ...current,
+                            [component.id]: {
+                              ...row,
+                              selected: event.target.checked
+                            }
+                          }));
+                        }}
+                      />
+                      <span>
+                        <span className="font-medium text-slate-900">{component.name}</span>
+                        <span className="ml-2 text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                          {component.code}
+                        </span>
+                      </span>
+                    </label>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <button
+                        type="button"
+                        className="flex h-10 w-10 items-center justify-center rounded-xl border border-[color:var(--border)] bg-white text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                        aria-label={`Move ${component.name} up`}
+                        disabled={!row.selected || index === 0 || pending}
+                        onClick={() => {
+                          moveComponentOrder(component.id, -1);
+                        }}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        className="flex h-10 w-10 items-center justify-center rounded-xl border border-[color:var(--border)] bg-white text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                        aria-label={`Move ${component.name} down`}
+                        disabled={!row.selected || index === orderedComponentRows.length - 1 || pending}
+                        onClick={() => {
+                          moveComponentOrder(component.id, 1);
+                        }}
+                      >
+                        ↓
+                      </button>
+                      <span className="rounded-full bg-slate-100 px-3 py-2 text-xs font-semibold uppercase tracking-[0.18em] text-slate-600">
+                        {row.selected ? toSortOrderLabel(Number(row.sortOrder || index + 1) - 1) : '—'}
+                      </span>
+                    </div>
+                    <input
+                      value={row.amountOrPercent}
+                      onChange={(event) => {
+                        setComponentForm((current) => ({
+                          ...usableComponentForm,
+                          ...current,
+                          [component.id]: {
+                            ...row,
+                            amountOrPercent: event.target.value
+                          }
+                        }));
+                      }}
+                      className="control-input"
+                      placeholder="0.00"
+                    />
+                    <select
+                      value={row.valueMode}
+                      onChange={(event) => {
+                        setComponentForm((current) => ({
+                          ...usableComponentForm,
+                          ...current,
+                          [component.id]: {
+                            ...row,
+                            valueMode: event.target.value as 'amount' | 'percent'
+                          }
+                        }));
+                      }}
+                      className="control-input"
+                    >
+                      <option value="amount">Amount</option>
+                      <option value="percent">Percent</option>
+                    </select>
+                    <label className="grid min-w-0 gap-2 text-sm text-[color:var(--text-muted)]">
+                      Calculated value
+                      <input
+                        value={
+                          row.selected
+                            ? (calculatedValueDrafts[component.id] ?? getPreviewAmount(row).toFixed(2))
+                            : ''
+                        }
+                        onChange={(event) => {
+                          updateCalculatedValue(component.id, event.target.value);
+                        }}
+                        onBlur={() => {
+                          commitCalculatedValue(component.id);
+                        }}
+                        className="control-input"
+                        inputMode="decimal"
+                        placeholder={row.selected ? '0.00' : 'Select component'}
+                        disabled={!row.selected}
+                      />
+                      {row.selected && row.valueMode === 'percent' && previewSalaryAmount <= 0 ? (
+                        <span className="text-xs text-[color:var(--text-soft)]">
+                          Enter preview salary to reverse-calculate percentages.
+                        </span>
+                      ) : null}
+                    </label>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-5 grid gap-3 rounded-2xl border border-[color:var(--border)] bg-white p-4 md:grid-cols-2">
+                <div>
+                  <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                    Preview total
+                  </p>
+                  <p className="text-lg font-semibold text-slate-900">{selectedPreviewTotal.toFixed(2)}</p>
+                </div>
+                <div>
+                  <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                    Difference vs preview salary
+                  </p>
+                  <p className="text-lg font-semibold text-slate-900">
+                    {previewDifference === null ? 'Enter preview salary' : previewDifference.toFixed(2)}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-8 border-t border-[color:var(--border)] pt-5">
+              <div className="flex flex-wrap gap-3">
+                <button type="button" onClick={save} disabled={pending} className="btn-primary">
+                  {pending ? 'Saving...' : editingId ? 'Update structure' : 'Create structure'}
+                </button>
+                <button type="button" onClick={closeDrawer} className="btn-secondary">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </aside>
+        </>
+      ) : null}
     </SectionCard>
   );
 }

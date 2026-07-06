@@ -10,6 +10,7 @@ type UpdateSalaryComponentBody = {
   code?: string;
   componentType?: 'earning' | 'deduction';
   calculationMode?: 'fixed' | 'formula' | 'input_based';
+  inputBehavior?: 'per_payroll' | 'employee_recurring' | null;
   isTaxable?: boolean;
   isActive?: boolean;
 };
@@ -50,6 +51,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         code: body.code,
         componentType: body.componentType,
         calculationMode: body.calculationMode,
+        inputBehavior: body.inputBehavior,
         isTaxable: body.isTaxable,
         isActive: body.isActive
       },
