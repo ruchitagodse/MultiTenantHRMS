@@ -380,7 +380,15 @@ type EmployeeLeaveTabData = {
 };
 
 type LeaveOpeningBalanceForm = {
+  bucketId: string;
   openingBalance: string;
+  reason: string;
+};
+
+type LeaveManualAdjustmentForm = {
+  action: 'add' | 'reduce';
+  bucketId: string;
+  quantity: string;
   reason: string;
 };
 
@@ -483,6 +491,8 @@ type PayrollSummaryLine = {
   componentCode: string;
   componentType: 'earning' | 'deduction';
   calculationMode: 'fixed' | 'formula' | 'input_based';
+  plannedAmount: number;
+  creditedAmount: number;
   amount: number;
 };
 
@@ -754,15 +764,64 @@ type PayrollAssignment = {
   monthlyGross: number;
   monthlyCtc: number | null;
   isActive: boolean;
+  recurringInputValues: Array<{
+    id: string;
+    salaryComponentId: string;
+    amount: number;
+    createdAt: string;
+    updatedAt: string;
+  }>;
   salaryStructure: {
     id: string;
     name: string;
+    description: string | null;
+    isActive: boolean;
+    createdAt: string;
+    updatedAt: string;
+    components: Array<{
+      id: string;
+      amountOrPercent: number;
+      valueMode: 'amount' | 'percent';
+      sortOrder: number;
+      salaryComponent: {
+        id: string;
+        name: string;
+        code: string;
+        componentType: 'earning' | 'deduction';
+        calculationMode: 'fixed' | 'formula' | 'input_based';
+        inputBehavior: 'per_payroll' | 'employee_recurring' | null;
+        isTaxable: boolean;
+        isProratable: boolean;
+        isActive: boolean;
+      };
+    }>;
   } | null;
 };
 
 type PayrollStructureOption = {
   id: string;
   name: string;
+  description: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  components: Array<{
+    id: string;
+    amountOrPercent: number;
+    valueMode: 'amount' | 'percent';
+    sortOrder: number;
+    salaryComponent: {
+      id: string;
+      name: string;
+      code: string;
+      componentType: 'earning' | 'deduction';
+      calculationMode: 'fixed' | 'formula' | 'input_based';
+      inputBehavior: 'per_payroll' | 'employee_recurring' | null;
+      isTaxable: boolean;
+      isProratable: boolean;
+      isActive: boolean;
+    };
+  }>;
 };
 
 type PayrollAssignmentForm = {
@@ -771,6 +830,7 @@ type PayrollAssignmentForm = {
   effectiveTo: string;
   monthlyGross: string;
   monthlyCtc: string;
+  recurringInputValues: Record<string, string>;
 };
 
 type TabState = {
@@ -1130,7 +1190,14 @@ export function EmployeeDetail({
   const [cancelledChequeFile, setCancelledChequeFile] = useState<File | null>(null);
   const [leaveData, setLeaveData] = useState<EmployeeLeaveTabData | null>(null);
   const [leaveOpeningBalanceForm, setLeaveOpeningBalanceForm] = useState<LeaveOpeningBalanceForm>({
+    bucketId: '',
     openingBalance: '',
+    reason: ''
+  });
+  const [leaveManualAdjustmentForm, setLeaveManualAdjustmentForm] = useState<LeaveManualAdjustmentForm>({
+    action: 'add',
+    bucketId: '',
+    quantity: '',
     reason: ''
   });
   const [exitForm, setExitForm] = useState<ExitForm>({
@@ -1177,13 +1244,76 @@ export function EmployeeDetail({
   const [legacyPayslips, setLegacyPayslips] = useState<EmployeePayslip[]>([]);
   const [generatedPayslips, setGeneratedPayslips] = useState<GeneratedPayrollPayslip[]>([]);
   const [expandedGeneratedPayslipId, setExpandedGeneratedPayslipId] = useState<string | null>(null);
+  const [payrollEditingAssignmentId, setPayrollEditingAssignmentId] = useState<string | null>(null);
   const [payrollForm, setPayrollForm] = useState<PayrollAssignmentForm>({
     salaryStructureId: '',
     effectiveFrom: new Date().toISOString().slice(0, 10),
     effectiveTo: '',
     monthlyGross: '',
-    monthlyCtc: ''
+    monthlyCtc: '',
+    recurringInputValues: {}
   });
+
+  const getRecurringComponentsForStructure = useCallback(
+    (structure?: PayrollStructureOption | null) =>
+      structure?.components.filter(
+        (component) =>
+          component.salaryComponent.calculationMode === 'input_based' &&
+          component.salaryComponent.inputBehavior === 'employee_recurring'
+      ) ?? [],
+    []
+  );
+
+  const mergeRecurringInputValues = useCallback(
+    (structure?: PayrollStructureOption | null, currentValues: Record<string, string> = {}) => {
+      const nextValues: Record<string, string> = {};
+
+      getRecurringComponentsForStructure(structure).forEach((component) => {
+        nextValues[component.salaryComponent.id] = currentValues[component.salaryComponent.id] ?? '';
+      });
+
+      return nextValues;
+    },
+    [getRecurringComponentsForStructure]
+  );
+
+  const buildPayrollFormFromAssignment = useCallback(
+    (assignment?: PayrollAssignment | null): PayrollAssignmentForm => ({
+      salaryStructureId: assignment?.salaryStructureId ?? '',
+      effectiveFrom: assignment?.effectiveFrom ?? new Date().toISOString().slice(0, 10),
+      effectiveTo: assignment?.effectiveTo ?? '',
+      monthlyGross: assignment ? String(assignment.monthlyGross) : '',
+      monthlyCtc: assignment?.monthlyCtc?.toString() ?? '',
+      recurringInputValues:
+        assignment?.recurringInputValues.reduce<Record<string, string>>((acc, value) => {
+          acc[value.salaryComponentId] = value.amount.toString();
+          return acc;
+        }, {}) ?? {}
+    }),
+    []
+  );
+
+  const getPrimaryPayrollAssignment = useCallback((assignments: PayrollAssignment[]) => {
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const activeAssignment = assignments.find((assignment) => {
+      if (!assignment.isActive) {
+        return false;
+      }
+
+      if (assignment.effectiveFrom > todayKey) {
+        return false;
+      }
+
+      if (assignment.effectiveTo && assignment.effectiveTo < todayKey) {
+        return false;
+      }
+
+      return true;
+    });
+    const fallbackAssignment = assignments.length > 0 ? assignments[0] : null;
+
+    return activeAssignment ?? fallbackAssignment;
+  }, []);
 
   const updateTabState = useCallback((tab: EmployeeTab, patch: Partial<TabState>) => {
     setTabState((current) => ({
@@ -1250,18 +1380,25 @@ export function EmployeeDetail({
           setPayrollStructures(response.salaryStructures);
           setLegacyPayslips(response.legacyPayslips);
           setGeneratedPayslips(response.generatedPayslips);
-          setPayrollForm((current) => ({
-            ...current,
-            salaryStructureId: current.salaryStructureId || response.salaryStructures[0]?.id || ''
-          }));
+          const currentAssignment = getPrimaryPayrollAssignment(response.assignments);
+          setPayrollEditingAssignmentId(null);
+          setPayrollForm(buildPayrollFormFromAssignment(currentAssignment));
         } else if (tab === 'leave') {
           const response = await requestJson<EmployeeTabDataResponse>(
             `/api/tenant/employees/${employeeId}?tab=leave`
           );
+          const defaultBucketId = response.leave?.bucketBalances[0]?.bucketId ?? '';
           setEmployeeShell(response.shell);
           setLeaveData(response.leave ?? null);
           setLeaveOpeningBalanceForm({
+            bucketId: defaultBucketId,
             openingBalance: response.leave?.balance.openingBalance.toString() ?? '',
+            reason: ''
+          });
+          setLeaveManualAdjustmentForm({
+            action: 'add',
+            bucketId: defaultBucketId,
+            quantity: '',
             reason: ''
           });
         } else if (tab === 'scheduleOverride') {
@@ -1293,7 +1430,7 @@ export function EmployeeDetail({
           if (tab === 'general' && response.general) {
             setGeneralForm({
               namePrefix: response.general.namePrefix ?? '',
-              professionalReferences: (response.general.professionalReferences ?? []).map(
+              professionalReferences: response.general.professionalReferences.map(
                 normalizeProfessionalReferenceForm
               ),
               firstName: response.general.firstName ?? '',
@@ -1310,7 +1447,7 @@ export function EmployeeDetail({
 
           if (tab === 'personal' && response.personal) {
             setPersonalForm({
-              professionalReferences: (response.personal.professionalReferences ?? []).map(
+              professionalReferences: response.personal.professionalReferences.map(
                 normalizeProfessionalReferenceForm
               ),
               parentGuardianName: response.personal.parentGuardianName ?? '',
@@ -1460,7 +1597,7 @@ export function EmployeeDetail({
         });
       }
     },
-    [employeeId, tabState, updateTabState]
+    [buildPayrollFormFromAssignment, employeeId, getPrimaryPayrollAssignment, tabState, updateTabState]
   );
 
   useEffect(() => {
@@ -1529,6 +1666,18 @@ export function EmployeeDetail({
     }));
   }, [updateTabState]);
 
+  const startPayrollEditing = useCallback(() => {
+    const currentAssignment = getPrimaryPayrollAssignment(payrollAssignments);
+    setPayrollEditingAssignmentId(currentAssignment ? currentAssignment.id : null);
+    setPayrollForm(buildPayrollFormFromAssignment(currentAssignment));
+    startEditingTab('payroll');
+  }, [
+    buildPayrollFormFromAssignment,
+    getPrimaryPayrollAssignment,
+    payrollAssignments,
+    startEditingTab
+  ]);
+
   const finishEditingTab = useCallback((tab: EditControlledTab) => {
     setEditingTabs((current) => ({
       ...current,
@@ -1541,6 +1690,10 @@ export function EmployeeDetail({
       finishEditingTab(tab);
       setStatusMessage(null);
       updateTabState(tab, { error: null });
+
+      if (tab === 'payroll') {
+        setPayrollEditingAssignmentId(null);
+      }
 
       if (tab === 'banking') {
         setCancelledChequeFile(null);
@@ -1997,30 +2150,37 @@ export function EmployeeDetail({
       return;
     }
 
+    const structure =
+      payrollStructures.find((entry) => entry.id === payrollForm.salaryStructureId) ?? null;
+    const recurringInputValues = getRecurringComponentsForStructure(structure).map((component) => ({
+      salaryComponentId: component.salaryComponent.id,
+      amount: Number(payrollForm.recurringInputValues[component.salaryComponent.id] ?? 0)
+    }));
+    const isUpdate = payrollEditingAssignmentId !== null;
+    const assignmentRequestUrl = isUpdate
+      ? `/api/tenant/payroll/salary-assignments/${payrollEditingAssignmentId}`
+      : '/api/tenant/payroll/salary-assignments';
+
     setSavingSection('payroll');
 
     startTransition(async () => {
       try {
-        await requestJson(`/api/tenant/payroll/salary-assignments`, {
-          method: 'POST',
+        const response = await requestJson<{ assignment: PayrollAssignment }>(assignmentRequestUrl, {
+          method: isUpdate ? 'PATCH' : 'POST',
           body: JSON.stringify({
             employeeId,
             salaryStructureId: payrollForm.salaryStructureId,
             effectiveFrom: payrollForm.effectiveFrom,
             effectiveTo: payrollForm.effectiveTo || null,
             monthlyGross: Number(payrollForm.monthlyGross),
-            monthlyCtc: payrollForm.monthlyCtc ? Number(payrollForm.monthlyCtc) : null
+            monthlyCtc: payrollForm.monthlyCtc ? Number(payrollForm.monthlyCtc) : null,
+            recurringInputValues
           })
         });
 
-        setPayrollForm((current) => ({
-          ...current,
-          effectiveFrom: new Date().toISOString().slice(0, 10),
-          effectiveTo: '',
-          monthlyGross: '',
-          monthlyCtc: ''
-        }));
-        setStatusMessage('Payroll assignment saved.');
+        setPayrollEditingAssignmentId(response.assignment.id);
+        setPayrollForm(buildPayrollFormFromAssignment(response.assignment));
+        setStatusMessage(isUpdate ? 'Payroll assignment updated.' : 'Payroll assignment saved.');
         finishEditingTab('payroll');
         await loadTab('payroll', true);
       } catch (error) {
@@ -2031,7 +2191,17 @@ export function EmployeeDetail({
         setSavingSection(null);
       }
     });
-  }, [employeeId, finishEditingTab, loadTab, payrollForm, updateTabState]);
+  }, [
+    employeeId,
+    getRecurringComponentsForStructure,
+    finishEditingTab,
+    loadTab,
+    payrollForm,
+    payrollEditingAssignmentId,
+    payrollStructures,
+    updateTabState,
+    buildPayrollFormFromAssignment
+  ]);
 
   const deletePayrollAssignment = useCallback(
     (assignment: PayrollAssignment) => {
@@ -2076,10 +2246,14 @@ export function EmployeeDetail({
         if (!Number.isFinite(parsedOpeningBalance) || parsedOpeningBalance < 0) {
           throw new Error('Starting balance must be zero or greater.');
         }
+        if (!leaveOpeningBalanceForm.bucketId) {
+          throw new Error('Bucket is required.');
+        }
 
         await requestJson(`/api/tenant/employees/${employeeId}/leave-balance`, {
           method: 'PATCH',
           body: JSON.stringify({
+            bucketId: leaveOpeningBalanceForm.bucketId,
             openingBalance: parsedOpeningBalance,
             reason: leaveOpeningBalanceForm.reason.trim() || null
           })
@@ -2097,6 +2271,44 @@ export function EmployeeDetail({
       }
     });
   }, [employeeId, finishEditingTab, leaveOpeningBalanceForm, loadTab, updateTabState]);
+
+  const saveLeaveManualAdjustment = useCallback(() => {
+    updateTabState('leave', { error: null });
+    setSavingSection('leave');
+
+    startTransition(async () => {
+      try {
+        const parsedQuantity = Number(leaveManualAdjustmentForm.quantity);
+        if (!Number.isFinite(parsedQuantity) || parsedQuantity <= 0) {
+          throw new Error('Quantity must be greater than zero.');
+        }
+        if (!leaveManualAdjustmentForm.bucketId) {
+          throw new Error('Bucket is required.');
+        }
+        const signedAmount =
+          leaveManualAdjustmentForm.action === 'reduce' ? -parsedQuantity : parsedQuantity;
+
+        await requestJson(`/api/tenant/employees/${employeeId}/leave-balance`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            bucketId: leaveManualAdjustmentForm.bucketId,
+            adjustmentAmount: signedAmount,
+            reason: leaveManualAdjustmentForm.reason.trim() || null
+          })
+        });
+
+        setStatusMessage('Manual adjustment saved.');
+        finishEditingTab('leave');
+        await loadTab('leave', true);
+      } catch (error) {
+        updateTabState('leave', {
+          error: error instanceof Error ? error.message : 'Unable to save manual adjustment'
+        });
+      } finally {
+        setSavingSection(null);
+      }
+    });
+  }, [employeeId, finishEditingTab, leaveManualAdjustmentForm, loadTab, updateTabState]);
 
   const runLeaveAccrual = useCallback(() => {
     updateTabState('leave', { error: null });
@@ -2482,10 +2694,14 @@ export function EmployeeDetail({
           error={tabState.leave.error}
           data={leaveData}
           openingBalanceForm={leaveOpeningBalanceForm}
+          manualAdjustmentForm={leaveManualAdjustmentForm}
           isEditing={editingTabs.leave}
           saving={savingSection === 'leave'}
           onChangeOpeningBalance={(patch) => {
             setLeaveOpeningBalanceForm((current) => ({ ...current, ...patch }));
+          }}
+          onChangeManualAdjustment={(patch) => {
+            setLeaveManualAdjustmentForm((current) => ({ ...current, ...patch }));
           }}
           onStartEdit={() => { startEditingTab('leave'); }}
           onCancelEdit={() => { void cancelEditingTab('leave'); }}
@@ -2495,6 +2711,14 @@ export function EmployeeDetail({
               message: 'Save the starting balance changes?',
               confirmLabel: 'Save changes',
               onConfirm: saveLeaveOpeningBalance
+            });
+          }}
+          onSaveManualAdjustment={() => {
+            confirmAction({
+              title: 'Save manual adjustment',
+              message: 'Save this manual leave adjustment?',
+              confirmLabel: 'Save adjustment',
+              onConfirm: saveLeaveManualAdjustment
             });
           }}
           onRunAccrual={runLeaveAccrual}
@@ -2548,16 +2772,37 @@ export function EmployeeDetail({
           salaryStructures={payrollStructures}
           legacyPayslips={legacyPayslips}
           form={payrollForm}
+          editingAssignmentId={payrollEditingAssignmentId}
           isEditing={editingTabs.payroll}
           saving={savingSection === 'payroll'}
-          onChange={(patch) => { setPayrollForm((current) => ({ ...current, ...patch })); }}
-          onStartEdit={() => { startEditingTab('payroll'); }}
+          onChange={(patch) => {
+            setPayrollForm((current) => {
+            const next = { ...current, ...patch };
+
+              if (
+                patch.salaryStructureId !== undefined &&
+                patch.salaryStructureId !== current.salaryStructureId
+              ) {
+                const nextStructure =
+                  payrollStructures.find((structure) => structure.id === patch.salaryStructureId) ?? null;
+                next.recurringInputValues = mergeRecurringInputValues(
+                  nextStructure,
+                  current.recurringInputValues
+                );
+              }
+
+              return next;
+            });
+          }}
+          onStartEdit={startPayrollEditing}
           onCancelEdit={() => { void cancelEditingTab('payroll'); }}
           onSave={() => {
             confirmAction({
-              title: 'Save payroll assignment',
-              message: 'Save the Payroll assignment changes?',
-              confirmLabel: 'Save changes',
+              title: payrollEditingAssignmentId ? 'Update payroll assignment' : 'Save payroll assignment',
+              message: payrollEditingAssignmentId
+                ? 'Update the current payroll assignment?'
+                : 'Save the payroll assignment setup?',
+              confirmLabel: payrollEditingAssignmentId ? 'Update assignment' : 'Save assignment',
               onConfirm: savePayrollAssignment
             });
           }}
@@ -4075,12 +4320,15 @@ type LeaveTabProps = {
   error: string | null;
   data: EmployeeLeaveTabData | null;
   openingBalanceForm: LeaveOpeningBalanceForm;
+  manualAdjustmentForm: LeaveManualAdjustmentForm;
   isEditing: boolean;
   saving: boolean;
   onChangeOpeningBalance: (patch: Partial<LeaveOpeningBalanceForm>) => void;
+  onChangeManualAdjustment: (patch: Partial<LeaveManualAdjustmentForm>) => void;
   onStartEdit: () => void;
   onCancelEdit: () => void;
   onSaveOpeningBalance: () => void;
+  onSaveManualAdjustment: () => void;
   onRunAccrual: () => void;
   onImportCompleted: () => Promise<void> | void;
 };
@@ -4092,7 +4340,7 @@ const leaveEntryTypeLabels: Record<LeaveLedgerEntry['entryType'], string> = {
   reserve: 'Reservation',
   consume: 'Approved',
   release: 'Released',
-  correction: 'Correction'
+  correction: 'Manual adjustment'
 };
 
 const leaveLedgerGroupOrder = [
@@ -4213,12 +4461,15 @@ function LeaveTab({
   error,
   data,
   openingBalanceForm,
+  manualAdjustmentForm,
   isEditing,
   saving,
   onChangeOpeningBalance,
+  onChangeManualAdjustment,
   onStartEdit,
   onCancelEdit,
   onSaveOpeningBalance,
+  onSaveManualAdjustment,
   onRunAccrual,
   onImportCompleted
 }: LeaveTabProps) {
@@ -4318,14 +4569,19 @@ function LeaveTab({
     }
 
     const rows = data.bucketBalances.map((bucket) => {
+      const startingAndAdjustments = bucket.openingBalance + bucket.correction;
       const totalCredit =
-        bucket.openingBalance + bucket.carryForward + bucket.accrued + bucket.released;
+        bucket.openingBalance +
+        bucket.correction +
+        bucket.carryForward +
+        bucket.accrued +
+        bucket.released;
       const totalDebit = bucket.reserved + bucket.consumed + bucket.loPDays;
 
       return {
         id: bucket.bucketId,
         label: bucket.bucketCode || bucket.bucketName,
-        openingBalance: bucket.openingBalance,
+        openingBalance: startingAndAdjustments,
         carryForward: bucket.carryForward,
         accrued: bucket.accrued,
         released: bucket.released,
@@ -4342,12 +4598,13 @@ function LeaveTab({
     rows.push({
       id: 'total',
       label: 'Total',
-      openingBalance: data.balance.openingBalance,
+      openingBalance: data.balance.openingBalance + data.balance.correction,
       carryForward: data.balance.carryForward,
       accrued: data.balance.accrued,
       released: data.balance.released,
       totalCredit:
         data.balance.openingBalance +
+        data.balance.correction +
         data.balance.carryForward +
         data.balance.accrued +
         data.balance.released,
@@ -4359,8 +4616,12 @@ function LeaveTab({
       isTotal: true
     });
 
-    return rows;
+  return rows;
   }, [data]);
+
+  const bucketOptions = data?.bucketBalances ?? [];
+  const hasStartingBalance =
+    data?.ledgerEntries.some((entry) => entry.entryType === 'opening_balance') ?? false;
 
   return (
     <SectionCard
@@ -4433,74 +4694,198 @@ function LeaveTab({
         </p>
       ) : (
         <div className="space-y-6">
-          <div className="relative">
-            {renderReadOnlyOverlay(isEditing, saving)}
-            <div
-              className={`rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4 ${getSectionInteractionClass(
-                saving,
-                isEditing
-              )}`}
-            >
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="section-label">Starting Balance</p>
-                <p className="text-sm text-[color:var(--text-muted)]">
-                  Add starting balance for the current leave year. Useful for first-time setup,
-                  migration, or balance correction during the year.
-                </p>
+          {!hasStartingBalance ? (
+            <div className="relative">
+              {renderReadOnlyOverlay(isEditing, saving)}
+              <div
+                className={`rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4 ${getSectionInteractionClass(
+                  saving,
+                  isEditing
+                )}`}
+              >
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="section-label">Starting Balance</p>
+                    <p className="text-sm text-[color:var(--text-muted)]">
+                      Set the opening balance for {data.employee.displayName}.
+                    </p>
+                  </div>
+                  <span className="status-pill-brand">Admin only</span>
+                </div>
+
+                <fieldset disabled={!isEditing || saving} className="grid gap-4 md:grid-cols-3">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Bucket
+                    <select
+                      value={openingBalanceForm.bucketId}
+                      onChange={(event) => {
+                        onChangeOpeningBalance({
+                          bucketId: event.target.value
+                        });
+                      }}
+                      className="control-input"
+                    >
+                      <option value="">Select bucket</option>
+                      {bucketOptions.map((bucket) => (
+                        <option key={bucket.bucketId} value={bucket.bucketId}>
+                          {bucket.bucketCode || bucket.bucketName} | Current {formatLeaveBalanceAmount(bucket.availablePaid)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Quantity
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      value={openingBalanceForm.openingBalance}
+                      onChange={(event) => {
+                        onChangeOpeningBalance({
+                          openingBalance: event.target.value
+                        });
+                      }}
+                      className="control-input"
+                      placeholder="e.g. 15.5"
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Reason
+                    <input
+                      value={openingBalanceForm.reason}
+                      onChange={(event) => {
+                        onChangeOpeningBalance({
+                          reason: event.target.value
+                        });
+                      }}
+                      className="control-input"
+                      placeholder="Short purpose, e.g. migration setup or carry forward"
+                    />
+                  </label>
+                </fieldset>
+
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  {isEditing ? (
+                    <button
+                      type="button"
+                      onClick={onSaveOpeningBalance}
+                      disabled={saving}
+                      className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {saving ? 'Saving...' : 'Save Starting Balance'}
+                    </button>
+                  ) : null}
+                  <p className="text-xs text-[color:var(--text-soft)]">
+                    Saved as an auditable starting-balance entry in the leave ledger.
+                  </p>
+                </div>
               </div>
-              <span className="status-pill-brand">Admin only</span>
             </div>
+          ) : null}
 
-            <fieldset disabled={!isEditing || saving} className="grid gap-4 md:grid-cols-2">
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Starting Balance
-                <input
-                  type="number"
-                  min="0"
-                  step="0.5"
-                  value={openingBalanceForm.openingBalance}
-                  onChange={(event) => {
-                    onChangeOpeningBalance({
-                      openingBalance: event.target.value
-                    });
-                  }}
-                  className="control-input"
-                  placeholder="e.g. 15.5"
-                />
-              </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Reason
-                <input
-                  value={openingBalanceForm.reason}
-                  onChange={(event) => {
-                    onChangeOpeningBalance({
-                      reason: event.target.value
-                    });
-                  }}
-                  className="control-input"
-                  placeholder="Short purpose, e.g. migration setup, carry forward, or balance correction"
-                />
-              </label>
-            </fieldset>
+          {hasStartingBalance ? (
+            <div className="relative">
+              {renderReadOnlyOverlay(isEditing, saving)}
+              <div
+                className={`rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4 ${getSectionInteractionClass(
+                  saving,
+                  isEditing
+                )}`}
+              >
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="section-label">Manual Adjustment</p>
+                    <p className="text-sm text-[color:var(--text-muted)]">
+                      Use this for later add or reduce.
+                    </p>
+                  </div>
+                  <span className="status-pill-brand">Admin only</span>
+                </div>
 
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              {isEditing ? (
-                <button
-                  type="button"
-                  onClick={onSaveOpeningBalance}
-                  disabled={saving}
-                  className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {saving ? 'Saving...' : 'Save Starting Balance'}
-                </button>
-              ) : null}
-              <p className="text-xs text-[color:var(--text-soft)]">
-                Saved as an auditable opening-balance entry in the leave ledger.
-              </p>
+                <fieldset disabled={!isEditing || saving} className="grid gap-4 md:grid-cols-4">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Action
+                    <select
+                      value={manualAdjustmentForm.action}
+                      onChange={(event) => {
+                        onChangeManualAdjustment({
+                          action: event.target.value as LeaveManualAdjustmentForm['action']
+                        });
+                      }}
+                      className="control-input"
+                    >
+                      <option value="add">Add</option>
+                      <option value="reduce">Reduce</option>
+                    </select>
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Bucket
+                    <select
+                      value={manualAdjustmentForm.bucketId}
+                      onChange={(event) => {
+                        onChangeManualAdjustment({
+                          bucketId: event.target.value
+                        });
+                      }}
+                      className="control-input"
+                    >
+                      <option value="">Select bucket</option>
+                      {bucketOptions.map((bucket) => (
+                        <option key={bucket.bucketId} value={bucket.bucketId}>
+                          {bucket.bucketCode || bucket.bucketName} | Current {formatLeaveBalanceAmount(bucket.availablePaid)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Quantity
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      value={manualAdjustmentForm.quantity}
+                      onChange={(event) => {
+                        onChangeManualAdjustment({
+                          quantity: event.target.value
+                        });
+                      }}
+                      className="control-input"
+                      placeholder="e.g. 1"
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Reason
+                    <input
+                      value={manualAdjustmentForm.reason}
+                      onChange={(event) => {
+                        onChangeManualAdjustment({
+                          reason: event.target.value
+                        });
+                      }}
+                      className="control-input"
+                      placeholder="Short purpose, e.g. extra leave credit or balance correction"
+                    />
+                  </label>
+                </fieldset>
+
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  {isEditing ? (
+                    <button
+                      type="button"
+                      onClick={onSaveManualAdjustment}
+                      disabled={saving}
+                      className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {saving ? 'Saving...' : 'Save Manual Adjustment'}
+                    </button>
+                  ) : null}
+                  <p className="text-xs text-[color:var(--text-soft)]">
+                    Saved as a separate auditable manual-adjustment entry in the leave ledger.
+                  </p>
+                </div>
+              </div>
             </div>
-            </div>
-          </div>
+          ) : null}
 
           <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-slate-50/60 p-4">
             <div className="grid gap-3 md:grid-cols-3">
@@ -4558,7 +4943,7 @@ function LeaveTab({
                       Bucket
                     </th>
                     <th className="border-b border-[color:var(--border)] bg-emerald-900 px-4 py-3 text-right text-xs font-semibold uppercase tracking-[0.18em] text-white">
-                      Manual Adjustment
+                      Starting + Adjustments
                     </th>
                     <th className="border-b border-[color:var(--border)] bg-emerald-900 px-4 py-3 text-right text-xs font-semibold uppercase tracking-[0.18em] text-white">
                       Carry Forward Yearly
@@ -5290,6 +5675,7 @@ type PayrollTabProps = {
   salaryStructures: PayrollStructureOption[];
   legacyPayslips: EmployeePayslip[];
   expandedGeneratedPayslipId: string | null;
+  editingAssignmentId: string | null;
   isEditing: boolean;
   saving: boolean;
   onChange: (patch: Partial<PayrollAssignmentForm>) => void;
@@ -5308,6 +5694,7 @@ function PayrollTab({
   salaryStructures,
   legacyPayslips,
   expandedGeneratedPayslipId,
+  editingAssignmentId,
   isEditing,
   saving,
   onChange,
@@ -5317,6 +5704,48 @@ function PayrollTab({
   onDeleteAssignment,
   onToggleGeneratedPayslip
 }: PayrollTabProps) {
+  const selectedStructure =
+    salaryStructures.find((structure) => structure.id === form.salaryStructureId) ?? null;
+  const recurringComponents =
+    selectedStructure?.components.filter(
+      (component) =>
+        component.salaryComponent.calculationMode === 'input_based' &&
+        component.salaryComponent.inputBehavior === 'employee_recurring'
+    ) ?? [];
+  const previewSalaryAmount = Number(form.monthlyGross || 0) || 0;
+  const selectedStructurePreviewRows = selectedStructure
+    ? [...selectedStructure.components]
+        .sort((left, right) => left.sortOrder - right.sortOrder)
+        .map((component) => {
+          const configuredValue = component.amountOrPercent || 0;
+          const recurringValue =
+            component.salaryComponent.calculationMode === 'input_based' &&
+            component.salaryComponent.inputBehavior === 'employee_recurring'
+              ? Number(form.recurringInputValues[component.salaryComponent.id] ?? 0) || 0
+              : null;
+          const previewAmount =
+            recurringValue !== null
+              ? recurringValue
+              : component.valueMode === 'amount'
+              ? configuredValue
+              : previewSalaryAmount > 0
+                ? previewSalaryAmount * (configuredValue / 100)
+                : 0;
+
+          return {
+            component,
+            configuredValue,
+            previewAmount,
+            recurringValue
+          };
+        })
+    : [];
+  const selectedStructurePreviewTotal = selectedStructurePreviewRows.reduce(
+    (total, row) => total + row.previewAmount,
+    0
+  );
+  const selectedStructurePreviewDifference = previewSalaryAmount - selectedStructurePreviewTotal;
+
   return (
     <SectionCard
       title="Employee payroll"
@@ -5328,86 +5757,47 @@ function PayrollTab({
         {renderSavingOverlay(saving, 'Saving payroll assignment...')}
         {renderReadOnlyOverlay(isEditing, saving)}
         <div className={getSectionInteractionClass(saving, isEditing)}>
-          <div
-            className={`rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4 ${getSectionInteractionClass(
-              saving,
-              isEditing
-            )}`}
-          >
-            <fieldset disabled={!isEditing || saving} className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-2">
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Salary structure
-                <select
-                  value={form.salaryStructureId}
-                  onChange={(event) => { onChange({ salaryStructureId: event.target.value }); }}
-                  className="control-input"
-                >
-                  <option value="">Select structure</option>
-                  {salaryStructures.map((structure) => (
-                    <option key={structure.id} value={structure.id}>
-                      {structure.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Effective from
-                <input
-                  type="date"
-                  value={form.effectiveFrom}
-                  onChange={(event) => { onChange({ effectiveFrom: event.target.value }); }}
-                  className="control-input"
-                />
-              </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Effective to
-                <input
-                  type="date"
-                  value={form.effectiveTo}
-                  onChange={(event) => { onChange({ effectiveTo: event.target.value }); }}
-                  className="control-input"
-                />
-              </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Monthly gross
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={form.monthlyGross}
-                  onChange={(event) => { onChange({ monthlyGross: event.target.value }); }}
-                  className="control-input"
-                  placeholder="e.g. 50000"
-                />
-              </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Monthly CTC
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={form.monthlyCtc}
-                  onChange={(event) => { onChange({ monthlyCtc: event.target.value }); }}
-                  className="control-input"
-                  placeholder="e.g. 55000"
-                />
-              </label>
+          <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-white p-4">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Assignment draft</p>
+                <h3 className="mt-2 text-lg font-semibold text-slate-900">Current payroll selection</h3>
+                <p className="mt-2 text-sm leading-7 text-[color:var(--text-muted)]">
+                  Open the drawer to choose a salary structure and capture recurring values.
+                </p>
+              </div>
+              <span className={selectedStructure ? 'status-pill-brand' : 'status-pill-neutral'}>
+                {selectedStructure ? selectedStructure.name : 'No structure selected'}
+              </span>
             </div>
 
-            {isEditing ? (
-              <div className="mt-4">
-                <button
-                  type="button"
-                  onClick={onSave}
-                  disabled={saving || !form.salaryStructureId || !form.monthlyGross}
-                  className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {saving ? 'Saving...' : 'Save Payroll Assignment'}
-                </button>
+            <div className="mt-4 grid gap-3 md:grid-cols-4">
+              <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Structure</p>
+                <p className="mt-2 text-sm font-semibold text-slate-900">
+                  {selectedStructure ? selectedStructure.name : 'Not set'}
+                </p>
               </div>
-            ) : null}
-            </fieldset>
+              <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Effective from</p>
+                <p className="mt-2 text-sm font-semibold text-slate-900">{form.effectiveFrom || 'Not set'}</p>
+              </div>
+              <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Preview salary</p>
+                <p className="mt-2 text-sm font-semibold text-slate-900">
+                  {form.monthlyGross || 'Not set'}
+                </p>
+                <p className="mt-1 text-xs text-[color:var(--text-soft)]">
+                  Drives the structure preview amounts.
+                </p>
+              </div>
+              <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Recurring fields</p>
+                <p className="mt-2 text-sm font-semibold text-slate-900">
+                  {recurringComponents.length > 0 ? String(recurringComponents.length) : 'None'}
+                </p>
+              </div>
+            </div>
           </div>
 
           <div className="mt-6 space-y-3">
@@ -5446,6 +5836,50 @@ function PayrollTab({
                       <div className="mt-2 text-sm text-[color:var(--text-muted)]">
                         CTC: {assignment.monthlyCtc?.toFixed(2) ?? 'Not set'}
                       </div>
+                      {assignment.recurringInputValues.length > 0 ? (
+                        <div className="mt-3 rounded-2xl border border-dashed border-[color:var(--border)] bg-slate-50/70 p-3 text-sm text-[color:var(--text-muted)]">
+                          <p className="font-medium text-slate-800">Recurring values</p>
+                          <div className="table-shell mt-3 overflow-x-auto">
+                            <table className="min-w-full text-sm">
+                              <thead className="bg-white text-left text-slate-600">
+                                <tr>
+                                  <th className="px-4 py-3 font-semibold">Component</th>
+                                  <th className="px-4 py-3 font-semibold">Code</th>
+                                  <th className="px-4 py-3 font-semibold">Amount</th>
+                                  <th className="px-4 py-3 font-semibold">Updated</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {assignment.recurringInputValues.map((value) => {
+                                  const structureComponent = assignment.salaryStructure?.components.find(
+                                    (component) => component.salaryComponent.id === value.salaryComponentId
+                                  );
+
+                                  return (
+                                    <tr
+                                      key={value.id}
+                                      className="border-t border-[color:var(--border)] bg-white"
+                                    >
+                                      <td className="px-4 py-4 font-medium text-slate-900">
+                                        {structureComponent?.salaryComponent.name ?? value.salaryComponentId}
+                                      </td>
+                                      <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                                        {structureComponent?.salaryComponent.code ?? 'Unknown'}
+                                      </td>
+                                      <td className="px-4 py-4 font-semibold text-slate-900">
+                                        {value.amount.toFixed(2)}
+                                      </td>
+                                      <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                                        {formatDisplayDate(value.updatedAt)}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      ) : null}
                       <div className="mt-3 flex justify-end">
                         <button
                           type="button"
@@ -5562,7 +5996,8 @@ function PayrollTab({
                                       <th className="px-4 py-3 font-semibold">Code</th>
                                       <th className="px-4 py-3 font-semibold">Type</th>
                                       <th className="px-4 py-3 font-semibold">Mode</th>
-                                      <th className="px-4 py-3 font-semibold">Amount</th>
+                                      <th className="px-4 py-3 font-semibold">Planned</th>
+                                      <th className="px-4 py-3 font-semibold">Credited</th>
                                     </tr>
                                   </thead>
                                   <tbody>
@@ -5591,8 +6026,11 @@ function PayrollTab({
                                         <td className="px-4 py-4 text-[color:var(--text-muted)]">
                                           {line.calculationMode}
                                         </td>
+                                        <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                                          {line.plannedAmount.toFixed(2)}
+                                        </td>
                                         <td className="px-4 py-4 font-semibold text-slate-900">
-                                          {line.amount.toFixed(2)}
+                                          {line.creditedAmount.toFixed(2)}
                                         </td>
                                       </tr>
                                     ))}
@@ -5653,6 +6091,266 @@ function PayrollTab({
             </div>
           </div>
         </div>
+
+        {isEditing ? (
+          <>
+            <button
+              type="button"
+              aria-label="Close payroll drawer"
+              className="app-drawer-backdrop"
+              onClick={onCancelEdit}
+            />
+            <aside className="app-drawer-panel" role="dialog" aria-modal="true" aria-label="Payroll assignment form">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="section-label">Payroll assignment</p>
+                  <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
+                    {editingAssignmentId ? 'Update payroll assignment' : 'Create payroll assignment'}
+                  </h2>
+                  <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                    Choose the salary structure and capture recurring assignment values here without leaving the tab.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onCancelEdit}
+                  disabled={saving}
+                  className="btn-secondary !rounded-full !px-4 !py-2"
+                >
+                  Close
+                </button>
+              </div>
+
+              <div className="mt-8 space-y-5">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Salary structure
+                    <select
+                      value={form.salaryStructureId}
+                      onChange={(event) => {
+                        onChange({ salaryStructureId: event.target.value });
+                      }}
+                      className="control-input"
+                    >
+                      <option value="">Select structure</option>
+                      {salaryStructures.map((structure) => (
+                        <option key={structure.id} value={structure.id}>
+                          {structure.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Effective from
+                    <input
+                      type="date"
+                      value={form.effectiveFrom}
+                      onChange={(event) => {
+                        onChange({ effectiveFrom: event.target.value });
+                      }}
+                      className="control-input"
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Effective to
+                    <input
+                      type="date"
+                      value={form.effectiveTo}
+                      onChange={(event) => {
+                        onChange({ effectiveTo: event.target.value });
+                      }}
+                      className="control-input"
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Monthly gross
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={form.monthlyGross}
+                      onChange={(event) => {
+                        onChange({ monthlyGross: event.target.value });
+                      }}
+                      className="control-input"
+                      placeholder="e.g. 50000"
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Monthly CTC
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={form.monthlyCtc}
+                      onChange={(event) => {
+                        onChange({ monthlyCtc: event.target.value });
+                      }}
+                      className="control-input"
+                      placeholder="e.g. 55000"
+                    />
+                  </label>
+                </div>
+
+                {selectedStructure ? (
+                  recurringComponents.length > 0 ? (
+                    <div className="rounded-[var(--radius-lg)] border border-dashed border-[color:var(--border)] bg-slate-50/60 p-4">
+                      <p className="text-sm font-semibold text-slate-900">Recurring assignment values</p>
+                      <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                        These values are stored with the salary assignment and reflected in the preview amount.
+                      </p>
+                      <div className="mt-4 grid gap-4 md:grid-cols-2">
+                        {recurringComponents.map((component) => (
+                          <label
+                            key={component.salaryComponent.id}
+                            className="grid gap-2 text-sm text-[color:var(--text-muted)]"
+                          >
+                            {component.salaryComponent.code} - {component.salaryComponent.name}
+                            <input
+                              type="number"
+                              step="0.01"
+                              value={form.recurringInputValues[component.salaryComponent.id] ?? ''}
+                              onChange={(event) => {
+                                onChange({
+                                  recurringInputValues: {
+                                    ...form.recurringInputValues,
+                                    [component.salaryComponent.id]: event.target.value
+                                  }
+                                });
+                              }}
+                              className="control-input"
+                              placeholder="e.g. 2500"
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-[var(--radius-lg)] border border-dashed border-[color:var(--border)] bg-slate-50/60 p-4 text-sm text-[color:var(--text-muted)]">
+                      This structure has no employee-recurring input-based components.
+                    </div>
+                  )
+                ) : (
+                  <div className="rounded-[var(--radius-lg)] border border-dashed border-[color:var(--border)] bg-slate-50/60 p-4 text-sm text-[color:var(--text-muted)]">
+                    Select a salary structure to load recurring assignment fields.
+                  </div>
+                )}
+
+                {selectedStructurePreviewRows.length > 0 ? (
+                  <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-white p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold text-slate-900">Selected components preview</p>
+                        <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                          The table below uses the preview salary, and recurring components use the saved assignment amount directly.
+                        </p>
+                      </div>
+                      <span className="status-pill-brand">
+                        {selectedStructurePreviewRows.length} selected
+                      </span>
+                    </div>
+
+                    <div className="table-shell mt-4 overflow-x-auto">
+                      <table className="min-w-full text-sm">
+                        <thead className="bg-slate-50 text-left text-slate-600">
+                          <tr>
+                            <th className="px-4 py-3 font-semibold">Order</th>
+                            <th className="px-4 py-3 font-semibold">Component</th>
+                            <th className="px-4 py-3 font-semibold">Mode</th>
+                            <th className="px-4 py-3 font-semibold">Structure value</th>
+                            <th className="px-4 py-3 font-semibold">Preview amount</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {selectedStructurePreviewRows.map(({ component, configuredValue, previewAmount }) => (
+                            <tr key={component.id} className="border-t border-[color:var(--border)]">
+                              <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                                {component.sortOrder}
+                              </td>
+                              <td className="px-4 py-4">
+                                <div className="font-medium text-slate-900">{component.salaryComponent.name}</div>
+                                <div className="text-xs uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                                  {component.salaryComponent.code}
+                                </div>
+                              </td>
+                              <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                                {component.salaryComponent.calculationMode}
+                                {component.salaryComponent.calculationMode === 'input_based' &&
+                                component.salaryComponent.inputBehavior
+                                  ? ` · ${component.salaryComponent.inputBehavior}`
+                                  : ''}
+                              </td>
+                              <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                                {component.valueMode === 'percent'
+                                  ? `${configuredValue.toFixed(2)}%`
+                                  : configuredValue.toFixed(2)}
+                              </td>
+                              <td className="px-4 py-4 font-semibold text-slate-900">
+                                {previewAmount.toFixed(2)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="mt-4 grid gap-3 md:grid-cols-3">
+                      <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                        <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                          Preview salary
+                        </p>
+                        <p className="mt-2 text-sm font-semibold text-slate-900">
+                          {previewSalaryAmount > 0 ? previewSalaryAmount.toFixed(2) : 'Not set'}
+                        </p>
+                      </div>
+                      <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                        <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                          Preview total
+                        </p>
+                        <p className="mt-2 text-sm font-semibold text-slate-900">
+                          {selectedStructurePreviewTotal.toFixed(2)}
+                        </p>
+                      </div>
+                      <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                        <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                          Difference
+                        </p>
+                        <p className="mt-2 text-sm font-semibold text-slate-900">
+                          {selectedStructurePreviewDifference.toFixed(2)}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="mt-8 border-t border-[color:var(--border)] pt-5">
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={onSave}
+                    disabled={saving || !form.salaryStructureId || !form.monthlyGross}
+                    className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {saving
+                      ? 'Saving...'
+                      : editingAssignmentId
+                        ? 'Update Payroll Assignment'
+                        : 'Save Payroll Assignment'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onCancelEdit}
+                    disabled={saving}
+                    className="btn-secondary"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </aside>
+          </>
+        ) : null}
       </div>
     </SectionCard>
   );

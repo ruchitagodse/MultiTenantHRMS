@@ -292,6 +292,11 @@ enum SalaryCalculationMode {
   input_based
 }
 
+enum SalaryInputBehavior {
+  per_payroll
+  employee_recurring
+}
+
 enum SalaryStructureValueMode {
   amount
   percent
@@ -2341,6 +2346,7 @@ model SalaryComponent {
   code            String
   componentType   SalaryComponentType   @map("component_type")
   calculationMode SalaryCalculationMode @map("calculation_mode")
+  inputBehavior   SalaryInputBehavior?  @map("input_behavior")
   isTaxable       Boolean               @default(false) @map("is_taxable")
   isProratable    Boolean               @default(false) @map("is_proratable")
   isActive        Boolean               @default(true) @map("is_active")
@@ -2349,6 +2355,7 @@ model SalaryComponent {
 
   tenant     Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   structures SalaryStructureComponent[]
+  recurringAssignmentValues EmployeeSalaryAssignmentRecurringValue[]
 
   @@unique([tenantId, name])
   @@unique([tenantId, code])
@@ -2407,10 +2414,27 @@ model EmployeeSalaryAssignment {
   tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   employee        Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   salaryStructure SalaryStructure @relation(fields: [salaryStructureId], references: [id], onDelete: Restrict)
+  recurringInputValues EmployeeSalaryAssignmentRecurringValue[]
 
   @@index([tenantId, employeeId, effectiveFrom, effectiveTo])
   @@index([salaryStructureId])
   @@map("employee_salary_assignments")
+}
+
+model EmployeeSalaryAssignmentRecurringValue {
+  id                         String   @id @default(cuid())
+  employeeSalaryAssignmentId String   @map("employee_salary_assignment_id")
+  salaryComponentId          String   @map("salary_component_id")
+  amount                     Decimal  @map("amount") @db.Decimal(12, 2)
+  createdAt                  DateTime @default(now()) @map("created_at")
+  updatedAt                  DateTime @updatedAt @map("updated_at")
+
+  employeeSalaryAssignment EmployeeSalaryAssignment @relation(fields: [employeeSalaryAssignmentId], references: [id], onDelete: Cascade)
+  salaryComponent          SalaryComponent          @relation(fields: [salaryComponentId], references: [id], onDelete: Restrict)
+
+  @@unique([employeeSalaryAssignmentId, salaryComponentId])
+  @@index([salaryComponentId])
+  @@map("employee_salary_assignment_recurring_values")
 }
 
 model PayrollRun {

@@ -148,6 +148,16 @@ export type SetEmployeeOpeningBalanceInput = {
   leaveYear?: number;
 };
 
+export type CreateEmployeeManualLeaveAdjustmentInput = {
+  tenantId: string;
+  employeeId: string;
+  bucketId?: string | null;
+  amount: number;
+  reason?: string | null;
+  asOfDate?: Date;
+  leaveYear?: number;
+};
+
 type YearBalanceContext = {
   tenantId: string;
   employeeId: string;
@@ -1068,6 +1078,34 @@ export const setEmployeeOpeningBalance = async (
       paidDays: Math.abs(delta),
       lopDays: 0,
       reason: input.reason ?? 'Opening balance adjustment'
+    }
+  });
+};
+
+export const createEmployeeManualLeaveAdjustment = async (
+  tx: Prisma.TransactionClient,
+  input: CreateEmployeeManualLeaveAdjustmentInput
+) => {
+  const defaultBucket = await ensureEmployeeLeaveBucketHistory(tx, input.tenantId, input.employeeId);
+  const bucketId = input.bucketId ?? defaultBucket.id;
+  const leaveYear = input.leaveYear ?? getYear(input.asOfDate ?? new Date());
+  const normalizedAmount = Number(input.amount);
+
+  if (!Number.isFinite(normalizedAmount) || Math.abs(normalizedAmount) < 0.0001) {
+    return;
+  }
+
+  await tx.leaveBalanceLedger.create({
+    data: {
+      tenantId: input.tenantId,
+      employeeId: input.employeeId,
+      bucketId,
+      leaveYear,
+      entryType: LeaveAccountingEntryType.correction,
+      amount: normalizedAmount,
+      paidDays: Math.abs(normalizedAmount),
+      lopDays: 0,
+      reason: input.reason ?? 'Manual leave balance adjustment'
     }
   });
 };

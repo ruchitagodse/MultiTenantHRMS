@@ -51,6 +51,8 @@ type PayrollRunDetail = {
         componentCode: string;
         componentType: 'earning' | 'deduction';
         calculationMode: 'fixed' | 'formula' | 'input_based';
+        plannedAmount: number;
+        creditedAmount: number;
         amount: number;
       }>;
     } | null;
@@ -551,7 +553,8 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
                                         <th className="px-4 py-3 font-semibold">Code</th>
                                         <th className="px-4 py-3 font-semibold">Type</th>
                                         <th className="px-4 py-3 font-semibold">Mode</th>
-                                        <th className="px-4 py-3 font-semibold">Amount</th>
+                                        <th className="px-4 py-3 font-semibold">Planned</th>
+                                        <th className="px-4 py-3 font-semibold">Credited</th>
                                       </tr>
                                     </thead>
                                     <tbody>
@@ -565,7 +568,8 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
                                             </span>
                                           </td>
                                           <td className="px-4 py-4 text-[color:var(--text-muted)]">{line.calculationMode}</td>
-                                          <td className="px-4 py-4 font-semibold text-slate-900">{line.amount.toFixed(2)}</td>
+                                          <td className="px-4 py-4 text-[color:var(--text-muted)]">{line.plannedAmount.toFixed(2)}</td>
+                                          <td className="px-4 py-4 font-semibold text-slate-900">{line.creditedAmount.toFixed(2)}</td>
                                         </tr>
                                       ))}
                                     </tbody>
