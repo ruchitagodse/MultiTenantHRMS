@@ -434,6 +434,7 @@ const getStructureRecurringComponents = (structure: {
   components?: Array<{
     salaryComponent: {
       id: string;
+      componentType: 'earning' | 'deduction';
       calculationMode: 'fixed' | 'formula' | 'input_based';
       inputBehavior: 'per_payroll' | 'employee_recurring' | null;
       isActive: boolean;
@@ -1657,7 +1658,30 @@ export const listEmployeeSalaryAssignments = async (
 export const listPayrollAssignmentOverviews = async (
   tenantId: string,
   session: TenantScopedSession
-) => {
+): Promise<
+  Array<{
+    id: string;
+    employeeId: string;
+    employeeName: string;
+    employeeCode: string | null;
+    departmentName: string | null;
+    officeName: string | null;
+    salaryStructureId: string;
+    salaryStructureName: string;
+    salaryStructureDescription: string | null;
+    salaryStructureIsActive: boolean;
+    salaryStructureComponentCount: number;
+    effectiveFrom: string;
+    effectiveTo: string | null;
+    monthlyGross: number;
+    monthlyCtc: number | null;
+    recurringValueCount: number;
+    isActive: boolean;
+    status: 'active' | 'upcoming' | 'historical';
+    createdAt: string;
+    updatedAt: string;
+  }>
+> => {
   ensureTenantScope(tenantId, session);
 
   const todayKey = new Date().toISOString().slice(0, 10);
@@ -1721,7 +1745,7 @@ export const listPayrollAssignmentOverviews = async (
   return assignments.map((assignment) => {
     const effectiveFromKey = assignment.effectiveFrom.toISOString().slice(0, 10);
     const effectiveToKey = assignment.effectiveTo?.toISOString().slice(0, 10) ?? null;
-    const status =
+    const status: 'active' | 'upcoming' | 'historical' =
       !assignment.isActive || (effectiveToKey !== null && effectiveToKey < todayKey)
         ? 'historical'
         : effectiveFromKey > todayKey
@@ -1936,9 +1960,13 @@ export const assignEmployeeSalaryStructure = async (
   return formatAssignment(assignment);
 };
 
-const updateEmployeeSalaryStructureSchema = assignEmployeeSalaryStructureSchema.extend({
-  assignmentId: z.string().min(1)
-});
+const updateEmployeeSalaryStructureSchema = assignEmployeeSalaryStructureSchema
+  .omit({
+    employeeId: true
+  })
+  .extend({
+    assignmentId: z.string().min(1)
+  });
 
 export const updateEmployeeSalaryAssignment = async (
   input: z.input<typeof updateEmployeeSalaryStructureSchema>,
