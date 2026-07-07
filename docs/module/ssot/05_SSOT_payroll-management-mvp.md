@@ -122,6 +122,11 @@ Minimum `employee_salary_assignments` fields:
 - `created_at`
 - `updated_at`
 
+Assignment-owned input-based values:
+- employee recurring input-based component values belong to the employee salary assignment lineage
+- payroll UI may display those values read only for review, but they are not re-captured as monthly `payroll_inputs`
+- per payroll editable values remain separate and are stored only as period-specific payroll inputs
+
 Minimum `payroll_runs` fields:
 - `id`
 - `tenant_id`
@@ -251,6 +256,13 @@ Work navigation should own:
 - Payroll approval/finalization
 - Payslip publish/release operation if separate from finalization
 
+Payroll period workspace flow in MVP:
+- attendance stage shows the finalized attendance report handoff, frozen summary, and the freeze action that moves payroll forward
+- adjustment stage shows input-based salary components grouped into per payroll and employee recurring sets
+- employee recurring rows are view-only and must show the saved assignment value, not a monthly capture editor
+- per payroll rows may open an editable drawer for the current period amount, capped by any saved limit for that component
+- preview stage is downstream of the frozen attendance and frozen input checkpoints
+
 Recommended route direction in MVP:
 - `/app/payroll`
 - `/app/payroll/periods`
@@ -288,6 +300,8 @@ Recommended route direction in MVP:
 - a finalized payroll period must be treated as locked in MVP
 - source changes after finalization must not silently mutate finalized payroll results
 - attendance freeze and variable-input freeze are explicit payroll workflow checkpoints
+- employee recurring input-based component values must be read from assignment-owned data and shown read only in payroll UI
+- per payroll manual input capture must remain period-specific and separate from assignment-owned recurring values
 - payslip data must reflect the finalized payroll result for the employee and period
 - payroll calculations must remain reproducible from stored run inputs
 - MVP should support configurable component-based salary structure, not hardcoded fixed Indian salary headings only

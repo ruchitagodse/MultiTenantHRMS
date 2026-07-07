@@ -3932,6 +3932,176 @@ const getAttendanceReportPresentAdjustedValue = (code: string) => {
   return 0;
 };
 
+type AttendanceReportFrozenSummary = {
+  employeeId: string;
+  employeeName: string;
+  employeeCode: string | null;
+  monthDays: number;
+  workingDays: number;
+  offDays: number;
+  payableDays: number;
+  lopDays: number;
+  paidLeaveDays: number;
+  presentDays: number;
+  presentAdjustedLeaves: number;
+  absentDays: number;
+  holidayDays: number;
+  notes: string;
+};
+
+type AttendanceReportPayrollFreezeRow = AttendanceReportFrozenSummary & {
+  payrollInputId: string;
+  departmentName: string | null;
+  summary: {
+    monthDays: number;
+    workingDays: number;
+    presentAdjustedLeaves: number;
+    lop: number;
+    offDays: number;
+    payableDays: number;
+    lopDays: number;
+    paidLeaveDays: number;
+    presentDays: number;
+    absentDays: number;
+    holidayDays: number;
+    notes: string;
+  };
+};
+
+type AttendanceReportPayrollFreeze = {
+  payrollPeriodId: string;
+  status: string;
+  attendanceFrozenAt: string | null;
+  monthKey: string;
+  monthLabel: string;
+  rows: AttendanceReportPayrollFreezeRow[];
+};
+
+const parseFrozenAttendanceSummaryNotes = (notes: string | null) => {
+  if (!notes) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(notes) as AttendanceReportFrozenSummary;
+  } catch {
+    return null;
+  }
+};
+
+const getPayrollFrozenAttendanceForMonth = async (input: {
+  tenantId: string;
+  monthKey: string;
+  monthLabel: string;
+}) => {
+  const [periodYearPart, periodMonthPart] = input.monthKey.split('-');
+  const periodYear = Number(periodYearPart);
+  const periodMonth = Number(periodMonthPart);
+
+  if (!Number.isInteger(periodYear) || !Number.isInteger(periodMonth)) {
+    return null;
+  }
+
+  const payrollPeriod = await prisma.payrollPeriod.findFirst({
+    where: {
+      tenantId: input.tenantId,
+      periodYear,
+      periodMonth
+    },
+    select: {
+      id: true,
+      status: true,
+      attendanceFrozenAt: true
+    }
+  });
+
+  if (!payrollPeriod) {
+    return null;
+  }
+
+  const payrollInputs = await prisma.payrollInput.findMany({
+    where: {
+      tenantId: input.tenantId,
+      payrollPeriodId: payrollPeriod.id,
+      inputType: 'attendance_summary'
+    },
+    include: {
+      employee: {
+        select: {
+          displayName: true,
+          employeeCode: true,
+          department: {
+            select: {
+              name: true
+            }
+          }
+        }
+      }
+    },
+    orderBy: [
+      {
+        createdAt: 'asc'
+      }
+    ]
+  });
+
+  const rows = payrollInputs
+    .map((inputRecord) => {
+      const summary = parseFrozenAttendanceSummaryNotes(inputRecord.notes);
+      if (!summary) {
+        return null;
+      }
+
+      return {
+        payrollInputId: inputRecord.id,
+        employeeId: summary.employeeId ?? inputRecord.employeeId,
+        employeeName: summary.employeeName ?? inputRecord.employee.displayName,
+        employeeCode: summary.employeeCode ?? inputRecord.employee.employeeCode,
+        departmentName: inputRecord.employee.department?.name ?? null,
+        monthDays: summary.monthDays,
+        workingDays: summary.workingDays,
+        offDays: summary.offDays ?? 0,
+        payableDays: summary.payableDays,
+        lopDays: summary.lopDays,
+        paidLeaveDays: summary.paidLeaveDays,
+        presentDays: summary.presentDays,
+        presentAdjustedLeaves: Number((summary.presentDays + summary.paidLeaveDays).toFixed(1)),
+        absentDays: summary.absentDays,
+        holidayDays: summary.holidayDays,
+        notes: summary.notes,
+        summary: {
+          monthDays: summary.monthDays,
+          workingDays: summary.workingDays,
+          presentAdjustedLeaves: Number((summary.presentDays + summary.paidLeaveDays).toFixed(1)),
+          lop: summary.lopDays,
+          offDays: summary.offDays ?? 0,
+          payableDays: summary.payableDays,
+          lopDays: summary.lopDays,
+          paidLeaveDays: summary.paidLeaveDays,
+          presentDays: summary.presentDays,
+          absentDays: summary.absentDays,
+          holidayDays: summary.holidayDays,
+          notes: summary.notes
+        }
+      };
+    })
+    .filter((row): row is AttendanceReportPayrollFreezeRow => row !== null)
+    .sort((left, right) => left.employeeName.localeCompare(right.employeeName));
+
+  if (rows.length === 0) {
+    return null;
+  }
+
+  return {
+    payrollPeriodId: payrollPeriod.id,
+    status: payrollPeriod.status,
+    attendanceFrozenAt: payrollPeriod.attendanceFrozenAt?.toISOString() ?? null,
+    monthKey: input.monthKey,
+    monthLabel: input.monthLabel,
+    rows
+  } satisfies AttendanceReportPayrollFreeze;
+};
+
 export const getTenantMonthlyAttendanceReportData = async (
   session: TenantScopedSession,
   filters?: {
@@ -3962,6 +4132,11 @@ export const getTenantMonthlyAttendanceReportData = async (
   const workspaceData = await getTenantAttendanceWorkspaceData(session, {
     fromDate: fromDateKey,
     toDate: toDateKey
+  });
+  const payrollFreeze = await getPayrollFrozenAttendanceForMonth({
+    tenantId: session.tenantId,
+    monthKey: requestedMonth,
+    monthLabel: formatAttendanceReportMonthLabel(requestedMonth)
   });
   const reportByEmployeeAndDate = new Map<
     string,
@@ -4096,7 +4271,8 @@ export const getTenantMonthlyAttendanceReportData = async (
       defaultStartTime: ATTENDANCE_REPORT_DEFAULT_START_TIME,
       lateLoginGraceMinutes: ATTENDANCE_REPORT_LATE_LOGIN_GRACE_MINUTES,
       breakWarningMinutes: ATTENDANCE_REPORT_BREAK_WARNING_MINUTES
-    }
+    },
+    payrollFreeze
   };
 };
 

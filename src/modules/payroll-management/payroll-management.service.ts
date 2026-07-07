@@ -566,6 +566,53 @@ const getMonthDateRange = (year: number, month: number) => {
   return { startDate, endDate };
 };
 
+const getPayrollPeriodForMonth = async (tenantId: string, periodYear: number, periodMonth: number) =>
+  prisma.payrollPeriod.findFirst({
+    where: {
+      tenantId,
+      periodYear,
+      periodMonth
+    }
+  });
+
+const createPayrollPeriodRecord = async (input: {
+  tenantId: string;
+  periodYear: number;
+  periodMonth: number;
+}) => {
+  const { startDate, endDate } = getMonthDateRange(input.periodYear, input.periodMonth);
+  const periodLabel = new Intl.DateTimeFormat('en-US', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC'
+  }).format(startDate);
+
+  return prisma.payrollPeriod.create({
+    data: {
+      tenantId: input.tenantId,
+      periodLabel,
+      periodYear: input.periodYear,
+      periodMonth: input.periodMonth,
+      startDate,
+      endDate,
+      status: 'open'
+    }
+  });
+};
+
+const getOrCreatePayrollPeriodForMonth = async (input: {
+  tenantId: string;
+  periodYear: number;
+  periodMonth: number;
+}) => {
+  const existing = await getPayrollPeriodForMonth(input.tenantId, input.periodYear, input.periodMonth);
+  if (existing) {
+    return existing;
+  }
+
+  return createPayrollPeriodRecord(input);
+};
+
 const logAuditEvent = (message: string, payload: Record<string, unknown>) => {
   logger.info({
     service: 'payroll-management',
@@ -2310,6 +2357,14 @@ export const getPayrollPeriodDetail = async (periodId: string, session: TenantSc
               }
             }
           }
+        },
+        recurringInputValues: {
+          include: {
+            salaryComponent: true
+          },
+          orderBy: {
+            salaryComponentId: 'asc'
+          }
         }
       },
       orderBy: [
@@ -2331,6 +2386,8 @@ export const getPayrollPeriodDetail = async (periodId: string, session: TenantSc
         code: string;
         name: string;
         componentType: 'earning' | 'deduction';
+        inputBehavior: 'per_payroll' | 'employee_recurring' | null;
+        savedAmount: number | null;
       }>
     >
   >((acc, assignment) => {
@@ -2338,19 +2395,34 @@ export const getPayrollPeriodDetail = async (periodId: string, session: TenantSc
       return acc;
     }
 
+    const recurringInputTotals = new Map(
+      (assignment.recurringInputValues ?? []).map((value) => [value.salaryComponentId, toNumber(value.amount)])
+    );
+
     acc[assignment.employeeId] = assignment.salaryStructure.components
       .filter(
         (component) =>
           component.salaryComponent.isActive &&
-          component.salaryComponent.calculationMode === 'input_based' &&
-          component.salaryComponent.inputBehavior === 'per_payroll'
+          component.salaryComponent.calculationMode === 'input_based'
       )
-      .map((component) => ({
-        componentId: component.salaryComponent.id,
-        code: component.salaryComponent.code,
-        name: component.salaryComponent.name,
-        componentType: component.salaryComponent.componentType
-      }));
+      .map((component) => {
+        const inputBehavior = component.salaryComponent.inputBehavior;
+        const savedAmount =
+          inputBehavior === 'employee_recurring'
+            ? recurringInputTotals.get(component.salaryComponent.id) ?? null
+            : component.valueMode === 'percent'
+              ? assignment.monthlyGross.toNumber() * (component.amountOrPercent.toNumber() / 100)
+              : component.amountOrPercent.toNumber();
+
+        return {
+          componentId: component.salaryComponent.id,
+          code: component.salaryComponent.code,
+          name: component.salaryComponent.name,
+          componentType: component.salaryComponent.componentType,
+          inputBehavior,
+          savedAmount: Number.isFinite(savedAmount) ? Number(savedAmount.toFixed(2)) : null
+        };
+      });
 
     return acc;
   }, {});
@@ -2517,24 +2589,10 @@ export const createPayrollPeriod = async (
 ) => {
   const parsed = createPayrollPeriodSchema.parse(input);
   ensureTenantScope(parsed.tenantId, session);
-
-  const { startDate, endDate } = getMonthDateRange(parsed.periodYear, parsed.periodMonth);
-  const monthLabel = new Intl.DateTimeFormat('en-US', {
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC'
-  }).format(startDate);
-
-  const period = await prisma.payrollPeriod.create({
-    data: {
-      tenantId: parsed.tenantId,
-      periodLabel: monthLabel,
-      periodYear: parsed.periodYear,
-      periodMonth: parsed.periodMonth,
-      startDate,
-      endDate,
-      status: 'open'
-    }
+  const period = await createPayrollPeriodRecord({
+    tenantId: parsed.tenantId,
+    periodYear: parsed.periodYear,
+    periodMonth: parsed.periodMonth
   });
 
   logAuditEvent('payroll period created', {
@@ -2546,7 +2604,40 @@ export const createPayrollPeriod = async (
   return formatPayrollPeriod(period);
 };
 
-export const freezePayrollAttendance = async (periodId: string, session: TenantScopedSession) => {
+export const finalizePayrollAttendanceForMonth = async (
+  input: {
+    periodYear: number;
+    periodMonth: number;
+  },
+  session: TenantScopedSession
+) => {
+  const period = await getOrCreatePayrollPeriodForMonth({
+    tenantId: session.tenantId,
+    periodYear: input.periodYear,
+    periodMonth: input.periodMonth
+  });
+
+  if (period.status !== 'open') {
+    throw new ConflictError('Attendance is already finalized for this payroll month');
+  }
+
+  const summaries = await preparePayrollAttendanceSummary(period.id, session);
+  const updatedPeriod = await getPayrollPeriodOrThrow(period.id, session.tenantId);
+
+  logAuditEvent('attendance approved for payroll from attendance report', {
+    tenantId: session.tenantId,
+    periodId: period.id,
+    membershipId: session.membershipId,
+    employeeCount: summaries.length
+  });
+
+  return {
+    period: formatPayrollPeriod(updatedPeriod),
+    summaries
+  };
+};
+
+export const preparePayrollAttendanceSummary = async (periodId: string, session: TenantScopedSession) => {
   const period = await getPayrollPeriodOrThrow(periodId, session.tenantId);
   ensureTenantScope(period.tenantId, session);
   ensurePeriodMutable(period.status);
@@ -2573,16 +2664,33 @@ export const freezePayrollAttendance = async (periodId: string, session: TenantS
         }))
       });
     }
+  });
 
-    await tx.payrollPeriod.update({
-      where: {
-        id: period.id
-      },
-      data: {
-        status: 'attendance_frozen',
-        attendanceFrozenAt: new Date()
-      }
-    });
+  logAuditEvent('payroll attendance summary prepared', {
+    tenantId: session.tenantId,
+    periodId,
+    membershipId: session.membershipId,
+    employeeCount: summaries.length
+  });
+
+  return summaries;
+};
+
+export const freezePayrollAttendance = async (periodId: string, session: TenantScopedSession) => {
+  const period = await getPayrollPeriodOrThrow(periodId, session.tenantId);
+  ensureTenantScope(period.tenantId, session);
+  ensurePeriodMutable(period.status);
+
+  const summaries = await preparePayrollAttendanceSummary(periodId, session);
+
+  await prisma.payrollPeriod.update({
+    where: {
+      id: period.id
+    },
+    data: {
+      status: 'attendance_frozen',
+      attendanceFrozenAt: new Date()
+    }
   });
 
   logAuditEvent('payroll attendance frozen', {
@@ -2647,16 +2755,36 @@ export const capturePayrollInput = async (
     throw new NotFoundError('Employee', parsed.employeeId);
   }
 
-  const payrollInput = await prisma.payrollInput.create({
-    data: {
+  const inputType = normalizeCode(parsed.inputType).toLowerCase();
+  const existingPayrollInput = await prisma.payrollInput.findFirst({
+    where: {
       tenantId: parsed.tenantId,
       payrollPeriodId: parsed.payrollPeriodId,
       employeeId: parsed.employeeId,
-      inputType: normalizeCode(parsed.inputType).toLowerCase(),
-      amountOrValue: decimal(parsed.amountOrValue),
-      notes: parsed.notes?.trim() || null
+      inputType
     }
   });
+
+  const payrollInput = existingPayrollInput
+    ? await prisma.payrollInput.update({
+        where: {
+          id: existingPayrollInput.id
+        },
+        data: {
+          amountOrValue: decimal(parsed.amountOrValue),
+          notes: parsed.notes?.trim() || null
+        }
+      })
+    : await prisma.payrollInput.create({
+        data: {
+          tenantId: parsed.tenantId,
+          payrollPeriodId: parsed.payrollPeriodId,
+          employeeId: parsed.employeeId,
+          inputType,
+          amountOrValue: decimal(parsed.amountOrValue),
+          notes: parsed.notes?.trim() || null
+        }
+      });
 
   return formatPayrollInput(payrollInput);
 };

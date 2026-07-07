@@ -84,6 +84,7 @@ type SectionCardProps = {
   descriptionDisplay?: 'inline' | 'popover';
   actions?: ReactNode;
   children: ReactNode;
+  variant?: 'default' | 'muted';
 };
 
 type InfoPopoverProps = {
@@ -190,10 +191,13 @@ export function SectionCard({
   description,
   descriptionDisplay = 'inline',
   actions,
-  children
+  children,
+  variant = 'default'
 }: SectionCardProps) {
+  const surfaceClassName = variant === 'muted' ? 'surface-muted p-6' : 'surface-card p-6';
+
   return (
-    <section className="surface-card p-6">
+    <section className={surfaceClassName}>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="max-w-3xl">
           {label ? <p className="section-label">{label}</p> : null}

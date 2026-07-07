@@ -73,27 +73,6 @@ export function PayrollWorkspace({ initialPeriods }: { initialPeriods?: PayrollP
     });
   };
 
-  const createPeriod = () => {
-    setStatusMessage(null);
-    setError(null);
-
-    startTransition(async () => {
-      try {
-        await requestJson('/api/tenant/payroll/periods', {
-          method: 'POST',
-          body: JSON.stringify({
-            periodYear,
-            periodMonth
-          })
-        });
-        setStatusMessage('Payroll period created.');
-        load();
-      } catch (saveError) {
-        setError(saveError instanceof Error ? saveError.message : 'Unable to create payroll period');
-      }
-    });
-  };
-
   const deletePeriod = (period: PayrollPeriod) => {
     setStatusMessage(null);
     setError(null);
@@ -119,7 +98,7 @@ export function PayrollWorkspace({ initialPeriods }: { initialPeriods?: PayrollP
       <PageHeader
         label="Payroll"
         title="Monthly payroll workspace"
-        subtitle="Track each payroll month from attendance confirmation through closure."
+        subtitle="Track each payroll month from attendance finalization through closure."
       />
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
@@ -131,7 +110,10 @@ export function PayrollWorkspace({ initialPeriods }: { initialPeriods?: PayrollP
         <StatCard label="In progress" value={periods.length - finalizedCount} hint="Months still waiting on payroll steps." tone="warning" />
       </div>
 
-      <SectionCard title="Create payroll period" description="Create one unique payroll period per month and year.">
+      <SectionCard
+        title="Start payroll month"
+        description="Create a payroll period for the selected month and continue the remaining payroll stages from there."
+      >
         <div className="grid gap-4 md:grid-cols-3">
           <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
             Year
@@ -142,11 +124,43 @@ export function PayrollWorkspace({ initialPeriods }: { initialPeriods?: PayrollP
             <input type="number" min="1" max="12" value={periodMonth} onChange={(event) => { setPeriodMonth(Number(event.target.value)); }} className="control-input" />
           </label>
           <div className="flex items-end">
-            <button type="button" onClick={createPeriod} disabled={pending} className="btn-primary">
-              Create period
+            <button
+              type="button"
+              onClick={() => {
+                setStatusMessage(null);
+                setError(null);
+                startTransition(async () => {
+                  try {
+                    const response = await requestJson<{ period: PayrollPeriod }>('/api/tenant/payroll/periods', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        periodYear,
+                        periodMonth
+                      })
+                    });
+
+                    setPeriods((current) => {
+                      const remaining = current.filter((entry) => entry.id !== response.period.id);
+                      return [response.period, ...remaining];
+                    });
+                    setStatusMessage(`Payroll period "${response.period.periodLabel}" created.`);
+                    router.push(`/app/payroll/periods/${response.period.id}`);
+                    router.refresh();
+                  } catch (createError) {
+                    setError(createError instanceof Error ? createError.message : 'Unable to create payroll period');
+                  }
+                });
+              }}
+              disabled={pending}
+              className="btn-primary"
+            >
+              Create payroll period
             </button>
           </div>
         </div>
+        <p className="mt-4 text-sm text-[color:var(--text-muted)]">
+          This creates the payroll month directly. You can open the month afterwards to continue the payroll journey.
+        </p>
       </SectionCard>
 
       <SectionCard title="Payroll months" description="Open a month to continue the payroll journey.">
