@@ -380,7 +380,15 @@ type EmployeeLeaveTabData = {
 };
 
 type LeaveOpeningBalanceForm = {
+  bucketId: string;
   openingBalance: string;
+  reason: string;
+};
+
+type LeaveManualAdjustmentForm = {
+  action: 'add' | 'reduce';
+  bucketId: string;
+  quantity: string;
   reason: string;
 };
 
@@ -787,6 +795,7 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 
   const response = await fetch(input, {
     ...init,
+    cache: 'no-store',
     credentials: 'include',
     headers
   });
@@ -1131,7 +1140,14 @@ export function EmployeeDetail({
   const [cancelledChequeFile, setCancelledChequeFile] = useState<File | null>(null);
   const [leaveData, setLeaveData] = useState<EmployeeLeaveTabData | null>(null);
   const [leaveOpeningBalanceForm, setLeaveOpeningBalanceForm] = useState<LeaveOpeningBalanceForm>({
+    bucketId: '',
     openingBalance: '',
+    reason: ''
+  });
+  const [leaveManualAdjustmentForm, setLeaveManualAdjustmentForm] = useState<LeaveManualAdjustmentForm>({
+    action: 'add',
+    bucketId: '',
+    quantity: '',
     reason: ''
   });
   const [exitForm, setExitForm] = useState<ExitForm>({
@@ -1259,10 +1275,18 @@ export function EmployeeDetail({
           const response = await requestJson<EmployeeTabDataResponse>(
             `/api/tenant/employees/${employeeId}?tab=leave`
           );
+          const defaultBucketId = response.leave?.bucketBalances[0]?.bucketId ?? '';
           setEmployeeShell(response.shell);
           setLeaveData(response.leave ?? null);
           setLeaveOpeningBalanceForm({
+            bucketId: defaultBucketId,
             openingBalance: response.leave?.balance.openingBalance.toString() ?? '',
+            reason: ''
+          });
+          setLeaveManualAdjustmentForm({
+            action: 'add',
+            bucketId: defaultBucketId,
+            quantity: '',
             reason: ''
           });
         } else if (tab === 'scheduleOverride') {
@@ -2077,10 +2101,14 @@ export function EmployeeDetail({
         if (!Number.isFinite(parsedOpeningBalance) || parsedOpeningBalance < 0) {
           throw new Error('Starting balance must be zero or greater.');
         }
+        if (!leaveOpeningBalanceForm.bucketId) {
+          throw new Error('Bucket is required.');
+        }
 
         await requestJson(`/api/tenant/employees/${employeeId}/leave-balance`, {
           method: 'PATCH',
           body: JSON.stringify({
+            bucketId: leaveOpeningBalanceForm.bucketId,
             openingBalance: parsedOpeningBalance,
             reason: leaveOpeningBalanceForm.reason.trim() || null
           })
@@ -2098,6 +2126,44 @@ export function EmployeeDetail({
       }
     });
   }, [employeeId, finishEditingTab, leaveOpeningBalanceForm, loadTab, updateTabState]);
+
+  const saveLeaveManualAdjustment = useCallback(() => {
+    updateTabState('leave', { error: null });
+    setSavingSection('leave');
+
+    startTransition(async () => {
+      try {
+        const parsedQuantity = Number(leaveManualAdjustmentForm.quantity);
+        if (!Number.isFinite(parsedQuantity) || parsedQuantity <= 0) {
+          throw new Error('Quantity must be greater than zero.');
+        }
+        if (!leaveManualAdjustmentForm.bucketId) {
+          throw new Error('Bucket is required.');
+        }
+        const signedAmount =
+          leaveManualAdjustmentForm.action === 'reduce' ? -parsedQuantity : parsedQuantity;
+
+        await requestJson(`/api/tenant/employees/${employeeId}/leave-balance`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            bucketId: leaveManualAdjustmentForm.bucketId,
+            adjustmentAmount: signedAmount,
+            reason: leaveManualAdjustmentForm.reason.trim() || null
+          })
+        });
+
+        setStatusMessage('Manual adjustment saved.');
+        finishEditingTab('leave');
+        await loadTab('leave', true);
+      } catch (error) {
+        updateTabState('leave', {
+          error: error instanceof Error ? error.message : 'Unable to save manual adjustment'
+        });
+      } finally {
+        setSavingSection(null);
+      }
+    });
+  }, [employeeId, finishEditingTab, leaveManualAdjustmentForm, loadTab, updateTabState]);
 
   const runLeaveAccrual = useCallback(() => {
     updateTabState('leave', { error: null });
@@ -2483,10 +2549,14 @@ export function EmployeeDetail({
           error={tabState.leave.error}
           data={leaveData}
           openingBalanceForm={leaveOpeningBalanceForm}
+          manualAdjustmentForm={leaveManualAdjustmentForm}
           isEditing={editingTabs.leave}
           saving={savingSection === 'leave'}
           onChangeOpeningBalance={(patch) => {
             setLeaveOpeningBalanceForm((current) => ({ ...current, ...patch }));
+          }}
+          onChangeManualAdjustment={(patch) => {
+            setLeaveManualAdjustmentForm((current) => ({ ...current, ...patch }));
           }}
           onStartEdit={() => { startEditingTab('leave'); }}
           onCancelEdit={() => { void cancelEditingTab('leave'); }}
@@ -2496,6 +2566,14 @@ export function EmployeeDetail({
               message: 'Save the starting balance changes?',
               confirmLabel: 'Save changes',
               onConfirm: saveLeaveOpeningBalance
+            });
+          }}
+          onSaveManualAdjustment={() => {
+            confirmAction({
+              title: 'Save manual adjustment',
+              message: 'Save this manual leave adjustment?',
+              confirmLabel: 'Save adjustment',
+              onConfirm: saveLeaveManualAdjustment
             });
           }}
           onRunAccrual={runLeaveAccrual}
@@ -4076,12 +4154,15 @@ type LeaveTabProps = {
   error: string | null;
   data: EmployeeLeaveTabData | null;
   openingBalanceForm: LeaveOpeningBalanceForm;
+  manualAdjustmentForm: LeaveManualAdjustmentForm;
   isEditing: boolean;
   saving: boolean;
   onChangeOpeningBalance: (patch: Partial<LeaveOpeningBalanceForm>) => void;
+  onChangeManualAdjustment: (patch: Partial<LeaveManualAdjustmentForm>) => void;
   onStartEdit: () => void;
   onCancelEdit: () => void;
   onSaveOpeningBalance: () => void;
+  onSaveManualAdjustment: () => void;
   onRunAccrual: () => void;
   onImportCompleted: () => Promise<void> | void;
 };
@@ -4093,7 +4174,7 @@ const leaveEntryTypeLabels: Record<LeaveLedgerEntry['entryType'], string> = {
   reserve: 'Reservation',
   consume: 'Approved',
   release: 'Released',
-  correction: 'Correction'
+  correction: 'Manual adjustment'
 };
 
 const leaveLedgerGroupOrder = [
@@ -4214,12 +4295,15 @@ function LeaveTab({
   error,
   data,
   openingBalanceForm,
+  manualAdjustmentForm,
   isEditing,
   saving,
   onChangeOpeningBalance,
+  onChangeManualAdjustment,
   onStartEdit,
   onCancelEdit,
   onSaveOpeningBalance,
+  onSaveManualAdjustment,
   onRunAccrual,
   onImportCompleted
 }: LeaveTabProps) {
@@ -4319,14 +4403,19 @@ function LeaveTab({
     }
 
     const rows = data.bucketBalances.map((bucket) => {
+      const startingAndAdjustments = bucket.openingBalance + bucket.correction;
       const totalCredit =
-        bucket.openingBalance + bucket.carryForward + bucket.accrued + bucket.released;
+        bucket.openingBalance +
+        bucket.correction +
+        bucket.carryForward +
+        bucket.accrued +
+        bucket.released;
       const totalDebit = bucket.reserved + bucket.consumed + bucket.loPDays;
 
       return {
         id: bucket.bucketId,
         label: bucket.bucketCode || bucket.bucketName,
-        openingBalance: bucket.openingBalance,
+        openingBalance: startingAndAdjustments,
         carryForward: bucket.carryForward,
         accrued: bucket.accrued,
         released: bucket.released,
@@ -4343,12 +4432,13 @@ function LeaveTab({
     rows.push({
       id: 'total',
       label: 'Total',
-      openingBalance: data.balance.openingBalance,
+      openingBalance: data.balance.openingBalance + data.balance.correction,
       carryForward: data.balance.carryForward,
       accrued: data.balance.accrued,
       released: data.balance.released,
       totalCredit:
         data.balance.openingBalance +
+        data.balance.correction +
         data.balance.carryForward +
         data.balance.accrued +
         data.balance.released,
@@ -4360,8 +4450,12 @@ function LeaveTab({
       isTotal: true
     });
 
-    return rows;
+  return rows;
   }, [data]);
+
+  const bucketOptions = data?.bucketBalances ?? [];
+  const hasStartingBalance =
+    data?.ledgerEntries.some((entry) => entry.entryType === 'opening_balance') ?? false;
 
   return (
     <SectionCard
@@ -4434,74 +4528,198 @@ function LeaveTab({
         </p>
       ) : (
         <div className="space-y-6">
-          <div className="relative">
-            {renderReadOnlyOverlay(isEditing, saving)}
-            <div
-              className={`rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4 ${getSectionInteractionClass(
-                saving,
-                isEditing
-              )}`}
-            >
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="section-label">Starting Balance</p>
-                <p className="text-sm text-[color:var(--text-muted)]">
-                  Add starting balance for the current leave year. Useful for first-time setup,
-                  migration, or balance correction during the year.
-                </p>
+          {!hasStartingBalance ? (
+            <div className="relative">
+              {renderReadOnlyOverlay(isEditing, saving)}
+              <div
+                className={`rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4 ${getSectionInteractionClass(
+                  saving,
+                  isEditing
+                )}`}
+              >
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="section-label">Starting Balance</p>
+                    <p className="text-sm text-[color:var(--text-muted)]">
+                      Set the opening balance for {data.employee.displayName}.
+                    </p>
+                  </div>
+                  <span className="status-pill-brand">Admin only</span>
+                </div>
+
+                <fieldset disabled={!isEditing || saving} className="grid gap-4 md:grid-cols-3">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Bucket
+                    <select
+                      value={openingBalanceForm.bucketId}
+                      onChange={(event) => {
+                        onChangeOpeningBalance({
+                          bucketId: event.target.value
+                        });
+                      }}
+                      className="control-input"
+                    >
+                      <option value="">Select bucket</option>
+                      {bucketOptions.map((bucket) => (
+                        <option key={bucket.bucketId} value={bucket.bucketId}>
+                          {bucket.bucketCode || bucket.bucketName} | Current {formatLeaveBalanceAmount(bucket.availablePaid)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Quantity
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      value={openingBalanceForm.openingBalance}
+                      onChange={(event) => {
+                        onChangeOpeningBalance({
+                          openingBalance: event.target.value
+                        });
+                      }}
+                      className="control-input"
+                      placeholder="e.g. 15.5"
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Reason
+                    <input
+                      value={openingBalanceForm.reason}
+                      onChange={(event) => {
+                        onChangeOpeningBalance({
+                          reason: event.target.value
+                        });
+                      }}
+                      className="control-input"
+                      placeholder="Short purpose, e.g. migration setup or carry forward"
+                    />
+                  </label>
+                </fieldset>
+
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  {isEditing ? (
+                    <button
+                      type="button"
+                      onClick={onSaveOpeningBalance}
+                      disabled={saving}
+                      className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {saving ? 'Saving...' : 'Save Starting Balance'}
+                    </button>
+                  ) : null}
+                  <p className="text-xs text-[color:var(--text-soft)]">
+                    Saved as an auditable starting-balance entry in the leave ledger.
+                  </p>
+                </div>
               </div>
-              <span className="status-pill-brand">Admin only</span>
             </div>
+          ) : null}
 
-            <fieldset disabled={!isEditing || saving} className="grid gap-4 md:grid-cols-2">
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Starting Balance
-                <input
-                  type="number"
-                  min="0"
-                  step="0.5"
-                  value={openingBalanceForm.openingBalance}
-                  onChange={(event) => {
-                    onChangeOpeningBalance({
-                      openingBalance: event.target.value
-                    });
-                  }}
-                  className="control-input"
-                  placeholder="e.g. 15.5"
-                />
-              </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Reason
-                <input
-                  value={openingBalanceForm.reason}
-                  onChange={(event) => {
-                    onChangeOpeningBalance({
-                      reason: event.target.value
-                    });
-                  }}
-                  className="control-input"
-                  placeholder="Short purpose, e.g. migration setup, carry forward, or balance correction"
-                />
-              </label>
-            </fieldset>
+          {hasStartingBalance ? (
+            <div className="relative">
+              {renderReadOnlyOverlay(isEditing, saving)}
+              <div
+                className={`rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4 ${getSectionInteractionClass(
+                  saving,
+                  isEditing
+                )}`}
+              >
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="section-label">Manual Adjustment</p>
+                    <p className="text-sm text-[color:var(--text-muted)]">
+                      Use this for later add or reduce.
+                    </p>
+                  </div>
+                  <span className="status-pill-brand">Admin only</span>
+                </div>
 
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              {isEditing ? (
-                <button
-                  type="button"
-                  onClick={onSaveOpeningBalance}
-                  disabled={saving}
-                  className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {saving ? 'Saving...' : 'Save Starting Balance'}
-                </button>
-              ) : null}
-              <p className="text-xs text-[color:var(--text-soft)]">
-                Saved as an auditable opening-balance entry in the leave ledger.
-              </p>
+                <fieldset disabled={!isEditing || saving} className="grid gap-4 md:grid-cols-4">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Action
+                    <select
+                      value={manualAdjustmentForm.action}
+                      onChange={(event) => {
+                        onChangeManualAdjustment({
+                          action: event.target.value as LeaveManualAdjustmentForm['action']
+                        });
+                      }}
+                      className="control-input"
+                    >
+                      <option value="add">Add</option>
+                      <option value="reduce">Reduce</option>
+                    </select>
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Bucket
+                    <select
+                      value={manualAdjustmentForm.bucketId}
+                      onChange={(event) => {
+                        onChangeManualAdjustment({
+                          bucketId: event.target.value
+                        });
+                      }}
+                      className="control-input"
+                    >
+                      <option value="">Select bucket</option>
+                      {bucketOptions.map((bucket) => (
+                        <option key={bucket.bucketId} value={bucket.bucketId}>
+                          {bucket.bucketCode || bucket.bucketName} | Current {formatLeaveBalanceAmount(bucket.availablePaid)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Quantity
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      value={manualAdjustmentForm.quantity}
+                      onChange={(event) => {
+                        onChangeManualAdjustment({
+                          quantity: event.target.value
+                        });
+                      }}
+                      className="control-input"
+                      placeholder="e.g. 1"
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Reason
+                    <input
+                      value={manualAdjustmentForm.reason}
+                      onChange={(event) => {
+                        onChangeManualAdjustment({
+                          reason: event.target.value
+                        });
+                      }}
+                      className="control-input"
+                      placeholder="Short purpose, e.g. extra leave credit or balance correction"
+                    />
+                  </label>
+                </fieldset>
+
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  {isEditing ? (
+                    <button
+                      type="button"
+                      onClick={onSaveManualAdjustment}
+                      disabled={saving}
+                      className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {saving ? 'Saving...' : 'Save Manual Adjustment'}
+                    </button>
+                  ) : null}
+                  <p className="text-xs text-[color:var(--text-soft)]">
+                    Saved as a separate auditable manual-adjustment entry in the leave ledger.
+                  </p>
+                </div>
+              </div>
             </div>
-            </div>
-          </div>
+          ) : null}
 
           <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-slate-50/60 p-4">
             <div className="grid gap-3 md:grid-cols-3">
@@ -4559,7 +4777,7 @@ function LeaveTab({
                       Bucket
                     </th>
                     <th className="border-b border-[color:var(--border)] bg-emerald-900 px-4 py-3 text-right text-xs font-semibold uppercase tracking-[0.18em] text-white">
-                      Manual Adjustment
+                      Starting + Adjustments
                     </th>
                     <th className="border-b border-[color:var(--border)] bg-emerald-900 px-4 py-3 text-right text-xs font-semibold uppercase tracking-[0.18em] text-white">
                       Carry Forward Yearly
