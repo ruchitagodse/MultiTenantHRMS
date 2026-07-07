@@ -13,6 +13,7 @@ type CreateSalaryComponentBody = {
   code?: string;
   componentType?: 'earning' | 'deduction';
   calculationMode?: 'fixed' | 'formula' | 'input_based';
+  inputBehavior?: 'per_payroll' | 'employee_recurring' | null;
   isTaxable?: boolean;
   isActive?: boolean;
 };
@@ -63,6 +64,7 @@ export async function POST(request: NextRequest) {
         code: body.code ?? '',
         componentType: body.componentType ?? 'earning',
         calculationMode: body.calculationMode ?? 'fixed',
+        inputBehavior: body.inputBehavior ?? null,
         isTaxable: body.isTaxable ?? false,
         isActive: body.isActive ?? true
       },

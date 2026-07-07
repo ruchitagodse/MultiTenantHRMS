@@ -156,6 +156,7 @@ const createSalaryComponentSchema = z.object({
   code: z.string().trim().min(2).max(40),
   componentType: z.enum(['earning', 'deduction']),
   calculationMode: z.enum(['fixed', 'formula', 'input_based']),
+  inputBehavior: z.enum(['per_payroll', 'employee_recurring']).nullable().optional(),
   isTaxable: z.boolean().default(false),
   isProratable: z.boolean().default(false),
   isActive: z.boolean().default(true)
@@ -186,6 +187,13 @@ const updateSalaryStructureSchema = createSalaryStructureSchema.partial().extend
   structureId: z.string().min(1)
 });
 
+const recurringInputValueSchema = z.object({
+  salaryComponentId: z.string().min(1),
+  amount: z.coerce.number()
+});
+
+const assignEmployeeSalaryRecurringValuesSchema = z.array(recurringInputValueSchema).default([]);
+
 const assignEmployeeSalaryStructureSchema = z.object({
   tenantId: z.string().min(1),
   employeeId: z.string().min(1),
@@ -194,7 +202,8 @@ const assignEmployeeSalaryStructureSchema = z.object({
   effectiveTo: z.string().trim().min(10).optional().nullable(),
   monthlyGross: z.coerce.number().positive(),
   monthlyCtc: z.coerce.number().positive().optional().nullable(),
-  isActive: z.boolean().default(true)
+  isActive: z.boolean().default(true),
+  recurringInputValues: assignEmployeeSalaryRecurringValuesSchema
 });
 
 const createPayrollPeriodSchema = z.object({
@@ -259,6 +268,7 @@ const formatSalaryComponent = (component: {
   code: string;
   componentType: 'earning' | 'deduction';
   calculationMode: 'fixed' | 'formula' | 'input_based';
+  inputBehavior: 'per_payroll' | 'employee_recurring' | null;
   isTaxable: boolean;
   isProratable: boolean;
   isActive: boolean;
@@ -289,6 +299,7 @@ const formatSalaryStructure = (structure: {
       code: string;
       componentType: 'earning' | 'deduction';
       calculationMode: 'fixed' | 'formula' | 'input_based';
+      inputBehavior: 'per_payroll' | 'employee_recurring' | null;
       isTaxable: boolean;
       isProratable: boolean;
       isActive: boolean;
@@ -327,7 +338,35 @@ const formatAssignment = (assignment: {
   salaryStructure?: {
     id: string;
     name: string;
+    description: string | null;
+    isActive: boolean;
+    createdAt: Date;
+    updatedAt: Date;
+    components?: Array<{
+      id: string;
+      amountOrPercent: Prisma.Decimal;
+      valueMode: 'amount' | 'percent';
+      sortOrder: number;
+      salaryComponent: {
+        id: string;
+        name: string;
+        code: string;
+        componentType: 'earning' | 'deduction';
+        calculationMode: 'fixed' | 'formula' | 'input_based';
+        inputBehavior: 'per_payroll' | 'employee_recurring' | null;
+        isTaxable: boolean;
+        isProratable: boolean;
+        isActive: boolean;
+      };
+    }>;
   };
+  recurringInputValues?: Array<{
+    id: string;
+    salaryComponentId: string;
+    amount: Prisma.Decimal;
+    createdAt: Date;
+    updatedAt: Date;
+  }>;
 }) => ({
   id: assignment.id,
   tenantId: assignment.tenantId,
@@ -340,8 +379,73 @@ const formatAssignment = (assignment: {
   isActive: assignment.isActive,
   createdAt: assignment.createdAt.toISOString(),
   updatedAt: assignment.updatedAt.toISOString(),
-  salaryStructure: assignment.salaryStructure ?? null
+  salaryStructure:
+    assignment.salaryStructure
+      ? {
+          ...assignment.salaryStructure,
+          createdAt: assignment.salaryStructure.createdAt.toISOString(),
+          updatedAt: assignment.salaryStructure.updatedAt.toISOString(),
+          components:
+            assignment.salaryStructure.components?.map((component) => ({
+              id: component.id,
+              amountOrPercent: toNumber(component.amountOrPercent),
+              valueMode: component.valueMode,
+              sortOrder: component.sortOrder,
+              salaryComponent: component.salaryComponent
+            })) ?? []
+        }
+      : null,
+  recurringInputValues:
+    assignment.recurringInputValues?.map((value) => ({
+      id: value.id,
+      salaryComponentId: value.salaryComponentId,
+      amount: toNumber(value.amount),
+      createdAt: value.createdAt.toISOString(),
+      updatedAt: value.updatedAt.toISOString()
+    })) ?? []
 });
+
+const resolveSalaryComponentInputBehavior = (input: {
+  calculationMode?: 'fixed' | 'formula' | 'input_based';
+  inputBehavior?: 'per_payroll' | 'employee_recurring' | null;
+  existingCalculationMode?: 'fixed' | 'formula' | 'input_based';
+  existingInputBehavior?: 'per_payroll' | 'employee_recurring' | null;
+}) => {
+  const calculationMode = input.calculationMode ?? input.existingCalculationMode;
+  const resolvedInputBehavior =
+    input.inputBehavior === undefined ? input.existingInputBehavior ?? null : input.inputBehavior;
+
+  if (calculationMode === 'input_based') {
+    if (resolvedInputBehavior == null) {
+      throw new ValidationError('Input based salary components require an input behavior');
+    }
+
+    return resolvedInputBehavior;
+  }
+
+  if (input.inputBehavior != null) {
+    throw new ValidationError('Only input based salary components can define input behavior');
+  }
+
+  return null;
+};
+
+const getStructureRecurringComponents = (structure: {
+  components?: Array<{
+    salaryComponent: {
+      id: string;
+      calculationMode: 'fixed' | 'formula' | 'input_based';
+      inputBehavior: 'per_payroll' | 'employee_recurring' | null;
+      isActive: boolean;
+    };
+  }>;
+}) =>
+  (structure.components ?? []).filter(
+    (component) =>
+      component.salaryComponent.isActive &&
+      component.salaryComponent.calculationMode === 'input_based' &&
+      component.salaryComponent.inputBehavior === 'employee_recurring'
+  );
 
 const formatPayrollInput = (input: {
   id: string;
@@ -1003,6 +1107,11 @@ const getEffectiveAssignment = async (
             }
           }
         }
+      },
+      recurringInputValues: {
+        orderBy: {
+          salaryComponentId: 'asc'
+        }
       }
     },
     orderBy: {
@@ -1059,6 +1168,11 @@ export const createSalaryComponent = async (
   const parsed = createSalaryComponentSchema.parse(input);
   ensureTenantScope(parsed.tenantId, session);
 
+  const inputBehavior = resolveSalaryComponentInputBehavior({
+    calculationMode: parsed.calculationMode,
+    inputBehavior: parsed.inputBehavior
+  });
+
   const component = await prisma.salaryComponent.create({
     data: {
       tenantId: parsed.tenantId,
@@ -1066,6 +1180,7 @@ export const createSalaryComponent = async (
       code: normalizeCode(parsed.code),
       componentType: parsed.componentType,
       calculationMode: parsed.calculationMode,
+      inputBehavior,
       isTaxable: parsed.isTaxable,
       isProratable: parsed.isProratable,
       isActive: parsed.isActive
@@ -1093,6 +1208,13 @@ export const updateSalaryComponent = async (
     throw new NotFoundError('Salary component', parsed.componentId);
   }
 
+  const inputBehavior = resolveSalaryComponentInputBehavior({
+    calculationMode: parsed.calculationMode ?? existing.calculationMode,
+    inputBehavior: parsed.inputBehavior,
+    existingCalculationMode: existing.calculationMode,
+    existingInputBehavior: existing.inputBehavior
+  });
+
   const component = await prisma.salaryComponent.update({
     where: {
       id: existing.id
@@ -1102,6 +1224,7 @@ export const updateSalaryComponent = async (
       code: parsed.code ? normalizeCode(parsed.code) : undefined,
       componentType: parsed.componentType,
       calculationMode: parsed.calculationMode,
+      inputBehavior,
       isTaxable: parsed.isTaxable,
       isProratable: parsed.isProratable,
       isActive: parsed.isActive
@@ -1139,8 +1262,14 @@ export const deleteSalaryComponent = async (
     }
   });
 
-  if (linkedStructureCount > 0) {
-    throw new ConflictError('Salary component is used in one or more salary structures');
+  const linkedRecurringValueCount = await prisma.employeeSalaryAssignmentRecurringValue.count({
+    where: {
+      salaryComponentId: existing.id
+    }
+  });
+
+  if (linkedStructureCount > 0 || linkedRecurringValueCount > 0) {
+    throw new ConflictError('Salary component is used in one or more salary structures or assignment recurring values');
   }
 
   await prisma.salaryComponent.delete({
@@ -1401,9 +1530,20 @@ export const listEmployeeSalaryAssignments = async (
       },
       include: {
         salaryStructure: {
-          select: {
-            id: true,
-            name: true
+          include: {
+            components: {
+              include: {
+                salaryComponent: true
+              },
+              orderBy: {
+                sortOrder: 'asc'
+              }
+            }
+          }
+        },
+        recurringInputValues: {
+          orderBy: {
+            salaryComponentId: 'asc'
           }
         }
       },
@@ -1411,19 +1551,7 @@ export const listEmployeeSalaryAssignments = async (
         effectiveFrom: 'desc'
       }
     }),
-    prisma.salaryStructure.findMany({
-      where: {
-        tenantId,
-        isActive: true
-      },
-      select: {
-        id: true,
-        name: true
-      },
-      orderBy: {
-        name: 'asc'
-      }
-    }),
+    listSalaryStructures(tenantId, session),
     prisma.employeePayslip.findMany({
       where: {
         tenantId,
@@ -1526,6 +1654,105 @@ export const listEmployeeSalaryAssignments = async (
   };
 };
 
+export const listPayrollAssignmentOverviews = async (
+  tenantId: string,
+  session: TenantScopedSession
+) => {
+  ensureTenantScope(tenantId, session);
+
+  const todayKey = new Date().toISOString().slice(0, 10);
+
+  const assignments = await prisma.employeeSalaryAssignment.findMany({
+    where: {
+      tenantId
+    },
+    include: {
+      employee: {
+        select: {
+          id: true,
+          displayName: true,
+          employeeCode: true,
+          department: {
+            select: {
+              name: true
+            }
+          },
+          officeRecord: {
+            select: {
+              name: true
+            }
+          }
+        }
+      },
+      salaryStructure: {
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          isActive: true,
+          createdAt: true,
+          updatedAt: true,
+          _count: {
+            select: {
+              components: true
+            }
+          }
+        }
+      },
+      recurringInputValues: {
+        select: {
+          id: true
+        }
+      }
+    },
+    orderBy: [
+      {
+        isActive: 'desc'
+      },
+      {
+        effectiveFrom: 'desc'
+      },
+      {
+        updatedAt: 'desc'
+      }
+    ]
+  });
+
+  return assignments.map((assignment) => {
+    const effectiveFromKey = assignment.effectiveFrom.toISOString().slice(0, 10);
+    const effectiveToKey = assignment.effectiveTo?.toISOString().slice(0, 10) ?? null;
+    const status =
+      !assignment.isActive || (effectiveToKey !== null && effectiveToKey < todayKey)
+        ? 'historical'
+        : effectiveFromKey > todayKey
+          ? 'upcoming'
+          : 'active';
+
+    return {
+      id: assignment.id,
+      employeeId: assignment.employee.id,
+      employeeName: assignment.employee.displayName,
+      employeeCode: assignment.employee.employeeCode,
+      departmentName: assignment.employee.department?.name ?? null,
+      officeName: assignment.employee.officeRecord?.name ?? null,
+      salaryStructureId: assignment.salaryStructure.id,
+      salaryStructureName: assignment.salaryStructure.name,
+      salaryStructureDescription: assignment.salaryStructure.description,
+      salaryStructureIsActive: assignment.salaryStructure.isActive,
+      salaryStructureComponentCount: assignment.salaryStructure._count.components,
+      effectiveFrom: effectiveFromKey,
+      effectiveTo: effectiveToKey,
+      monthlyGross: toNumber(assignment.monthlyGross),
+      monthlyCtc: assignment.monthlyCtc ? toNumber(assignment.monthlyCtc) : null,
+      recurringValueCount: assignment.recurringInputValues.length,
+      isActive: assignment.isActive,
+      status,
+      createdAt: assignment.createdAt.toISOString(),
+      updatedAt: assignment.updatedAt.toISOString()
+    };
+  });
+};
+
 export const assignEmployeeSalaryStructure = async (
   input: z.input<typeof assignEmployeeSalaryStructureSchema>,
   session: TenantScopedSession
@@ -1555,8 +1782,15 @@ export const assignEmployeeSalaryStructure = async (
         id: parsed.salaryStructureId,
         tenantId: parsed.tenantId
       },
-      select: {
-        id: true
+      include: {
+        components: {
+          include: {
+            salaryComponent: true
+          },
+          orderBy: {
+            sortOrder: 'asc'
+          }
+        }
       }
     }),
     prisma.employeeSalaryAssignment.findFirst({
@@ -1593,30 +1827,319 @@ export const assignEmployeeSalaryStructure = async (
     throw new ConflictError('Employee already has an overlapping salary assignment');
   }
 
-  const assignment = await prisma.employeeSalaryAssignment.create({
-    data: {
-      tenantId: parsed.tenantId,
-      employeeId: parsed.employeeId,
-      salaryStructureId: parsed.salaryStructureId,
-      effectiveFrom,
-      effectiveTo,
-      monthlyGross: decimal(parsed.monthlyGross),
-      monthlyCtc: parsed.monthlyCtc == null ? null : decimal(parsed.monthlyCtc),
-      isActive: parsed.isActive
-    },
-    include: {
-      salaryStructure: {
-        select: {
-          id: true,
-          name: true
+  const recurringValuesInput = parsed.recurringInputValues;
+  const recurringComponents = getStructureRecurringComponents(structure);
+  const recurringInputValuesById = new Map<string, (typeof recurringValuesInput)[number]>();
+
+  recurringValuesInput.forEach((value) => {
+    if (recurringInputValuesById.has(value.salaryComponentId)) {
+      throw new ValidationError('Duplicate recurring salary component values were provided');
+    }
+
+    recurringInputValuesById.set(value.salaryComponentId, value);
+  });
+
+  for (const value of recurringValuesInput) {
+    const component = structure.components.find((item) => item.salaryComponent.id === value.salaryComponentId);
+
+    if (!component) {
+      throw new ValidationError('One or more recurring salary components are not present in the selected structure');
+    }
+
+    if (component.salaryComponent.calculationMode !== 'input_based' || component.salaryComponent.inputBehavior !== 'employee_recurring') {
+      throw new ValidationError('Recurring salary values can only be saved for employee recurring input components');
+    }
+  }
+
+  const recurringInputValues = recurringComponents.map((component) => {
+    const inputValue = recurringInputValuesById.get(component.salaryComponent.id);
+    const amount = inputValue ? decimal(Math.abs(inputValue.amount)) : zero();
+    const signedAmount = component.salaryComponent.componentType === 'deduction' ? amount.neg() : amount;
+
+    return {
+      salaryComponentId: component.salaryComponent.id,
+      amount: signedAmount
+    };
+  });
+
+  const assignment = await prisma.$transaction(async (tx) => {
+    const created = await tx.employeeSalaryAssignment.create({
+      data: {
+        tenantId: parsed.tenantId,
+        employeeId: parsed.employeeId,
+        salaryStructureId: parsed.salaryStructureId,
+        effectiveFrom,
+        effectiveTo,
+        monthlyGross: decimal(parsed.monthlyGross),
+        monthlyCtc: parsed.monthlyCtc == null ? null : decimal(parsed.monthlyCtc),
+        isActive: parsed.isActive
+      },
+      include: {
+        salaryStructure: {
+          include: {
+            components: {
+              include: {
+                salaryComponent: true
+              },
+              orderBy: {
+                sortOrder: 'asc'
+              }
+            }
+          }
         }
       }
+    });
+
+    if (recurringInputValues.length > 0) {
+      await tx.employeeSalaryAssignmentRecurringValue.createMany({
+        data: recurringInputValues.map((value) => ({
+          employeeSalaryAssignmentId: created.id,
+          salaryComponentId: value.salaryComponentId,
+          amount: value.amount
+        }))
+      });
     }
+
+    return tx.employeeSalaryAssignment.findUniqueOrThrow({
+      where: {
+        id: created.id
+      },
+      include: {
+        salaryStructure: {
+          include: {
+            components: {
+              include: {
+                salaryComponent: true
+              },
+              orderBy: {
+                sortOrder: 'asc'
+              }
+            }
+          }
+        },
+        recurringInputValues: {
+          orderBy: {
+            salaryComponentId: 'asc'
+          }
+        }
+      }
+    });
   });
 
   logAuditEvent('salary assignment created', {
     tenantId: parsed.tenantId,
     employeeId: parsed.employeeId,
+    assignmentId: assignment.id,
+    membershipId: session.membershipId
+  });
+
+  return formatAssignment(assignment);
+};
+
+const updateEmployeeSalaryStructureSchema = assignEmployeeSalaryStructureSchema.extend({
+  assignmentId: z.string().min(1)
+});
+
+export const updateEmployeeSalaryAssignment = async (
+  input: z.input<typeof updateEmployeeSalaryStructureSchema>,
+  session: TenantScopedSession
+) => {
+  const parsed = updateEmployeeSalaryStructureSchema.parse(input);
+  ensureTenantScope(parsed.tenantId, session);
+
+  const effectiveFrom = normalizeDateInput(parsed.effectiveFrom, 'Effective from');
+  const effectiveTo = parsed.effectiveTo ? normalizeDateInput(parsed.effectiveTo, 'Effective to') : null;
+
+  if (effectiveTo && effectiveTo < effectiveFrom) {
+    throw new ValidationError('Effective to must be on or after effective from');
+  }
+
+  const existing = await prisma.employeeSalaryAssignment.findFirst({
+    where: {
+      id: parsed.assignmentId,
+      tenantId: parsed.tenantId
+    },
+    include: {
+      salaryStructure: {
+        include: {
+          components: {
+            include: {
+              salaryComponent: true
+            },
+            orderBy: {
+              sortOrder: 'asc'
+            }
+          }
+        }
+      }
+    }
+  });
+
+  if (!existing) {
+    throw new NotFoundError('Salary assignment', parsed.assignmentId);
+  }
+
+  const [employee, structure, overlapping] = await Promise.all([
+    prisma.employee.findFirst({
+      where: {
+        id: existing.employeeId,
+        tenantId: parsed.tenantId
+      },
+      select: {
+        id: true
+      }
+    }),
+    prisma.salaryStructure.findFirst({
+      where: {
+        id: parsed.salaryStructureId,
+        tenantId: parsed.tenantId
+      },
+      include: {
+        components: {
+          include: {
+            salaryComponent: true
+          },
+          orderBy: {
+            sortOrder: 'asc'
+          }
+        }
+      }
+    }),
+    prisma.employeeSalaryAssignment.findFirst({
+      where: {
+        tenantId: parsed.tenantId,
+        employeeId: existing.employeeId,
+        id: {
+          not: existing.id
+        },
+        isActive: true,
+        effectiveFrom: {
+          lte: effectiveTo ?? new Date('2100-12-31T00:00:00.000Z')
+        },
+        OR: [
+          {
+            effectiveTo: null
+          },
+          {
+            effectiveTo: {
+              gte: effectiveFrom
+            }
+          }
+        ]
+      }
+    })
+  ]);
+
+  if (!employee) {
+    throw new NotFoundError('Employee', existing.employeeId);
+  }
+
+  if (!structure) {
+    throw new NotFoundError('Salary structure', parsed.salaryStructureId);
+  }
+
+  if (overlapping) {
+    throw new ConflictError('Employee already has an overlapping salary assignment');
+  }
+
+  const recurringValuesInput = parsed.recurringInputValues;
+  const recurringComponents = getStructureRecurringComponents(structure);
+  const recurringInputValuesById = new Map<string, (typeof recurringValuesInput)[number]>();
+
+  recurringValuesInput.forEach((value) => {
+    if (recurringInputValuesById.has(value.salaryComponentId)) {
+      throw new ValidationError('Duplicate recurring salary component values were provided');
+    }
+
+    recurringInputValuesById.set(value.salaryComponentId, value);
+  });
+
+  for (const value of recurringValuesInput) {
+    const component = structure.components.find((item) => item.salaryComponent.id === value.salaryComponentId);
+
+    if (!component) {
+      throw new ValidationError('One or more recurring salary components are not present in the selected structure');
+    }
+
+    if (
+      component.salaryComponent.calculationMode !== 'input_based' ||
+      component.salaryComponent.inputBehavior !== 'employee_recurring'
+    ) {
+      throw new ValidationError('Recurring salary values can only be saved for employee recurring input components');
+    }
+  }
+
+  const recurringInputValues = recurringComponents.map((component) => {
+    const inputValue = recurringInputValuesById.get(component.salaryComponent.id);
+    const amount = inputValue ? decimal(Math.abs(inputValue.amount)) : zero();
+    const signedAmount = component.salaryComponent.componentType === 'deduction' ? amount.neg() : amount;
+
+    return {
+      salaryComponentId: component.salaryComponent.id,
+      amount: signedAmount
+    };
+  });
+
+  const assignment = await prisma.$transaction(async (tx) => {
+    await tx.employeeSalaryAssignment.update({
+      where: {
+        id: existing.id
+      },
+      data: {
+        salaryStructureId: parsed.salaryStructureId,
+        effectiveFrom,
+        effectiveTo,
+        monthlyGross: decimal(parsed.monthlyGross),
+        monthlyCtc: parsed.monthlyCtc == null ? null : decimal(parsed.monthlyCtc),
+        isActive: parsed.isActive
+      }
+    });
+
+    await tx.employeeSalaryAssignmentRecurringValue.deleteMany({
+      where: {
+        employeeSalaryAssignmentId: existing.id
+      }
+    });
+
+    if (recurringInputValues.length > 0) {
+      await tx.employeeSalaryAssignmentRecurringValue.createMany({
+        data: recurringInputValues.map((value) => ({
+          employeeSalaryAssignmentId: existing.id,
+          salaryComponentId: value.salaryComponentId,
+          amount: value.amount
+        }))
+      });
+    }
+
+    return tx.employeeSalaryAssignment.findUniqueOrThrow({
+      where: {
+        id: existing.id
+      },
+      include: {
+        salaryStructure: {
+          include: {
+            components: {
+              include: {
+                salaryComponent: true
+              },
+              orderBy: {
+                sortOrder: 'asc'
+              }
+            }
+          }
+        },
+        recurringInputValues: {
+          orderBy: {
+            salaryComponentId: 'asc'
+          }
+        }
+      }
+    });
+  });
+
+  logAuditEvent('salary assignment updated', {
+    tenantId: parsed.tenantId,
+    employeeId: existing.employeeId,
     assignmentId: assignment.id,
     membershipId: session.membershipId
   });
@@ -1783,7 +2306,7 @@ export const getPayrollPeriodDetail = async (periodId: string, session: TenantSc
       }>
     >
   >((acc, assignment) => {
-    if (acc[assignment.employeeId]) {
+    if (Object.hasOwn(acc, assignment.employeeId)) {
       return acc;
     }
 
@@ -1791,7 +2314,8 @@ export const getPayrollPeriodDetail = async (periodId: string, session: TenantSc
       .filter(
         (component) =>
           component.salaryComponent.isActive &&
-          component.salaryComponent.calculationMode === 'input_based'
+          component.salaryComponent.calculationMode === 'input_based' &&
+          component.salaryComponent.inputBehavior === 'per_payroll'
       )
       .map((component) => ({
         componentId: component.salaryComponent.id,
@@ -2236,6 +2760,9 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
         acc[key] = (acc[key] ?? 0) + toNumber(input.amountOrValue);
         return acc;
       }, {});
+      const recurringInputTotals = new Map(
+        assignment.recurringInputValues.map((value) => [value.salaryComponentId, toNumber(value.amount)])
+      );
 
       const lines: Array<{
         componentId: string | null;
@@ -2254,7 +2781,9 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
             : structureComponent.amountOrPercent.toNumber();
         let creditedAmount = plannedAmount;
 
-        if (component.calculationMode === 'input_based') {
+        if (component.calculationMode === 'input_based' && component.inputBehavior === 'employee_recurring') {
+          creditedAmount = recurringInputTotals.get(component.id) ?? 0;
+        } else if (component.calculationMode === 'input_based' && component.inputBehavior === 'per_payroll') {
           creditedAmount = inputTotals[normalizeCode(component.code)] ?? 0;
         }
 
