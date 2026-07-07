@@ -4408,7 +4408,7 @@ function LeaveTab({
         bucket.carryForward +
         bucket.accrued +
         bucket.released;
-      const totalDebit = bucket.reserved + bucket.consumed + bucket.loPDays;
+      const totalDebit = bucket.pendingReserved + bucket.approvedConsumed + bucket.loPDays;
 
       return {
         id: bucket.bucketId,
@@ -4418,8 +4418,8 @@ function LeaveTab({
         accrued: bucket.accrued,
         released: bucket.released,
         totalCredit,
-        reserved: bucket.reserved,
-        consumed: bucket.consumed,
+        reserved: bucket.pendingReserved,
+        consumed: bucket.approvedConsumed,
         loPDays: bucket.loPDays,
         totalDebit,
         availablePaid: bucket.availablePaid,
@@ -4440,10 +4440,11 @@ function LeaveTab({
         data.balance.carryForward +
         data.balance.accrued +
         data.balance.released,
-      reserved: data.balance.reserved,
-      consumed: data.balance.consumed,
+      reserved: data.balance.pendingReserved,
+      consumed: data.balance.approvedConsumed,
       loPDays: data.balance.loPDays,
-      totalDebit: data.balance.reserved + data.balance.consumed + data.balance.loPDays,
+      totalDebit:
+        data.balance.pendingReserved + data.balance.approvedConsumed + data.balance.loPDays,
       availablePaid: data.balance.availablePaid,
       isTotal: true
     });
