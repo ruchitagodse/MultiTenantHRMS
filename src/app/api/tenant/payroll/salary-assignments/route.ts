@@ -16,6 +16,10 @@ type CreateSalaryAssignmentBody = {
   monthlyGross?: number;
   monthlyCtc?: number | null;
   isActive?: boolean;
+  recurringInputValues?: Array<{
+    salaryComponentId?: string;
+    amount?: number;
+  }>;
 };
 
 export async function GET(request: NextRequest) {
@@ -58,7 +62,11 @@ export async function POST(request: NextRequest) {
         effectiveTo: body.effectiveTo ?? null,
         monthlyGross: body.monthlyGross ?? 0,
         monthlyCtc: body.monthlyCtc ?? null,
-        isActive: body.isActive ?? true
+        isActive: body.isActive ?? true,
+        recurringInputValues: (body.recurringInputValues ?? []).map((value) => ({
+          salaryComponentId: value.salaryComponentId ?? '',
+          amount: value.amount ?? 0
+        }))
       },
       session
     );

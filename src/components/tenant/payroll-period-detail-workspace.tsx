@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, useTransition } from 'react';
+import { useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
@@ -61,6 +61,15 @@ type PayrollPeriodDetail = {
     attendanceSummary?: FrozenAttendanceSummary | null;
   }>;
   payslipCount: number;
+  variableComponentsByEmployee: Record<
+    string,
+    Array<{
+      componentId: string;
+      code: string;
+      name: string;
+      componentType: 'earning' | 'deduction';
+    }>
+  >;
 };
 
 type EmployeeOption = {
@@ -83,6 +92,7 @@ type FreezeSortField =
   | 'payableDays';
 type InputSortField = 'employeeName' | 'employeeCode' | 'inputType' | 'direction' | 'amountOrValue';
 type RunSortField = 'createdAt' | 'status' | 'employeeCount';
+type PayrollPeriodTab = 'journey' | 'adjustments' | 'attendance' | 'captured-inputs' | 'preview';
 const PAGE_SIZE = 10;
 
 const formatInputTypeLabel = (value: string) =>
@@ -129,6 +139,40 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
+const getEnabledPayrollTabs = (status: string): PayrollPeriodTab[] => {
+  switch (status) {
+    case 'open':
+      return ['attendance'];
+    case 'attendance_frozen':
+    case 'input_frozen':
+      return ['adjustments', 'attendance', 'captured-inputs'];
+    case 'draft_calculated':
+    case 'reviewed':
+    case 'approved':
+    case 'finalized':
+      return ['adjustments', 'attendance', 'captured-inputs', 'preview'];
+    default:
+      return [];
+  }
+};
+
+const getPreferredPayrollTab = (status: string): PayrollPeriodTab => {
+  switch (status) {
+    case 'open':
+      return 'attendance';
+    case 'attendance_frozen':
+    case 'input_frozen':
+      return 'adjustments';
+    case 'draft_calculated':
+    case 'reviewed':
+    case 'approved':
+    case 'finalized':
+      return 'preview';
+    default:
+      return 'attendance';
+  }
+};
+
 export function PayrollPeriodDetailWorkspace({
   periodId,
   initialData,
@@ -167,6 +211,41 @@ export function PayrollPeriodDetailWorkspace({
   const [runSortField, setRunSortField] = useState<RunSortField>('createdAt');
   const [runSortDirection, setRunSortDirection] = useState<'asc' | 'desc'>('desc');
   const [runPage, setRunPage] = useState(1);
+  const [activeTab, setActiveTab] = useState<PayrollPeriodTab>(
+    getPreferredPayrollTab(initialData.period.status)
+  );
+
+  const availableAdjustmentCodes = useMemo(
+    () =>
+      (data.variableComponentsByEmployee[employeeId] ?? []).filter(
+        (component) => component.componentType === inputDirection
+      ),
+    [data.variableComponentsByEmployee, employeeId, inputDirection]
+  );
+
+  useEffect(() => {
+    if (availableAdjustmentCodes.length === 0) {
+      if (inputType === 'bonus') {
+        return;
+      }
+
+      const currentMatchesFallback = availableAdjustmentCodes.some(
+        (component) => component.code === inputType
+      );
+      if (!currentMatchesFallback) {
+        setInputType('bonus');
+      }
+      return;
+    }
+
+    const currentMatches = availableAdjustmentCodes.some(
+      (component) => component.code === inputType
+    );
+
+    if (!currentMatches) {
+      setInputType(availableAdjustmentCodes[0]?.code ?? 'bonus');
+    }
+  }, [availableAdjustmentCodes, inputType]);
 
   const frozenAttendanceInputs = data.inputs.filter((input) => input.inputType === 'attendance_summary');
   const manualInputs = data.inputs.filter((input) => input.inputType !== 'attendance_summary');
@@ -175,6 +254,28 @@ export function PayrollPeriodDetailWorkspace({
     return (summary?.lopDays ?? 0) >= 0.5;
   });
   const runStatusOptions = Array.from(new Set(data.runs.map((run) => run.status))).sort(compareText);
+  const enabledTabs = useMemo(
+    () => new Set(getEnabledPayrollTabs(data.period.status)),
+    [data.period.status]
+  );
+  const preferredTab = useMemo(
+    () => getPreferredPayrollTab(data.period.status),
+    [data.period.status]
+  );
+
+  useEffect(() => {
+    if (enabledTabs.has(activeTab)) {
+      return;
+    }
+
+    if (enabledTabs.has(preferredTab)) {
+      setActiveTab(preferredTab);
+      return;
+    }
+
+    const [firstEnabledTab] = Array.from(enabledTabs);
+    setActiveTab(firstEnabledTab ?? 'attendance');
+  }, [activeTab, enabledTabs, preferredTab]);
 
   const load = () => {
     startTransition(async () => {
@@ -682,6 +783,37 @@ export function PayrollPeriodDetailWorkspace({
   };
 
   const latestRunId = data.runs[0]?.id ?? null;
+  const tabs: Array<{
+    key: PayrollPeriodTab;
+    label: string;
+    hint: string;
+    disabledHint: string;
+  }> = [
+    {
+      key: 'adjustments',
+      label: 'Add Inputs',
+      hint: availableAdjustmentCodes.length > 0 ? `${availableAdjustmentCodes.length} codes` : 'Manual',
+      disabledHint: 'Available after attendance is confirmed'
+    },
+    {
+      key: 'attendance',
+      label: 'Attendance',
+      hint: `${frozenAttendanceInputs.length} records`,
+      disabledHint: 'Available after attendance is confirmed'
+    },
+    {
+      key: 'captured-inputs',
+      label: 'Captured Inputs',
+      hint: `${manualInputs.length} saved`,
+      disabledHint: 'Available after attendance is confirmed'
+    },
+    {
+      key: 'preview',
+      label: 'Preview',
+      hint: `${data.runs.length} runs`,
+      disabledHint: 'Available after payroll preview is generated'
+    }
+  ];
 
   return (
     <div className="space-y-6">
@@ -832,6 +964,50 @@ export function PayrollPeriodDetailWorkspace({
         </div>
       </SectionCard>
 
+      <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-white p-3">
+        <div className="grid gap-2 md:grid-cols-4">
+          {tabs.map((tab) => {
+            const isActive = activeTab === tab.key;
+            const isEnabled = enabledTabs.has(tab.key);
+
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => {
+                  if (!isEnabled) {
+                    return;
+                  }
+
+                  setActiveTab(tab.key);
+                }}
+                disabled={!isEnabled}
+                className={`rounded-[var(--radius-lg)] border px-4 py-3 text-left transition ${
+                  isActive
+                    ? 'border-[color:var(--brand)] bg-[color:var(--brand-soft)]'
+                    : isEnabled
+                      ? 'border-[color:var(--border)] bg-white hover:bg-slate-50'
+                      : 'cursor-not-allowed border-[color:var(--border)] bg-slate-50/70 opacity-55'
+                }`}
+              >
+                <p
+                  className={`text-xs uppercase tracking-[0.18em] ${
+                    isActive ? 'text-[color:var(--brand)]' : 'text-[color:var(--text-soft)]'
+                  }`}
+                >
+                  {tab.label}
+                </p>
+                <p className="mt-2 text-sm font-semibold text-slate-900">{tab.hint}</p>
+                {!isEnabled ? (
+                  <p className="mt-1 text-xs text-[color:var(--text-soft)]">{tab.disabledHint}</p>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {activeTab === 'adjustments' ? (
       <SectionCard
         title="Additional payroll inputs"
         description="Capture monthly earning or deduction adjustments for this payroll period."
@@ -862,7 +1038,20 @@ export function PayrollPeriodDetailWorkspace({
           </label>
           <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
             Adjustment code
-            <input value={inputType} onChange={(event) => { setInputType(event.target.value); }} className="control-input" />
+            <select
+              value={inputType}
+              onChange={(event) => { setInputType(event.target.value); }}
+              className="control-input"
+            >
+              {availableAdjustmentCodes.length === 0 ? (
+                <option value="bonus">Bonus</option>
+              ) : null}
+              {availableAdjustmentCodes.map((component) => (
+                <option key={`${component.componentId}-${component.code}`} value={component.code}>
+                  {component.code} - {component.name}
+                </option>
+              ))}
+            </select>
           </label>
           <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
             Amount
@@ -879,15 +1068,22 @@ export function PayrollPeriodDetailWorkspace({
           </label>
         </div>
         <p className="mt-3 text-sm text-[color:var(--text-muted)]">
-          Use positive amounts only. Deduction examples: salary recovery, advance recovery, loan deduction, penalty deduction, and other payroll deductions.
+          Use the salary component code for structure-linked variable pay, for example `CR`, and enter positive amounts only. Deduction examples: salary recovery, advance recovery, loan deduction, penalty deduction, and other payroll deductions.
         </p>
+        {availableAdjustmentCodes.length > 0 ? (
+          <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+            Available for this employee: {availableAdjustmentCodes.map((component) => `${component.code} (${component.name})`).join(', ')}
+          </p>
+        ) : null}
         <div className="mt-4">
           <button type="button" onClick={saveInput} disabled={pending || !employeeId || !amountOrValue || !inputType.trim()} className="btn-primary">
             Save adjustment
           </button>
         </div>
       </SectionCard>
+      ) : null}
 
+      {activeTab === 'attendance' ? (
       <SectionCard
         title="Frozen attendance summary"
         description="Attendance, leave, holidays, and payable days are snapshotted when attendance is frozen. Unpaid absences are treated as LOP for payroll."
@@ -1088,7 +1284,9 @@ export function PayrollPeriodDetailWorkspace({
           )
         )}
       </SectionCard>
+      ) : null}
 
+      {activeTab === 'captured-inputs' ? (
       <SectionCard
         title="Captured payroll inputs"
         description="Manual employee-period payroll inputs saved for this period, excluding the frozen attendance snapshot."
@@ -1202,7 +1400,9 @@ export function PayrollPeriodDetailWorkspace({
           </>
         )}
       </SectionCard>
+      ) : null}
 
+      {activeTab === 'preview' ? (
       <SectionCard title="Payroll preview" description="Open the month's calculated preview to review and approve payroll.">
         {data.runs.length === 0 ? (
           <p className="text-sm text-[color:var(--text-muted)]">No payroll preview has been generated yet.</p>
@@ -1312,6 +1512,7 @@ export function PayrollPeriodDetailWorkspace({
           </>
         )}
       </SectionCard>
+      ) : null}
 
       {pendingAction ? (
         <ConfirmModal
