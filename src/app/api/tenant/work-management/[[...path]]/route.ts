@@ -1,0 +1,191 @@
+import { WorkTaskPriority, WorkTaskStatus } from '@prisma/client';
+import { NextRequest, NextResponse } from 'next/server';
+import {
+  assertTenantSession,
+  getCurrentSessionFromRequest
+} from '@/modules/auth-session';
+import {
+  archiveWorkCategory,
+  archiveWorkTask,
+  createWorkCategory,
+  createWorkTask,
+  createWorkTimeLog,
+  getWorkManagementTenantData,
+  getWorkTaskForTenant,
+  listWorkTasksForTenant,
+  reassignWorkTask,
+  updateWorkCategory,
+  updateWorkTask,
+  updateWorkTaskStatus
+} from '@/modules/work-management';
+import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
+import { ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
+import { toErrorResponse } from '@/shared/http/error-response';
+
+type RouteParams = {
+  params: Promise<{
+    path?: string[];
+  }>;
+};
+
+const parseOptionalStatus = (value: string | null) =>
+  value === WorkTaskStatus.pending ||
+  value === WorkTaskStatus.in_progress ||
+  value === WorkTaskStatus.completed ||
+  value === WorkTaskStatus.on_hold ||
+  value === WorkTaskStatus.cancelled
+    ? value
+    : undefined;
+
+const parseOptionalPriority = (value: string | null) =>
+  value === WorkTaskPriority.low ||
+  value === WorkTaskPriority.medium ||
+  value === WorkTaskPriority.high ||
+  value === WorkTaskPriority.urgent
+    ? value
+    : undefined;
+
+const getRequestContext = async (request: NextRequest) => {
+  const session = assertTenantSession(await getCurrentSessionFromRequest(request));
+  if (session.role !== 'tenant_admin') {
+    throw new ForbiddenError('Tenant admin session required');
+  }
+
+  const tenant = await getTenantContextFromRequest(request, { allowDraft: true });
+  if (!tenant) {
+    throw new ValidationError('Tenant context is required');
+  }
+
+  return {
+    session,
+    tenantId: tenant.tenantId
+  };
+};
+
+const readJson = async (request: NextRequest) => {
+  try {
+    return (await request.json()) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+};
+
+export async function GET(request: NextRequest, { params }: RouteParams) {
+  try {
+    const { session } = await getRequestContext(request);
+    const { path = [] } = await params;
+
+    if (path.length === 0 || path[0] === 'workspace') {
+      return NextResponse.json(await getWorkManagementTenantData(session));
+    }
+
+    if (path[0] === 'tasks' && path.length === 1) {
+      return NextResponse.json(
+        await listWorkTasksForTenant(
+          {
+            search: request.nextUrl.searchParams.get('search') ?? undefined,
+            categoryId: request.nextUrl.searchParams.get('categoryId') ?? undefined,
+            status: parseOptionalStatus(request.nextUrl.searchParams.get('status')),
+            priority: parseOptionalPriority(request.nextUrl.searchParams.get('priority')),
+            assigneeEmployeeId:
+              request.nextUrl.searchParams.get('assigneeEmployeeId') ?? undefined,
+            dueState:
+              request.nextUrl.searchParams.get('dueState') === 'today' ||
+              request.nextUrl.searchParams.get('dueState') === 'overdue' ||
+              request.nextUrl.searchParams.get('dueState') === 'upcoming' ||
+              request.nextUrl.searchParams.get('dueState') === 'none'
+                ? (request.nextUrl.searchParams.get('dueState') as
+                    | 'today'
+                    | 'overdue'
+                    | 'upcoming'
+                    | 'none')
+                : 'all'
+          },
+          session
+        )
+      );
+    }
+
+    if (path[0] === 'tasks' && path.length === 2) {
+      return NextResponse.json(await getWorkTaskForTenant(path[1], session));
+    }
+
+    throw new NotFoundError('Work management API route');
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+}
+
+export async function POST(request: NextRequest, { params }: RouteParams) {
+  try {
+    const { session } = await getRequestContext(request);
+    const { path = [] } = await params;
+    const body = await readJson(request);
+
+    if (path[0] === 'categories' && path.length === 1) {
+      return NextResponse.json(await createWorkCategory(body, session), { status: 201 });
+    }
+
+    if (path[0] === 'tasks' && path.length === 1) {
+      return NextResponse.json(await createWorkTask(body, session), { status: 201 });
+    }
+
+    if (path[0] === 'tasks' && path[2] === 'status') {
+      return NextResponse.json(await updateWorkTaskStatus(path[1], body, session));
+    }
+
+    if (path[0] === 'tasks' && path[2] === 'reassign') {
+      return NextResponse.json(await reassignWorkTask(path[1], body, session));
+    }
+
+    if (path[0] === 'tasks' && path[2] === 'time-logs') {
+      return NextResponse.json(await createWorkTimeLog(path[1], body, session), {
+        status: 201
+      });
+    }
+
+    throw new NotFoundError('Work management API route');
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+}
+
+export async function PATCH(request: NextRequest, { params }: RouteParams) {
+  try {
+    const { session } = await getRequestContext(request);
+    const { path = [] } = await params;
+    const body = await readJson(request);
+
+    if (path[0] === 'categories' && path.length === 2) {
+      return NextResponse.json(await updateWorkCategory(path[1], body, session));
+    }
+
+    if (path[0] === 'tasks' && path.length === 2) {
+      return NextResponse.json(await updateWorkTask(path[1], body, session));
+    }
+
+    throw new NotFoundError('Work management API route');
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+}
+
+export async function DELETE(request: NextRequest, { params }: RouteParams) {
+  try {
+    const { session } = await getRequestContext(request);
+    const { path = [] } = await params;
+    const body = await readJson(request);
+
+    if (path[0] === 'categories' && path.length === 2) {
+      return NextResponse.json(await archiveWorkCategory(path[1], body, session));
+    }
+
+    if (path[0] === 'tasks' && path.length === 2) {
+      return NextResponse.json(await archiveWorkTask(path[1], body, session));
+    }
+
+    throw new NotFoundError('Work management API route');
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+}

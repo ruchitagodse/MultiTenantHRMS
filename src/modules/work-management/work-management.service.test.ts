@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest';
+import { workManagementUtils } from '@/modules/work-management';
+
+describe('workManagementUtils', () => {
+  it('treats only active employment as assignable', () => {
+    expect(workManagementUtils.isActiveEmploymentStatus('active')).toBe(true);
+    expect(workManagementUtils.isActiveEmploymentStatus('inactive')).toBe(false);
+    expect(workManagementUtils.isActiveEmploymentStatus('terminated')).toBe(false);
+  });
+
+  it('grants creator edit access, assignee status access, and manager reassign access', () => {
+    const permissions = workManagementUtils.computeTaskPermissions(
+      {
+        createdByMembershipId: 'creator-membership',
+        assigneeMembershipId: 'assignee-membership',
+        assigneeEmployeeId: 'employee-2',
+        status: 'pending',
+        archivedAt: null
+      },
+      {
+        membershipId: 'creator-membership',
+        employeeId: 'employee-1',
+        directReportIds: ['employee-2'],
+        isTenantAdmin: false
+      }
+    );
+
+    expect(permissions.canEdit).toBe(true);
+    expect(permissions.canArchive).toBe(true);
+    expect(permissions.canUpdateStatus).toBe(false);
+    expect(permissions.canReassign).toBe(true);
+  });
+
+  it('removes mutation permissions for archived tasks', () => {
+    const permissions = workManagementUtils.computeTaskPermissions(
+      {
+        createdByMembershipId: 'creator-membership',
+        assigneeMembershipId: 'assignee-membership',
+        assigneeEmployeeId: 'employee-2',
+        status: 'completed',
+        archivedAt: new Date()
+      },
+      {
+        membershipId: 'assignee-membership',
+        employeeId: 'employee-2',
+        directReportIds: [],
+        isTenantAdmin: false
+      }
+    );
+
+    expect(permissions.canEdit).toBe(false);
+    expect(permissions.canArchive).toBe(false);
+    expect(permissions.canUpdateStatus).toBe(false);
+    expect(permissions.canLogTime).toBe(false);
+    expect(permissions.canReassign).toBe(false);
+  });
+
+  it('allows category sharing only for managers with direct reports', () => {
+    expect(workManagementUtils.canManagerShareCategory(2)).toBe(true);
+    expect(workManagementUtils.canManagerShareCategory(0)).toBe(false);
+    expect(workManagementUtils.resolveCategoryShareWithDirectReports(true, 2)).toBe(true);
+    expect(workManagementUtils.resolveCategoryShareWithDirectReports(false, 2)).toBe(false);
+    expect(workManagementUtils.resolveCategoryShareWithDirectReports(true, 0)).toBe(false);
+    expect(workManagementUtils.resolveCategoryShareWithDirectReports(undefined, 0, true)).toBe(true);
+  });
+});
