@@ -315,7 +315,8 @@ type QuickResource = {
 };
 
 const QUICK_RESOURCES: QuickResource[] = [
-  { href: '/ess/projects', label: 'Workspace', icon: 'workspace' },
+  { href: '/ess/projects', label: 'Projects', icon: 'workspace' },
+  { href: '/ess/work-management', label: 'Work Management', icon: 'workspace' },
   { href: '/ess/attendance', label: 'Attendance', icon: 'attendance' },
   { href: '/ess/leave', label: 'Leave', icon: 'leave' },
   { href: '/ess/helpdesk', label: 'Helpdesk', icon: 'helpdesk' },

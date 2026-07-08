@@ -503,6 +503,26 @@ enum ScrumPriority {
   low
 }
 
+enum WorkCategoryStatus {
+  active
+  archived
+}
+
+enum WorkTaskStatus {
+  pending
+  in_progress
+  completed
+  on_hold
+  cancelled
+}
+
+enum WorkTaskPriority {
+  low
+  medium
+  high
+  urgent
+}
+
 enum ScrumStoryStatus {
   backlog
   sprint_ready
@@ -710,6 +730,10 @@ model Tenant {
   helpdeskTicketReplies                HelpdeskTicketReply[]
   helpdeskTicketAttachments            HelpdeskTicketAttachment[]
   helpdeskTicketActivities             HelpdeskTicketActivity[]
+  workCategories                       WorkCategory[]
+  workTasks                            WorkTask[]
+  workTimeLogs                         WorkTimeLog[]
+  workActivityEvents                   WorkActivityEvent[]
   performanceReviewDefinitions         PerformanceReviewDefinition[]
   performanceReviewDefinitionColumns   PerformanceReviewDefinitionColumn[]
   performanceReviewColumnSources       PerformanceReviewColumnSource[]
@@ -1204,6 +1228,12 @@ model Membership {
   helpdeskTicketReplies          HelpdeskTicketReply[]         @relation("HelpdeskTicketReplyAuthorMembership")
   helpdeskTicketAttachments      HelpdeskTicketAttachment[]    @relation("HelpdeskTicketAttachmentUploadedByMembership")
   helpdeskTicketActivities       HelpdeskTicketActivity[]      @relation("HelpdeskTicketActivityActorMembership")
+  createdWorkCategories          WorkCategory[]                @relation("WorkCategoryCreatedByMembership")
+  createdWorkTasks               WorkTask[]                    @relation("WorkTaskCreatedByMembership")
+  assignedWorkTasks              WorkTask[]                    @relation("WorkTaskAssignedToMembership")
+  delegatedWorkTasks             WorkTask[]                    @relation("WorkTaskAssignedByMembership")
+  workTimeLogs                   WorkTimeLog[]
+  workActivityEvents             WorkActivityEvent[]
   createdTenantDocuments         TenantDocument[]              @relation("TenantDocumentCreatedByMembership")
   createdTenantDocumentVersions  TenantDocumentVersion[]       @relation("TenantDocumentVersionCreatedByMembership")
   assetAllocations               EmployeeAssetAllocation[]     @relation("EmployeeAssetAllocationAllocatedByMembership")
@@ -1378,6 +1408,11 @@ model Employee {
   createdHelpdeskTickets               HelpdeskTicket[]                      @relation("HelpdeskTicketCreatedByEmployee")
   helpdeskTicketReplies                HelpdeskTicketReply[]                 @relation("HelpdeskTicketReplyAuthorEmployee")
   helpdeskTicketActivities             HelpdeskTicketActivity[]              @relation("HelpdeskTicketActivityActorEmployee")
+  createdWorkCategories                WorkCategory[]                        @relation("WorkCategoryCreatedByEmployee")
+  createdWorkTasks                     WorkTask[]                            @relation("WorkTaskCreatedByEmployee")
+  assignedWorkTasks                    WorkTask[]                            @relation("WorkTaskAssignedToEmployee")
+  workTimeLogs                         WorkTimeLog[]
+  workActivityEvents                   WorkActivityEvent[]
   scrumProjectMembers                  ScrumProjectMember[]
   scrumTimeLogs                        ScrumTimeLog[]
 
@@ -1791,6 +1826,117 @@ model HelpdeskTicketActivity {
   @@index([actorMembershipId])
   @@index([actorEmployeeId])
   @@map("helpdesk_ticket_activities")
+}
+
+model WorkCategory {
+  id                    String             @id @default(cuid())
+  tenantId              String             @map("tenant_id")
+  name                  String
+  description           String?
+  shareWithDirectReports Boolean           @default(false) @map("share_with_direct_reports")
+  status                WorkCategoryStatus @default(active)
+  createdByMembershipId String             @map("created_by_membership_id")
+  createdByEmployeeId   String             @map("created_by_employee_id")
+  createdAt             DateTime           @default(now()) @map("created_at")
+  updatedAt             DateTime           @updatedAt @map("updated_at")
+  archivedAt            DateTime?          @map("archived_at")
+
+  tenant              Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdByMembership Membership   @relation("WorkCategoryCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
+  createdByEmployee   Employee     @relation("WorkCategoryCreatedByEmployee", fields: [createdByEmployeeId], references: [id], onDelete: Restrict)
+  tasks               WorkTask[]
+  activityEvents      WorkActivityEvent[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId, status])
+  @@index([createdByMembershipId])
+  @@index([createdByEmployeeId])
+  @@map("work_categories")
+}
+
+model WorkTask {
+  id                     String           @id @default(cuid())
+  tenantId               String           @map("tenant_id")
+  categoryId             String           @map("category_id")
+  title                  String
+  description            String?
+  assigneeEmployeeId     String           @map("assignee_employee_id")
+  assigneeMembershipId   String           @map("assignee_membership_id")
+  assignedByMembershipId String           @map("assigned_by_membership_id")
+  dueDate                DateTime?        @map("due_date")
+  priority               WorkTaskPriority @default(medium)
+  status                 WorkTaskStatus   @default(pending)
+  createdByMembershipId  String           @map("created_by_membership_id")
+  createdByEmployeeId    String           @map("created_by_employee_id")
+  completedAt            DateTime?        @map("completed_at")
+  createdAt              DateTime         @default(now()) @map("created_at")
+  updatedAt              DateTime         @updatedAt @map("updated_at")
+  archivedAt             DateTime?        @map("archived_at")
+
+  tenant               Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  category             WorkCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  assigneeEmployee     Employee     @relation("WorkTaskAssignedToEmployee", fields: [assigneeEmployeeId], references: [id], onDelete: Restrict)
+  assigneeMembership   Membership   @relation("WorkTaskAssignedToMembership", fields: [assigneeMembershipId], references: [id], onDelete: Restrict)
+  assignedByMembership Membership   @relation("WorkTaskAssignedByMembership", fields: [assignedByMembershipId], references: [id], onDelete: Restrict)
+  createdByMembership  Membership   @relation("WorkTaskCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
+  createdByEmployee    Employee     @relation("WorkTaskCreatedByEmployee", fields: [createdByEmployeeId], references: [id], onDelete: Restrict)
+  timeLogs             WorkTimeLog[]
+  activityEvents       WorkActivityEvent[]
+
+  @@index([tenantId, categoryId, archivedAt])
+  @@index([tenantId, assigneeEmployeeId, archivedAt])
+  @@index([tenantId, assigneeMembershipId, archivedAt])
+  @@index([tenantId, status, dueDate])
+  @@index([createdByMembershipId])
+  @@map("work_tasks")
+}
+
+model WorkTimeLog {
+  id           String   @id @default(cuid())
+  tenantId     String   @map("tenant_id")
+  taskId       String   @map("task_id")
+  employeeId   String   @map("employee_id")
+  membershipId String   @map("membership_id")
+  logDate      DateTime @map("log_date")
+  minutesSpent Int      @map("minutes_spent")
+  notes        String?
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  task       WorkTask   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  employee   Employee   @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, taskId, logDate])
+  @@index([employeeId])
+  @@map("work_time_logs")
+}
+
+model WorkActivityEvent {
+  id                String   @id @default(cuid())
+  tenantId          String   @map("tenant_id")
+  categoryId        String?  @map("category_id")
+  taskId            String?  @map("task_id")
+  actorMembershipId String   @map("actor_membership_id")
+  actorEmployeeId   String?  @map("actor_employee_id")
+  entityType        String   @map("entity_type")
+  entityId          String   @map("entity_id")
+  eventType         String   @map("event_type")
+  metadata          Json     @default("{}")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  tenant          Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  category        WorkCategory? @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  task            WorkTask?    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actorMembership Membership   @relation(fields: [actorMembershipId], references: [id], onDelete: Restrict)
+  actorEmployee   Employee?    @relation(fields: [actorEmployeeId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, categoryId, createdAt])
+  @@index([tenantId, taskId, createdAt])
+  @@index([actorMembershipId])
+  @@index([actorEmployeeId])
+  @@map("work_activity_events")
 }
 
 model ScrumSettings {
