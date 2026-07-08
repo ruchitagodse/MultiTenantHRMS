@@ -71,6 +71,15 @@ type AttendanceResolutionSnapshot = {
       dailyHoursLabel: string;
       startTime: string | null;
       endTime: string | null;
+      fullDayMinimumMinutes: number | null;
+      fullDayMinimumLabel: string | null;
+      halfDayMinimumMinutes: number | null;
+      halfDayMinimumLabel: string | null;
+      inheritsScheduleThresholds: boolean;
+      resolvedFullDayMinimumMinutes: number;
+      resolvedFullDayMinimumLabel: string;
+      resolvedHalfDayMinimumMinutes: number;
+      resolvedHalfDayMinimumLabel: string;
       breaks?: Array<{
         id: string;
         name: string;
@@ -884,6 +893,15 @@ const getScheduleDaySnapshot = (
       dailyHoursLabel: '0h 00m',
       startTime: null,
       endTime: null,
+      fullDayMinimumMinutes: null,
+      fullDayMinimumLabel: null,
+      halfDayMinimumMinutes: null,
+      halfDayMinimumLabel: null,
+      inheritsScheduleThresholds: true,
+      resolvedFullDayMinimumMinutes: resolution.workSchedule.fullDayMinimumMinutes,
+      resolvedFullDayMinimumLabel: resolution.workSchedule.fullDayMinimumLabel,
+      resolvedHalfDayMinimumMinutes: resolution.workSchedule.halfDayMinimumMinutes,
+      resolvedHalfDayMinimumLabel: resolution.workSchedule.halfDayMinimumLabel,
       occurrenceNumber: null,
       breaks: []
     };
@@ -919,6 +937,15 @@ const getScheduleDaySnapshot = (
     dailyHoursLabel: formatMinutesAsHours(dailyMinutes),
     startTime: enabled ? weekdayConfig.startTime : null,
     endTime: enabled ? weekdayConfig.endTime : null,
+    fullDayMinimumMinutes: weekdayConfig.fullDayMinimumMinutes,
+    fullDayMinimumLabel: weekdayConfig.fullDayMinimumLabel,
+    halfDayMinimumMinutes: weekdayConfig.halfDayMinimumMinutes,
+    halfDayMinimumLabel: weekdayConfig.halfDayMinimumLabel,
+    inheritsScheduleThresholds: weekdayConfig.inheritsScheduleThresholds,
+    resolvedFullDayMinimumMinutes: weekdayConfig.resolvedFullDayMinimumMinutes,
+    resolvedFullDayMinimumLabel: weekdayConfig.resolvedFullDayMinimumLabel,
+    resolvedHalfDayMinimumMinutes: weekdayConfig.resolvedHalfDayMinimumMinutes,
+    resolvedHalfDayMinimumLabel: weekdayConfig.resolvedHalfDayMinimumLabel,
     occurrenceNumber,
     breaks: enabled ? weekdayConfig.breaks ?? [] : []
   };
@@ -1307,22 +1334,6 @@ const buildAttendanceState = (
   };
 };
 
-const scaleThresholdForScheduleDay = ({
-  thresholdMinutes,
-  standardMinutes,
-  scheduledMinutes
-}: {
-  thresholdMinutes: number;
-  standardMinutes: number;
-  scheduledMinutes: number;
-}) => {
-  if (standardMinutes <= 0 || scheduledMinutes <= 0) {
-    return thresholdMinutes;
-  }
-
-  return Math.max(1, Math.round((thresholdMinutes / standardMinutes) * scheduledMinutes));
-};
-
 const classifyAttendanceDayResult = ({
   totalWorkedMinutes,
   scheduleDay,
@@ -1339,21 +1350,11 @@ const classifyAttendanceDayResult = ({
   halfDayMinimumMinutes: number;
   halfDayMinimumLabel: string;
 } => {
-  const scheduledMinutes = scheduleDay.enabled
-    ? scheduleDay.dailyMinutes || workSchedule.standardHoursPerDayMinutes
-    : workSchedule.standardHoursPerDayMinutes;
-  const fullDayMinimumMinutes = scaleThresholdForScheduleDay({
-    thresholdMinutes: workSchedule.fullDayMinimumMinutes,
-    standardMinutes: workSchedule.standardHoursPerDayMinutes,
-    scheduledMinutes
-  });
+  const fullDayMinimumMinutes =
+    scheduleDay.resolvedFullDayMinimumMinutes ?? workSchedule.fullDayMinimumMinutes;
   const halfDayMinimumMinutes = Math.min(
     fullDayMinimumMinutes - 1,
-    scaleThresholdForScheduleDay({
-      thresholdMinutes: workSchedule.halfDayMinimumMinutes,
-      standardMinutes: workSchedule.standardHoursPerDayMinutes,
-      scheduledMinutes
-    })
+    scheduleDay.resolvedHalfDayMinimumMinutes ?? workSchedule.halfDayMinimumMinutes
   );
 
   if (totalWorkedMinutes >= fullDayMinimumMinutes) {
@@ -1572,6 +1573,15 @@ const formatAttendanceDayFromSnapshot = (
       dailyHoursLabel: '0h 00m',
       startTime: null,
       endTime: null,
+      fullDayMinimumMinutes: null,
+      fullDayMinimumLabel: null,
+      halfDayMinimumMinutes: null,
+      halfDayMinimumLabel: null,
+      inheritsScheduleThresholds: true,
+      resolvedFullDayMinimumMinutes: 0,
+      resolvedFullDayMinimumLabel: '0h 00m',
+      resolvedHalfDayMinimumMinutes: 0,
+      resolvedHalfDayMinimumLabel: '0h 00m',
       occurrenceNumber: null,
       breaks: []
     },
@@ -3941,6 +3951,7 @@ type AttendanceReportFrozenSummary = {
   offDays: number;
   payableDays: number;
   lopDays: number;
+  halfDayDays: number;
   paidLeaveDays: number;
   presentDays: number;
   presentAdjustedLeaves: number;
@@ -3960,6 +3971,7 @@ type AttendanceReportPayrollFreezeRow = AttendanceReportFrozenSummary & {
     offDays: number;
     payableDays: number;
     lopDays: number;
+    halfDayDays: number;
     paidLeaveDays: number;
     presentDays: number;
     absentDays: number;
@@ -4054,15 +4066,16 @@ const getPayrollFrozenAttendanceForMonth = async (input: {
 
       return {
         payrollInputId: inputRecord.id,
-        employeeId: summary.employeeId ?? inputRecord.employeeId,
-        employeeName: summary.employeeName ?? inputRecord.employee.displayName,
-        employeeCode: summary.employeeCode ?? inputRecord.employee.employeeCode,
+        employeeId: summary.employeeId,
+        employeeName: summary.employeeName,
+        employeeCode: summary.employeeCode,
         departmentName: inputRecord.employee.department?.name ?? null,
         monthDays: summary.monthDays,
         workingDays: summary.workingDays,
-        offDays: summary.offDays ?? 0,
+        offDays: summary.offDays,
         payableDays: summary.payableDays,
         lopDays: summary.lopDays,
+        halfDayDays: summary.halfDayDays,
         paidLeaveDays: summary.paidLeaveDays,
         presentDays: summary.presentDays,
         presentAdjustedLeaves: Number((summary.presentDays + summary.paidLeaveDays).toFixed(1)),
@@ -4074,9 +4087,10 @@ const getPayrollFrozenAttendanceForMonth = async (input: {
           workingDays: summary.workingDays,
           presentAdjustedLeaves: Number((summary.presentDays + summary.paidLeaveDays).toFixed(1)),
           lop: summary.lopDays,
-          offDays: summary.offDays ?? 0,
+          offDays: summary.offDays,
           payableDays: summary.payableDays,
           lopDays: summary.lopDays,
+          halfDayDays: summary.halfDayDays,
           paidLeaveDays: summary.paidLeaveDays,
           presentDays: summary.presentDays,
           absentDays: summary.absentDays,
@@ -4179,6 +4193,7 @@ export const getTenantMonthlyAttendanceReportData = async (
         code,
         loginTimeLabel: report?.loginTimeLabel ?? '--',
         logoutTimeLabel: report?.logoutTimeLabel ?? '--',
+        totalWorkedLabel: report?.totalWorkedLabel ?? '--',
         breakTimeLabel: report?.totalBreakLabel ?? '--',
         breakMinutes: report?.totalBreakMinutes ?? 0,
         scheduleStartTime: report?.scheduleStartTime ?? null,

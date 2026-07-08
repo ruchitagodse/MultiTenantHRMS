@@ -6,6 +6,7 @@ import {
   SectionCard,
   StatCard
 } from '@/components/ui/workspace-primitives';
+import { DateInputAssist } from '@/components/shared/date-input-assist';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import type { getTenantAttendanceWorkspaceData } from '@/modules/attendance';
 import {
@@ -1706,12 +1707,12 @@ export function TenantAttendanceWorkspace({
                                   className="control-input"
                                   placeholder={dateTimeHint}
                                 />
-                                <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
-                                {createEdits[dayKey].loginAt ? (
-                                  <p className="mt-1 text-xs font-semibold text-emerald-700">
-                                    Value: {formatDisplayDateTime(createEdits[dayKey].loginAt, '--', dateDisplaySettings)}
-                                  </p>
-                                ) : null}
+                                <DateInputAssist
+                                  mode="datetime"
+                                  value={createEdits[dayKey].loginAt}
+                                  settings={dateDisplaySettings}
+                                  timezone={day.timezone}
+                                />
                               </label>
                               <label className="space-y-2 text-sm">
                                 <span className="font-medium text-slate-700">Logout time (optional)</span>
@@ -1730,12 +1731,12 @@ export function TenantAttendanceWorkspace({
                                   className="control-input"
                                   placeholder={dateTimeHint}
                                 />
-                                <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
-                                {createEdits[dayKey].logoutAt ? (
-                                  <p className="mt-1 text-xs font-semibold text-emerald-700">
-                                    Value: {formatDisplayDateTime(createEdits[dayKey].logoutAt, '--', dateDisplaySettings)}
-                                  </p>
-                                ) : null}
+                                <DateInputAssist
+                                  mode="datetime"
+                                  value={createEdits[dayKey].logoutAt}
+                                  settings={dateDisplaySettings}
+                                  timezone={day.timezone}
+                                />
                               </label>
                             </div>
                             <div className="mt-4">
@@ -1776,9 +1777,6 @@ export function TenantAttendanceWorkspace({
                               <div className="mt-4 grid gap-4 md:grid-cols-2">
                                 <label className="space-y-2 text-sm">
                                   <span className="font-medium text-slate-700">Login time</span>
-                                  <p className="text-xs text-[color:var(--text-muted)]">
-                                    Displayed in {day.timezone}
-                                  </p>
                                   <input
                                     type="datetime-local"
                                     value={sessionEdits[session.id].loginAt}
@@ -1794,18 +1792,15 @@ export function TenantAttendanceWorkspace({
                                     className="control-input"
                                     placeholder={dateTimeHint}
                                   />
-                                  <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
-                                  {sessionEdits[session.id].loginAt ? (
-                                    <p className="mt-1 text-xs font-semibold text-emerald-700">
-                                      Value: {formatDisplayDateTime(sessionEdits[session.id].loginAt, '--', dateDisplaySettings)}
-                                    </p>
-                                  ) : null}
+                                  <DateInputAssist
+                                    mode="datetime"
+                                    value={sessionEdits[session.id].loginAt}
+                                    settings={dateDisplaySettings}
+                                    timezone={day.timezone}
+                                  />
                                 </label>
                                 <label className="space-y-2 text-sm">
                                   <span className="font-medium text-slate-700">Logout time</span>
-                                  <p className="text-xs text-[color:var(--text-muted)]">
-                                    Displayed in {day.timezone}
-                                  </p>
                                   <input
                                     type="datetime-local"
                                     value={sessionEdits[session.id].logoutAt}
@@ -1821,12 +1816,12 @@ export function TenantAttendanceWorkspace({
                                     className="control-input"
                                     placeholder={dateTimeHint}
                                   />
-                                  <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
-                                  {sessionEdits[session.id].logoutAt ? (
-                                    <p className="mt-1 text-xs font-semibold text-emerald-700">
-                                      Value: {formatDisplayDateTime(sessionEdits[session.id].logoutAt, '--', dateDisplaySettings)}
-                                    </p>
-                                  ) : null}
+                                  <DateInputAssist
+                                    mode="datetime"
+                                    value={sessionEdits[session.id].logoutAt}
+                                    settings={dateDisplaySettings}
+                                    timezone={day.timezone}
+                                  />
                                 </label>
                               </div>
 
@@ -1907,16 +1902,12 @@ export function TenantAttendanceWorkspace({
                                             className="control-input"
                                             placeholder={dateTimeHint}
                                           />
-                                          <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
-                                          {breakEdits[attendanceBreak.id].breakStartAt ? (
-                                            <p className="mt-1 text-xs font-semibold text-emerald-700">
-                                              Value: {formatDisplayDateTime(
-                                                breakEdits[attendanceBreak.id].breakStartAt,
-                                                '--',
-                                                dateDisplaySettings
-                                              )}
-                                            </p>
-                                          ) : null}
+                                          <DateInputAssist
+                                            mode="datetime"
+                                            value={breakEdits[attendanceBreak.id].breakStartAt}
+                                            settings={dateDisplaySettings}
+                                            timezone={day.timezone}
+                                          />
                                         </label>
                                         <label className="space-y-2 text-sm">
                                           <span className="font-medium text-slate-700">End</span>
@@ -1940,16 +1931,12 @@ export function TenantAttendanceWorkspace({
                                             className="control-input"
                                             placeholder={dateTimeHint}
                                           />
-                                          <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
-                                          {breakEdits[attendanceBreak.id].breakEndAt ? (
-                                            <p className="mt-1 text-xs font-semibold text-emerald-700">
-                                              Value: {formatDisplayDateTime(
-                                                breakEdits[attendanceBreak.id].breakEndAt,
-                                                '--',
-                                                dateDisplaySettings
-                                              )}
-                                            </p>
-                                          ) : null}
+                                          <DateInputAssist
+                                            mode="datetime"
+                                            value={breakEdits[attendanceBreak.id].breakEndAt}
+                                            settings={dateDisplaySettings}
+                                            timezone={day.timezone}
+                                          />
                                         </label>
                                       </div>
                                       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
@@ -2041,16 +2028,12 @@ export function TenantAttendanceWorkspace({
                                         className="control-input"
                                         placeholder={dateTimeHint}
                                       />
-                                      <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
-                                    {createBreakEdits[session.id].breakStartAt ? (
-                                      <p className="mt-1 text-xs font-semibold text-emerald-700">
-                                        Value: {formatDisplayDateTime(
-                                          createBreakEdits[session.id].breakStartAt,
-                                          '--',
-                                          dateDisplaySettings
-                                        )}
-                                      </p>
-                                    ) : null}
+                                      <DateInputAssist
+                                        mode="datetime"
+                                        value={createBreakEdits[session.id].breakStartAt}
+                                        settings={dateDisplaySettings}
+                                        timezone={day.timezone}
+                                      />
                                   </label>
                                   <label className="space-y-2 text-sm">
                                     <span className="font-medium text-slate-700">End</span>
@@ -2074,16 +2057,12 @@ export function TenantAttendanceWorkspace({
                                         className="control-input"
                                         placeholder={dateTimeHint}
                                       />
-                                      <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
-                                    {createBreakEdits[session.id].breakEndAt ? (
-                                      <p className="mt-1 text-xs font-semibold text-emerald-700">
-                                        Value: {formatDisplayDateTime(
-                                          createBreakEdits[session.id].breakEndAt,
-                                          '--',
-                                          dateDisplaySettings
-                                        )}
-                                      </p>
-                                    ) : null}
+                                      <DateInputAssist
+                                        mode="datetime"
+                                        value={createBreakEdits[session.id].breakEndAt}
+                                        settings={dateDisplaySettings}
+                                        timezone={day.timezone}
+                                      />
                                   </label>
                                 </div>
                                 <div className="mt-3 flex flex-wrap items-center justify-between gap-3">

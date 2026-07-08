@@ -6,6 +6,7 @@ import type {
   getEssAttendancePageShellData,
   listEmployeeAttendanceCorrectionRequests
 } from '@/modules/attendance';
+import { DateInputAssist } from '@/components/shared/date-input-assist';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import {
   formatDisplayDate,
@@ -458,6 +459,7 @@ function AttendanceCorrectionModal({
   employee,
   selectedDateKey,
   selectedEntry,
+  timezone,
   dateDisplaySettings,
   pending,
   error,
@@ -474,6 +476,7 @@ function AttendanceCorrectionModal({
   employee: AttendanceMonthSectionProps['data']['employee'];
   selectedDateKey: string | null;
   selectedEntry: AttendanceEntry | null;
+  timezone: string;
   dateDisplaySettings: DateDisplaySettings;
   pending: boolean;
   error: string | null;
@@ -547,7 +550,12 @@ function AttendanceCorrectionModal({
               placeholder={dateTimeHint}
               required
             />
-            <p className="mt-2 text-xs font-normal text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
+            <DateInputAssist
+              mode="datetime"
+              value={formState.loginAt}
+              settings={dateDisplaySettings}
+              timezone={timezone}
+            />
           </label>
           <label className="text-sm font-semibold text-slate-800">
             Logout time
@@ -561,7 +569,12 @@ function AttendanceCorrectionModal({
               placeholder={dateTimeHint}
               required
             />
-            <p className="mt-2 text-xs font-normal text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
+            <DateInputAssist
+              mode="datetime"
+              value={formState.logoutAt}
+              settings={dateDisplaySettings}
+              timezone={timezone}
+            />
             {!formState.logoutAt && latestBreakEndInput ? (
               <button
                 type="button"
@@ -610,7 +623,12 @@ function AttendanceCorrectionModal({
                     className="mt-2 w-full rounded-2xl border border-[color:var(--border)] px-3 py-2 text-sm"
                     placeholder={dateTimeHint}
                   />
-                  <p className="mt-2 text-xs font-normal text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
+                  <DateInputAssist
+                    mode="datetime"
+                    value={attendanceBreak.breakStartAt}
+                    settings={dateDisplaySettings}
+                    timezone={timezone}
+                  />
                 </label>
                 <label className="text-sm font-semibold text-slate-800">
                   Break {index + 1} end
@@ -623,7 +641,12 @@ function AttendanceCorrectionModal({
                     className="mt-2 w-full rounded-2xl border border-[color:var(--border)] px-3 py-2 text-sm"
                     placeholder={dateTimeHint}
                   />
-                  <p className="mt-2 text-xs font-normal text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
+                  <DateInputAssist
+                    mode="datetime"
+                    value={attendanceBreak.breakEndAt}
+                    settings={dateDisplaySettings}
+                    timezone={timezone}
+                  />
                 </label>
                 <button
                   type="button"
@@ -1216,6 +1239,7 @@ function AttendanceSelectedDayPanel({
         employee={employee}
         selectedDateKey={selectedDateKey}
         selectedEntry={selectedEntry}
+        timezone={timezone}
         dateDisplaySettings={dateDisplaySettings}
         pending={correctionPending}
         error={correctionError}

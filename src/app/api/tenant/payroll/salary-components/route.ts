@@ -26,6 +26,7 @@ const toApiSalaryComponent = <
   component: T
 ) => {
   const { isProratable: _isProratable, ...rest } = component;
+  void _isProratable;
   return rest;
 };
 

@@ -166,7 +166,13 @@ type EmployeeAssetsTabCache = {
 const employeeAssetsTabCache = new Map<string, EmployeeAssetsTabCache>();
 
 export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
-  const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
+  const { settings: dateDisplaySettings, dateHint } = useTenantDateTimeFormat();
+  const EmployeeAssetDateCell = ({ value }: { value: string | null }) => (
+    <div className="min-w-0">
+      <p>{formatDisplayDate(value, '--', dateDisplaySettings)}</p>
+      <p className="mt-1 text-xs text-[color:var(--text-muted)]">Format: {dateHint}</p>
+    </div>
+  );
   const cachedState = employeeAssetsTabCache.get(employeeId);
   const [loaded, setLoaded] = useState(() => cachedState?.loaded ?? false);
   const [allocations, setAllocations] = useState<EmployeeAssetAllocation[]>(
@@ -830,13 +836,18 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                           {allocation.asset?.assetCode}
                         </p>
                       </td>
-                      <td className="px-4 py-4">{allocation.asset?.assetCategory ?? 'N/A'}</td>
-                      <td className="px-4 py-4">
-                        <p>{formatDisplayDate(allocation.allocationDate, '--', dateDisplaySettings)}</p>
-                        <p className="text-xs text-[color:var(--text-muted)]">
-                          Return: {allocation.expectedReturnDate ? formatDisplayDate(allocation.expectedReturnDate, '--', dateDisplaySettings) : 'Not set'}
-                        </p>
-                      </td>
+                    <td className="px-4 py-4">{allocation.asset?.assetCategory ?? 'N/A'}</td>
+                    <td className="px-4 py-4">
+                      <div className="space-y-3">
+                        <EmployeeAssetDateCell value={allocation.allocationDate} />
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium uppercase tracking-[0.18em] text-[color:var(--text-muted)]">
+                            Return
+                          </p>
+                          <EmployeeAssetDateCell value={allocation.expectedReturnDate} />
+                        </div>
+                      </div>
+                    </td>
                       <td className="px-4 py-4">
                         <span
                           className={
@@ -852,11 +863,25 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                         <p className="mt-2 text-xs text-[color:var(--text-muted)]">
                           {getAcknowledgementLabel(allocation)}
                         </p>
-                        <p className="text-xs text-[color:var(--text-soft)]">
-                          {allocation.employeeAcknowledgedAt
-                            ? `Recorded ${formatDisplayDate(allocation.employeeAcknowledgedAt, '--', dateDisplaySettings)}`
-                            : 'Awaiting employee receipt confirmation'}
-                        </p>
+                        <div className="text-xs text-[color:var(--text-soft)]">
+                          {allocation.employeeAcknowledgedAt ? (
+                            <>
+                              <p>
+                                Recorded{' '}
+                                {formatDisplayDate(
+                                  allocation.employeeAcknowledgedAt,
+                                  '--',
+                                  dateDisplaySettings
+                                )}
+                              </p>
+                              <p className="mt-1 text-[color:var(--text-muted)]">
+                                Format: {dateHint}
+                              </p>
+                            </>
+                          ) : (
+                            <p>Awaiting employee receipt confirmation</p>
+                          )}
+                        </div>
                       </td>
                       <td className="px-4 py-4">
                         {getEvidenceImageCount(allocation) > 0 ? (
@@ -988,11 +1013,25 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                       <p className="mt-2 text-xs text-[color:var(--text-muted)]">
                         {getAcknowledgementLabel(allocation)}
                       </p>
-                      <p className="text-xs text-[color:var(--text-soft)]">
-                        {allocation.employeeAcknowledgedAt
-                          ? `Recorded ${formatDisplayDate(allocation.employeeAcknowledgedAt, '--', dateDisplaySettings)}`
-                          : 'Awaiting employee receipt confirmation'}
-                      </p>
+                      <div className="text-xs text-[color:var(--text-soft)]">
+                        {allocation.employeeAcknowledgedAt ? (
+                          <>
+                            <p>
+                              Recorded{' '}
+                              {formatDisplayDate(
+                                allocation.employeeAcknowledgedAt,
+                                '--',
+                                dateDisplaySettings
+                              )}
+                            </p>
+                            <p className="mt-1 text-[color:var(--text-muted)]">
+                              Format: {dateHint}
+                            </p>
+                          </>
+                        ) : (
+                          <p>Awaiting employee receipt confirmation</p>
+                        )}
+                      </div>
                     </td>
                       <td className="px-4 py-4">
                         {getEvidenceImageCount(allocation) > 0 ? (

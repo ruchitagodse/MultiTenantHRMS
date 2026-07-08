@@ -3445,6 +3445,8 @@ model WorkScheduleDay {
   dailyMinutes   Int?     @map("daily_minutes")
   startTime      String?  @map("start_time")
   endTime        String?  @map("end_time")
+  fullDayMinimumMinutes Int? @map("full_day_minimum_minutes")
+  halfDayMinimumMinutes Int? @map("half_day_minimum_minutes")
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 

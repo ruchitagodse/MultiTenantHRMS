@@ -52,26 +52,63 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
+const getMonthKey = (date: Date) => {
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  return `${year}-${month}`;
+};
+
+const formatMonthLabel = (monthKey: string) => {
+  const [yearPart, monthPart] = monthKey.split('-');
+  const year = Number(yearPart);
+  const month = Number(monthPart);
+
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+    return monthKey;
+  }
+
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC'
+  }).format(new Date(Date.UTC(year, month - 1, 1)));
+};
+
+const formatMonthRange = (monthKey: string) => {
+  const [yearPart, monthPart] = monthKey.split('-');
+  const year = Number(yearPart);
+  const month = Number(monthPart);
+
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+    return null;
+  }
+
+  const startDate = new Date(Date.UTC(year, month - 1, 1));
+  const endDate = new Date(Date.UTC(year, month, 0));
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC'
+  });
+
+  return {
+    start: formatter.format(startDate),
+    end: formatter.format(endDate)
+  };
+};
+
 export function PayrollWorkspace({ initialPeriods }: { initialPeriods?: PayrollPeriod[] | null }) {
   const router = useRouter();
   const [periods, setPeriods] = useState<PayrollPeriod[]>(initialPeriods ?? []);
-  const [periodYear, setPeriodYear] = useState(new Date().getUTCFullYear());
-  const [periodMonth, setPeriodMonth] = useState(new Date().getUTCMonth() + 1);
+  const [selectedMonthKey, setSelectedMonthKey] = useState(getMonthKey(new Date()));
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pendingDeletePeriod, setPendingDeletePeriod] = useState<PayrollPeriod | null>(null);
   const [pending, startTransition] = useTransition();
-
-  const load = () => {
-    startTransition(async () => {
-      try {
-        const response = await requestJson<{ periods: PayrollPeriod[] }>('/api/tenant/payroll/periods');
-        setPeriods(response.periods);
-      } catch (loadError) {
-        setError(loadError instanceof Error ? loadError.message : 'Unable to load payroll periods');
-      }
-    });
-  };
+  const selectedMonthRange = formatMonthRange(selectedMonthKey);
+  const selectedPeriod = periods.find((period) => `${String(period.periodYear)}-${String(period.periodMonth).padStart(2, '0')}` === selectedMonthKey) ?? null;
+  const selectedMonthLabel = selectedMonthRange ? formatMonthLabel(selectedMonthKey) : 'Selected month';
 
   const deletePeriod = (period: PayrollPeriod) => {
     setStatusMessage(null);
@@ -112,55 +149,87 @@ export function PayrollWorkspace({ initialPeriods }: { initialPeriods?: PayrollP
 
       <SectionCard
         title="Start payroll month"
-        description="Create a payroll period for the selected month and continue the remaining payroll stages from there."
+        description="Choose a payroll month to open or create its period."
       >
-        <div className="grid gap-4 md:grid-cols-3">
-          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-            Year
-            <input type="number" value={periodYear} onChange={(event) => { setPeriodYear(Number(event.target.value)); }} className="control-input" />
-          </label>
-          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-            Month
-            <input type="number" min="1" max="12" value={periodMonth} onChange={(event) => { setPeriodMonth(Number(event.target.value)); }} className="control-input" />
-          </label>
-          <div className="flex items-end">
-            <button
-              type="button"
-              onClick={() => {
-                setStatusMessage(null);
-                setError(null);
-                startTransition(async () => {
-                  try {
-                    const response = await requestJson<{ period: PayrollPeriod }>('/api/tenant/payroll/periods', {
-                      method: 'POST',
-                      body: JSON.stringify({
-                        periodYear,
-                        periodMonth
-                      })
-                    });
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)]">
+          <div className="space-y-4">
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Payroll month
+              <input
+                type="month"
+                value={selectedMonthKey}
+                onChange={(event) => {
+                  setSelectedMonthKey(event.target.value);
+                }}
+                className="control-input max-w-xs"
+              />
+            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusMessage(null);
+                  setError(null);
 
-                    setPeriods((current) => {
-                      const remaining = current.filter((entry) => entry.id !== response.period.id);
-                      return [response.period, ...remaining];
-                    });
-                    setStatusMessage(`Payroll period "${response.period.periodLabel}" created.`);
-                    router.push(`/app/payroll/periods/${response.period.id}`);
-                    router.refresh();
-                  } catch (createError) {
-                    setError(createError instanceof Error ? createError.message : 'Unable to create payroll period');
+                  if (!selectedMonthRange) {
+                    setError('Select a valid payroll month.');
+                    return;
                   }
-                });
-              }}
-              disabled={pending}
-              className="btn-primary"
-            >
-              Create payroll period
-            </button>
+
+                  if (selectedPeriod) {
+                    router.push(`/app/payroll/periods/${selectedPeriod.id}`);
+                    return;
+                  }
+
+                  const [periodYear, periodMonth] = selectedMonthKey.split('-').map((part) => Number(part));
+
+                  startTransition(async () => {
+                    try {
+                      const response = await requestJson<{ period: PayrollPeriod }>('/api/tenant/payroll/periods', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          periodYear,
+                          periodMonth
+                        })
+                      });
+
+                      setPeriods((current) => {
+                        const remaining = current.filter((entry) => entry.id !== response.period.id);
+                        return [response.period, ...remaining];
+                      });
+                      setStatusMessage(`Payroll period "${response.period.periodLabel}" created.`);
+                      router.push(`/app/payroll/periods/${response.period.id}`);
+                      router.refresh();
+                    } catch (createError) {
+                      setError(createError instanceof Error ? createError.message : 'Unable to create payroll period');
+                    }
+                  });
+                }}
+                disabled={pending}
+                className="btn-primary"
+              >
+                {selectedPeriod ? `Open ${selectedMonthLabel}` : `Create ${selectedMonthLabel} payroll period`}
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-white p-4">
+            <p className="section-label">Preview</p>
+            <p className="mt-2 text-xl font-semibold text-slate-900">{selectedMonthLabel}</p>
+            <div className="mt-4 grid gap-3 text-sm text-[color:var(--text-muted)]">
+              <p>
+                {selectedMonthRange
+                  ? `${selectedMonthRange.start} to ${selectedMonthRange.end}`
+                  : 'Pick a payroll month to preview the date range.'}
+              </p>
+              <p>
+                {selectedPeriod
+                  ? `Existing payroll status: ${getPayrollPeriodStatusLabel(selectedPeriod.status)}`
+                  : 'A new payroll period will start in the open state.'}
+              </p>
+            </div>
           </div>
         </div>
-        <p className="mt-4 text-sm text-[color:var(--text-muted)]">
-          This creates the payroll month directly. You can open the month afterwards to continue the payroll journey.
-        </p>
       </SectionCard>
 
       <SectionCard title="Payroll months" description="Open a month to continue the payroll journey.">

@@ -22,6 +22,15 @@ type WorkScheduleDay = {
   dailyHoursLabel: string;
   startTime: string | null;
   endTime: string | null;
+  fullDayMinimumMinutes: number | null;
+  fullDayMinimumLabel: string | null;
+  halfDayMinimumMinutes: number | null;
+  halfDayMinimumLabel: string | null;
+  inheritsScheduleThresholds: boolean;
+  resolvedFullDayMinimumMinutes: number;
+  resolvedFullDayMinimumLabel: string;
+  resolvedHalfDayMinimumMinutes: number;
+  resolvedHalfDayMinimumLabel: string;
   breaks: WorkScheduleDayBreak[];
 };
 
@@ -84,6 +93,9 @@ type WorkScheduleDayFormState = {
   dailyMinutes: number;
   startTime: string;
   endTime: string;
+  useCustomThresholds: boolean;
+  fullDayMinimumMinutes: number;
+  halfDayMinimumMinutes: number;
   breaks: WorkScheduleDayBreakFormState[];
 };
 
@@ -131,6 +143,9 @@ const buildDefaultDays = (): WorkScheduleDayFormState[] =>
     dailyMinutes: index === 4 ? 420 : 480,
     startTime: '09:00',
     endTime: index === 4 ? '16:00' : '17:00',
+    useCustomThresholds: false,
+    fullDayMinimumMinutes: 420,
+    halfDayMinimumMinutes: 240,
     breaks: []
   }));
 
@@ -460,6 +475,11 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
         dailyMinutes: day.dailyMinutes ?? schedule.standardHoursPerDayMinutes,
         startTime: day.startTime ?? '09:00',
         endTime: day.endTime ?? '17:00',
+        useCustomThresholds: !day.inheritsScheduleThresholds,
+        fullDayMinimumMinutes:
+          day.fullDayMinimumMinutes ?? schedule.fullDayMinimumMinutes,
+        halfDayMinimumMinutes:
+          day.halfDayMinimumMinutes ?? schedule.halfDayMinimumMinutes,
         breaks: day.breaks.map((workBreak) => ({
           id: workBreak.id,
           name: workBreak.name,
@@ -559,6 +579,14 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
             dailyMinutes:
               (day.dayOfWeek === 'saturday' ? saturdayEnabled : day.enabled)
                 ? day.dailyMinutes
+                : null,
+            fullDayMinimumMinutes:
+              (day.dayOfWeek === 'saturday' ? saturdayEnabled : day.enabled) && day.useCustomThresholds
+                ? day.fullDayMinimumMinutes
+                : null,
+            halfDayMinimumMinutes:
+              (day.dayOfWeek === 'saturday' ? saturdayEnabled : day.enabled) && day.useCustomThresholds
+                ? day.halfDayMinimumMinutes
                 : null,
             startTime:
               formState.scheduleType === 'clock_based' &&
@@ -1328,6 +1356,77 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
 
                       {day.enabled ? (
                         <div className="mt-4 border-t border-[color:var(--border-soft)] pt-4">
+                          <div className="rounded-2xl border border-[color:var(--border-soft)] bg-[color:var(--surface-muted)] p-4">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <div>
+                                <p className="text-sm font-semibold text-slate-900">
+                                  Attendance thresholds
+                                </p>
+                                <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                                  Inherit the schedule default or define a custom full-day and half-day rule for this weekday.
+                                </p>
+                              </div>
+                              <label className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                                <input
+                                  type="checkbox"
+                                  checked={day.useCustomThresholds}
+                                  onChange={(event) => {
+                                    updateDay(day.dayOfWeek, {
+                                      useCustomThresholds: event.target.checked,
+                                      fullDayMinimumMinutes: event.target.checked
+                                        ? formState.fullDayMinimumMinutes
+                                        : day.fullDayMinimumMinutes,
+                                      halfDayMinimumMinutes: event.target.checked
+                                        ? formState.halfDayMinimumMinutes
+                                        : day.halfDayMinimumMinutes
+                                    });
+                                  }}
+                                  className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                                />
+                                Use custom thresholds for this day
+                              </label>
+                            </div>
+
+                            {day.useCustomThresholds ? (
+                              <div className="mt-4 grid gap-3 md:grid-cols-2">
+                                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                                  <FormLabel required>Full day if worked at least</FormLabel>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    step={30}
+                                    value={day.fullDayMinimumMinutes}
+                                    onChange={(event) => {
+                                      updateDay(day.dayOfWeek, {
+                                        fullDayMinimumMinutes: Number(event.target.value || 0)
+                                      });
+                                    }}
+                                    className="control-input"
+                                  />
+                                </label>
+                                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                                  <FormLabel required>Half day if worked at least</FormLabel>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    step={30}
+                                    value={day.halfDayMinimumMinutes}
+                                    onChange={(event) => {
+                                      updateDay(day.dayOfWeek, {
+                                        halfDayMinimumMinutes: Number(event.target.value || 0)
+                                      });
+                                    }}
+                                    className="control-input"
+                                  />
+                                </label>
+                              </div>
+                            ) : (
+                              <p className="mt-4 text-sm text-[color:var(--text-muted)]">
+                                Inheriting schedule defaults: full day {minutesToDisplay(formState.fullDayMinimumMinutes)} / half day {minutesToDisplay(formState.halfDayMinimumMinutes)}.
+                              </p>
+                            )}
+                          </div>
+
                           <div className="flex flex-wrap items-center justify-between gap-3">
                             <div>
                               <p className="text-sm font-semibold text-slate-900">Breaks</p>

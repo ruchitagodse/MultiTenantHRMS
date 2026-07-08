@@ -9,7 +9,6 @@ import {
   getPayrollPeriodJourney,
   getPayrollPeriodNextAction,
   getPayrollPeriodProgress,
-  getPayrollPeriodStatusLabel,
   getPayrollRunStatusLabel
 } from '@/components/tenant/payroll-workflow-utils';
 
@@ -22,6 +21,7 @@ type FrozenAttendanceSummary = {
   offDays: number;
   payableDays: number;
   lopDays: number;
+  halfDayDays: number;
   paidLeaveDays: number;
   presentDays: number;
   absentDays: number;
@@ -76,6 +76,19 @@ type PayrollPeriodDetail = {
 type EmployeeOption = {
   id: string;
   displayName: string;
+};
+
+const getHalfDayCount = (halfDayDays: number) => Math.round(halfDayDays * 2);
+const getWorkspaceStageLabel = (stage: WorkspaceStage) => {
+  if (stage === 'attendance') {
+    return 'Finalize attendance';
+  }
+
+  if (stage === 'adjustments') {
+    return 'Lock adjustments';
+  }
+
+  return 'Generate payroll preview';
 };
 
 type AdjustmentDirection = 'earning' | 'deduction';
@@ -141,7 +154,7 @@ export function PayrollPeriodDetailWorkspace({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<
-    'freeze-attendance' | 'freeze-inputs' | 'run' | 'approve' | 'restore' | 'delete' | null
+    'recalculate-attendance' | 'freeze-attendance' | 'freeze-inputs' | 'run' | 'approve' | 'restore' | 'delete' | null
   >(null);
   const [pending, startTransition] = useTransition();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -361,6 +374,24 @@ export function PayrollPeriodDetailWorkspace({
     });
   };
 
+  const recalculateAttendance = () => {
+    setStatusMessage(null);
+    setError(null);
+    setPendingAction(null);
+
+    startTransition(async () => {
+      try {
+        await requestJson(`/api/tenant/payroll/periods/${periodId}/recalculate-attendance`, {
+          method: 'POST'
+        });
+        setStatusMessage('Attendance summary recalculated.');
+        load();
+      } catch (actionError) {
+        setError(actionError instanceof Error ? actionError.message : 'Unable to recalculate attendance summary');
+      }
+    });
+  };
+
   const deletePeriod = () => {
     setStatusMessage(null);
     setError(null);
@@ -401,6 +432,32 @@ export function PayrollPeriodDetailWorkspace({
             <p>
               No employee preview is shown here because this step freezes the full monthly attendance set, not a
               partial exception list.
+            </p>
+          </div>
+        )
+      };
+    }
+
+    if (pendingAction === 'recalculate-attendance') {
+      return {
+        title:
+          data.period.status === 'attendance_frozen'
+            ? 'Confirm frozen attendance refresh'
+            : 'Confirm attendance recalculation',
+        confirmLabel: 'Recalculate attendance',
+        confirmButtonClassName: 'btn-primary',
+        message: (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3">
+              <p className="text-sm font-semibold text-sky-900">Summary records: {count}</p>
+              <p className="mt-1 text-sm text-sky-800">
+                This will recalculate the frozen attendance snapshot from the latest attendance, leave, holiday, and
+                schedule data.
+              </p>
+            </div>
+            <p>
+              The refreshed snapshot will replace the current frozen attendance values without changing the rest of the
+              payroll period workflow.
             </p>
           </div>
         )
@@ -529,6 +586,11 @@ export function PayrollPeriodDetailWorkspace({
   };
 
   const confirmPendingAction = () => {
+    if (pendingAction === 'recalculate-attendance') {
+      recalculateAttendance();
+      return;
+    }
+
     if (pendingAction === 'freeze-attendance') {
       setPendingAction(null);
       runAction(
@@ -618,7 +680,23 @@ export function PayrollPeriodDetailWorkspace({
     }
 
     try {
-      return JSON.parse(notesValue) as FrozenAttendanceSummary;
+      const parsed = JSON.parse(notesValue) as Partial<FrozenAttendanceSummary>;
+      return {
+        employeeId: parsed.employeeId ?? '',
+        employeeName: parsed.employeeName ?? '',
+        employeeCode: parsed.employeeCode ?? null,
+        monthDays: parsed.monthDays ?? 0,
+        workingDays: parsed.workingDays ?? 0,
+        offDays: parsed.offDays ?? 0,
+        payableDays: parsed.payableDays ?? 0,
+        lopDays: parsed.lopDays ?? 0,
+        halfDayDays: parsed.halfDayDays ?? 0,
+        paidLeaveDays: parsed.paidLeaveDays ?? 0,
+        presentDays: parsed.presentDays ?? 0,
+        absentDays: parsed.absentDays ?? 0,
+        holidayDays: parsed.holidayDays ?? 0,
+        notes: parsed.notes ?? ''
+      };
     } catch {
       return null;
     }
@@ -645,6 +723,9 @@ export function PayrollPeriodDetailWorkspace({
     (freezeCurrentPage - 1) * PAGE_SIZE,
     freezeCurrentPage * PAGE_SIZE
   );
+  const canRecalculateAttendance =
+    attendanceSummaryPrepared &&
+    (data.period.status === 'open' || data.period.status === 'attendance_frozen');
 
   const normalizedInputSearch = inputSearch.trim().toLowerCase();
   const manualInputRows = manualInputs
@@ -837,9 +918,9 @@ export function PayrollPeriodDetailWorkspace({
         }
       : data.period.status === 'attendance_frozen'
         ? {
-            label: 'Lock adjustments',
+            label: 'Open adjustments',
             action: () => {
-              setPendingAction('freeze-inputs');
+              setWorkspaceStage('adjustments');
             }
           }
       : data.period.status === 'input_frozen' || data.period.status === 'draft_calculated'
@@ -905,8 +986,8 @@ export function PayrollPeriodDetailWorkspace({
       <div className="grid gap-4 md:grid-cols-3">
         <StatCard
           label="Current stage"
-          value={getPayrollPeriodStatusLabel(data.period.status)}
-          hint="Where this month is right now in the payroll cycle."
+          value={getWorkspaceStageLabel(workspaceStage)}
+          hint="Where this page is focused right now in the payroll cycle."
         />
         <StatCard
           label="Next action"
@@ -1084,6 +1165,18 @@ export function PayrollPeriodDetailWorkspace({
                     onClick={stageTwoPrimaryAction.action}
                   >
                     {stageTwoPrimaryAction.label}
+                  </button>
+                ) : null}
+                {canRecalculateAttendance ? (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={pending}
+                    onClick={() => {
+                      setPendingAction('recalculate-attendance');
+                    }}
+                  >
+                    Recalculate attendance
                   </button>
                 ) : null}
                 {showStageTwoRestore ? (
@@ -1961,21 +2054,39 @@ export function PayrollPeriodDetailWorkspace({
         </>
       ) : null}
 
-      {attendanceSummaryPrepared && workspaceStage === 'attendance' ? (
+              {attendanceSummaryPrepared && (workspaceStage === 'attendance' || workspaceStage === 'adjustments') ? (
         <SectionCard
-          label="Attendance summary"
+          label="Payroll snapshot"
           title="Frozen attendance summary"
-          description="Attendance, leave, holidays, and payable days are snapshot when attendance is frozen."
+          description={
+            workspaceStage === 'adjustments'
+              ? 'This frozen attendance snapshot is loaded from payroll because attendance has already been finalized.'
+              : 'Attendance, leave, holidays, and payable days are snapshot when attendance is frozen.'
+          }
           actions={
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => {
-                setFreezeSummaryOpen((current) => !current);
-              }}
-            >
-              {freezeSummaryOpen ? 'Collapse freeze data' : 'Expand freeze data'}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              {canRecalculateAttendance ? (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={pending}
+                  onClick={() => {
+                    setPendingAction('recalculate-attendance');
+                  }}
+                >
+                  Recalculate attendance
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  setFreezeSummaryOpen((current) => !current);
+                }}
+              >
+                {freezeSummaryOpen ? 'Collapse freeze data' : 'Expand freeze data'}
+              </button>
+            </div>
           }
         >
           {freezeSummaryOpen ? (
@@ -2043,6 +2154,9 @@ export function PayrollPeriodDetailWorkspace({
                         Present
                       </th>
                       <th className="px-4 py-3 font-semibold">
+                        Half day count
+                      </th>
+                      <th className="px-4 py-3 font-semibold">
                         Paid leave
                       </th>
                       <th className="px-4 py-3 font-semibold">
@@ -2066,7 +2180,7 @@ export function PayrollPeriodDetailWorkspace({
                   <tbody>
                     {visibleFreezeRows.length === 0 ? (
                       <tr>
-                        <td colSpan={13} className="px-4 py-8 text-center text-[color:var(--text-muted)]">
+                        <td colSpan={14} className="px-4 py-8 text-center text-[color:var(--text-muted)]">
                           No frozen attendance records match the current filters.
                         </td>
                       </tr>
@@ -2105,6 +2219,9 @@ export function PayrollPeriodDetailWorkspace({
                             </td>
                             <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center text-slate-700">
                               {summary.presentDays}
+                            </td>
+                            <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center text-slate-700">
+                              {getHalfDayCount(summary.halfDayDays)}
                             </td>
                             <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center text-slate-700">
                               {summary.paidLeaveDays}

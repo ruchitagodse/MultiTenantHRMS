@@ -17,13 +17,14 @@ type TenantAttendanceReportWorkspaceProps = {
 
 type AttendanceReportRow = TenantAttendanceReportWorkspaceProps['data']['rows'][number];
 type PayrollAttendanceReportRow = NonNullable<TenantAttendanceReportWorkspaceProps['data']['payrollFreeze']>['rows'][number];
-type ReportDisplayOption = 'attendance' | 'login' | 'logout' | 'break';
+type ReportDisplayOption = 'attendance' | 'login' | 'logout' | 'break' | 'totalWork';
 
 const displayOptionMeta: Array<{ key: ReportDisplayOption; label: string }> = [
   { key: 'attendance', label: 'Attendance' },
   { key: 'login', label: 'Login' },
   { key: 'logout', label: 'Logout' },
-  { key: 'break', label: 'Break' }
+  { key: 'break', label: 'Break' },
+  { key: 'totalWork', label: 'Total work' }
 ];
 
 const toCsvValue = (value: string | number | null | undefined) =>
@@ -31,6 +32,7 @@ const toCsvValue = (value: string | number | null | undefined) =>
 
 const formatNumber = (value: number) =>
   Number.isInteger(value) ? String(value) : value.toFixed(1);
+const getHalfDayCount = (halfDayDays: number) => Math.round(halfDayDays * 2);
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
@@ -115,6 +117,10 @@ const getCellValue = (
     return cell.logoutTimeLabel;
   }
 
+  if (option === 'totalWork') {
+    return cell.totalWorkedLabel;
+  }
+
   return cell.breakTimeLabel;
 };
 
@@ -151,22 +157,23 @@ export function TenantAttendanceReportWorkspace({
   const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('');
   const [legendOpen, setLegendOpen] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [, setStatusMessage] = useState<string | null>(null);
+  const [, setError] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<'approve-payroll' | null>(null);
   const [displayOptions, setDisplayOptions] = useState<Record<ReportDisplayOption, boolean>>({
     attendance: true,
     login: false,
     logout: false,
-    break: false
+    break: false,
+    totalWork: false
   });
   const payrollPeriodsHref = '/app/payroll/periods';
   const payrollFreeze = data.payrollFreeze ?? null;
-  const isPayrollApprovedForPayroll = Boolean(payrollFreeze);
+  const payrollFreezeRows = payrollFreeze?.rows ?? null;
+  const hasPayrollWorkflow = Boolean(payrollFreeze);
+  const isPayrollFinalized = payrollFreeze?.status === 'finalized';
   const payrollMonthHref = payrollFreeze ? `/app/payroll/periods/${payrollFreeze.payrollPeriodId}` : payrollPeriodsHref;
-  const reportRows: Array<AttendanceReportRow | PayrollAttendanceReportRow> = payrollFreeze
-    ? payrollFreeze.rows
-    : data.rows;
+  const reportRows: Array<AttendanceReportRow> = data.rows;
 
   const selectedDisplayOptions = useMemo(
     () => displayOptionMeta.filter((option) => displayOptions[option.key]),
@@ -200,8 +207,25 @@ export function TenantAttendanceReportWorkspace({
       return matchesSearch && matchesDepartment;
     });
   }, [reportRows, department, search]);
-  const liveVisibleRows = visibleRows as AttendanceReportRow[];
-  const frozenVisibleRows = visibleRows as PayrollAttendanceReportRow[];
+  const liveVisibleRows = visibleRows;
+  const frozenVisibleRows = useMemo(
+    () =>
+      payrollFreezeRows
+        ? payrollFreezeRows.filter((row) => {
+            const searchTerm = search.trim().toLowerCase();
+            const displayName = getRowDisplayName(row);
+            const matchesSearch =
+              !searchTerm ||
+              displayName.toLowerCase().includes(searchTerm) ||
+              (row.employeeCode ?? '').toLowerCase().includes(searchTerm) ||
+              (row.departmentName ?? '').toLowerCase().includes(searchTerm);
+            const matchesDepartment = !department || row.departmentName === department;
+
+            return matchesSearch && matchesDepartment;
+          })
+        : [],
+    [payrollFreezeRows, department, search]
+  );
 
   const totals = useMemo(
     () =>
@@ -253,48 +277,34 @@ export function TenantAttendanceReportWorkspace({
   };
 
   const downloadCsv = () => {
-    const csvRows: Array<Array<string | number | null | undefined>> = payrollFreeze
-      ? [
-          ['Employee Name', 'Code', 'Department', 'Working days', 'Present + adjusted leaves', 'LOP', 'Payable days', 'Freeze note'],
-          ...frozenVisibleRows.map((row) => [
-            getRowDisplayName(row),
-            row.employeeCode ?? '',
-            row.departmentName ?? '',
-            row.summary.workingDays,
-            formatNumber(row.summary.presentAdjustedLeaves),
-            row.summary.lop,
-            row.summary.payableDays,
-            row.summary.notes
-          ])
-        ]
-      : [
-          [
-            '',
-            ...data.days.map((day) => day.weekday),
-            'Working days',
-            'Present + adjusted leaves',
-            'LOP'
-          ],
-          [
-            'Employee Name',
-            ...data.days.map((day) => day.dayNumber),
-            '',
-            '',
-            ''
-          ],
-          ...liveVisibleRows.flatMap((row) =>
-            (selectedDisplayOptions.length ? selectedDisplayOptions : [displayOptionMeta[0]]).map((option) => [
-              `${getRowDisplayName(row)} - ${option.label}`,
-              ...row.cells.map((cell) => getCellValue(cell, option.key)),
-              option.key === 'attendance' ? row.summary.workingDays : '',
-              option.key === 'attendance' ? formatNumber(row.summary.presentAdjustedLeaves) : '',
-              option.key === 'attendance' ? row.summary.lop : ''
-            ])
-          ),
-          [''],
-          ['Leave type', 'Meaning', 'Explanation'],
-          ...data.legend.map((item) => [item.code, item.meaning, item.explanation])
-        ];
+    const csvRows: Array<Array<string | number | null | undefined>> = [
+      [
+        '',
+        ...data.days.map((day) => day.weekday),
+        'Working days',
+        'Present + adjusted leaves',
+        'LOP'
+      ],
+      [
+        'Employee Name',
+        ...data.days.map((day) => day.dayNumber),
+        '',
+        '',
+        ''
+      ],
+      ...liveVisibleRows.flatMap((row) =>
+        (selectedDisplayOptions.length ? selectedDisplayOptions : [displayOptionMeta[0]]).map((option) => [
+          `${getRowDisplayName(row)} - ${option.label}`,
+          ...row.cells.map((cell) => getCellValue(cell, option.key)),
+          option.key === 'attendance' ? row.summary.workingDays : '',
+          option.key === 'attendance' ? formatNumber(row.summary.presentAdjustedLeaves) : '',
+          option.key === 'attendance' ? row.summary.lop : ''
+        ])
+      ),
+      [''],
+      ['Leave type', 'Meaning', 'Explanation'],
+      ...data.legend.map((item) => [item.code, item.meaning, item.explanation])
+    ];
 
     const csv = csvRows.map((row) => row.map(toCsvValue).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -332,6 +342,20 @@ export function TenantAttendanceReportWorkspace({
           </div>
         }
       />
+
+      {hasPayrollWorkflow && !isPayrollFinalized ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p>
+              Payroll has already been generated for this month. If attendance needs to change, revert or recalculate
+              it from the payroll month before finalizing.
+            </p>
+            <Link href={payrollMonthHref} className="btn-secondary no-underline">
+              Open payroll month
+            </Link>
+          </div>
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-3">
         <div>
@@ -382,9 +406,11 @@ export function TenantAttendanceReportWorkspace({
       <SectionCard
         title="Monthly attendance matrix"
         description={
-          isPayrollApprovedForPayroll
-            ? 'This month is approved for payroll and the payroll summary is shown here while payroll waits for final confirmation.'
-            : 'Daily attendance codes are shown exactly in the month-wise matrix format used for payroll review.'
+          payrollFreezeRows
+            ? 'The live attendance matrix stays here, and the frozen payroll snapshot appears below for review.'
+            : hasPayrollWorkflow
+              ? 'This month already has a payroll snapshot, but the attendance report stays on the live matrix until payroll is finalized.'
+              : 'Daily attendance codes are shown exactly in the month-wise matrix format used for payroll review.'
         }
         actions={
           <div className="flex flex-wrap items-center gap-3">
@@ -404,21 +430,22 @@ export function TenantAttendanceReportWorkspace({
             >
               {pending ? 'Loading...' : 'Apply'}
             </button>
-            <button
-              type="button"
-              className={isPayrollApprovedForPayroll ? 'btn-secondary' : 'btn-primary'}
-              disabled={pending || isPayrollApprovedForPayroll}
-              onClick={() => {
-                setPendingAction('approve-payroll');
-              }}
-            >
-              {isPayrollApprovedForPayroll ? 'Approved for payroll' : 'Approve for payroll'}
-            </button>
-            {isPayrollApprovedForPayroll ? (
+            {!hasPayrollWorkflow ? (
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={pending}
+                onClick={() => {
+                  setPendingAction('approve-payroll');
+                }}
+              >
+                Approve for payroll
+              </button>
+            ) : (
               <Link href={payrollMonthHref} className="btn-secondary no-underline">
                 Open payroll month
               </Link>
-            ) : null}
+            )}
           </div>
         }
       >
@@ -479,215 +506,248 @@ export function TenantAttendanceReportWorkspace({
         </div>
 
         <div className="mt-5 max-h-[calc(100vh-13rem)] overflow-auto rounded-2xl border border-[color:var(--border)] bg-white">
-          {isPayrollApprovedForPayroll ? (
-            <table className="min-w-max border-collapse text-sm">
-              <thead>
+          <table className="min-w-max border-collapse text-sm">
+            <thead>
+              <tr>
+                <th className="sticky left-0 top-0 z-40 border-b border-r border-[color:var(--border)] bg-white px-4 py-3 text-left font-semibold text-slate-900">
+                  &nbsp;
+                </th>
+                {data.days.map((day) => (
+                  <th
+                    key={`weekday-${day.dateKey}`}
+                    className="sticky top-0 z-30 border-b border-r border-[color:var(--border-soft)] bg-white px-3 py-2 text-center text-xs font-semibold text-[color:var(--text-muted)]"
+                  >
+                    {day.weekday}
+                  </th>
+                ))}
+                <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-white px-4 py-2 text-center text-xs font-semibold text-slate-900">
+                  Working days
+                </th>
+                <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-white px-4 py-2 text-center text-xs font-semibold text-slate-900">
+                  Present + adjusted leaves
+                </th>
+                <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-white px-4 py-2 text-center text-xs font-semibold text-slate-900">
+                  LOP
+                </th>
+              </tr>
+              <tr>
+                <th className="sticky left-0 top-[2.375rem] z-40 border-b border-r border-[color:var(--border)] bg-white px-4 py-3 text-left font-semibold text-slate-900">
+                  Employee Name
+                </th>
+                {data.days.map((day) => (
+                  <th
+                    key={`day-${day.dateKey}`}
+                    className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border-soft)] bg-white px-3 py-2 text-center text-xs font-semibold text-slate-900"
+                  >
+                    {day.dayNumber}
+                  </th>
+                ))}
+                <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
+                <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
+                <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
+              </tr>
+            </thead>
+            <tbody>
+              {liveVisibleRows.length === 0 ? (
                 <tr>
-                  <th className="sticky left-0 top-0 z-40 border-b border-r border-[color:var(--border)] bg-slate-100 px-4 py-3 text-left font-semibold text-slate-500">
-                    Employee Name
-                  </th>
-                  <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-slate-100 px-4 py-2 text-center text-xs font-semibold text-slate-500">
-                    Department
-                  </th>
-                  <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-slate-100 px-4 py-2 text-center text-xs font-semibold text-slate-500">
-                    Working days
-                  </th>
-                  <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-slate-100 px-4 py-2 text-center text-xs font-semibold text-slate-500">
-                    Present + adjusted leaves
-                  </th>
-                  <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-slate-100 px-4 py-2 text-center text-xs font-semibold text-slate-500">
-                    LOP
-                  </th>
-                  <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-slate-100 px-4 py-2 text-center text-xs font-semibold text-slate-500">
-                    Payable days
-                  </th>
-                  <th className="sticky top-0 z-30 border-b border-[color:var(--border)] bg-slate-100 px-4 py-2 text-center text-xs font-semibold text-slate-500">
-                    Freeze note
-                  </th>
+                  <td
+                    colSpan={data.days.length + 4}
+                    className="px-4 py-8 text-center text-[color:var(--text-muted)]"
+                  >
+                    No employees match the selected filters.
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {frozenVisibleRows.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-[color:var(--text-muted)]">
-                      No frozen payroll summary is available for the selected month.
-                    </td>
-                  </tr>
-                ) : (
-                  frozenVisibleRows.map((row) => (
-                    <tr key={row.employeeId}>
-                      <th className="sticky left-0 z-10 min-w-60 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-3 text-left font-medium text-slate-500">
-                        <span className="block">{getRowDisplayName(row)}</span>
-                        <span className="mt-1 block text-xs font-normal text-[color:var(--text-muted)]">
-                          {[row.employeeCode, row.departmentName].filter((value): value is string => Boolean(value)).join(' / ') || 'No department'}
+              ) : (
+                liveVisibleRows.flatMap((row) => {
+                  const activeOptions = selectedDisplayOptions.length
+                    ? selectedDisplayOptions
+                    : [displayOptionMeta[0]];
+
+                  return activeOptions.map((option, optionIndex) => (
+                    <tr key={`${row.employeeId}-${option.key}`}>
+                      <th
+                        className="sticky left-0 z-10 min-w-60 border-b border-r border-[color:var(--border)] bg-white px-4 py-3 text-left font-medium text-slate-900"
+                      >
+                        {optionIndex === 0 ? (
+                          <>
+                            <span className="block">{getRowDisplayName(row)}</span>
+                            <span className="mt-1 block text-xs font-normal text-[color:var(--text-muted)]">
+                              {[row.employeeCode, row.departmentName]
+                                .filter((value): value is string => Boolean(value))
+                                .join(' / ') || 'No department'}
+                            </span>
+                          </>
+                        ) : null}
+                        <span
+                          className={[
+                            'block text-xs font-semibold uppercase text-[color:var(--text-soft)]',
+                            optionIndex === 0 ? 'mt-2' : ''
+                          ].join(' ')}
+                        >
+                          {option.label}
                         </span>
                       </th>
-                      <td className="border-b border-r border-[color:var(--border-soft)] bg-slate-50 px-4 py-3 text-center text-xs font-medium text-slate-500">
-                        {row.departmentName ?? 'No department'}
+                      {row.cells.map((cell) => (
+                        <td
+                          key={`${row.employeeId}-${option.key}-${cell.dateKey}`}
+                          className={[
+                            'h-11 min-w-14 border-b border-r border-[color:var(--border-soft)] px-2 text-center text-xs font-semibold',
+                            getDetailCellClassName(cell, option.key, false)
+                          ].join(' ')}
+                          title={
+                            option.key === 'login' && cell.isLateLogin
+                              ? `Late by ${String(cell.loginLateMinutes ?? 0)} minutes. Scheduled start ${cell.scheduleStartTime ?? '--'}.`
+                              : option.key === 'break' && cell.isLongBreak
+                                ? `Break exceeded ${String(data.warningRules.breakWarningMinutes)} minutes.`
+                                : undefined
+                          }
+                        >
+                          {option.key === 'attendance' ? (
+                            (() => {
+                              const href = getCellHref(row.employeeId, cell.dateKey, cell.code);
+
+                              return href ? (
+                                <a
+                                  href={href}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex h-8 min-w-8 items-center justify-center rounded-lg text-inherit no-underline transition hover:bg-white/80 hover:shadow-sm"
+                                  title={
+                                    cell.code === 'PL' || cell.code === 'LOP'
+                                      ? 'Open employee leave details'
+                                      : 'Open employee attendance detail'
+                                  }
+                                >
+                                  {cell.code}
+                                </a>
+                              ) : (
+                                cell.code
+                              );
+                            })()
+                          ) : (
+                            getCellValue(cell, option.key)
+                          )}
+                        </td>
+                      ))}
+                      <td className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
+                        {option.key === 'attendance' ? row.summary.workingDays : ''}
                       </td>
-                      <td className="border-b border-r border-[color:var(--border-soft)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-500">
-                        {row.summary.workingDays}
+                      <td className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
+                        {option.key === 'attendance'
+                          ? formatNumber(row.summary.presentAdjustedLeaves)
+                          : ''}
                       </td>
-                      <td className="border-b border-r border-[color:var(--border-soft)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-500">
-                        {formatNumber(row.summary.presentAdjustedLeaves)}
-                      </td>
-                      <td className="border-b border-r border-[color:var(--border-soft)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-500">
-                        {row.summary.lop}
-                      </td>
-                      <td className="border-b border-r border-[color:var(--border-soft)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-500">
-                        {row.summary.payableDays}
-                      </td>
-                      <td className="border-b border-[color:var(--border-soft)] bg-slate-50 px-4 py-3 text-sm text-slate-500">
-                        {row.summary.notes}
+                      <td className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
+                        {option.key === 'attendance' ? row.summary.lop : ''}
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          ) : (
-            <table className="min-w-max border-collapse text-sm">
-              <thead>
-                <tr>
-                  <th className="sticky left-0 top-0 z-40 border-b border-r border-[color:var(--border)] bg-white px-4 py-3 text-left font-semibold text-slate-900">
-                    &nbsp;
-                  </th>
-                  {data.days.map((day) => (
-                    <th
-                      key={`weekday-${day.dateKey}`}
-                      className="sticky top-0 z-30 border-b border-r border-[color:var(--border-soft)] bg-white px-3 py-2 text-center text-xs font-semibold text-[color:var(--text-muted)]"
-                    >
-                      {day.weekday}
-                    </th>
-                  ))}
-                  <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-white px-4 py-2 text-center text-xs font-semibold text-slate-900">
-                    Working days
-                  </th>
-                  <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-white px-4 py-2 text-center text-xs font-semibold text-slate-900">
-                    Present + adjusted leaves
-                  </th>
-                  <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-white px-4 py-2 text-center text-xs font-semibold text-slate-900">
-                    LOP
-                  </th>
-                </tr>
-                <tr>
-                  <th className="sticky left-0 top-[2.375rem] z-40 border-b border-r border-[color:var(--border)] bg-white px-4 py-3 text-left font-semibold text-slate-900">
-                    Employee Name
-                  </th>
-                  {data.days.map((day) => (
-                    <th
-                      key={`day-${day.dateKey}`}
-                      className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border-soft)] bg-white px-3 py-2 text-center text-xs font-semibold text-slate-900"
-                    >
-                      {day.dayNumber}
-                    </th>
-                  ))}
-                  <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
-                  <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
-                  <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
-                </tr>
-              </thead>
-              <tbody>
-                {liveVisibleRows.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={data.days.length + 4}
-                      className="px-4 py-8 text-center text-[color:var(--text-muted)]"
-                    >
-                      No employees match the selected filters.
-                    </td>
-                  </tr>
-                ) : (
-                  liveVisibleRows.flatMap((row) => {
-                    const activeOptions = selectedDisplayOptions.length
-                      ? selectedDisplayOptions
-                      : [displayOptionMeta[0]];
-
-                    return activeOptions.map((option, optionIndex) => (
-                      <tr key={`${row.employeeId}-${option.key}`}>
-                        <th
-                          className="sticky left-0 z-10 min-w-60 border-b border-r border-[color:var(--border)] bg-white px-4 py-3 text-left font-medium text-slate-900"
-                        >
-                          {optionIndex === 0 ? (
-                            <>
-                              <span className="block">{getRowDisplayName(row)}</span>
-                              <span className="mt-1 block text-xs font-normal text-[color:var(--text-muted)]">
-                                {[row.employeeCode, row.departmentName]
-                                  .filter((value): value is string => Boolean(value))
-                                  .join(' / ') || 'No department'}
-                              </span>
-                            </>
-                          ) : null}
-                          <span
-                            className={[
-                              'block text-xs font-semibold uppercase text-[color:var(--text-soft)]',
-                              optionIndex === 0 ? 'mt-2' : ''
-                            ].join(' ')}
-                          >
-                            {option.label}
-                          </span>
-                        </th>
-                        {row.cells.map((cell) => (
-                          <td
-                            key={`${row.employeeId}-${option.key}-${cell.dateKey}`}
-                            className={[
-                              'h-11 min-w-14 border-b border-r border-[color:var(--border-soft)] px-2 text-center text-xs font-semibold',
-                              getDetailCellClassName(cell, option.key, false)
-                            ].join(' ')}
-                            title={
-                              option.key === 'login' && cell.isLateLogin
-                                ? `Late by ${String(cell.loginLateMinutes ?? 0)} minutes. Scheduled start ${cell.scheduleStartTime ?? '--'}.`
-                                : option.key === 'break' && cell.isLongBreak
-                                  ? `Break exceeded ${String(data.warningRules.breakWarningMinutes)} minutes.`
-                                  : undefined
-                            }
-                          >
-                            {option.key === 'attendance' ? (
-                              (() => {
-                                const href = getCellHref(row.employeeId, cell.dateKey, cell.code);
-
-                                return href ? (
-                                  <a
-                                    href={href}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="inline-flex h-8 min-w-8 items-center justify-center rounded-lg text-inherit no-underline transition hover:bg-white/80 hover:shadow-sm"
-                                    title={
-                                      cell.code === 'PL' || cell.code === 'LOP'
-                                        ? 'Open employee leave details'
-                                        : 'Open employee attendance detail'
-                                    }
-                                  >
-                                    {cell.code}
-                                  </a>
-                                ) : (
-                                  cell.code
-                                );
-                              })()
-                            ) : (
-                              getCellValue(cell, option.key)
-                            )}
-                          </td>
-                        ))}
-                        <td className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
-                          {option.key === 'attendance' ? row.summary.workingDays : ''}
-                        </td>
-                        <td className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
-                          {option.key === 'attendance'
-                            ? formatNumber(row.summary.presentAdjustedLeaves)
-                            : ''}
-                        </td>
-                        <td className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
-                          {option.key === 'attendance' ? row.summary.lop : ''}
-                        </td>
-                      </tr>
-                    ));
-                  })
-                )}
-              </tbody>
-            </table>
-          )}
+                  ));
+                })
+              )}
+            </tbody>
+          </table>
         </div>
+
+        {payrollFreezeRows ? (
+          <SectionCard
+            label="Payroll snapshot"
+            title="Frozen attendance summary"
+            description={
+              isPayrollFinalized
+                ? 'This frozen attendance snapshot is loaded from payroll because attendance has been finalized.'
+                : 'This payroll snapshot is prepared from the finalized attendance report and can be reviewed before payroll is finalized.'
+            }
+            actions={
+              <div className="flex flex-wrap items-center gap-3">
+                <Link href={payrollMonthHref} className="btn-secondary no-underline">
+                  Open payroll month
+                </Link>
+              </div>
+            }
+          >
+            <div className="max-h-[calc(100vh-18rem)] overflow-auto rounded-2xl border border-[color:var(--border)] bg-white">
+              <table className="min-w-max border-collapse text-sm">
+                <thead>
+                  <tr className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
+                    <th className="px-4 py-3 font-semibold">Employee</th>
+                    <th className="px-4 py-3 font-semibold">Code</th>
+                    <th className="px-4 py-3 font-semibold">Month days</th>
+                    <th className="px-4 py-3 font-semibold">Working</th>
+                    <th className="px-4 py-3 font-semibold">Off day</th>
+                    <th className="px-4 py-3 font-semibold">Present</th>
+                    <th className="px-4 py-3 font-semibold">Half day count</th>
+                    <th className="px-4 py-3 font-semibold">Paid leave</th>
+                    <th className="px-4 py-3 font-semibold">LOP</th>
+                    <th className="px-4 py-3 font-semibold">Absent</th>
+                    <th className="px-4 py-3 font-semibold">Holiday</th>
+                    <th className="px-4 py-3 font-semibold">Payable</th>
+                    <th className="px-4 py-3 font-semibold">Freeze note</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {frozenVisibleRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={13} className="px-4 py-8 text-center text-[color:var(--text-muted)]">
+                        No frozen payroll summary is available for the selected month.
+                      </td>
+                    </tr>
+                  ) : (
+                    frozenVisibleRows.map((row) => {
+                      const hasLopWarning = row.summary.lop >= 0.5;
+
+                      return (
+                        <tr
+                          key={row.employeeId}
+                          className={hasLopWarning ? 'bg-rose-50/60' : 'bg-white'}
+                        >
+                          <th className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-left font-medium text-slate-900">
+                            <span className="block">{getRowDisplayName(row)}</span>
+                          </th>
+                          <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-slate-700">
+                            {row.employeeCode ?? 'No code'}
+                          </td>
+                          <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center text-slate-700">
+                            {row.summary.monthDays}
+                          </td>
+                          <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center text-slate-700">
+                            {row.summary.workingDays}
+                          </td>
+                          <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center text-slate-700">
+                            {row.summary.offDays}
+                          </td>
+                          <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center text-slate-700">
+                            {row.summary.presentDays}
+                          </td>
+                          <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center text-slate-700">
+                            {getHalfDayCount(row.summary.halfDayDays)}
+                          </td>
+                          <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center text-slate-700">
+                            {row.summary.paidLeaveDays}
+                          </td>
+                          <td className={`border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center font-semibold ${hasLopWarning ? 'text-rose-700' : 'text-slate-900'}`}>
+                            {row.summary.lopDays}
+                          </td>
+                          <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center text-slate-700">
+                            {row.summary.absentDays}
+                          </td>
+                          <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center text-slate-700">
+                            {row.summary.holidayDays}
+                          </td>
+                          <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center font-semibold text-emerald-700">
+                            {row.summary.payableDays}
+                          </td>
+                          <td className="border-b border-[color:var(--border-soft)] px-4 py-3 text-sm text-[color:var(--text-muted)]">
+                            {row.summary.notes}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </SectionCard>
+        ) : null}
       </SectionCard>
 
       {pendingAction === 'approve-payroll' ? (

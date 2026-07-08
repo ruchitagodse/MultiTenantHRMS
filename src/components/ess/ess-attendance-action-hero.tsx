@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, useTransition } from 'react';
 import type { getTodayAttendance } from '@/modules/attendance';
 import { useEssAttendanceStatus } from '@/components/ess/ess-attendance-status-context';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
+import { DateInputAssist } from '@/components/shared/date-input-assist';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import {
   formatDisplayDateTimeInTimeZone,
@@ -762,7 +763,12 @@ export function EssAttendanceActionHero({
                           className="control-input"
                           placeholder={dateTimeHint}
                         />
-                        <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
+                        <DateInputAssist
+                          mode="datetime"
+                          value={attendanceBreak.breakStartAt}
+                          settings={dateDisplaySettings}
+                          timezone={today.timezone}
+                        />
                       </label>
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         <span className="font-semibold text-slate-900">
@@ -779,7 +785,12 @@ export function EssAttendanceActionHero({
                           className="control-input"
                           placeholder={dateTimeHint}
                         />
-                        <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
+                        <DateInputAssist
+                          mode="datetime"
+                          value={attendanceBreak.breakEndAt}
+                          settings={dateDisplaySettings}
+                          timezone={today.timezone}
+                        />
                       </label>
                     </div>
                   </div>

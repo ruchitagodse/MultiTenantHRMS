@@ -6194,10 +6194,13 @@ function PayrollTab({
                       min="0"
                       step="0.01"
                       value={form.monthlyGross}
+                      onWheel={(event) => {
+                        event.currentTarget.blur();
+                      }}
                       onChange={(event) => {
                         onChange({ monthlyGross: event.target.value });
                       }}
-                      className="control-input"
+                      className="control-input control-input-no-spin"
                       placeholder="e.g. 50000"
                     />
                   </label>
@@ -6208,10 +6211,13 @@ function PayrollTab({
                       min="0"
                       step="0.01"
                       value={form.monthlyCtc}
+                      onWheel={(event) => {
+                        event.currentTarget.blur();
+                      }}
                       onChange={(event) => {
                         onChange({ monthlyCtc: event.target.value });
                       }}
-                      className="control-input"
+                      className="control-input control-input-no-spin"
                       placeholder="e.g. 55000"
                     />
                   </label>
@@ -6235,6 +6241,9 @@ function PayrollTab({
                               type="number"
                               step="0.01"
                               value={form.recurringInputValues[component.salaryComponent.id] ?? ''}
+                              onWheel={(event) => {
+                                event.currentTarget.blur();
+                              }}
                               onChange={(event) => {
                                 onChange({
                                   recurringInputValues: {
@@ -6243,7 +6252,7 @@ function PayrollTab({
                                   }
                                 });
                               }}
-                              className="control-input"
+                              className="control-input control-input-no-spin"
                               placeholder="e.g. 2500"
                             />
                           </label>
