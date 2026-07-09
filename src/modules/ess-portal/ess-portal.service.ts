@@ -20,6 +20,10 @@ import {
 import { getEssBirthdaySummary, type BirthdaySummary } from '@/modules/birthdays';
 import { listEssEmployeePerformanceReviews } from '@/modules/performance-settings';
 
+type EmployeePerformanceDashboardPayload = Awaited<
+  ReturnType<typeof listEssEmployeePerformanceReviews>
+>;
+
 export type EssPortalContext = {
   employeeId: string;
   displayName: string;
@@ -72,7 +76,10 @@ export type EssDashboardData = {
     currentBandColor: string | null;
     assignedCount: number;
     pendingCount: number;
+    employeeCompletedCount: number;
+    averageScore: number | null;
     latestReviewId: string | null;
+    trendSeries: EmployeePerformanceDashboardPayload['trendSeries'];
   };
   managerActions: {
     pendingLeaveApprovals: number;
@@ -441,9 +448,12 @@ export const getEssDashboardData = async (
       currentScore: latestFinalizedReview?.finalScore ?? null,
       currentBand: latestFinalizedReview?.finalScoreBand?.label ?? null,
       currentBandColor: latestFinalizedReview?.finalScoreBand?.color ?? null,
-      assignedCount: performanceReviews.performanceReviews.length,
+      assignedCount: performanceReviews.summary.assignedReviews,
       pendingCount: pendingPerformanceReviewCount,
-      latestReviewId: latestFinalizedReview?.id ?? null
+      employeeCompletedCount: performanceReviews.summary.employeeCompleted,
+      averageScore: performanceReviews.summary.averageScore,
+      latestReviewId: latestFinalizedReview?.id ?? null,
+      trendSeries: performanceReviews.trendSeries
     },
     managerActions: employee.isManager
       ? {

@@ -149,6 +149,26 @@ const getInitials = (value: string) =>
     .map((part) => part.charAt(0).toUpperCase())
     .join('');
 
+const ATTENDANCE_ACTION_BUTTON_BASE =
+  'group rounded-[1.75rem] border px-5 py-4 text-left transition duration-200 disabled:cursor-not-allowed';
+
+const getAttendanceActionButtonClasses = ({
+  active,
+  disabled
+}: {
+  active: boolean;
+  disabled: boolean;
+}) =>
+  [
+    ATTENDANCE_ACTION_BUTTON_BASE,
+    active
+      ? 'border-transparent bg-gradient-to-br from-[color:var(--brand)] to-[color:var(--brand-deep)] text-white shadow-[0_18px_36px_var(--brand-ring)]'
+      : 'border-[color:color-mix(in_srgb,var(--brand) 55%, white)] bg-white text-[color:var(--brand-deep)] shadow-[0_10px_28px_rgba(15,23,42,0.08)] hover:border-[color:var(--brand)] hover:shadow-[0_16px_30px_rgba(239,68,68,0.12)]',
+    disabled
+      ? 'border-[color:var(--border)] bg-[color:var(--surface-muted)] text-slate-400 shadow-none'
+      : ''
+  ].join(' ');
+
 const calculateSessionBreakSeconds = (
   session: AttendanceEntry['sessions'][number],
   now: Date
@@ -506,6 +526,12 @@ export function EssAttendanceActionHero({
         ? 'Ready to start'
         : 'Active session';
   const employeeInitials = getInitials(employeeDisplayName);
+  const loginDisabled = pending || today.state !== 'not_marked';
+  const breakDisabled = pending || today.state === 'not_marked' || today.state === 'completed';
+  const logoutDisabled = pending || today.state === 'not_marked' || today.state === 'completed';
+  const loginActive = today.state === 'not_marked';
+  const breakActive = today.state === 'active_session' || today.state === 'on_break';
+  const logoutActive = today.state === 'completed';
 
   return (
     <section className="surface-card overflow-hidden p-0">
@@ -554,27 +580,46 @@ export function EssAttendanceActionHero({
           </p>
         </div>
 
-        <div className="bg-[color:var(--brand-deep)] p-5 text-white md:p-6">
+        <div className="bg-[linear-gradient(180deg,rgba(255,255,255,0.96),rgba(255,250,250,0.98))] p-5 md:p-6">
           <div className="flex flex-col gap-5">
             <div className="flex flex-col gap-2.5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/45">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[color:var(--brand)]">
                 Actions
               </p>
-              <div className="grid gap-2.5 sm:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-3">
               <button
                 type="button"
                 onClick={() => {
                   runAction('/api/tenant/attendance/login', 'Logged in successfully.');
                 }}
-                disabled={pending || today.state !== 'not_marked'}
-                className="group rounded-2xl border border-white/30 bg-white px-4 py-3 text-left text-[color:var(--brand-deep)] shadow-[0_10px_24px_rgba(0,0,0,0.16)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:border-white/8 disabled:bg-white/18 disabled:text-[color:var(--brand-deep)] disabled:shadow-none"
+                disabled={loginDisabled}
+                className={getAttendanceActionButtonClasses({
+                  active: loginActive,
+                  disabled: loginDisabled
+                })}
               >
-                <p className="text-lg font-semibold leading-tight">
-                  {pending ? 'Updating...' : 'Login'}
-                </p>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Start your session
-                </p>
+                <div className="flex items-center gap-3">
+                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-current/10">
+                    <svg viewBox="0 0 24 24" className="h-7 w-7" aria-hidden="true">
+                      <path
+                        d="M10 17l5-5-5-5M15 12H3m8-7h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-6"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </span>
+                  <div>
+                    <p className="text-lg font-semibold leading-tight">
+                      {pending ? 'Updating...' : 'Login'}
+                    </p>
+                    <p className={`mt-0.5 text-xs ${loginActive ? 'text-white/78' : 'text-slate-500'}`}>
+                      Start your session
+                    </p>
+                  </div>
+                </div>
               </button>
               <button
                 type="button"
@@ -588,36 +633,76 @@ export function EssAttendanceActionHero({
                       : 'Break started successfully.'
                   );
                 }}
-                disabled={pending || today.state === 'not_marked' || today.state === 'completed'}
-                className="rounded-2xl border border-white/16 bg-white/6 px-4 py-3 text-left text-white transition hover:bg-white/10 disabled:cursor-not-allowed disabled:bg-white/5 disabled:text-white/35"
+                disabled={breakDisabled}
+                className={getAttendanceActionButtonClasses({
+                  active: breakActive,
+                  disabled: breakDisabled
+                })}
               >
-                <p className="text-lg font-semibold leading-tight">
-                  {today.state === 'on_break' ? 'Resume work' : 'Take break'}
-                </p>
-                <p className="mt-0.5 text-xs text-white/68">
-                  {today.state === 'on_break'
-                    ? 'Return to your active work session'
-                    : 'Step away and relax'}
-                </p>
+                <div className="flex items-center gap-3">
+                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-current/10">
+                    <svg viewBox="0 0 24 24" className="h-7 w-7" aria-hidden="true">
+                      <path
+                        d="M18 8h1a2 2 0 0 1 0 4h-1M4 8h14v4a7 7 0 0 1-14 0V8Zm2-4h8M8 2v2m4-2v2"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </span>
+                  <div>
+                    <p className="text-lg font-semibold leading-tight">
+                      {today.state === 'on_break' ? 'Resume work' : 'Take break'}
+                    </p>
+                    <p className={`mt-0.5 text-xs ${breakActive ? 'text-white/78' : 'text-slate-500'}`}>
+                      {today.state === 'on_break'
+                        ? 'Return to your active work session'
+                        : 'Step away and relax'}
+                    </p>
+                  </div>
+                </div>
               </button>
               <button
                 type="button"
                 onClick={handleCheckOut}
-                disabled={pending || today.state === 'not_marked' || today.state === 'completed'}
-                className="rounded-2xl border border-white/16 bg-white/4 px-4 py-3 text-left text-white transition hover:bg-white/8 disabled:cursor-not-allowed disabled:bg-white/5 disabled:text-white/35"
+                disabled={logoutDisabled}
+                className={getAttendanceActionButtonClasses({
+                  active: logoutActive,
+                  disabled: logoutDisabled
+                })}
               >
-                <p className="text-lg font-semibold leading-tight">Logout</p>
-                <p className="mt-0.5 text-xs text-white/68">End your session</p>
+                <div className="flex items-center gap-3">
+                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-current/10">
+                    <svg viewBox="0 0 24 24" className="h-7 w-7" aria-hidden="true">
+                      <path
+                        d="M14 7l5 5-5 5M21 12H9m5-7H8a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h6"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </span>
+                  <div>
+                    <p className="text-lg font-semibold leading-tight">Logout</p>
+                    <p className={`mt-0.5 text-xs ${logoutActive ? 'text-white/78' : 'text-slate-500'}`}>
+                      End your session
+                    </p>
+                  </div>
+                </div>
               </button>
               </div>
             </div>
 
             <div className="grid grid-cols-3 gap-3">
-              <div className="rounded-2xl border border-white/16 bg-white/6 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/45">
+              <div className="rounded-[1.75rem] border border-[color:color-mix(in_srgb,var(--brand) 45%, white)] bg-white p-4 shadow-[0_10px_24px_rgba(15,23,42,0.05)]">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[color:var(--brand)]">
                   Login time
                 </p>
-                <p className="mt-2 text-base font-semibold leading-tight text-white">
+                <p className="mt-3 text-base font-semibold leading-tight text-[color:var(--brand)]">
                   {today.state === 'not_marked'
                     ? '--'
                     : formatDateTime(
@@ -625,27 +710,27 @@ export function EssAttendanceActionHero({
                         today.timezone
                       )}
                 </p>
-                <p className="mt-2 text-xs text-white/60">Today</p>
+                <p className="mt-3 text-xs text-slate-500">Today</p>
               </div>
 
-              <div className="rounded-2xl border border-white/16 bg-white/6 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/45">
+              <div className="rounded-[1.75rem] border border-[color:color-mix(in_srgb,var(--brand) 45%, white)] bg-white p-4 shadow-[0_10px_24px_rgba(15,23,42,0.05)]">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[color:var(--brand)]">
                   Work total
                 </p>
-                <p className="mt-2 whitespace-nowrap text-base font-semibold leading-tight text-white">
+                <p className="mt-3 whitespace-nowrap text-base font-semibold leading-tight text-[color:var(--brand)]">
                   {todayLive.workedLabel}
                 </p>
-                <p className="mt-2 text-xs text-white/60">Today</p>
+                <p className="mt-3 text-xs text-slate-500">Today</p>
               </div>
 
-              <div className="rounded-2xl border border-white/16 bg-white/6 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/45">
+              <div className="rounded-[1.75rem] border border-[color:color-mix(in_srgb,var(--brand) 45%, white)] bg-white p-4 shadow-[0_10px_24px_rgba(15,23,42,0.05)]">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[color:var(--brand)]">
                   Break total
                 </p>
-                <p className="mt-2 whitespace-nowrap text-base font-semibold leading-tight text-white">
+                <p className="mt-3 whitespace-nowrap text-base font-semibold leading-tight text-[color:var(--brand)]">
                   {todayLive.breakLabel}
                 </p>
-                <p className="mt-2 text-xs text-white/60">Today</p>
+                <p className="mt-3 text-xs text-slate-500">Today</p>
               </div>
             </div>
           </div>
