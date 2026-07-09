@@ -22,6 +22,7 @@ type EssShellProps = {
     tenantId: string;
     membershipId: string;
     canAccessProjects: boolean;
+    canAccessHire: boolean;
   };
   initialDateTimeSettings?: {
     dateFormat?: string | null;
@@ -398,6 +399,12 @@ export function EssShell({
                   { label: 'Celebrations', href: '/ess/celebrations', icon: 'bell' as const },
                   { label: 'Announcements', href: '/ess/announcements', icon: 'layers' as const },
                   { label: 'Performance Review', href: '/ess/performance', icon: 'folder' as const },
+                  ...(user.canAccessHire
+                    ? [
+                        { label: 'Hire', href: '/ess/hire', icon: 'users' as const },
+                        { label: 'Hire Candidates', href: '/ess/hire/candidates', icon: 'users' as const }
+                      ]
+                    : []),
                   ...(user.canAccessProjects
                     ? [{ label: 'Projects', href: '/ess/projects', icon: 'layers' as const }]
                     : []),

@@ -5,6 +5,7 @@ import { assertTenantSession } from '@/modules/auth-session';
 import { getCurrentServerSession } from '@/modules/auth-session/request';
 import { getTodayAttendance } from '@/modules/attendance';
 import { getEssPortalContext } from '@/modules/ess-portal';
+import { resolveHireCapabilities } from '@/modules/hire';
 import { listScrumProjects } from '@/modules/scrum-task-management';
 import { getBrandingForTenant, getTenantSettings } from '@/modules/tenant-settings';
 import { NotFoundError } from '@/shared/errors';
@@ -32,19 +33,29 @@ export default async function EssLayout({ children }: EssLayoutProps) {
   let attendance: Awaited<ReturnType<typeof getTodayAttendance>>;
   let settings: Awaited<ReturnType<typeof getTenantSettings>>;
   let canAccessProjects = false;
+  let canAccessHire = false;
   let themeStyle: CSSProperties;
 
   try {
-    const [resolvedPortalContext, resolvedAttendance, projects, branding, resolvedSettings] = await Promise.all([
+    const [
+      resolvedPortalContext,
+      resolvedAttendance,
+      projects,
+      hireCapabilities,
+      branding,
+      resolvedSettings
+    ] = await Promise.all([
       getEssPortalContext(tenantSession),
       getTodayAttendance(tenantSession),
       listScrumProjects(tenantSession.tenantId, tenantSession),
+      resolveHireCapabilities(tenantSession),
       getBrandingForTenant(tenantSession.tenantId),
       getTenantSettings(tenantSession.tenantId, tenantSession)
     ]);
     portalContext = resolvedPortalContext;
     attendance = resolvedAttendance;
     canAccessProjects = projects.canCreateProject || projects.projects.length > 0;
+    canAccessHire = hireCapabilities.canAccessHireOperations;
     themeStyle = buildTenantThemeVariables(branding) as CSSProperties;
     settings = resolvedSettings;
   } catch (error) {
@@ -67,7 +78,8 @@ export default async function EssLayout({ children }: EssLayoutProps) {
           directReportsCount: portalContext.directReportsCount,
           tenantId: tenantSession.tenantId,
           membershipId: tenantSession.membershipId,
-          canAccessProjects
+          canAccessProjects,
+          canAccessHire
         }}
         initialAttendance={attendance}
         initialDateTimeSettings={{

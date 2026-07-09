@@ -28,6 +28,29 @@ type Membership = {
     displayName: string;
     employmentStatus: string;
   } | null;
+  moduleRoles?: ModuleRoleAssignment[];
+};
+
+type ModuleRoleAssignment = {
+  id: string;
+  moduleKey: string;
+  roleKey: string;
+  status: 'active' | 'revoked';
+};
+
+type ModuleRoleDefinition = {
+  key: string;
+  label: string;
+  description: string;
+};
+
+type ModuleRoleRegistry = {
+  modules: Array<{
+    key: string;
+    label: string;
+    description: string;
+    roles: ModuleRoleDefinition[];
+  }>;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -76,12 +99,33 @@ const formatMembershipError = (message: string) => {
   return message;
 };
 
+const buildRoleDrafts = (memberships: Membership[]) =>
+  memberships.reduce<Record<string, string[]>>((drafts, membership) => {
+    drafts[membership.id] =
+      membership.moduleRoles
+        ?.filter((role) => role.moduleKey === 'hire' && role.status === 'active')
+        .map((role) => role.roleKey) ?? [];
+
+    return drafts;
+  }, {});
+
 type MembershipManagerProps = {
   initialMemberships?: Membership[];
+  initialModuleRoleRegistry?: ModuleRoleRegistry;
 };
 
-export function MembershipManager({ initialMemberships }: MembershipManagerProps) {
+export function MembershipManager({
+  initialMemberships,
+  initialModuleRoleRegistry
+}: MembershipManagerProps) {
   const [memberships, setMemberships] = useState<Membership[]>(initialMemberships ?? []);
+  const [moduleRoleRegistry, setModuleRoleRegistry] = useState<ModuleRoleRegistry>(
+    initialModuleRoleRegistry ?? { modules: [] }
+  );
+  const [roleDrafts, setRoleDrafts] = useState<Record<string, string[]>>(
+    buildRoleDrafts(initialMemberships ?? [])
+  );
+  const [savingModuleAccessId, setSavingModuleAccessId] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<'tenant_admin' | 'employee'>('employee');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -92,10 +136,13 @@ export function MembershipManager({ initialMemberships }: MembershipManagerProps
     startTransition(async () => {
       setError(null);
       try {
-        const response = await requestJson<{ memberships: Membership[] }>(
-          '/api/tenant/memberships'
-        );
-        setMemberships(response.memberships);
+        const [registryResponse, membershipResponse] = await Promise.all([
+          requestJson<ModuleRoleRegistry>('/api/tenant/module-roles/registry'),
+          requestJson<{ memberships: Membership[] }>('/api/tenant/memberships/module-roles')
+        ]);
+        setModuleRoleRegistry(registryResponse);
+        setMemberships(membershipResponse.memberships);
+        setRoleDrafts(buildRoleDrafts(membershipResponse.memberships));
       } catch (loadError) {
         setError(
           loadError instanceof Error
@@ -107,12 +154,12 @@ export function MembershipManager({ initialMemberships }: MembershipManagerProps
   };
 
   useEffect(() => {
-    if (initialMemberships !== undefined) {
+    if (initialMemberships !== undefined && initialModuleRoleRegistry !== undefined) {
       return;
     }
 
     loadMemberships();
-  }, [initialMemberships]);
+  }, [initialMemberships, initialModuleRoleRegistry]);
 
   const grantAccess = () => {
     setError(null);
@@ -198,6 +245,52 @@ export function MembershipManager({ initialMemberships }: MembershipManagerProps
     });
   };
 
+  const setDraftRole = (membershipId: string, roleKey: string, checked: boolean) => {
+    setRoleDrafts((currentDrafts) => {
+      const currentRoles = currentDrafts[membershipId] ?? [];
+      const nextRoles = checked
+        ? [...new Set([...currentRoles, roleKey])]
+        : currentRoles.filter((currentRole) => currentRole !== roleKey);
+
+      return {
+        ...currentDrafts,
+        [membershipId]: nextRoles
+      };
+    });
+  };
+
+  const saveHireAccess = (membershipId: string) => {
+    setError(null);
+    setStatusMessage(null);
+    setSavingModuleAccessId(membershipId);
+
+    startTransition(async () => {
+      try {
+        await requestJson<{ moduleRoles: ModuleRoleAssignment[] }>(
+          `/api/tenant/memberships/${membershipId}/module-roles`,
+          {
+            method: 'PUT',
+            body: JSON.stringify({
+              moduleKey: 'hire',
+              roleKeys: roleDrafts[membershipId] ?? []
+            })
+          }
+        );
+
+        setStatusMessage('Module access updated.');
+        loadMemberships();
+      } catch (saveError) {
+        setError(
+          saveError instanceof Error
+            ? formatMembershipError(saveError.message)
+            : 'Unable to update module access'
+        );
+      } finally {
+        setSavingModuleAccessId(null);
+      }
+    });
+  };
+
   const getRoleToggleState = (membership: Membership) => {
     if (membership.role === 'tenant_admin') {
       if (!membership.employee) {
@@ -221,6 +314,8 @@ export function MembershipManager({ initialMemberships }: MembershipManagerProps
       disabled: false
     };
   };
+
+  const hireModule = moduleRoleRegistry.modules.find((module) => module.key === 'hire') ?? null;
 
   return (
     <div className="space-y-6">
@@ -254,6 +349,21 @@ export function MembershipManager({ initialMemberships }: MembershipManagerProps
                   </div>
                   {memberships.map((membership) => {
                     const toggleState = getRoleToggleState(membership);
+                    const canEditModuleAccess =
+                      membership.status === 'active' &&
+                      membership.employee?.employmentStatus === 'active';
+                    const selectedHireRoles = roleDrafts[membership.id] ?? [];
+                    const activeHireRoleLabels =
+                      hireModule?.roles
+                        .filter((roleDefinition) =>
+                          membership.moduleRoles?.some(
+                            (role) =>
+                              role.moduleKey === 'hire' &&
+                              role.roleKey === roleDefinition.key &&
+                              role.status === 'active'
+                          )
+                        )
+                        .map((roleDefinition) => roleDefinition.label) ?? [];
 
                     return (
                       <div
@@ -342,6 +452,72 @@ export function MembershipManager({ initialMemberships }: MembershipManagerProps
                             <span className="status-pill-neutral">Disabled</span>
                           )}
                         </div>
+
+                        {hireModule ? (
+                          <div className="lg:col-span-3">
+                            <div className="rounded-2xl border border-[color:var(--border)] bg-white p-4">
+                              <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div>
+                                  <p className="text-sm font-semibold text-slate-900">
+                                    Module access: {hireModule.label}
+                                  </p>
+                                  <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                                    {canEditModuleAccess
+                                      ? activeHireRoleLabels.length > 0
+                                        ? `Current roles: ${activeHireRoleLabels.join(', ')}`
+                                        : 'No Hire roles assigned.'
+                                      : 'Requires active login access linked to an active employee.'}
+                                  </p>
+                                </div>
+                                {canEditModuleAccess ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      saveHireAccess(membership.id);
+                                    }}
+                                    disabled={pending || savingModuleAccessId === membership.id}
+                                    className="btn-secondary !rounded-full !px-4 !py-2"
+                                  >
+                                    {savingModuleAccessId === membership.id
+                                      ? 'Saving...'
+                                      : 'Save hire access'}
+                                  </button>
+                                ) : null}
+                              </div>
+                              {canEditModuleAccess ? (
+                                <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                                  {hireModule.roles.map((roleDefinition) => (
+                                    <label
+                                      key={roleDefinition.key}
+                                      className="flex min-h-24 gap-3 rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-3 text-sm"
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={selectedHireRoles.includes(roleDefinition.key)}
+                                        onChange={(event) => {
+                                          setDraftRole(
+                                            membership.id,
+                                            roleDefinition.key,
+                                            event.target.checked
+                                          );
+                                        }}
+                                        className="mt-1 h-4 w-4 rounded border-[color:var(--border-strong)]"
+                                      />
+                                      <span>
+                                        <span className="block font-semibold text-slate-900">
+                                          {roleDefinition.label}
+                                        </span>
+                                        <span className="mt-1 block leading-5 text-[color:var(--text-muted)]">
+                                          {roleDefinition.description}
+                                        </span>
+                                      </span>
+                                    </label>
+                                  ))}
+                                </div>
+                              ) : null}
+                            </div>
+                          </div>
+                        ) : null}
                       </div>
                     );
                   })}
