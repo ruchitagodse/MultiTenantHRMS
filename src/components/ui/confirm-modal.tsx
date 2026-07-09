@@ -9,6 +9,7 @@ type ConfirmModalProps = {
   message: ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
+  hideCancelButton?: boolean;
   confirmButtonClassName?: string;
   pending?: boolean;
   closeOnEsc?: boolean;
@@ -22,6 +23,7 @@ export function ConfirmModal({
   message,
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
+  hideCancelButton = false,
   confirmButtonClassName = 'btn-primary',
   pending = false,
   closeOnEsc = true,
@@ -29,6 +31,7 @@ export function ConfirmModal({
   onCancel
 }: ConfirmModalProps) {
   const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
+  const confirmButtonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!open || !closeOnEsc || pending) {
@@ -52,10 +55,11 @@ export function ConfirmModal({
       return;
     }
 
-    if (cancelButtonRef.current) {
-      cancelButtonRef.current.focus();
+    const buttonToFocus = hideCancelButton ? confirmButtonRef.current : cancelButtonRef.current;
+    if (buttonToFocus) {
+      buttonToFocus.focus();
     }
-  }, [open, pending]);
+  }, [open, pending, hideCancelButton]);
 
   if (!open) {
     return null;
@@ -75,24 +79,27 @@ export function ConfirmModal({
         aria-modal="true"
         aria-label={title}
       >
-        <section className="w-full max-w-xl rounded-3xl border border-[color:var(--border)] bg-white p-6 shadow-xl">
-          <div>
+        <section className="flex max-h-[calc(100vh-3rem)] w-full max-w-xl flex-col rounded-3xl border border-[color:var(--border)] bg-white p-6 shadow-xl">
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
             <p className="section-label">Warning</p>
             <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">{title}</h2>
             <div className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">{message}</div>
           </div>
 
-          <div className="mt-6 flex flex-wrap gap-3">
+          <div className="mt-6 flex flex-wrap gap-3 shrink-0">
+            {!hideCancelButton ? (
+              <button
+                ref={cancelButtonRef}
+                type="button"
+                onClick={onCancel}
+                disabled={pending}
+                className="btn-secondary"
+              >
+                {cancelLabel}
+              </button>
+            ) : null}
             <button
-              ref={cancelButtonRef}
-              type="button"
-              onClick={onCancel}
-              disabled={pending}
-              className="btn-secondary"
-            >
-              {cancelLabel}
-            </button>
-            <button
+              ref={hideCancelButton ? confirmButtonRef : undefined}
               type="button"
               onClick={onConfirm}
               disabled={pending}

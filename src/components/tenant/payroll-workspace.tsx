@@ -55,7 +55,7 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 const getMonthKey = (date: Date) => {
   const year = date.getUTCFullYear();
   const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-  return `${year}-${month}`;
+  return `${String(year)}-${month}`;
 };
 
 const formatMonthLabel = (monthKey: string) => {
@@ -102,6 +102,7 @@ export function PayrollWorkspace({ initialPeriods }: { initialPeriods?: PayrollP
   const router = useRouter();
   const [periods, setPeriods] = useState<PayrollPeriod[]>(initialPeriods ?? []);
   const [selectedMonthKey, setSelectedMonthKey] = useState(getMonthKey(new Date()));
+  const [activeTab, setActiveTab] = useState<'general' | 'months'>('general');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pendingDeletePeriod, setPendingDeletePeriod] = useState<PayrollPeriod | null>(null);
@@ -109,6 +110,11 @@ export function PayrollWorkspace({ initialPeriods }: { initialPeriods?: PayrollP
   const selectedMonthRange = formatMonthRange(selectedMonthKey);
   const selectedPeriod = periods.find((period) => `${String(period.periodYear)}-${String(period.periodMonth).padStart(2, '0')}` === selectedMonthKey) ?? null;
   const selectedMonthLabel = selectedMonthRange ? formatMonthLabel(selectedMonthKey) : 'Selected month';
+  const sortedPeriods = [...periods].sort((left, right) => {
+    const leftKey = `${String(left.periodYear)}-${String(left.periodMonth).padStart(2, '0')}`;
+    const rightKey = `${String(right.periodYear)}-${String(right.periodMonth).padStart(2, '0')}`;
+    return rightKey.localeCompare(leftKey);
+  });
 
   const deletePeriod = (period: PayrollPeriod) => {
     setStatusMessage(null);
@@ -141,135 +147,220 @@ export function PayrollWorkspace({ initialPeriods }: { initialPeriods?: PayrollP
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
 
-      <div className="grid gap-4 md:grid-cols-3">
-        <StatCard label="Payroll months" value={periods.length} hint="All month-by-month payroll cycles for this tenant." />
-        <StatCard label="Closed" value={finalizedCount} hint="Payroll periods already completed and locked." tone="success" />
-        <StatCard label="In progress" value={periods.length - finalizedCount} hint="Months still waiting on payroll steps." tone="warning" />
-      </div>
-
       <SectionCard
-        title="Start payroll month"
-        description="Choose a payroll month to open or create its period."
+        title="Workspace"
+        description="Switch between the month-wise payroll overview and the month creation/open flow."
       >
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)]">
-          <div className="space-y-4">
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Payroll month
-              <input
-                type="month"
-                value={selectedMonthKey}
-                onChange={(event) => {
-                  setSelectedMonthKey(event.target.value);
-                }}
-                className="control-input max-w-xs"
-              />
-            </label>
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setStatusMessage(null);
-                  setError(null);
-
-                  if (!selectedMonthRange) {
-                    setError('Select a valid payroll month.');
-                    return;
-                  }
-
-                  if (selectedPeriod) {
-                    router.push(`/app/payroll/periods/${selectedPeriod.id}`);
-                    return;
-                  }
-
-                  const [periodYear, periodMonth] = selectedMonthKey.split('-').map((part) => Number(part));
-
-                  startTransition(async () => {
-                    try {
-                      const response = await requestJson<{ period: PayrollPeriod }>('/api/tenant/payroll/periods', {
-                        method: 'POST',
-                        body: JSON.stringify({
-                          periodYear,
-                          periodMonth
-                        })
-                      });
-
-                      setPeriods((current) => {
-                        const remaining = current.filter((entry) => entry.id !== response.period.id);
-                        return [response.period, ...remaining];
-                      });
-                      setStatusMessage(`Payroll period "${response.period.periodLabel}" created.`);
-                      router.push(`/app/payroll/periods/${response.period.id}`);
-                      router.refresh();
-                    } catch (createError) {
-                      setError(createError instanceof Error ? createError.message : 'Unable to create payroll period');
-                    }
-                  });
-                }}
-                disabled={pending}
-                className="btn-primary"
-              >
-                {selectedPeriod ? `Open ${selectedMonthLabel}` : `Create ${selectedMonthLabel} payroll period`}
-              </button>
-            </div>
-          </div>
-
-          <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-white p-4">
-            <p className="section-label">Preview</p>
-            <p className="mt-2 text-xl font-semibold text-slate-900">{selectedMonthLabel}</p>
-            <div className="mt-4 grid gap-3 text-sm text-[color:var(--text-muted)]">
-              <p>
-                {selectedMonthRange
-                  ? `${selectedMonthRange.start} to ${selectedMonthRange.end}`
-                  : 'Pick a payroll month to preview the date range.'}
-              </p>
-              <p>
-                {selectedPeriod
-                  ? `Existing payroll status: ${getPayrollPeriodStatusLabel(selectedPeriod.status)}`
-                  : 'A new payroll period will start in the open state.'}
-              </p>
-            </div>
-          </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={activeTab === 'general' ? 'btn-primary' : 'btn-secondary'}
+            onClick={() => {
+              setActiveTab('general');
+            }}
+          >
+            General
+          </button>
+          <button
+            type="button"
+            className={activeTab === 'months' ? 'btn-primary' : 'btn-secondary'}
+            onClick={() => {
+              setActiveTab('months');
+            }}
+          >
+            Months
+          </button>
         </div>
       </SectionCard>
 
-      <SectionCard title="Payroll months" description="Open a month to continue the payroll journey.">
-        <div className="space-y-3">
-          {periods.map((period) => (
-            <div key={period.id} className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p className="font-semibold text-slate-900">{period.periodLabel}</p>
-                  <p className="text-sm text-[color:var(--text-muted)]">
-                    {period.startDate.slice(0, 10)} to {period.endDate.slice(0, 10)}
-                  </p>
-                  <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                    Stage: {getPayrollPeriodStatusLabel(period.status)}
-                  </p>
-                  <p className="text-sm text-[color:var(--text-muted)]">
-                    Next: {getPayrollPeriodNextAction(period.status) ?? 'Payroll closed'}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <span className="status-pill-brand">{getPayrollPeriodStatusLabel(period.status)}</span>
-                  <Link href={`/app/payroll/periods/${period.id}`} className="btn-secondary no-underline">
-                    Continue month
-                  </Link>
+      {activeTab === 'general' ? (
+        <>
+          <div className="grid gap-4 md:grid-cols-3">
+            <StatCard label="Payroll months" value={periods.length} hint="All month-by-month payroll cycles for this tenant." />
+            <StatCard label="Closed" value={finalizedCount} hint="Payroll periods already completed and locked." tone="success" />
+            <StatCard label="In progress" value={periods.length - finalizedCount} hint="Months still waiting on payroll steps." tone="warning" />
+          </div>
+
+          <SectionCard
+            title="Month-wise general summary"
+            description="A compact view of each payroll month, with the month status and operational counts."
+          >
+            <div className="table-shell overflow-x-auto">
+              <table className="min-w-full text-sm">
+                <thead className="bg-slate-50 text-left text-slate-600">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold">Month</th>
+                    <th className="px-4 py-3 font-semibold">Status</th>
+                    <th className="px-4 py-3 font-semibold">Next action</th>
+                    <th className="px-4 py-3 font-semibold">Runs</th>
+                    <th className="px-4 py-3 font-semibold">Payslips</th>
+                    <th className="px-4 py-3 font-semibold">Inputs</th>
+                    <th className="px-4 py-3 font-semibold">Open</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortedPeriods.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-8 text-center text-[color:var(--text-muted)]">
+                        No payroll months have been created yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    sortedPeriods.map((period) => (
+                      <tr key={period.id} className="border-t border-[color:var(--border)]">
+                        <td className="px-4 py-4">
+                          <div className="flex flex-col">
+                            <span className="font-medium text-slate-900">{period.periodLabel}</span>
+                            <span className="text-xs text-[color:var(--text-muted)]">
+                              {period.startDate.slice(0, 10)} to {period.endDate.slice(0, 10)}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-4 text-[color:var(--text-muted)]">{getPayrollPeriodStatusLabel(period.status)}</td>
+                        <td className="px-4 py-4 text-[color:var(--text-muted)]">{getPayrollPeriodNextAction(period.status) ?? 'Payroll closed'}</td>
+                        <td className="px-4 py-4 text-[color:var(--text-muted)]">{period.counts.runs}</td>
+                        <td className="px-4 py-4 text-[color:var(--text-muted)]">{period.counts.payslips}</td>
+                        <td className="px-4 py-4 text-[color:var(--text-muted)]">{period.counts.inputs}</td>
+                        <td className="px-4 py-4">
+                          <Link href={`/app/payroll/periods/${period.id}`} className="btn-secondary no-underline">
+                            Open
+                          </Link>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </SectionCard>
+        </>
+      ) : (
+        <>
+          <SectionCard
+            title="Start payroll month"
+            description="Choose a payroll month to open or create its period."
+          >
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)]">
+              <div className="space-y-4">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Payroll month
+                  <input
+                    type="month"
+                    value={selectedMonthKey}
+                    onChange={(event) => {
+                      setSelectedMonthKey(event.target.value);
+                    }}
+                    className="control-input max-w-xs"
+                  />
+                </label>
+                <div className="flex flex-wrap items-center gap-3">
                   <button
                     type="button"
                     onClick={() => {
-                      setPendingDeletePeriod(period);
+                      setStatusMessage(null);
+                      setError(null);
+
+                      if (!selectedMonthRange) {
+                        setError('Select a valid payroll month.');
+                        return;
+                      }
+
+                      if (selectedPeriod) {
+                        router.push(`/app/payroll/periods/${selectedPeriod.id}`);
+                        return;
+                      }
+
+                      const [periodYear, periodMonth] = selectedMonthKey.split('-').map((part) => Number(part));
+
+                      startTransition(async () => {
+                        try {
+                          const response = await requestJson<{ period: PayrollPeriod }>('/api/tenant/payroll/periods', {
+                            method: 'POST',
+                            body: JSON.stringify({
+                              periodYear,
+                              periodMonth
+                            })
+                          });
+
+                          setPeriods((current) => {
+                            const remaining = current.filter((entry) => entry.id !== response.period.id);
+                            return [response.period, ...remaining];
+                          });
+                          setStatusMessage(`Payroll period "${response.period.periodLabel}" created.`);
+                          router.push(`/app/payroll/periods/${response.period.id}`);
+                          router.refresh();
+                        } catch (createError) {
+                          setError(createError instanceof Error ? createError.message : 'Unable to create payroll period');
+                        }
+                      });
                     }}
-                    disabled={pending || period.status === 'finalized'}
-                    className="btn-secondary"
+                    disabled={pending}
+                    className="btn-primary"
                   >
-                    Delete month
+                    {selectedPeriod ? `Open ${selectedMonthLabel}` : `Create ${selectedMonthLabel} payroll period`}
                   </button>
                 </div>
               </div>
+
+              <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-white p-4">
+                <p className="section-label">Preview</p>
+                <p className="mt-2 text-xl font-semibold text-slate-900">{selectedMonthLabel}</p>
+                <div className="mt-4 grid gap-3 text-sm text-[color:var(--text-muted)]">
+                  <p>
+                    {selectedMonthRange
+                      ? `${selectedMonthRange.start} to ${selectedMonthRange.end}`
+                      : 'Pick a payroll month to preview the date range.'}
+                  </p>
+                  <p>
+                    {selectedPeriod
+                      ? `Existing payroll status: ${getPayrollPeriodStatusLabel(selectedPeriod.status)}`
+                      : 'A new payroll period will start in the open state.'}
+                  </p>
+                </div>
+              </div>
             </div>
-          ))}
-        </div>
-      </SectionCard>
+          </SectionCard>
+
+          <SectionCard title="Payroll months" description="Open a month to continue the payroll journey.">
+            <div className="space-y-3">
+              {periods.map((period) => (
+                <div key={period.id} className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="font-semibold text-slate-900">{period.periodLabel}</p>
+                      <p className="text-sm text-[color:var(--text-muted)]">
+                        {period.startDate.slice(0, 10)} to {period.endDate.slice(0, 10)}
+                      </p>
+                      <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                        Stage: {getPayrollPeriodStatusLabel(period.status)}
+                      </p>
+                      <p className="text-sm text-[color:var(--text-muted)]">
+                        Next: {getPayrollPeriodNextAction(period.status) ?? 'Payroll closed'}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <span className="status-pill-brand">{getPayrollPeriodStatusLabel(period.status)}</span>
+                      <Link href={`/app/payroll/periods/${period.id}`} className="btn-secondary no-underline">
+                        Continue month
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPendingDeletePeriod(period);
+                        }}
+                        disabled={pending || period.status === 'finalized'}
+                        className="btn-secondary"
+                      >
+                        Delete month
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </SectionCard>
+        </>
+      )}
 
       {pendingDeletePeriod ? (
         <ConfirmModal

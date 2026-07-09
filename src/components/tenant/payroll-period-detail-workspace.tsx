@@ -172,6 +172,7 @@ export function PayrollPeriodDetailWorkspace({
   const [recurringSectionOpen, setRecurringSectionOpen] = useState(true);
   const [drawerEmployeeId, setDrawerEmployeeId] = useState('');
   const [drawerInputType, setDrawerInputType] = useState('');
+  const [drawerInputBehavior, setDrawerInputBehavior] = useState<'per_payroll' | 'employee_recurring' | null>(null);
   const [drawerInputDirection, setDrawerInputDirection] = useState<AdjustmentDirection>('earning');
   const [drawerAmountOrValue, setDrawerAmountOrValue] = useState('');
   const [drawerNotes, setDrawerNotes] = useState('');
@@ -191,7 +192,7 @@ export function PayrollPeriodDetailWorkspace({
   const attendanceSectionRef = useRef<HTMLDivElement | null>(null);
   const adjustmentsSectionRef = useRef<HTMLDivElement | null>(null);
   const journeyStageInitializedRef = useRef(false);
-  const attendanceReportHref = `/app/attendance/report?month=${data.period.startDate.slice(0, 7)}&source=payroll`;
+  const attendanceReportHref = `/app/attendance/report?month=${data.period.startDate.slice(0, 7)}`;
 
   const inputBasedEmployeeRows = useMemo(
     () =>
@@ -266,14 +267,21 @@ export function PayrollPeriodDetailWorkspace({
   const openDrawer = () => {
     setDrawerEmployeeId('');
     setDrawerInputDirection('earning');
+    setDrawerInputBehavior('per_payroll');
     clearDrawerInputFields();
     setDrawerOpen(true);
   };
 
-  const openDrawerForEmployee = (employeeId: string, componentType: AdjustmentDirection, componentCode?: string) => {
+  const openDrawerForEmployee = (
+    employeeId: string,
+    componentType: AdjustmentDirection,
+    componentCode?: string,
+    componentBehavior: 'per_payroll' | 'employee_recurring' = 'per_payroll'
+  ) => {
     const nextComponentCode = componentCode ?? '';
     setDrawerEmployeeId(employeeId);
     setDrawerInputDirection(componentType);
+    setDrawerInputBehavior(componentBehavior);
     setDrawerInputType(nextComponentCode);
 
     const existingInput = nextComponentCode
@@ -294,6 +302,7 @@ export function PayrollPeriodDetailWorkspace({
     setDrawerOpen(false);
     setDrawerEmployeeId('');
     setDrawerInputDirection('earning');
+    setDrawerInputBehavior(null);
     clearDrawerInputFields();
   };
 
@@ -820,12 +829,17 @@ export function PayrollPeriodDetailWorkspace({
     [availableAdjustmentCodes]
   );
   const drawerSelectedComponent = useMemo(
-    () => availableAdjustmentCodes.find((component) => component.code === drawerInputType) ?? null,
-    [availableAdjustmentCodes, drawerInputType]
+    () =>
+      availableAdjustmentCodes.find(
+        (component) =>
+          component.code === drawerInputType &&
+          (drawerInputBehavior == null || component.inputBehavior === drawerInputBehavior)
+      ) ?? null,
+    [availableAdjustmentCodes, drawerInputBehavior, drawerInputType]
   );
   const drawerSelectedValue = drawerSelectedComponent?.savedAmount ?? null;
   const drawerSelectedBehavior = drawerSelectedComponent?.inputBehavior ?? null;
-  const drawerIsRecurringOnly = drawerSelectedBehavior === 'employee_recurring';
+  const drawerIsRecurringOnly = drawerInputBehavior === 'employee_recurring' || drawerSelectedBehavior === 'employee_recurring';
   const drawerPerPayrollLimit = drawerSelectedBehavior === 'per_payroll' ? drawerSelectedValue : null;
 
   const saveInput = () => {
@@ -1310,7 +1324,8 @@ export function PayrollPeriodDetailWorkspace({
                                             openDrawerForEmployee(
                                               row.employeeId,
                                               primaryComponent.componentType,
-                                              primaryComponent.code
+                                              primaryComponent.code,
+                                              primaryComponent.inputBehavior ?? 'per_payroll'
                                             );
                                           }}
                                         >
@@ -1423,15 +1438,16 @@ export function PayrollPeriodDetailWorkspace({
                                       <button
                                         type="button"
                                         className="btn-secondary"
-                                        onClick={() => {
-                                          const primaryComponent = row.components[0];
-                                          openDrawerForEmployee(
-                                            row.employeeId,
-                                            primaryComponent.componentType,
-                                            primaryComponent.code
-                                          );
-                                        }}
-                                      >
+                                          onClick={() => {
+                                            const primaryComponent = row.components[0];
+                                            openDrawerForEmployee(
+                                              row.employeeId,
+                                              primaryComponent.componentType,
+                                              primaryComponent.code,
+                                              primaryComponent.inputBehavior ?? 'per_payroll'
+                                            );
+                                          }}
+                                        >
                                         View
                                       </button>
                                     </td>
@@ -2171,9 +2187,9 @@ export function PayrollPeriodDetailWorkspace({
                       <th className="px-4 py-3 font-semibold">
                         Payable
                       </th>
-                      <th className="px-4 py-3 font-semibold">
+                      {/* <th className="px-4 py-3 font-semibold">
                         Freeze note
-                      </th>
+                      </th> */}
                       <th className="px-4 py-3 font-semibold">Navigation</th>
                     </tr>
                   </thead>
@@ -2238,9 +2254,9 @@ export function PayrollPeriodDetailWorkspace({
                             <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center font-semibold text-emerald-700">
                               {summary.payableDays}
                             </td>
-                            <td className="border-b border-[color:var(--border-soft)] px-4 py-3 text-sm text-[color:var(--text-muted)]">
+                            {/* <td className="border-b border-[color:var(--border-soft)] px-4 py-3 text-sm text-[color:var(--text-muted)]">
                               {summary.notes}
-                            </td>
+                            </td> */}
                             <td className="border-b border-[color:var(--border-soft)] px-4 py-3">
                               <div className="flex flex-wrap gap-2">
                                 <Link

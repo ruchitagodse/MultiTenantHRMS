@@ -1350,11 +1350,10 @@ const classifyAttendanceDayResult = ({
   halfDayMinimumMinutes: number;
   halfDayMinimumLabel: string;
 } => {
-  const fullDayMinimumMinutes =
-    scheduleDay.resolvedFullDayMinimumMinutes ?? workSchedule.fullDayMinimumMinutes;
+  const fullDayMinimumMinutes = scheduleDay.resolvedFullDayMinimumMinutes;
   const halfDayMinimumMinutes = Math.min(
     fullDayMinimumMinutes - 1,
-    scheduleDay.resolvedHalfDayMinimumMinutes ?? workSchedule.halfDayMinimumMinutes
+    scheduleDay.resolvedHalfDayMinimumMinutes
   );
 
   if (totalWorkedMinutes >= fullDayMinimumMinutes) {

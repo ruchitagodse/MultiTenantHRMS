@@ -15,7 +15,6 @@ import {
 } from '@/shared/config/timezone-date-time';
 import {
   formatDisplayDate,
-  formatDisplayDateTime,
   getDisplayDateTimeFormatLabel,
   type DateDisplaySettings
 } from '@/shared/config/date-display';

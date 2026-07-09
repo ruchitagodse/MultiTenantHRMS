@@ -490,7 +490,7 @@ export function PayrollStructuresManager({
       const next = Object.keys(current).length === 0 ? baseComponentForm : current;
       const row = next[componentId] ?? baseComponentForm[componentId];
 
-      if (!row || row.selected) {
+      if (row.selected) {
         return next;
       }
 
@@ -512,7 +512,7 @@ export function PayrollStructuresManager({
       const next = Object.keys(current).length === 0 ? baseComponentForm : current;
       const row = next[componentId] ?? baseComponentForm[componentId];
 
-      if (!row || !row.selected) {
+      if (!row.selected) {
         return next;
       }
 

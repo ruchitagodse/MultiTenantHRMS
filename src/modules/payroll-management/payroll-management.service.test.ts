@@ -1,6 +1,58 @@
 import { describe, expect, it } from 'vitest';
 import { attendanceUtils } from '@/modules/attendance';
+import { formatWorkSchedule } from '@/modules/work-schedules';
 import { payrollManagementUtils } from '@/modules/payroll-management';
+
+type FormattedWorkScheduleInput = Parameters<typeof formatWorkSchedule>[0];
+type FormattedWorkSchedule = ReturnType<typeof formatWorkSchedule>;
+type FormattedWorkScheduleDay = FormattedWorkScheduleInput['days'][number];
+type PayrollAttendanceDayRecord = Parameters<typeof payrollManagementUtils.getPayrollAttendanceDayValue>[0];
+
+const buildWorkDay = (
+  dayOfWeek: FormattedWorkScheduleDay['dayOfWeek'],
+  occurrenceNumbers: number[] = []
+): FormattedWorkScheduleDay => ({
+  id: `${dayOfWeek}-day`,
+  dayOfWeek,
+  enabled: true,
+  dailyMinutes: 480,
+  startTime: '09:00',
+  endTime: '18:00',
+  fullDayMinimumMinutes: 420,
+  halfDayMinimumMinutes: 240,
+  occurrences: occurrenceNumbers.map((occurrenceNumber) => ({
+    id: `${dayOfWeek}-${String(occurrenceNumber)}`,
+    occurrenceNumber,
+    enabled: true
+  })),
+  breaks: []
+});
+
+const buildTestWorkSchedule = (): FormattedWorkSchedule =>
+  formatWorkSchedule({
+    id: 'schedule-1',
+    tenantId: 'tenant-1',
+    name: 'Standard schedule',
+    effectiveFrom: new Date('2026-01-01T00:00:00.000Z'),
+    timezone: 'Asia/Calcutta',
+    standardHoursPerDayMinutes: 480,
+    fullDayMinimumMinutes: 420,
+    halfDayMinimumMinutes: 240,
+    scheduleType: 'clock_based',
+    isDefault: true,
+    status: 'active',
+    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    days: [
+      buildWorkDay('monday'),
+      buildWorkDay('tuesday'),
+      buildWorkDay('wednesday'),
+      buildWorkDay('thursday'),
+      buildWorkDay('friday'),
+      buildWorkDay('saturday', [2, 4]),
+      buildWorkDay('sunday')
+    ]
+  });
 
 describe('payrollManagementUtils.normalizeCode', () => {
   it('normalizes payroll codes into uppercase underscore format', () => {
@@ -104,40 +156,11 @@ describe('payrollManagementUtils.calculateFrozenAttendanceSummary holiday handli
 
 describe('payrollManagementUtils.getPayrollScheduleDaySnapshot', () => {
   it('inherits weekday half-day thresholds from the resolved work schedule', () => {
-    const workSchedule = {
-      fullDayMinimumMinutes: 420,
-      fullDayMinimumLabel: '7h 00m',
-      halfDayMinimumMinutes: 240,
-      halfDayMinimumLabel: '4h 00m',
-      days: [
-        {
-          dayOfWeek: 'monday',
-          label: 'monday',
-          enabled: true,
-          dailyMinutes: 480,
-          dailyHoursLabel: '8h 00m',
-          startTime: '09:00',
-          endTime: '18:00',
-          fullDayMinimumMinutes: 420,
-          fullDayMinimumLabel: '7h 00m',
-          halfDayMinimumMinutes: 240,
-          halfDayMinimumLabel: '4h 00m',
-          inheritsScheduleThresholds: false,
-          resolvedFullDayMinimumMinutes: 420,
-          resolvedFullDayMinimumLabel: '7h 00m',
-          resolvedHalfDayMinimumMinutes: 240,
-          resolvedHalfDayMinimumLabel: '4h 00m'
-        }
-      ],
-      occurrenceRules: [],
-      saturdayPattern: 'all_off'
-    } as any;
+    const workSchedule = buildTestWorkSchedule();
 
     const scheduleDay = payrollManagementUtils.getPayrollScheduleDaySnapshot(
       {
-        workSchedule: workSchedule as unknown as Parameters<
-          typeof payrollManagementUtils.getPayrollScheduleDaySnapshot
-        >[0]['workSchedule']
+        workSchedule
       },
       '2026-04-20'
     );
@@ -151,38 +174,11 @@ describe('payrollManagementUtils.getPayrollScheduleDaySnapshot', () => {
 
 describe('payrollManagementUtils.getPayrollAttendanceDayValue', () => {
   it('counts half-day and short-day attendance as 0.5 for payroll freeze', () => {
-    const workSchedule = {
-      fullDayMinimumMinutes: 420,
-      fullDayMinimumLabel: '7h 00m',
-      halfDayMinimumMinutes: 240,
-      halfDayMinimumLabel: '4h 00m',
-      days: [
-        {
-          dayOfWeek: 'monday',
-          label: 'monday',
-          enabled: true,
-          dailyMinutes: 480,
-          dailyHoursLabel: '8h 00m',
-          startTime: '09:00',
-          endTime: '18:00',
-          fullDayMinimumMinutes: 420,
-          fullDayMinimumLabel: '7h 00m',
-          halfDayMinimumMinutes: 240,
-          halfDayMinimumLabel: '4h 00m',
-          inheritsScheduleThresholds: false,
-          resolvedFullDayMinimumMinutes: 420,
-          resolvedFullDayMinimumLabel: '7h 00m',
-          resolvedHalfDayMinimumMinutes: 240,
-          resolvedHalfDayMinimumLabel: '4h 00m'
-        }
-      ],
-      occurrenceRules: [],
-      saturdayPattern: 'all_off'
-    } as any;
+    const workSchedule = buildTestWorkSchedule();
 
-    const scheduleResolution = { workSchedule } as any;
+    const scheduleResolution = { workSchedule };
     const scheduleDay = attendanceUtils.getScheduleDaySnapshot(scheduleResolution, '2026-04-20');
-    const halfDayRecord = {
+    const halfDayRecord: PayrollAttendanceDayRecord = {
       businessDateKey: '2026-04-20',
       timezone: 'Asia/Calcutta',
       isHoliday: false,
@@ -194,8 +190,8 @@ describe('payrollManagementUtils.getPayrollAttendanceDayValue', () => {
           breaks: []
         }
       ]
-    } as unknown as Parameters<typeof payrollManagementUtils.getPayrollAttendanceDayValue>[0];
-    const shortDayRecord = {
+    };
+    const shortDayRecord: PayrollAttendanceDayRecord = {
       businessDateKey: '2026-04-20',
       timezone: 'Asia/Calcutta',
       isHoliday: false,
@@ -207,7 +203,7 @@ describe('payrollManagementUtils.getPayrollAttendanceDayValue', () => {
           breaks: []
         }
       ]
-    } as unknown as Parameters<typeof payrollManagementUtils.getPayrollAttendanceDayValue>[0];
+    };
 
     expect(
       payrollManagementUtils.getPayrollAttendanceDayValue(
@@ -228,42 +224,29 @@ describe('payrollManagementUtils.getPayrollAttendanceDayValue', () => {
 
 describe('payrollManagementUtils.getPayrollScheduleDaySnapshot', () => {
   it('respects the second and fourth saturday payroll off-day pattern', () => {
-    const schedule = {
-      days: [
-        {
-          dayOfWeek: 'saturday',
-          label: 'saturday',
-          enabled: true,
-          dailyMinutes: 480,
-          startTime: '09:00',
-          endTime: '18:00'
-        }
-      ],
-      occurrenceRules: [],
-      saturdayPattern: 'second_fourth'
-    } as const;
+    const workSchedule = buildTestWorkSchedule();
 
     expect(
       payrollManagementUtils.getPayrollScheduleDaySnapshot(
-        { workSchedule: schedule as unknown as Parameters<typeof payrollManagementUtils.getPayrollScheduleDaySnapshot>[0]['workSchedule'] },
+        { workSchedule },
         '2026-08-01'
       ).enabled
     ).toBe(false);
     expect(
       payrollManagementUtils.getPayrollScheduleDaySnapshot(
-        { workSchedule: schedule as unknown as Parameters<typeof payrollManagementUtils.getPayrollScheduleDaySnapshot>[0]['workSchedule'] },
+        { workSchedule },
         '2026-08-08'
       ).enabled
     ).toBe(true);
     expect(
       payrollManagementUtils.getPayrollScheduleDaySnapshot(
-        { workSchedule: schedule as unknown as Parameters<typeof payrollManagementUtils.getPayrollScheduleDaySnapshot>[0]['workSchedule'] },
+        { workSchedule },
         '2026-08-22'
       ).enabled
     ).toBe(true);
     expect(
       payrollManagementUtils.getPayrollScheduleDaySnapshot(
-        { workSchedule: schedule as unknown as Parameters<typeof payrollManagementUtils.getPayrollScheduleDaySnapshot>[0]['workSchedule'] },
+        { workSchedule },
         '2026-08-29'
       ).enabled
     ).toBe(false);

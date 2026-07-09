@@ -431,7 +431,7 @@ const parseFrozenAttendanceSummaryNotes = (notes: string | null) => {
 
     return {
       ...parsed,
-      halfDayDays: parsed.halfDayDays ?? 0
+      halfDayDays: parsed.halfDayDays
     };
   } catch {
     return null;
@@ -2564,7 +2564,7 @@ export const getPayrollPeriodDetail = async (periodId: string, session: TenantSc
               ...summary,
               monthDays,
               offDays: summary.offDays ?? offDays ?? 0,
-              halfDayDays: summary.halfDayDays ?? 0
+              halfDayDays: summary.halfDayDays
             }
           : null
       };
@@ -3246,7 +3246,7 @@ export const getPayrollRunDetail = async (runId: string, session: TenantScopedSe
               ...parsedAttendanceSummary,
               monthDays,
               offDays: parsedAttendanceSummary.offDays ?? offDays ?? 0,
-              halfDayDays: parsedAttendanceSummary.halfDayDays ?? 0
+              halfDayDays: parsedAttendanceSummary.halfDayDays
             }
           : (item.attendanceSummaryJson as {
               employeeId?: string;
