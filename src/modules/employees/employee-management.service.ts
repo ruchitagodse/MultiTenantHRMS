@@ -2325,8 +2325,11 @@ export const getEmployeeTabDataById = async (
       employeeLeaveSelect
     );
     const policy = await getEffectiveLeavePolicy(tenantId);
-    const ledgerView = await prisma.$transaction((tx) =>
-      getStoredEmployeeLeaveLedgerView(tx, tenantId, employeeId, new Date(), policy)
+    const ledgerView = await prisma.$transaction(
+      (tx) => getStoredEmployeeLeaveLedgerView(tx, tenantId, employeeId, new Date(), policy),
+      {
+        timeout: 20000
+      }
     );
 
     return {
