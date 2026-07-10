@@ -97,6 +97,7 @@ export function PayrollStructuresManager({
   const [componentForm, setComponentForm] = useState<Record<string, StructureLineForm>>({});
   const [calculatedValueDrafts, setCalculatedValueDrafts] = useState<Record<string, string>>({});
   const [previewSalary, setPreviewSalary] = useState('');
+  const [componentSearch, setComponentSearch] = useState('');
 
   const filteredStructures = useMemo(() => {
     const search = filters.search.trim().toLowerCase();
@@ -186,6 +187,7 @@ export function PayrollStructuresManager({
     setComponentForm(baseComponentForm);
     setCalculatedValueDrafts({});
     setPreviewSalary('');
+    setComponentSearch('');
   };
 
   const openCreateDrawer = () => {
@@ -198,6 +200,7 @@ export function PayrollStructuresManager({
     setComponentForm(baseComponentForm);
     setCalculatedValueDrafts({});
     setPreviewSalary('');
+    setComponentSearch('');
     setDrawerOpen(true);
   };
 
@@ -221,6 +224,7 @@ export function PayrollStructuresManager({
     setComponentForm(nextForm);
     setCalculatedValueDrafts({});
     setPreviewSalary('');
+    setComponentSearch('');
     setDrawerOpen(true);
   };
 
@@ -427,6 +431,31 @@ export function PayrollStructuresManager({
     [salaryComponents, usableComponentForm]
   );
 
+  const selectedComponentRows = useMemo(
+    () => orderedComponentRows.filter(({ row }) => row.selected),
+    [orderedComponentRows]
+  );
+
+  const availableComponentRows = useMemo(() => {
+    const search = componentSearch.trim().toLowerCase();
+
+    return orderedComponentRows.filter(({ component, row }) => {
+      if (row.selected) {
+        return false;
+      }
+
+      if (!search) {
+        return true;
+      }
+
+      const haystack = [component.name, component.code, component.componentType, component.calculationMode]
+        .join(' ')
+        .toLowerCase();
+
+      return haystack.includes(search);
+    });
+  }, [componentSearch, orderedComponentRows]);
+
   const moveComponentOrder = (componentId: string, direction: -1 | 1) => {
     const selectedRows = orderedComponentRows.filter(({ row }) => row.selected);
     const currentIndex = selectedRows.findIndex(({ component }) => component.id === componentId);
@@ -454,6 +483,47 @@ export function PayrollStructuresManager({
         sortOrder: currentRow.row.sortOrder
       }
     }));
+  };
+
+  const addComponent = (componentId: string) => {
+    setComponentForm((current) => {
+      const next = Object.keys(current).length === 0 ? baseComponentForm : current;
+      const row = next[componentId] ?? baseComponentForm[componentId];
+
+      if (row.selected) {
+        return next;
+      }
+
+      const selectedCount = Object.values(next).filter((component) => component.selected).length;
+
+      return {
+        ...next,
+        [componentId]: {
+          ...row,
+          selected: true,
+          sortOrder: String(selectedCount + 1)
+        }
+      };
+    });
+  };
+
+  const removeComponent = (componentId: string) => {
+    setComponentForm((current) => {
+      const next = Object.keys(current).length === 0 ? baseComponentForm : current;
+      const row = next[componentId] ?? baseComponentForm[componentId];
+
+      if (!row.selected) {
+        return next;
+      }
+
+      return {
+        ...next,
+        [componentId]: {
+          ...row,
+          selected: false
+        }
+      };
+    });
   };
 
   const selectedPreviewTotal = Number(
@@ -670,7 +740,7 @@ export function PayrollStructuresManager({
                   {editingId ? 'Edit salary structure' : 'Create salary structure'}
                 </h2>
                 <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Edit the structure metadata and component mapping in a focused drawer without leaving the list.
+                  Edit the structure metadata and add mapped components from a searchable library.
                 </p>
               </div>
               <button type="button" onClick={closeDrawer} className="btn-secondary !rounded-full !px-4 !py-2">
@@ -709,7 +779,7 @@ export function PayrollStructuresManager({
                     }}
                     className="control-input"
                     inputMode="decimal"
-                    placeholder="e.g. 28000"
+                    placeholder="e.g. 10000.00"
                   />
                 </label>
                 <label className="flex items-center gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
@@ -725,58 +795,57 @@ export function PayrollStructuresManager({
               </div>
 
               <div className="mt-5 space-y-3">
-                {orderedComponentRows.map(({ component, row }, index) => (
+                {selectedComponentRows.map(({ component, row }, index) => (
                   <div
                     key={component.id}
                     className="grid min-w-0 gap-3 rounded-2xl border border-[color:var(--border)] bg-white p-3 md:grid-cols-[minmax(0,1fr)_8.5rem_10rem_10rem_minmax(0,12rem)]"
                   >
-                    <label className="flex min-w-0 items-center gap-3 text-sm text-[color:var(--text-muted)]">
-                      <input
-                        type="checkbox"
-                        checked={row.selected}
-                        onChange={(event) => {
-                          setComponentForm((current) => ({
-                            ...usableComponentForm,
-                            ...current,
-                            [component.id]: {
-                              ...row,
-                              selected: event.target.checked
-                            }
-                          }));
-                        }}
-                      />
-                      <span>
+                    <div className="flex min-w-0 items-center justify-between gap-3 text-sm text-[color:var(--text-muted)]">
+                      <div className="min-w-0">
                         <span className="font-medium text-slate-900">{component.name}</span>
                         <span className="ml-2 text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
                           {component.code}
                         </span>
-                      </span>
-                    </label>
+                        <p className="mt-1 text-xs text-[color:var(--text-soft)]">
+                          {component.componentType} / {component.calculationMode}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-secondary !rounded-full !px-3 !py-1 text-xs"
+                        disabled={pending}
+                        onClick={() => {
+                          removeComponent(component.id);
+                        }}
+                      >
+                        Remove
+                      </button>
+                    </div>
                     <div className="flex min-w-0 items-center gap-2">
                       <button
                         type="button"
                         className="flex h-10 w-10 items-center justify-center rounded-xl border border-[color:var(--border)] bg-white text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                         aria-label={`Move ${component.name} up`}
-                        disabled={!row.selected || index === 0 || pending}
+                        disabled={index === 0 || pending}
                         onClick={() => {
                           moveComponentOrder(component.id, -1);
                         }}
                       >
-                        ↑
+                        ^
                       </button>
                       <button
                         type="button"
                         className="flex h-10 w-10 items-center justify-center rounded-xl border border-[color:var(--border)] bg-white text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                         aria-label={`Move ${component.name} down`}
-                        disabled={!row.selected || index === orderedComponentRows.length - 1 || pending}
+                        disabled={index === selectedComponentRows.length - 1 || pending}
                         onClick={() => {
                           moveComponentOrder(component.id, 1);
                         }}
                       >
-                        ↓
+                        v
                       </button>
                       <span className="rounded-full bg-slate-100 px-3 py-2 text-xs font-semibold uppercase tracking-[0.18em] text-slate-600">
-                        {row.selected ? toSortOrderLabel(Number(row.sortOrder || index + 1) - 1) : '—'}
+                        {row.selected ? toSortOrderLabel(Number(row.sortOrder || index + 1) - 1) : '-'}
                       </span>
                     </div>
                     <input
@@ -838,6 +907,61 @@ export function PayrollStructuresManager({
                     </label>
                   </div>
                 ))}
+              </div>
+
+              <div className="mt-5 rounded-2xl border border-[color:var(--border)] bg-white p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="section-label">Component library</p>
+                    <p className="mt-2 text-sm leading-7 text-[color:var(--text-muted)]">
+                      Search the library and add components into this structure.
+                    </p>
+                  </div>
+                  <span className="status-pill-neutral">{availableComponentRows.length} available</span>
+                </div>
+
+                <input
+                  value={componentSearch}
+                  onChange={(event) => {
+                    setComponentSearch(event.target.value);
+                  }}
+                  className="control-input mt-4"
+                  placeholder="Search by name, code, type, or mode"
+                />
+
+                <div className="mt-4 space-y-2">
+                  {availableComponentRows.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4 text-sm text-[color:var(--text-muted)]">
+                      {salaryComponents.length === 0
+                        ? 'No salary components are available yet.'
+                        : 'No components match your search.'}
+                    </div>
+                  ) : (
+                    availableComponentRows.map(({ component }) => (
+                      <div
+                        key={component.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-medium text-slate-900">{component.name}</p>
+                          <p className="mt-1 text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                            {component.code} / {component.componentType} / {component.calculationMode}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn-primary !rounded-full !px-3 !py-1.5 text-xs"
+                          disabled={pending}
+                          onClick={() => {
+                            addComponent(component.id);
+                          }}
+                        >
+                          Add
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
               </div>
 
               <div className="mt-5 grid gap-3 rounded-2xl border border-[color:var(--border)] bg-white p-4 md:grid-cols-2">

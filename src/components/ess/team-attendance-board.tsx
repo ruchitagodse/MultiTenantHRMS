@@ -6,6 +6,7 @@ import {
   SectionCard,
   StatCard
 } from '@/components/ui/workspace-primitives';
+import { DateInputAssist } from '@/components/shared/date-input-assist';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import type { getManagerTeamAttendanceSummary } from '@/modules/attendance';
 import {
@@ -982,6 +983,7 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
               className="control-input"
               aria-label="From date"
             />
+            <DateInputAssist mode="date" value={filters.fromDate} settings={dateDisplaySettings} />
             <input
               type="date"
               value={filters.toDate}
@@ -994,6 +996,7 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
               className="control-input"
               aria-label="To date"
             />
+            <DateInputAssist mode="date" value={filters.toDate} settings={dateDisplaySettings} />
           </div>
 
           <div className="mt-6 flex flex-wrap gap-3">
@@ -1324,7 +1327,12 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                     className="control-input"
                                     placeholder={dateTimeHint}
                                   />
-                                  <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
+                                  <DateInputAssist
+                                    mode="datetime"
+                                    value={createEdit.loginAt}
+                                    settings={dateDisplaySettings}
+                                    timezone={day.timezone}
+                                  />
                               </label>
                               <label className="space-y-2 text-sm">
                                 <span className="font-medium text-slate-700">Logout time (optional)</span>
@@ -1343,7 +1351,12 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                     className="control-input"
                                     placeholder={dateTimeHint}
                                   />
-                                  <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
+                                  <DateInputAssist
+                                    mode="datetime"
+                                    value={createEdit.logoutAt}
+                                    settings={dateDisplaySettings}
+                                    timezone={day.timezone}
+                                  />
                               </label>
                             </div>
                               <div className="mt-4">
@@ -1384,9 +1397,6 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                               <div className="mt-4 grid gap-4 md:grid-cols-2">
                                 <label className="space-y-2 text-sm">
                                   <span className="font-medium text-slate-700">Login time</span>
-                                  <p className="text-xs text-[color:var(--text-muted)]">
-                                    Displayed in {day.timezone}
-                                  </p>
                                   <input
                                     type="datetime-local"
                                     value={sessionEdit.loginAt}
@@ -1402,13 +1412,15 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                     className="control-input"
                                     placeholder={dateTimeHint}
                                   />
-                                  <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
+                                  <DateInputAssist
+                                    mode="datetime"
+                                    value={sessionEdit.loginAt}
+                                    settings={dateDisplaySettings}
+                                    timezone={day.timezone}
+                                  />
                                 </label>
                                 <label className="space-y-2 text-sm">
                                   <span className="font-medium text-slate-700">Logout time</span>
-                                  <p className="text-xs text-[color:var(--text-muted)]">
-                                    Displayed in {day.timezone}
-                                  </p>
                                   <input
                                     type="datetime-local"
                                     value={sessionEdit.logoutAt}
@@ -1424,7 +1436,12 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                     className="control-input"
                                     placeholder={dateTimeHint}
                                   />
-                                  <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
+                                  <DateInputAssist
+                                    mode="datetime"
+                                    value={sessionEdit.logoutAt}
+                                    settings={dateDisplaySettings}
+                                    timezone={day.timezone}
+                                  />
                                 </label>
                               </div>
 
@@ -1495,7 +1512,12 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                               className="control-input"
                                               placeholder={dateTimeHint}
                                             />
-                                            <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
+                                            <DateInputAssist
+                                              mode="datetime"
+                                              value={breakEdit.breakStartAt}
+                                              settings={dateDisplaySettings}
+                                              timezone={day.timezone}
+                                            />
                                           </label>
                                           <label className="space-y-2 text-sm">
                                             <span className="font-medium text-slate-700">End</span>
@@ -1519,7 +1541,12 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                               className="control-input"
                                               placeholder={dateTimeHint}
                                             />
-                                            <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
+                                            <DateInputAssist
+                                              mode="datetime"
+                                              value={breakEdit.breakEndAt}
+                                              settings={dateDisplaySettings}
+                                              timezone={day.timezone}
+                                            />
                                           </label>
                                         </div>
                                         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
@@ -1583,7 +1610,12 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                       className="control-input"
                                       placeholder={dateTimeHint}
                                     />
-                                    <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
+                                    <DateInputAssist
+                                      mode="datetime"
+                                      value={createBreakEdit.breakStartAt}
+                                      settings={dateDisplaySettings}
+                                      timezone={day.timezone}
+                                    />
                                   </label>
                                   <label className="space-y-2 text-sm">
                                     <span className="font-medium text-slate-700">End</span>
@@ -1607,7 +1639,12 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                       className="control-input"
                                       placeholder={dateTimeHint}
                                     />
-                                    <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
+                                    <DateInputAssist
+                                      mode="datetime"
+                                      value={createBreakEdit.breakEndAt}
+                                      settings={dateDisplaySettings}
+                                      timezone={day.timezone}
+                                    />
                                   </label>
                                 </div>
                                 <div className="mt-3 flex flex-wrap items-center justify-between gap-3">

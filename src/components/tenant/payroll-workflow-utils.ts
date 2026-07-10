@@ -9,8 +9,8 @@ type JourneyStep = {
 const PERIOD_STEPS: JourneyStep[] = [
   {
     key: 'attendance',
-    label: 'Confirm attendance',
-    description: 'Review the monthly attendance summary and lock it for payroll.'
+    label: 'Finalize attendance',
+    description: 'Open the monthly attendance report, review the month, and finalize it into payroll.'
   },
   {
     key: 'adjustments',
@@ -36,7 +36,7 @@ const PERIOD_STEPS: JourneyStep[] = [
 
 const PERIOD_STATUS_LABELS: Record<string, string> = {
   open: 'Not started',
-  attendance_frozen: 'Attendance confirmed',
+  attendance_frozen: 'Attendance finalized',
   input_frozen: 'Adjustments locked',
   draft_calculated: 'Payroll preview ready',
   reviewed: 'Approved for closure',
@@ -44,7 +44,7 @@ const PERIOD_STATUS_LABELS: Record<string, string> = {
 };
 
 const PERIOD_NEXT_ACTIONS: Record<string, string | null> = {
-  open: 'Confirm attendance',
+  open: 'Finalize attendance',
   attendance_frozen: 'Lock adjustments',
   input_frozen: 'Generate payroll preview',
   draft_calculated: 'Approve payroll',

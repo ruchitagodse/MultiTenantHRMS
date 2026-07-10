@@ -102,6 +102,8 @@ Expected ESS surfaces:
 - attendance must resolve work schedule by target date, not by the employee's current schedule
 - if no employee, department, or office assignment exists, attendance falls back to the tenant default schedule
 - if no tenant default schedule exists, employee attendance marking must be blocked with a validation error
+- full-day and half-day attendance classification thresholds are resolved from the schedule day first, then from the schedule defaults when the day inherits
+- attendance classification uses the exact saved threshold values; it must not proportionally scale thresholds based on scheduled minutes
 - schedule changes must be effective-dated so historical attendance continues to resolve against the schedule that was active on that attendance date
 - attendance day rows snapshot the resolved schedule name, timezone, source, and holiday state for the business date so history remains understandable even after later assignment changes
 - holiday awareness is informational in this slice: holidays are surfaced on the ESS attendance views and day snapshots, but attendance marking is still allowed when work happens on a holiday
@@ -132,6 +134,8 @@ Normal employee attendance self-actions may be logged operationally even if not 
 - multiple breaks per session are stored correctly
 - duplicate active session creation is prevented
 - attendance day calculation respects resolved schedule timezone
+- attendance day classification uses weekday threshold overrides exactly when configured
+- attendance day classification falls back to schedule default thresholds exactly when weekday overrides are absent
 - historical attendance resolution respects effective-dated schedule assignment changes
 - ESS dashboard and `/ess/attendance` show the same day state and business-date timezone
 - shared ESS shell banner shows the current active break state consistently across `/ess` and nested ESS pages

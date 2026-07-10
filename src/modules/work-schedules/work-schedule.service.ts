@@ -33,6 +33,8 @@ const dayInputSchema = z.object({
   dayOfWeek: weekdaySchema,
   enabled: z.boolean(),
   dailyMinutes: z.number().int().min(30).max(1440).optional().nullable(),
+  fullDayMinimumMinutes: z.number().int().min(1).max(1440).optional().nullable(),
+  halfDayMinimumMinutes: z.number().int().min(1).max(1440).optional().nullable(),
   startTime: z
     .string()
     .regex(/^([01]\d|2[0-3]):([0-5]\d)$/, 'Start time must use HH:MM')
@@ -185,6 +187,50 @@ const normalizeAttendanceThresholds = ({
   return {
     fullDayMinimumMinutes: normalizedFullDayMinimumMinutes,
     halfDayMinimumMinutes: normalizedHalfDayMinimumMinutes
+  };
+};
+
+const normalizeDayAttendanceThresholds = ({
+  weekday,
+  scheduledMinutes,
+  fullDayMinimumMinutes,
+  halfDayMinimumMinutes
+}: {
+  weekday: (typeof weekdayValues)[number];
+  scheduledMinutes: number;
+  fullDayMinimumMinutes?: number | null;
+  halfDayMinimumMinutes?: number | null;
+}) => {
+  if (fullDayMinimumMinutes == null && halfDayMinimumMinutes == null) {
+    return {
+      inheritsScheduleThresholds: true,
+      fullDayMinimumMinutes: null,
+      halfDayMinimumMinutes: null
+    };
+  }
+
+  if (fullDayMinimumMinutes == null || halfDayMinimumMinutes == null) {
+    throw new ValidationError(
+      `${weekdayLabels[weekday]} custom attendance thresholds require both full-day and half-day minimums`
+    );
+  }
+
+  if (fullDayMinimumMinutes > scheduledMinutes) {
+    throw new ValidationError(
+      `${weekdayLabels[weekday]} full-day minimum cannot exceed scheduled working minutes`
+    );
+  }
+
+  if (halfDayMinimumMinutes >= fullDayMinimumMinutes) {
+    throw new ValidationError(
+      `${weekdayLabels[weekday]} half-day minimum must be less than full-day minimum`
+    );
+  }
+
+  return {
+    inheritsScheduleThresholds: false,
+    fullDayMinimumMinutes,
+    halfDayMinimumMinutes
   };
 };
 
@@ -373,6 +419,9 @@ const normalizeDays = (
         dailyMinutes: null,
         startTime: null,
         endTime: null,
+        fullDayMinimumMinutes: null,
+        halfDayMinimumMinutes: null,
+        inheritsScheduleThresholds: true,
         breaks: []
       };
     }
@@ -384,12 +433,22 @@ const normalizeDays = (
         );
       }
 
+      const normalizedThresholds = normalizeDayAttendanceThresholds({
+        weekday,
+        scheduledMinutes: input.dailyMinutes,
+        fullDayMinimumMinutes: input.fullDayMinimumMinutes,
+        halfDayMinimumMinutes: input.halfDayMinimumMinutes
+      });
+
       return {
         dayOfWeek: weekday as Weekday,
         enabled: true,
         dailyMinutes: input.dailyMinutes,
         startTime: null,
         endTime: null,
+        fullDayMinimumMinutes: normalizedThresholds.fullDayMinimumMinutes,
+        halfDayMinimumMinutes: normalizedThresholds.halfDayMinimumMinutes,
+        inheritsScheduleThresholds: normalizedThresholds.inheritsScheduleThresholds,
         breaks: normalizeBreaks(scheduleType, weekday, true, null, null, input.breaks)
       };
     }
@@ -428,12 +487,22 @@ const normalizeDays = (
       );
     }
 
+    const normalizedThresholds = normalizeDayAttendanceThresholds({
+      weekday,
+      scheduledMinutes: netDailyMinutes,
+      fullDayMinimumMinutes: input.fullDayMinimumMinutes,
+      halfDayMinimumMinutes: input.halfDayMinimumMinutes
+    });
+
     return {
       dayOfWeek: weekday as Weekday,
       enabled: true,
       dailyMinutes: netDailyMinutes,
       startTime: input.startTime,
       endTime: input.endTime,
+      fullDayMinimumMinutes: normalizedThresholds.fullDayMinimumMinutes,
+      halfDayMinimumMinutes: normalizedThresholds.halfDayMinimumMinutes,
+      inheritsScheduleThresholds: normalizedThresholds.inheritsScheduleThresholds,
       breaks: normalizedBreaks
     };
   });
@@ -479,6 +548,8 @@ const createScheduleDaysPayload = ({
     dailyMinutes: day.dailyMinutes,
     startTime: day.startTime,
     endTime: day.endTime,
+    fullDayMinimumMinutes: day.fullDayMinimumMinutes,
+    halfDayMinimumMinutes: day.halfDayMinimumMinutes,
     occurrences:
       day.dayOfWeek === 'saturday'
         ? {
@@ -523,6 +594,8 @@ export const formatWorkSchedule = (
       dailyMinutes: number | null;
       startTime: string | null;
       endTime: string | null;
+      fullDayMinimumMinutes: number | null;
+      halfDayMinimumMinutes: number | null;
       occurrences: Array<{
         id: string;
         occurrenceNumber: number;
@@ -596,6 +669,23 @@ export const formatWorkSchedule = (
       dailyHoursLabel: formatMinutesAsHours(day.dailyMinutes),
       startTime: day.startTime,
       endTime: day.endTime,
+      fullDayMinimumMinutes: day.fullDayMinimumMinutes,
+      fullDayMinimumLabel:
+        day.fullDayMinimumMinutes === null ? null : formatMinutesAsHours(day.fullDayMinimumMinutes),
+      halfDayMinimumMinutes: day.halfDayMinimumMinutes,
+      halfDayMinimumLabel:
+        day.halfDayMinimumMinutes === null ? null : formatMinutesAsHours(day.halfDayMinimumMinutes),
+      inheritsScheduleThresholds: day.fullDayMinimumMinutes === null && day.halfDayMinimumMinutes === null,
+      resolvedFullDayMinimumMinutes:
+        day.fullDayMinimumMinutes ?? schedule.fullDayMinimumMinutes,
+      resolvedFullDayMinimumLabel: formatMinutesAsHours(
+        day.fullDayMinimumMinutes ?? schedule.fullDayMinimumMinutes
+      ),
+      resolvedHalfDayMinimumMinutes:
+        day.halfDayMinimumMinutes ?? schedule.halfDayMinimumMinutes,
+      resolvedHalfDayMinimumLabel: formatMinutesAsHours(
+        day.halfDayMinimumMinutes ?? schedule.halfDayMinimumMinutes
+      ),
       breaks: (day.breaks ?? [])
         .sort((first, second) => first.sortOrder - second.sortOrder)
         .map((workBreak) => ({
@@ -806,12 +896,14 @@ export const updateWorkSchedule = async (
           existing.days.map((day) => ({
             dayOfWeek: day.dayOfWeek,
             enabled: day.enabled,
-            dailyMinutes: day.dailyMinutes,
-            startTime: day.startTime,
-            endTime: day.endTime,
-            breaks: day.breaks.map((workBreak) => ({
-              name: workBreak.name,
-              startTime: workBreak.startTime,
+              dailyMinutes: day.dailyMinutes,
+              startTime: day.startTime,
+              endTime: day.endTime,
+              fullDayMinimumMinutes: day.fullDayMinimumMinutes,
+              halfDayMinimumMinutes: day.halfDayMinimumMinutes,
+              breaks: day.breaks.map((workBreak) => ({
+                name: workBreak.name,
+                startTime: workBreak.startTime,
               endTime: workBreak.endTime,
               durationMinutes: workBreak.durationMinutes,
               sortOrder: workBreak.sortOrder,

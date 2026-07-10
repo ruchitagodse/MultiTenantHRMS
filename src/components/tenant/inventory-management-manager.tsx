@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
+import { DateInputAssist } from '@/components/shared/date-input-assist';
 import {
   FormLabel,
   InfoPopover,
@@ -304,7 +305,7 @@ const formatTransactionQuantity = (transaction: InventoryTransaction) => {
 export function InventoryManagementManager({
   initialInventoryItems = []
 }: InventoryManagementManagerProps) {
-  const { dateTimeHint } = useTenantDateTimeFormat();
+  const { settings: dateDisplaySettings, dateTimeHint } = useTenantDateTimeFormat();
   const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>(initialInventoryItems);
   const [vendors, setVendors] = useState<VendorOption[]>([]);
   const [search, setSearch] = useState('');
@@ -1266,7 +1267,11 @@ export function InventoryManagementManager({
                         className="control-input"
                         placeholder={dateTimeHint}
                       />
-                      <p className="text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
+                      <DateInputAssist
+                        mode="datetime"
+                        value={transactionForm.transactionDate}
+                        settings={dateDisplaySettings}
+                      />
                     </label>
 
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">

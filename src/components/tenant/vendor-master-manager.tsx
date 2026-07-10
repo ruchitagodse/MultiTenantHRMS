@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import {
@@ -9,15 +10,35 @@ import {
   StatCard
 } from '@/components/ui/workspace-primitives';
 import { buildCsv, triggerCsvDownload } from '@/components/tenant/master-export-utils';
+import { VendorImportPanel } from '@/components/tenant/vendor-import-panel';
 
 type Vendor = {
   id: string;
   tenantId: string;
   vendorName: string;
   vendorCode: string | null;
+  serviceCategory: string | null;
+  subCategory: string | null;
+  ownerName: string | null;
+  ownerNumber: string | null;
   contactPerson: string | null;
   email: string | null;
   phone: string | null;
+  pocPhoneNumber: string | null;
+  gstNumber: string | null;
+  pan: string | null;
+  bankAccountNo: string | null;
+  accountName: string | null;
+  ifscCode: string | null;
+  paymentTerms: string | null;
+  rateCardReference: string | null;
+  tdsPercentageApplicable: number | null;
+  billingAddress: string | null;
+  currentCity: string | null;
+  serviceLocation: string | null;
+  establishedYear: number | null;
+  vendorRating: number | null;
+  introducedBy: string | null;
   addressLine1: string | null;
   addressLine2: string | null;
   city: string | null;
@@ -27,11 +48,48 @@ type Vendor = {
   taxId: string | null;
   website: string | null;
   notes: string | null;
+  remarks: string | null;
   isActive: boolean;
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
   usageCount: number;
+};
+
+type VendorFormState = {
+  vendorCode: string;
+  vendorName: string;
+  serviceCategory: string;
+  subCategory: string;
+  ownerName: string;
+  ownerNumber: string;
+  contactPerson: string;
+  email: string;
+  pocPhoneNumber: string;
+  gstNumber: string;
+  pan: string;
+  bankAccountNo: string;
+  accountName: string;
+  ifscCode: string;
+  paymentTerms: string;
+  rateCardReference: string;
+  tdsPercentageApplicable: string;
+  billingAddress: string;
+  currentCity: string;
+  serviceLocation: string;
+  establishedYear: string;
+  vendorRating: string;
+  introducedBy: string;
+  phone: string;
+  addressLine1: string;
+  addressLine2: string;
+  city: string;
+  state: string;
+  postalCode: string;
+  country: string;
+  taxId: string;
+  website: string;
+  remarks: string;
 };
 
 type VendorMasterManagerProps = {
@@ -48,6 +106,7 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
     headers
   });
   const payload: unknown = await response.json().catch(() => null);
+
   if (!response.ok) {
     if (typeof payload === 'object' && payload !== null) {
       const maybeError = payload as { error?: { message?: unknown } };
@@ -64,30 +123,224 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 
 const normalizeInput = (value: string) => value.trim().replace(/\s+/g, ' ');
 
+const parseOptionalInteger = (
+  value: string,
+  label: string,
+  min: number,
+  max: number
+) => {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
+    throw new Error(`${label} must be an integer between ${min} and ${max}.`);
+  }
+
+  return parsed;
+};
+
+const parseOptionalDecimal = (
+  value: string,
+  label: string,
+  min: number,
+  max: number
+) => {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
+    throw new Error(`${label} must be a number between ${min} and ${max}.`);
+  }
+
+  return parsed;
+};
+
+const createEmptyFormState = (): VendorFormState => ({
+  vendorCode: '',
+  vendorName: '',
+  serviceCategory: '',
+  subCategory: '',
+  ownerName: '',
+  ownerNumber: '',
+  contactPerson: '',
+  email: '',
+  pocPhoneNumber: '',
+  gstNumber: '',
+  pan: '',
+  bankAccountNo: '',
+  accountName: '',
+  ifscCode: '',
+  paymentTerms: '',
+  rateCardReference: '',
+  tdsPercentageApplicable: '',
+  billingAddress: '',
+  currentCity: '',
+  serviceLocation: '',
+  establishedYear: '',
+  vendorRating: '',
+  introducedBy: '',
+  phone: '',
+  addressLine1: '',
+  addressLine2: '',
+  city: '',
+  state: '',
+  postalCode: '',
+  country: '',
+  taxId: '',
+  website: '',
+  remarks: ''
+});
+
+const buildFormStateFromVendor = (vendor: Vendor): VendorFormState => ({
+  vendorCode: vendor.vendorCode ?? '',
+  vendorName: vendor.vendorName,
+  serviceCategory: vendor.serviceCategory ?? '',
+  subCategory: vendor.subCategory ?? '',
+  ownerName: vendor.ownerName ?? '',
+  ownerNumber: vendor.ownerNumber ?? '',
+  contactPerson: vendor.contactPerson ?? '',
+  email: vendor.email ?? '',
+  pocPhoneNumber: vendor.pocPhoneNumber ?? '',
+  gstNumber: vendor.gstNumber ?? '',
+  pan: vendor.pan ?? '',
+  bankAccountNo: vendor.bankAccountNo ?? '',
+  accountName: vendor.accountName ?? '',
+  ifscCode: vendor.ifscCode ?? '',
+  paymentTerms: vendor.paymentTerms ?? '',
+  rateCardReference: vendor.rateCardReference ?? '',
+  tdsPercentageApplicable:
+    vendor.tdsPercentageApplicable === null ? '' : String(vendor.tdsPercentageApplicable),
+  billingAddress: vendor.billingAddress ?? '',
+  currentCity: vendor.currentCity ?? '',
+  serviceLocation: vendor.serviceLocation ?? '',
+  establishedYear: vendor.establishedYear === null ? '' : String(vendor.establishedYear),
+  vendorRating: vendor.vendorRating === null ? '' : String(vendor.vendorRating),
+  introducedBy: vendor.introducedBy ?? '',
+  phone: vendor.phone ?? '',
+  addressLine1: vendor.addressLine1 ?? '',
+  addressLine2: vendor.addressLine2 ?? '',
+  city: vendor.city ?? '',
+  state: vendor.state ?? '',
+  postalCode: vendor.postalCode ?? '',
+  country: vendor.country ?? '',
+  taxId: vendor.taxId ?? '',
+  website: vendor.website ?? '',
+  remarks: vendor.remarks ?? vendor.notes ?? ''
+});
+
+const formatVendorRating = (rating: number | null) => {
+  if (rating === null) {
+    return '-';
+  }
+
+  return `${rating}/5`;
+};
+
+const VendorField = ({
+  label,
+  required,
+  value,
+  onChange,
+  placeholder,
+  type = 'text',
+  min,
+  max,
+  step
+}: {
+  label: string;
+  required?: boolean;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  type?: string;
+  min?: string | number;
+  max?: string | number;
+  step?: string;
+}) => (
+  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+    <FormLabel required={required}>{label}</FormLabel>
+    <input
+      type={type}
+      value={value}
+      onChange={(event) => {
+        onChange(event.target.value);
+      }}
+      min={min}
+      max={max}
+      step={step}
+      className="control-input"
+      placeholder={placeholder}
+    />
+  </label>
+);
+
+const VendorTextareaField = ({
+  label,
+  value,
+  onChange,
+  placeholder
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+}) => (
+  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+    <FormLabel>{label}</FormLabel>
+    <textarea
+      value={value}
+      onChange={(event) => {
+        onChange(event.target.value);
+      }}
+      className="control-input min-h-24"
+      placeholder={placeholder}
+    />
+  </label>
+);
+
+const VendorSection = ({
+  title,
+  description,
+  children
+}: {
+  title: string;
+  description: string;
+  children: ReactNode;
+}) => (
+  <section className="rounded-3xl border border-[color:var(--border)] bg-slate-50/70 p-4 shadow-sm">
+    <div className="mb-4">
+      <h3 className="text-base font-semibold text-slate-900">{title}</h3>
+      <p className="mt-1 text-sm text-[color:var(--text-muted)]">{description}</p>
+    </div>
+    <div className="space-y-4">{children}</div>
+  </section>
+);
+
 export function VendorMasterManager({ initialVendors = [] }: VendorMasterManagerProps) {
   const [vendors, setVendors] = useState<Vendor[]>(initialVendors);
   const [loaded, setLoaded] = useState(initialVendors.length > 0);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingVendorId, setEditingVendorId] = useState<string | null>(null);
-  const [vendorName, setVendorName] = useState('');
-  const [vendorCode, setVendorCode] = useState('');
-  const [contactPerson, setContactPerson] = useState('');
-  const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
-  const [addressLine1, setAddressLine1] = useState('');
-  const [addressLine2, setAddressLine2] = useState('');
-  const [city, setCity] = useState('');
-  const [state, setState] = useState('');
-  const [postalCode, setPostalCode] = useState('');
-  const [country, setCountry] = useState('');
-  const [taxId, setTaxId] = useState('');
-  const [website, setWebsite] = useState('');
-  const [notes, setNotes] = useState('');
+  const [form, setForm] = useState<VendorFormState>(createEmptyFormState());
   const [search, setSearch] = useState('');
+  const [importDrawerOpen, setImportDrawerOpen] = useState(false);
   const [archiveTarget, setArchiveTarget] = useState<Vendor | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+
+  const updateField = <K extends keyof VendorFormState>(key: K, value: VendorFormState[K]) => {
+    setForm((current) => ({
+      ...current,
+      [key]: value
+    }));
+  };
 
   const loadVendors = useCallback(() => {
     startTransition(async () => {
@@ -111,82 +364,117 @@ export function VendorMasterManager({ initialVendors = [] }: VendorMasterManager
 
   const resetForm = () => {
     setEditingVendorId(null);
-    setVendorName('');
-    setVendorCode('');
-    setContactPerson('');
-    setEmail('');
-    setPhone('');
-    setAddressLine1('');
-    setAddressLine2('');
-    setCity('');
-    setState('');
-    setPostalCode('');
-    setCountry('');
-    setTaxId('');
-    setWebsite('');
-    setNotes('');
+    setForm(createEmptyFormState());
     setDrawerOpen(false);
   };
 
   const openCreateDrawer = () => {
     setStatusMessage(null);
     setError(null);
+    setImportDrawerOpen(false);
     resetForm();
     setDrawerOpen(true);
+  };
+
+  const openImportDrawer = () => {
+    setStatusMessage(null);
+    setError(null);
+    setDrawerOpen(false);
+    setEditingVendorId(null);
+    setImportDrawerOpen(true);
   };
 
   const openEditDrawer = (vendor: Vendor) => {
     setStatusMessage(null);
     setError(null);
+    setImportDrawerOpen(false);
     if (vendor.archivedAt) {
       setError('Archived vendors are read-only. Restore the vendor before editing.');
       return;
     }
 
     setEditingVendorId(vendor.id);
-    setVendorName(vendor.vendorName);
-    setVendorCode(vendor.vendorCode ?? '');
-    setContactPerson(vendor.contactPerson ?? '');
-    setEmail(vendor.email ?? '');
-    setPhone(vendor.phone ?? '');
-    setAddressLine1(vendor.addressLine1 ?? '');
-    setAddressLine2(vendor.addressLine2 ?? '');
-    setCity(vendor.city ?? '');
-    setState(vendor.state ?? '');
-    setPostalCode(vendor.postalCode ?? '');
-    setCountry(vendor.country ?? '');
-    setTaxId(vendor.taxId ?? '');
-    setWebsite(vendor.website ?? '');
-    setNotes(vendor.notes ?? '');
+    setForm(buildFormStateFromVendor(vendor));
     setDrawerOpen(true);
   };
 
   const submitVendor = () => {
-    const name = normalizeInput(vendorName);
-    if (!name) {
+    const vendorName = normalizeInput(form.vendorName);
+    const vendorCode = normalizeInput(form.vendorCode);
+
+    if (!vendorName) {
       setError('Vendor name is required.');
+      return;
+    }
+
+    if (!vendorCode) {
+      setError('Vendor ID is required.');
+      return;
+    }
+
+    let establishedYear: number | null;
+    let vendorRating: number | null;
+    let tdsPercentageApplicable: number | null;
+
+    try {
+      establishedYear = parseOptionalInteger(
+        form.establishedYear,
+        'Established year',
+        1900,
+        new Date().getFullYear() + 1
+      );
+      vendorRating = parseOptionalInteger(form.vendorRating, 'Vendor rating', 1, 5);
+      tdsPercentageApplicable = parseOptionalDecimal(
+        form.tdsPercentageApplicable,
+        'TDS percentage',
+        0,
+        100
+      );
+    } catch (validationError) {
+      setError(validationError instanceof Error ? validationError.message : 'Invalid vendor data');
       return;
     }
 
     setStatusMessage(null);
     setError(null);
+
     startTransition(async () => {
       try {
         const payload = {
-          vendorName: name,
-          vendorCode: normalizeInput(vendorCode) || null,
-          contactPerson: normalizeInput(contactPerson) || null,
-          email: normalizeInput(email) || null,
-          phone: normalizeInput(phone) || null,
-          addressLine1: normalizeInput(addressLine1) || null,
-          addressLine2: normalizeInput(addressLine2) || null,
-          city: normalizeInput(city) || null,
-          state: normalizeInput(state) || null,
-          postalCode: normalizeInput(postalCode) || null,
-          country: normalizeInput(country) || null,
-          taxId: normalizeInput(taxId) || null,
-          website: normalizeInput(website) || null,
-          notes: normalizeInput(notes) || null
+          vendorName,
+          vendorCode,
+          serviceCategory: normalizeInput(form.serviceCategory) || null,
+          subCategory: normalizeInput(form.subCategory) || null,
+          ownerName: normalizeInput(form.ownerName) || null,
+          ownerNumber: normalizeInput(form.ownerNumber) || null,
+          contactPerson: normalizeInput(form.contactPerson) || null,
+          email: normalizeInput(form.email) || null,
+          phone: normalizeInput(form.phone) || null,
+          pocPhoneNumber: normalizeInput(form.pocPhoneNumber) || null,
+          gstNumber: normalizeInput(form.gstNumber) || null,
+          pan: normalizeInput(form.pan) || null,
+          bankAccountNo: normalizeInput(form.bankAccountNo) || null,
+          accountName: normalizeInput(form.accountName) || null,
+          ifscCode: normalizeInput(form.ifscCode) || null,
+          paymentTerms: normalizeInput(form.paymentTerms) || null,
+          rateCardReference: normalizeInput(form.rateCardReference) || null,
+          tdsPercentageApplicable,
+          billingAddress: normalizeInput(form.billingAddress) || null,
+          currentCity: normalizeInput(form.currentCity) || null,
+          serviceLocation: normalizeInput(form.serviceLocation) || null,
+          establishedYear,
+          vendorRating,
+          introducedBy: normalizeInput(form.introducedBy) || null,
+          addressLine1: normalizeInput(form.addressLine1) || null,
+          addressLine2: normalizeInput(form.addressLine2) || null,
+          city: normalizeInput(form.city) || null,
+          state: normalizeInput(form.state) || null,
+          postalCode: normalizeInput(form.postalCode) || null,
+          country: normalizeInput(form.country) || null,
+          taxId: normalizeInput(form.taxId) || null,
+          website: normalizeInput(form.website) || null,
+          notes: normalizeInput(form.remarks) || null,
+          remarks: normalizeInput(form.remarks) || null
         };
 
         if (editingVendorId) {
@@ -272,14 +560,27 @@ export function VendorMasterManager({ initialVendors = [] }: VendorMasterManager
 
     return vendors.filter((vendor) => {
       const haystack = [
-        vendor.vendorName,
         vendor.vendorCode,
+        vendor.vendorName,
+        vendor.serviceCategory,
+        vendor.subCategory,
+        vendor.ownerName,
+        vendor.ownerNumber,
         vendor.contactPerson,
         vendor.email,
         vendor.phone,
+        vendor.pocPhoneNumber,
+        vendor.gstNumber,
+        vendor.pan,
+        vendor.currentCity,
         vendor.city,
         vendor.state,
-        vendor.country
+        vendor.country,
+        vendor.paymentTerms,
+        vendor.rateCardReference,
+        vendor.billingAddress,
+        vendor.serviceLocation,
+        vendor.introducedBy
       ]
         .filter(Boolean)
         .join(' ')
@@ -299,13 +600,77 @@ export function VendorMasterManager({ initialVendors = [] }: VendorMasterManager
 
   const downloadVendorsCsv = () => {
     const csv = buildCsv(
-      ['Vendor', 'Vendor Code', 'Contact Person', 'Email', 'Phone', 'Usage Count', 'Status'],
+      [
+        'Vendor ID',
+        'Vendor Name',
+        'Service Category',
+        'Sub category',
+        'Owner Name',
+        'Owner Number',
+        'Contact Person',
+        'Email',
+        'POC Phone',
+        'GST Number',
+        'PAN',
+        'Bank Account No.',
+        'Account Name',
+        'IFSC Code',
+        'Payment Terms',
+        'Rate Card Reference',
+        'TDS Percentage Applicable',
+        'Billing Address',
+        'Current City',
+        'Service Location',
+        'Established Year',
+        'Vendor Rating',
+        'Introduced By',
+        'Phone',
+        'Address Line 1',
+        'Address Line 2',
+        'City',
+        'State',
+        'Postal Code',
+        'Country',
+        'Tax ID',
+        'Website',
+        'Remarks',
+        'Usage Count',
+        'Status'
+      ],
       filteredVendors.map((vendor) => [
-        vendor.vendorName,
         vendor.vendorCode ?? '',
+        vendor.vendorName,
+        vendor.serviceCategory ?? '',
+        vendor.subCategory ?? '',
+        vendor.ownerName ?? '',
+        vendor.ownerNumber ?? '',
         vendor.contactPerson ?? '',
         vendor.email ?? '',
+        vendor.pocPhoneNumber ?? vendor.phone ?? '',
+        vendor.gstNumber ?? '',
+        vendor.pan ?? '',
+        vendor.bankAccountNo ?? '',
+        vendor.accountName ?? '',
+        vendor.ifscCode ?? '',
+        vendor.paymentTerms ?? '',
+        vendor.rateCardReference ?? '',
+        vendor.tdsPercentageApplicable === null ? '' : String(vendor.tdsPercentageApplicable),
+        vendor.billingAddress ?? '',
+        vendor.currentCity ?? vendor.city ?? '',
+        vendor.serviceLocation ?? '',
+        vendor.establishedYear === null ? '' : String(vendor.establishedYear),
+        vendor.vendorRating === null ? '' : String(vendor.vendorRating),
+        vendor.introducedBy ?? '',
         vendor.phone ?? '',
+        vendor.addressLine1 ?? '',
+        vendor.addressLine2 ?? '',
+        vendor.city ?? '',
+        vendor.state ?? '',
+        vendor.postalCode ?? '',
+        vendor.country ?? '',
+        vendor.taxId ?? '',
+        vendor.website ?? '',
+        vendor.remarks ?? vendor.notes ?? '',
         String(vendor.usageCount),
         vendor.archivedAt ? 'Archived' : vendor.isActive ? 'Active' : 'Inactive'
       ])
@@ -340,6 +705,46 @@ export function VendorMasterManager({ initialVendors = [] }: VendorMasterManager
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
 
+      {importDrawerOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close import vendor drawer"
+            className="app-drawer-backdrop"
+            onClick={() => {
+              setImportDrawerOpen(false);
+            }}
+          />
+          <aside className="app-drawer-panel">
+            <div className="mb-6 flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Vendor master</p>
+                <h2 className="mt-1 text-xl font-semibold text-slate-950">Import Vendors</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setImportDrawerOpen(false);
+                }}
+                className="btn-secondary"
+              >
+                Close
+              </button>
+            </div>
+            <VendorImportPanel
+              variant="plain"
+              onImported={async () => {
+                setStatusMessage('Vendor import completed.');
+                loadVendors();
+              }}
+              onClose={() => {
+                setImportDrawerOpen(false);
+              }}
+            />
+          </aside>
+        </>
+      ) : null}
+
       <SectionCard
         title="Vendor master"
         description="Manage tenant-scoped vendor identity for asset records and future procurement workflows."
@@ -348,6 +753,9 @@ export function VendorMasterManager({ initialVendors = [] }: VendorMasterManager
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" onClick={loadVendors} className="btn-secondary">
               Refresh
+            </button>
+            <button type="button" onClick={openImportDrawer} className="btn-secondary">
+              Import
             </button>
             <button type="button" onClick={downloadVendorsCsv} className="btn-secondary">
               Export
@@ -373,21 +781,25 @@ export function VendorMasterManager({ initialVendors = [] }: VendorMasterManager
               setSearch(event.target.value);
             }}
             className="control-input"
-            placeholder="Search vendors by name, code, contact, phone, or location"
+            placeholder="Search vendors by ID, name, category, contact, GST, city, or service location"
           />
           <div className="rounded-xl border border-[color:var(--border)] bg-white px-4 py-3 text-sm text-[color:var(--text-muted)]">
             Showing {filteredVendors.length} of {vendors.length}
           </div>
         </div>
 
-        <div className="table-shell max-h-[400px] overflow-x-auto">
+        <div className="table-shell max-h-[450px] overflow-x-auto">
           <table className="min-w-full text-sm">
             <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
               <tr>
-                <th className="px-4 py-3 font-semibold">Vendor</th>
+                <th className="px-4 py-3 font-semibold">Vendor ID</th>
+                <th className="px-4 py-3 font-semibold">Vendor Name</th>
+                <th className="px-4 py-3 font-semibold">Service Category</th>
                 <th className="px-4 py-3 font-semibold">Contact</th>
-                <th className="px-4 py-3 font-semibold">Email / Phone</th>
-                <th className="px-4 py-3 font-semibold">Usage</th>
+                <th className="px-4 py-3 font-semibold">POC Phone</th>
+                <th className="px-4 py-3 font-semibold">GST</th>
+                <th className="px-4 py-3 font-semibold">City</th>
+                <th className="px-4 py-3 font-semibold">Rating</th>
                 <th className="px-4 py-3 font-semibold">Status</th>
                 <th className="px-4 py-3 font-semibold">Action</th>
               </tr>
@@ -395,7 +807,7 @@ export function VendorMasterManager({ initialVendors = [] }: VendorMasterManager
             <tbody>
               {filteredVendors.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-6 text-[color:var(--text-muted)]">
+                  <td colSpan={10} className="px-4 py-6 text-[color:var(--text-muted)]">
                     No vendors found.
                   </td>
                 </tr>
@@ -403,19 +815,43 @@ export function VendorMasterManager({ initialVendors = [] }: VendorMasterManager
                 filteredVendors.map((vendor) => (
                   <tr key={vendor.id} className="border-t border-[color:var(--border)]">
                     <td className="px-4 py-4">
+                      <div className="font-medium text-slate-900">
+                        {vendor.vendorCode ?? 'No ID'}
+                      </div>
+                      <div className="mt-1 text-xs text-[color:var(--text-muted)]">
+                        {vendor.usageCount} linked asset{vendor.usageCount === 1 ? '' : 's'}
+                      </div>
+                    </td>
+                    <td className="px-4 py-4">
                       <div className="font-medium text-slate-900">{vendor.vendorName}</div>
                       <div className="mt-1 text-xs text-[color:var(--text-muted)]">
-                        {vendor.vendorCode ?? 'No code'}
+                        {vendor.serviceLocation ?? 'No service location'}
                       </div>
                     </td>
                     <td className="px-4 py-4 text-[color:var(--text-muted)]">
-                      {vendor.contactPerson ?? '—'}
+                      <div>{vendor.serviceCategory ?? '-'}</div>
+                      <div className="mt-1 text-xs">{vendor.subCategory ?? '-'}</div>
                     </td>
                     <td className="px-4 py-4 text-[color:var(--text-muted)]">
-                      <div>{vendor.email ?? '—'}</div>
-                      <div>{vendor.phone ?? '—'}</div>
+                      <div>{vendor.contactPerson ?? vendor.ownerName ?? '-'}</div>
+                      <div className="mt-1 text-xs">{vendor.email ?? '-'}</div>
                     </td>
-                    <td className="px-4 py-4 text-slate-700">{vendor.usageCount}</td>
+                    <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                      {vendor.pocPhoneNumber ?? vendor.phone ?? '-'}
+                    </td>
+                    <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                      {vendor.gstNumber ?? '-'}
+                    </td>
+                    <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                      {vendor.currentCity ?? vendor.city ?? '-'}
+                    </td>
+                    <td className="px-4 py-4">
+                      {vendor.vendorRating === null ? (
+                        <span className="status-pill-neutral">-</span>
+                      ) : (
+                        <span className="status-pill-success">{formatVendorRating(vendor.vendorRating)}</span>
+                      )}
+                    </td>
                     <td className="px-4 py-4">
                       {vendor.archivedAt ? (
                         <span className="status-pill-neutral">Archived</span>
@@ -477,13 +913,13 @@ export function VendorMasterManager({ initialVendors = [] }: VendorMasterManager
             className="app-drawer-backdrop"
             onClick={resetForm}
           />
-          <aside className="fixed inset-y-0 right-0 z-50 w-full max-w-2xl overflow-y-auto border-r bg-white px-6 py-6 shadow-2xl sm:px-8">
+          <aside className="fixed inset-y-0 right-0 z-50 w-full max-w-4xl overflow-y-auto border-r bg-white px-6 py-6 shadow-2xl sm:px-8">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-label">Vendor master</p>
                 <HeadingWithInfo
                   title={editingVendorId ? 'Update vendor' : 'Add vendor'}
-                  description="Keep tenant vendor identity consistent and safe for downstream asset references."
+                  description="Keep tenant vendor identity consistent and safe for downstream references."
                   titleClassName="text-3xl font-semibold tracking-tight text-slate-900"
                   infoLabel="Show vendor form information"
                 />
@@ -494,178 +930,315 @@ export function VendorMasterManager({ initialVendors = [] }: VendorMasterManager
             </div>
 
             <div className="mt-8 space-y-5">
-              <div className="grid gap-4 md:grid-cols-2">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  <FormLabel required>Vendor name</FormLabel>
-                  <input
-                    value={vendorName}
-                    onChange={(event) => {
-                      setVendorName(event.target.value);
+              <VendorSection
+                title="Identity"
+                description="Vendor ID and the core profile fields that uniquely identify the supplier."
+              >
+                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  <VendorField
+                    label="Vendor ID"
+                    required
+                    value={form.vendorCode}
+                    onChange={(value) => {
+                      updateField('vendorCode', value);
                     }}
-                    className="control-input"
-                    placeholder="Shagoon Seating Chairs"
+                    placeholder="Enter vendor ID"
                   />
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Vendor code
-                  <input
-                    value={vendorCode}
-                    onChange={(event) => {
-                      setVendorCode(event.target.value);
+                  <VendorField
+                    label="Vendor Name"
+                    required
+                    value={form.vendorName}
+                    onChange={(value) => {
+                      updateField('vendorName', value);
                     }}
-                    className="control-input"
-                    placeholder="SHA-001"
+                    placeholder="Enter vendor name"
                   />
-                </label>
-              </div>
+                  <VendorField
+                    label="Established Year"
+                    type="number"
+                    min={1900}
+                    max={new Date().getFullYear() + 1}
+                    value={form.establishedYear}
+                    onChange={(value) => {
+                      updateField('establishedYear', value);
+                    }}
+                    placeholder="Enter year"
+                  />
+                </div>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <VendorField
+                    label="Service Category"
+                    value={form.serviceCategory}
+                    onChange={(value) => {
+                      updateField('serviceCategory', value);
+                    }}
+                    placeholder="Enter service category"
+                  />
+                  <VendorField
+                    label="Sub category"
+                    value={form.subCategory}
+                    onChange={(value) => {
+                      updateField('subCategory', value);
+                    }}
+                    placeholder="Enter sub category"
+                  />
+                </div>
+              </VendorSection>
 
-              <div className="grid gap-4 md:grid-cols-2">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Contact person
-                  <input
-                    value={contactPerson}
-                    onChange={(event) => {
-                      setContactPerson(event.target.value);
+              <VendorSection
+                title="Contacts"
+                description="Capture the main people and contact numbers used to coordinate work."
+              >
+                <div className="grid gap-4 md:grid-cols-2">
+                  <VendorField
+                    label="Owner Name"
+                    value={form.ownerName}
+                    onChange={(value) => {
+                      updateField('ownerName', value);
                     }}
-                    className="control-input"
-                    placeholder="Name"
+                    placeholder="Enter owner name"
                   />
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Email
-                  <input
-                    value={email}
-                    onChange={(event) => {
-                      setEmail(event.target.value);
+                  <VendorField
+                    label="Owner Number"
+                    value={form.ownerNumber}
+                    onChange={(value) => {
+                      updateField('ownerNumber', value);
                     }}
-                    className="control-input"
-                    placeholder="vendor@example.com"
+                    placeholder="Enter phone number"
                   />
-                </label>
-              </div>
+                  <VendorField
+                    label="Contact Person"
+                    value={form.contactPerson}
+                    onChange={(value) => {
+                      updateField('contactPerson', value);
+                    }}
+                    placeholder="Enter contact person"
+                  />
+                  <VendorField
+                    label="Email"
+                    type="email"
+                    value={form.email}
+                    onChange={(value) => {
+                      updateField('email', value);
+                    }}
+                    placeholder="name@company.com"
+                  />
+                  <VendorField
+                    label="POC Phone number"
+                    value={form.pocPhoneNumber}
+                    onChange={(value) => {
+                      updateField('pocPhoneNumber', value);
+                    }}
+                    placeholder="Enter phone number"
+                  />
+                  <VendorField
+                    label="Introduced by"
+                    value={form.introducedBy}
+                    onChange={(value) => {
+                      updateField('introducedBy', value);
+                    }}
+                    placeholder="Enter referrer"
+                  />
+                  <VendorField
+                    label="Phone"
+                    value={form.phone}
+                    onChange={(value) => {
+                      updateField('phone', value);
+                    }}
+                    placeholder="Enter phone number"
+                  />
+                </div>
+              </VendorSection>
 
-              <div className="grid gap-4 md:grid-cols-2">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Phone
-                  <input
-                    value={phone}
-                    onChange={(event) => {
-                      setPhone(event.target.value);
+              <VendorSection
+                title="Compliance and Banking"
+                description="Store tax and bank details needed for purchase and payment workflows."
+              >
+                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  <VendorField
+                    label="GST Number"
+                    value={form.gstNumber}
+                    onChange={(value) => {
+                      updateField('gstNumber', value);
                     }}
-                    className="control-input"
-                    placeholder="+91 90000 00000"
+                    placeholder="Enter GST number"
                   />
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Tax ID
-                  <input
-                    value={taxId}
-                    onChange={(event) => {
-                      setTaxId(event.target.value);
+                  <VendorField
+                    label="PAN"
+                    value={form.pan}
+                    onChange={(value) => {
+                      updateField('pan', value);
                     }}
-                    className="control-input"
-                    placeholder="GST / PAN / VAT"
+                    placeholder="Enter PAN"
                   />
-                </label>
-              </div>
+                  <VendorField
+                    label="TDS Percentage Applicable"
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.01"
+                    value={form.tdsPercentageApplicable}
+                    onChange={(value) => {
+                      updateField('tdsPercentageApplicable', value);
+                    }}
+                    placeholder="Enter percentage"
+                  />
+                  <VendorField
+                    label="Bank Account No."
+                    value={form.bankAccountNo}
+                    onChange={(value) => {
+                      updateField('bankAccountNo', value);
+                    }}
+                    placeholder="Enter bank account number"
+                  />
+                  <VendorField
+                    label="Account Name"
+                    value={form.accountName}
+                    onChange={(value) => {
+                      updateField('accountName', value);
+                    }}
+                    placeholder="Enter account name"
+                  />
+                  <VendorField
+                    label="IFSC Code"
+                    value={form.ifscCode}
+                    onChange={(value) => {
+                      updateField('ifscCode', value);
+                    }}
+                    placeholder="Enter IFSC code"
+                  />
+                </div>
+              </VendorSection>
 
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Address line 1
-                <input
-                  value={addressLine1}
-                  onChange={(event) => {
-                    setAddressLine1(event.target.value);
+              <VendorSection
+                title="Service and Commercials"
+                description="Define how the vendor is used and billed in operational workflows."
+              >
+                <div className="grid gap-4 md:grid-cols-2">
+                  <VendorTextareaField
+                    label="Billing Address"
+                    value={form.billingAddress}
+                    onChange={(value) => {
+                      updateField('billingAddress', value);
+                    }}
+                    placeholder="Enter billing address"
+                  />
+                  <VendorField
+                    label="Current City"
+                    value={form.currentCity}
+                    onChange={(value) => {
+                      updateField('currentCity', value);
+                    }}
+                    placeholder="Enter city"
+                  />
+                  <VendorField
+                    label="Service location"
+                    value={form.serviceLocation}
+                    onChange={(value) => {
+                      updateField('serviceLocation', value);
+                    }}
+                    placeholder="Enter service location"
+                  />
+                  <VendorField
+                    label="Payment Terms"
+                    value={form.paymentTerms}
+                    onChange={(value) => {
+                      updateField('paymentTerms', value);
+                    }}
+                    placeholder="Enter payment terms"
+                  />
+                  <VendorField
+                    label="Rate Card Reference"
+                    value={form.rateCardReference}
+                    onChange={(value) => {
+                      updateField('rateCardReference', value);
+                    }}
+                    placeholder="Enter rate card reference"
+                  />
+                  <VendorField
+                    label="Vendor Rating"
+                    type="number"
+                    min={1}
+                    max={5}
+                    step="1"
+                    value={form.vendorRating}
+                    onChange={(value) => {
+                      updateField('vendorRating', value);
+                    }}
+                    placeholder="Enter rating"
+                  />
+                  <VendorField
+                    label="Website"
+                    value={form.website}
+                    onChange={(value) => {
+                      updateField('website', value);
+                    }}
+                    placeholder="Enter website URL"
+                  />
+                  <VendorField
+                    label="Tax ID"
+                    value={form.taxId}
+                    onChange={(value) => {
+                      updateField('taxId', value);
+                    }}
+                    placeholder="Enter tax ID"
+                  />
+                  <VendorField
+                    label="Address line 1"
+                    value={form.addressLine1}
+                    onChange={(value) => {
+                      updateField('addressLine1', value);
+                    }}
+                    placeholder="Enter address line 1"
+                  />
+                  <VendorField
+                    label="Address line 2"
+                    value={form.addressLine2}
+                    onChange={(value) => {
+                      updateField('addressLine2', value);
+                    }}
+                    placeholder="Enter address line 2"
+                  />
+                  <VendorField
+                    label="State"
+                    value={form.state}
+                    onChange={(value) => {
+                      updateField('state', value);
+                    }}
+                    placeholder="Enter state"
+                  />
+                  <VendorField
+                    label="Postal code"
+                    value={form.postalCode}
+                    onChange={(value) => {
+                      updateField('postalCode', value);
+                    }}
+                    placeholder="Enter postal code"
+                  />
+                  <VendorField
+                    label="Country"
+                    value={form.country}
+                    onChange={(value) => {
+                      updateField('country', value);
+                    }}
+                    placeholder="Enter country"
+                  />
+                </div>
+              </VendorSection>
+
+              <VendorSection
+                title="Notes"
+                description="Keep optional remarks about the vendor relationship."
+              >
+                <VendorTextareaField
+                  label="Remarks"
+                  value={form.remarks}
+                  onChange={(value) => {
+                    updateField('remarks', value);
                   }}
-                  className="control-input"
-                  placeholder="Street address"
+                  placeholder="Enter remarks"
                 />
-              </label>
-
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Address line 2
-                <input
-                  value={addressLine2}
-                  onChange={(event) => {
-                    setAddressLine2(event.target.value);
-                  }}
-                  className="control-input"
-                  placeholder="Suite, floor, or landmark"
-                />
-              </label>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  City
-                  <input
-                    value={city}
-                    onChange={(event) => {
-                      setCity(event.target.value);
-                    }}
-                    className="control-input"
-                    placeholder="Mumbai"
-                  />
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  State
-                  <input
-                    value={state}
-                    onChange={(event) => {
-                      setState(event.target.value);
-                    }}
-                    className="control-input"
-                    placeholder="Maharashtra"
-                  />
-                </label>
-              </div>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Postal code
-                  <input
-                    value={postalCode}
-                    onChange={(event) => {
-                      setPostalCode(event.target.value);
-                    }}
-                    className="control-input"
-                    placeholder="400001"
-                  />
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Country
-                  <input
-                    value={country}
-                    onChange={(event) => {
-                      setCountry(event.target.value);
-                    }}
-                    className="control-input"
-                    placeholder="India"
-                  />
-                </label>
-              </div>
-
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Website
-                <input
-                  value={website}
-                  onChange={(event) => {
-                    setWebsite(event.target.value);
-                  }}
-                  className="control-input"
-                  placeholder="https://vendor.example.com"
-                />
-              </label>
-
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Notes
-                <textarea
-                  value={notes}
-                  onChange={(event) => {
-                    setNotes(event.target.value);
-                  }}
-                  className="control-input min-h-24"
-                  placeholder="Optional notes about the vendor."
-                />
-              </label>
+              </VendorSection>
 
               <div className="flex flex-wrap gap-3">
                 <button

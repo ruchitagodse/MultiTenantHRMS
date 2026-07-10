@@ -1353,7 +1353,7 @@ export function EmployeeDetail({
             ),
             requestJson<{ documents: EmployeeDocument[]; archivedDocuments: EmployeeDocument[] }>(
               `/api/tenant/employees/${employeeId}/documents`
-            )
+            ),
           ]);
 
           setDocumentCategories(categoryResponse.categories);
@@ -1677,6 +1677,15 @@ export function EmployeeDetail({
     payrollAssignments,
     startEditingTab
   ]);
+
+  const editPayrollAssignment = useCallback(
+    (assignment: PayrollAssignment) => {
+      setPayrollEditingAssignmentId(assignment.id);
+      setPayrollForm(buildPayrollFormFromAssignment(assignment));
+      startEditingTab('payroll');
+    },
+    [buildPayrollFormFromAssignment, startEditingTab]
+  );
 
   const finishEditingTab = useCallback((tab: EditControlledTab) => {
     setEditingTabs((current) => ({
@@ -2795,6 +2804,7 @@ export function EmployeeDetail({
             });
           }}
           onStartEdit={startPayrollEditing}
+          onEditAssignment={editPayrollAssignment}
           onCancelEdit={() => { void cancelEditingTab('payroll'); }}
           onSave={() => {
             confirmAction({
@@ -5681,6 +5691,7 @@ type PayrollTabProps = {
   saving: boolean;
   onChange: (patch: Partial<PayrollAssignmentForm>) => void;
   onStartEdit: () => void;
+  onEditAssignment: (assignment: PayrollAssignment) => void;
   onCancelEdit: () => void;
   onSave: () => void;
   onDeleteAssignment: (assignment: PayrollAssignment) => void;
@@ -5700,6 +5711,7 @@ function PayrollTab({
   saving,
   onChange,
   onStartEdit,
+  onEditAssignment,
   onCancelEdit,
   onSave,
   onDeleteAssignment,
@@ -5756,340 +5768,356 @@ function PayrollTab({
       {renderTabFeedback(error)}
       <div className="relative">
         {renderSavingOverlay(saving, 'Saving payroll assignment...')}
-        {renderReadOnlyOverlay(isEditing, saving)}
-        <div className={getSectionInteractionClass(saving, isEditing)}>
-          <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-white p-4">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <p className="section-label">Assignment draft</p>
-                <h3 className="mt-2 text-lg font-semibold text-slate-900">Current payroll selection</h3>
-                <p className="mt-2 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Open the drawer to choose a salary structure and capture recurring values.
-                </p>
-              </div>
-              <span className={selectedStructure ? 'status-pill-brand' : 'status-pill-neutral'}>
-                {selectedStructure ? selectedStructure.name : 'No structure selected'}
-              </span>
-            </div>
+        <div className="space-y-6">
+          <div className="relative">
+            {renderReadOnlyOverlay(isEditing, saving)}
+            <div className={getSectionInteractionClass(saving, isEditing)}>
+              <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-white p-4">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <p className="section-label">Assignment draft</p>
+                    <h3 className="mt-2 text-lg font-semibold text-slate-900">Current payroll selection</h3>
+                    <p className="mt-2 text-sm leading-7 text-[color:var(--text-muted)]">
+                      Open the drawer to choose a salary structure and capture recurring values.
+                    </p>
+                  </div>
+                  <span className={selectedStructure ? 'status-pill-brand' : 'status-pill-neutral'}>
+                    {selectedStructure ? selectedStructure.name : 'No structure selected'}
+                  </span>
+                </div>
 
-            <div className="mt-4 grid gap-3 md:grid-cols-4">
-              <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
-                <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Structure</p>
-                <p className="mt-2 text-sm font-semibold text-slate-900">
-                  {selectedStructure ? selectedStructure.name : 'Not set'}
-                </p>
+                <div className="mt-4 grid gap-3 md:grid-cols-4">
+                  <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                    <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Structure</p>
+                    <p className="mt-2 text-sm font-semibold text-slate-900">
+                      {selectedStructure ? selectedStructure.name : 'Not set'}
+                    </p>
+                  </div>
+                  <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                    <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Effective from</p>
+                    <p className="mt-2 text-sm font-semibold text-slate-900">{form.effectiveFrom || 'Not set'}</p>
+                  </div>
+                  <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                    <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Preview salary</p>
+                    <p className="mt-2 text-sm font-semibold text-slate-900">
+                      {form.monthlyGross || 'Not set'}
+                    </p>
+                    <p className="mt-1 text-xs text-[color:var(--text-soft)]">
+                      Drives the structure preview amounts.
+                    </p>
+                  </div>
+                  <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                    <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Recurring fields</p>
+                    <p className="mt-2 text-sm font-semibold text-slate-900">
+                      {recurringComponents.length > 0 ? String(recurringComponents.length) : 'None'}
+                    </p>
+                  </div>
+                </div>
               </div>
-              <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
-                <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Effective from</p>
-                <p className="mt-2 text-sm font-semibold text-slate-900">{form.effectiveFrom || 'Not set'}</p>
-              </div>
-              <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
-                <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Preview salary</p>
-                <p className="mt-2 text-sm font-semibold text-slate-900">
-                  {form.monthlyGross || 'Not set'}
-                </p>
-                <p className="mt-1 text-xs text-[color:var(--text-soft)]">
-                  Drives the structure preview amounts.
-                </p>
-              </div>
-              <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
-                <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Recurring fields</p>
-                <p className="mt-2 text-sm font-semibold text-slate-900">
-                  {recurringComponents.length > 0 ? String(recurringComponents.length) : 'None'}
-                </p>
+
+              <div className="mt-6 space-y-3">
+                <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+                  <div className="mb-4 flex items-center justify-between gap-3">
+                    <h3 className="text-base font-semibold text-slate-900">Salary assignment history</h3>
+                    <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                      {assignments.length} assignments
+                    </span>
+                  </div>
+                  {assignments.length === 0 ? (
+                    <p className="text-sm text-[color:var(--text-muted)]">
+                      No salary assignments have been configured yet.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {assignments.map((assignment) => (
+                        <div
+                          key={assignment.id}
+                          className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <p className="font-semibold text-slate-900">
+                                {assignment.salaryStructure?.name ?? 'Unknown structure'}
+                              </p>
+                              <p className="text-sm text-[color:var(--text-muted)]">
+                                {assignment.effectiveFrom}
+                                {assignment.effectiveTo ? ` to ${assignment.effectiveTo}` : ' onward'}
+                              </p>
+                            </div>
+                            <span className="status-pill-brand">
+                              Gross {assignment.monthlyGross.toFixed(2)}
+                            </span>
+                          </div>
+                          <div className="mt-2 text-sm text-[color:var(--text-muted)]">
+                            CTC: {assignment.monthlyCtc?.toFixed(2) ?? 'Not set'}
+                          </div>
+                          {assignment.recurringInputValues.length > 0 ? (
+                            <div className="mt-3 rounded-2xl border border-dashed border-[color:var(--border)] bg-slate-50/70 p-3 text-sm text-[color:var(--text-muted)]">
+                              <p className="font-medium text-slate-800">Recurring values</p>
+                              <div className="table-shell mt-3 overflow-x-auto">
+                                <table className="min-w-full text-sm">
+                                  <thead className="bg-white text-left text-slate-600">
+                                    <tr>
+                                      <th className="px-4 py-3 font-semibold">Component</th>
+                                      <th className="px-4 py-3 font-semibold">Code</th>
+                                      <th className="px-4 py-3 font-semibold">Amount</th>
+                                      <th className="px-4 py-3 font-semibold">Updated</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {assignment.recurringInputValues.map((value) => {
+                                      const structureComponent = assignment.salaryStructure?.components.find(
+                                        (component) => component.salaryComponent.id === value.salaryComponentId
+                                      );
+
+                                      return (
+                                        <tr
+                                          key={value.id}
+                                          className="border-t border-[color:var(--border)] bg-white"
+                                        >
+                                          <td className="px-4 py-4 font-medium text-slate-900">
+                                            {structureComponent?.salaryComponent.name ?? value.salaryComponentId}
+                                          </td>
+                                          <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                                            {structureComponent?.salaryComponent.code ?? 'Unknown'}
+                                          </td>
+                                          <td className="px-4 py-4 font-semibold text-slate-900">
+                                            {value.amount.toFixed(2)}
+                                          </td>
+                                          <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                                            {formatDisplayDate(value.updatedAt)}
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+                          ) : null}
+                          <div className="mt-3 flex justify-end">
+                            <button
+                              type="button"
+                              className="btn-secondary mr-3"
+                              disabled={saving}
+                              onClick={() => {
+                                onEditAssignment(assignment);
+                              }}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              disabled={saving}
+                              onClick={() => {
+                                onDeleteAssignment(assignment);
+                              }}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>
 
-          <div className="mt-6 space-y-3">
-            <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
-              <div className="mb-4 flex items-center justify-between gap-3">
-                <h3 className="text-base font-semibold text-slate-900">Salary assignment history</h3>
-                <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-                  {assignments.length} assignments
-                </span>
-              </div>
-              {assignments.length === 0 ? (
-                <p className="text-sm text-[color:var(--text-muted)]">
-                  No salary assignments have been configured yet.
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {assignments.map((assignment) => (
+          <div className={`space-y-3 ${getSectionInteractionClass(saving)}`}>
+          <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h3 className="text-base font-semibold text-slate-900">Generated payslips</h3>
+              <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                {generatedPayslips.length} published
+              </span>
+            </div>
+            {generatedPayslips.length === 0 ? (
+              <p className="text-sm text-[color:var(--text-muted)]">
+                No generated payslips are published yet.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {generatedPayslips.map((payslip) => {
+                  const calculationSummary =
+                    parsePayrollJson(payslip.calculationSummaryJson) as PayrollCalculationSummary | null;
+                  const attendanceSummary =
+                    parsePayrollJson(payslip.attendanceSummaryJson) as PayrollAttendanceSummary | null;
+                  const expanded = expandedGeneratedPayslipId === payslip.id;
+
+                  return (
                     <div
-                      key={assignment.id}
+                      key={payslip.id}
                       className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div>
-                          <p className="font-semibold text-slate-900">
-                            {assignment.salaryStructure?.name ?? 'Unknown structure'}
-                          </p>
+                          <p className="font-semibold text-slate-900">{payslip.title}</p>
                           <p className="text-sm text-[color:var(--text-muted)]">
-                            {assignment.effectiveFrom}
-                            {assignment.effectiveTo ? ` to ${assignment.effectiveTo}` : ' onward'}
+                            {payslip.periodLabel} | {payslip.payMonth}/{payslip.payYear}
+                          </p>
+                          <p className="text-xs text-[color:var(--text-soft)]">
+                            Published {formatDisplayDate(payslip.publishedAt ?? payslip.createdAt)}
                           </p>
                         </div>
-                        <span className="status-pill-brand">
-                          Gross {assignment.monthlyGross.toFixed(2)}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="status-pill-brand">
+                            Net {payslip.netPay.toFixed(2)}
+                          </span>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => {
+                              onToggleGeneratedPayslip(payslip.id);
+                            }}
+                          >
+                            {expanded ? 'Hide details' : 'View details'}
+                          </button>
+                        </div>
                       </div>
-                      <div className="mt-2 text-sm text-[color:var(--text-muted)]">
-                        CTC: {assignment.monthlyCtc?.toFixed(2) ?? 'Not set'}
-                      </div>
-                      {assignment.recurringInputValues.length > 0 ? (
-                        <div className="mt-3 rounded-2xl border border-dashed border-[color:var(--border)] bg-slate-50/70 p-3 text-sm text-[color:var(--text-muted)]">
-                          <p className="font-medium text-slate-800">Recurring values</p>
-                          <div className="table-shell mt-3 overflow-x-auto">
-                            <table className="min-w-full text-sm">
-                              <thead className="bg-white text-left text-slate-600">
-                                <tr>
-                                  <th className="px-4 py-3 font-semibold">Component</th>
-                                  <th className="px-4 py-3 font-semibold">Code</th>
-                                  <th className="px-4 py-3 font-semibold">Amount</th>
-                                  <th className="px-4 py-3 font-semibold">Updated</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {assignment.recurringInputValues.map((value) => {
-                                  const structureComponent = assignment.salaryStructure?.components.find(
-                                    (component) => component.salaryComponent.id === value.salaryComponentId
-                                  );
 
-                                  return (
+                      <div className="mt-3 grid gap-3 text-sm text-[color:var(--text-muted)] md:grid-cols-3">
+                        <p>Gross earnings: {payslip.grossEarnings.toFixed(2)}</p>
+                        <p>Deductions: {payslip.totalDeductions.toFixed(2)}</p>
+                        <p>Run status: {payslip.payrollRun.status}</p>
+                      </div>
+
+                      {expanded ? (
+                        <div className="mt-4 space-y-4 border-t border-[color:var(--border)] pt-4">
+                          {calculationSummary?.assignment ? (
+                            <div className="grid gap-3 text-sm text-[color:var(--text-muted)] md:grid-cols-3">
+                              <p>
+                                Structure: {calculationSummary.assignment.salaryStructureName}
+                              </p>
+                              <p>
+                                Monthly gross: {calculationSummary.assignment.monthlyGross.toFixed(2)}
+                              </p>
+                              <p>
+                                Monthly CTC:{' '}
+                                {calculationSummary.assignment.monthlyCtc?.toFixed(2) ?? 'Not set'}
+                              </p>
+                            </div>
+                          ) : null}
+
+                          {attendanceSummary ? (
+                            <div className="grid gap-3 text-sm text-[color:var(--text-muted)] md:grid-cols-4">
+                              <p>Working days: {attendanceSummary.workingDays ?? '-'}</p>
+                              <p>Off days: {attendanceSummary.offDays ?? '-'}</p>
+                              <p>Present days: {attendanceSummary.presentDays ?? '-'}</p>
+                              <p>Paid leave: {attendanceSummary.paidLeaveDays ?? '-'}</p>
+                              <p className={(attendanceSummary.lopDays ?? 0) >= 0.5 ? 'font-semibold text-rose-700' : ''}>
+                                LOP days: {attendanceSummary.lopDays ?? '-'}
+                              </p>
+                              <p>Absent days: {attendanceSummary.absentDays ?? '-'}</p>
+                              <p>Holiday days: {attendanceSummary.holidayDays ?? '-'}</p>
+                              <p>Payable days: {attendanceSummary.payableDays ?? '-'}</p>
+                            </div>
+                          ) : null}
+
+                          {calculationSummary?.lines?.length ? (
+                            <div className="table-shell overflow-x-auto">
+                              <table className="min-w-full text-sm">
+                                <thead className="bg-slate-50 text-left text-slate-600">
+                                  <tr>
+                                    <th className="px-4 py-3 font-semibold">Component</th>
+                                    <th className="px-4 py-3 font-semibold">Code</th>
+                                    <th className="px-4 py-3 font-semibold">Type</th>
+                                    <th className="px-4 py-3 font-semibold">Mode</th>
+                                    <th className="px-4 py-3 font-semibold">Planned</th>
+                                    <th className="px-4 py-3 font-semibold">Credited</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {calculationSummary.lines.map((line) => (
                                     <tr
-                                      key={value.id}
-                                      className="border-t border-[color:var(--border)] bg-white"
+                                      key={`${payslip.id}-${line.componentCode}-${line.componentId ?? 'custom'}`}
+                                      className="border-t border-[color:var(--border)]"
                                     >
                                       <td className="px-4 py-4 font-medium text-slate-900">
-                                        {structureComponent?.salaryComponent.name ?? value.salaryComponentId}
+                                        {line.componentName}
                                       </td>
                                       <td className="px-4 py-4 text-[color:var(--text-muted)]">
-                                        {structureComponent?.salaryComponent.code ?? 'Unknown'}
+                                        {line.componentCode}
+                                      </td>
+                                      <td className="px-4 py-4">
+                                        <span
+                                          className={
+                                            line.componentType === 'earning'
+                                              ? 'status-pill-success'
+                                              : 'status-pill-neutral'
+                                          }
+                                        >
+                                          {line.componentType}
+                                        </span>
+                                      </td>
+                                      <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                                        {line.calculationMode}
+                                      </td>
+                                      <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                                        {line.plannedAmount.toFixed(2)}
                                       </td>
                                       <td className="px-4 py-4 font-semibold text-slate-900">
-                                        {value.amount.toFixed(2)}
-                                      </td>
-                                      <td className="px-4 py-4 text-[color:var(--text-muted)]">
-                                        {formatDisplayDate(value.updatedAt)}
+                                        {line.creditedAmount.toFixed(2)}
                                       </td>
                                     </tr>
-                                  );
-                                })}
-                              </tbody>
-                            </table>
-                          </div>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          ) : null}
                         </div>
                       ) : null}
-                      <div className="mt-3 flex justify-end">
-                        <button
-                          type="button"
-                          className="btn-secondary"
-                          disabled={saving}
-                          onClick={() => {
-                            onDeleteAssignment(assignment);
-                          }}
-                        >
-                          Delete
-                        </button>
-                      </div>
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
-              <div className="mb-4 flex items-center justify-between gap-3">
-                <h3 className="text-base font-semibold text-slate-900">Generated payslips</h3>
-                <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-                  {generatedPayslips.length} published
-                </span>
+                  );
+                })}
               </div>
-              {generatedPayslips.length === 0 ? (
-                <p className="text-sm text-[color:var(--text-muted)]">
-                  No generated payslips are published yet.
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {generatedPayslips.map((payslip) => {
-                    const calculationSummary =
-                      parsePayrollJson(payslip.calculationSummaryJson) as PayrollCalculationSummary | null;
-                    const attendanceSummary =
-                      parsePayrollJson(payslip.attendanceSummaryJson) as PayrollAttendanceSummary | null;
-                    const expanded = expandedGeneratedPayslipId === payslip.id;
+            )}
+          </div>
 
-                    return (
-                      <div
-                        key={payslip.id}
-                        className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div>
-                            <p className="font-semibold text-slate-900">{payslip.title}</p>
-                            <p className="text-sm text-[color:var(--text-muted)]">
-                              {payslip.periodLabel} | {payslip.payMonth}/{payslip.payYear}
-                            </p>
-                            <p className="text-xs text-[color:var(--text-soft)]">
-                              Published {formatDisplayDate(payslip.publishedAt ?? payslip.createdAt)}
-                            </p>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="status-pill-brand">
-                              Net {payslip.netPay.toFixed(2)}
-                            </span>
-                            <button
-                              type="button"
-                              className="btn-secondary"
-                              onClick={() => {
-                                onToggleGeneratedPayslip(payslip.id);
-                              }}
-                            >
-                              {expanded ? 'Hide details' : 'View details'}
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="mt-3 grid gap-3 text-sm text-[color:var(--text-muted)] md:grid-cols-3">
-                          <p>Gross earnings: {payslip.grossEarnings.toFixed(2)}</p>
-                          <p>Deductions: {payslip.totalDeductions.toFixed(2)}</p>
-                          <p>Run status: {payslip.payrollRun.status}</p>
-                        </div>
-
-                        {expanded ? (
-                          <div className="mt-4 space-y-4 border-t border-[color:var(--border)] pt-4">
-                            {calculationSummary?.assignment ? (
-                              <div className="grid gap-3 text-sm text-[color:var(--text-muted)] md:grid-cols-3">
-                                <p>
-                                  Structure: {calculationSummary.assignment.salaryStructureName}
-                                </p>
-                                <p>
-                                  Monthly gross: {calculationSummary.assignment.monthlyGross.toFixed(2)}
-                                </p>
-                                <p>
-                                  Monthly CTC:{' '}
-                                  {calculationSummary.assignment.monthlyCtc?.toFixed(2) ?? 'Not set'}
-                                </p>
-                              </div>
-                            ) : null}
-
-                            {attendanceSummary ? (
-                              <div className="grid gap-3 text-sm text-[color:var(--text-muted)] md:grid-cols-4">
-                                <p>Working days: {attendanceSummary.workingDays ?? '-'}</p>
-                                <p>Off days: {attendanceSummary.offDays ?? '-'}</p>
-                                <p>Present days: {attendanceSummary.presentDays ?? '-'}</p>
-                                <p>Paid leave: {attendanceSummary.paidLeaveDays ?? '-'}</p>
-                                <p className={(attendanceSummary.lopDays ?? 0) >= 0.5 ? 'font-semibold text-rose-700' : ''}>
-                                  LOP days: {attendanceSummary.lopDays ?? '-'}
-                                </p>
-                                <p>Absent days: {attendanceSummary.absentDays ?? '-'}</p>
-                                <p>Holiday days: {attendanceSummary.holidayDays ?? '-'}</p>
-                                <p>Payable days: {attendanceSummary.payableDays ?? '-'}</p>
-                              </div>
-                            ) : null}
-
-                            {calculationSummary?.lines?.length ? (
-                              <div className="table-shell overflow-x-auto">
-                                <table className="min-w-full text-sm">
-                                  <thead className="bg-slate-50 text-left text-slate-600">
-                                    <tr>
-                                      <th className="px-4 py-3 font-semibold">Component</th>
-                                      <th className="px-4 py-3 font-semibold">Code</th>
-                                      <th className="px-4 py-3 font-semibold">Type</th>
-                                      <th className="px-4 py-3 font-semibold">Mode</th>
-                                      <th className="px-4 py-3 font-semibold">Planned</th>
-                                      <th className="px-4 py-3 font-semibold">Credited</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {calculationSummary.lines.map((line) => (
-                                      <tr
-                                        key={`${payslip.id}-${line.componentCode}-${line.componentId ?? 'custom'}`}
-                                        className="border-t border-[color:var(--border)]"
-                                      >
-                                        <td className="px-4 py-4 font-medium text-slate-900">
-                                          {line.componentName}
-                                        </td>
-                                        <td className="px-4 py-4 text-[color:var(--text-muted)]">
-                                          {line.componentCode}
-                                        </td>
-                                        <td className="px-4 py-4">
-                                          <span
-                                            className={
-                                              line.componentType === 'earning'
-                                                ? 'status-pill-success'
-                                                : 'status-pill-neutral'
-                                            }
-                                          >
-                                            {line.componentType}
-                                          </span>
-                                        </td>
-                                        <td className="px-4 py-4 text-[color:var(--text-muted)]">
-                                          {line.calculationMode}
-                                        </td>
-                                        <td className="px-4 py-4 text-[color:var(--text-muted)]">
-                                          {line.plannedAmount.toFixed(2)}
-                                        </td>
-                                        <td className="px-4 py-4 font-semibold text-slate-900">
-                                          {line.creditedAmount.toFixed(2)}
-                                        </td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-                            ) : null}
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+          <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h3 className="text-base font-semibold text-slate-900">Legacy manual payslips</h3>
+              <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                Transition only
+              </span>
             </div>
-
-            <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
-              <div className="mb-4 flex items-center justify-between gap-3">
-                <h3 className="text-base font-semibold text-slate-900">Legacy manual payslips</h3>
-                <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-                  Transition only
-                </span>
-              </div>
-              {legacyPayslips.length === 0 ? (
-                <p className="text-sm text-[color:var(--text-muted)]">
-                  No legacy manual payslips are attached.
-                </p>
-              ) : (
-                legacyPayslips.map((payslip) => (
-                  <div
-                    key={payslip.id}
-                    className="mb-3 rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <p className="font-semibold text-slate-900">{payslip.title}</p>
-                        <p className="text-sm text-[color:var(--text-muted)]">
-                          {payslip.payMonth}/{payslip.payYear}
-                        </p>
-                      </div>
-                      <span className="status-pill-brand">
-                        {payslip.visibleToEmployee ? 'Visible in ESS' : 'Internal only'}
-                      </span>
+            {legacyPayslips.length === 0 ? (
+              <p className="text-sm text-[color:var(--text-muted)]">
+                No legacy manual payslips are attached.
+              </p>
+            ) : (
+              legacyPayslips.map((payslip) => (
+                <div
+                  key={payslip.id}
+                  className="mb-3 rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="font-semibold text-slate-900">{payslip.title}</p>
+                      <p className="text-sm text-[color:var(--text-muted)]">
+                        {payslip.payMonth}/{payslip.payYear}
+                      </p>
                     </div>
-                    <div className="mt-3 text-sm">
-                      <a
-                        href={payslip.fileUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-[color:var(--brand)] underline"
-                      >
-                        Open payslip
-                      </a>
-                    </div>
+                    <span className="status-pill-brand">
+                      {payslip.visibleToEmployee ? 'Visible in ESS' : 'Internal only'}
+                    </span>
                   </div>
-                ))
-              )}
-            </div>
+                  <div className="mt-3 text-sm">
+                    <a
+                      href={payslip.fileUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[color:var(--brand)] underline"
+                    >
+                      Open payslip
+                    </a>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
           </div>
         </div>
 
@@ -6170,10 +6198,13 @@ function PayrollTab({
                       min="0"
                       step="0.01"
                       value={form.monthlyGross}
+                      onWheel={(event) => {
+                        event.currentTarget.blur();
+                      }}
                       onChange={(event) => {
                         onChange({ monthlyGross: event.target.value });
                       }}
-                      className="control-input"
+                      className="control-input control-input-no-spin"
                       placeholder="e.g. 50000"
                     />
                   </label>
@@ -6184,10 +6215,13 @@ function PayrollTab({
                       min="0"
                       step="0.01"
                       value={form.monthlyCtc}
+                      onWheel={(event) => {
+                        event.currentTarget.blur();
+                      }}
                       onChange={(event) => {
                         onChange({ monthlyCtc: event.target.value });
                       }}
-                      className="control-input"
+                      className="control-input control-input-no-spin"
                       placeholder="e.g. 55000"
                     />
                   </label>
@@ -6211,6 +6245,9 @@ function PayrollTab({
                               type="number"
                               step="0.01"
                               value={form.recurringInputValues[component.salaryComponent.id] ?? ''}
+                              onWheel={(event) => {
+                                event.currentTarget.blur();
+                              }}
                               onChange={(event) => {
                                 onChange({
                                   recurringInputValues: {
@@ -6219,7 +6256,7 @@ function PayrollTab({
                                   }
                                 });
                               }}
-                              className="control-input"
+                              className="control-input control-input-no-spin"
                               placeholder="e.g. 2500"
                             />
                           </label>
@@ -6278,7 +6315,7 @@ function PayrollTab({
                                 {component.salaryComponent.calculationMode}
                                 {component.salaryComponent.calculationMode === 'input_based' &&
                                 component.salaryComponent.inputBehavior
-                                  ? ` · ${component.salaryComponent.inputBehavior}`
+                                  ? ` / ${component.salaryComponent.inputBehavior}`
                                   : ''}
                               </td>
                               <td className="px-4 py-4 text-[color:var(--text-muted)]">
@@ -6356,7 +6393,6 @@ function PayrollTab({
     </SectionCard>
   );
 }
-
 type ExitTabProps = {
   error: string | null;
   form: ExitForm;
