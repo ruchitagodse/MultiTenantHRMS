@@ -53,10 +53,20 @@ Audit logging is mandatory for:
 - login/logout events where appropriate
 
 Audit log rules:
-- immutable records
-- failure to write audit logs must not break the primary transaction, but must be logged
-- never store secrets in audit entries
+- immutable records stored in the same Postgres database as the application
+- audit rows live in the append-only `audit_events` table and are queried tenant-scoped
+- the audit insert should be written with the business mutation in the same transaction where practical, so the change and its audit trail stay consistent
+- operational logger output is separate from audit history and still belongs for debugging, jobs, and technical failures
+- never store secrets, tokens, raw auth material, or unnecessary free-text in audit entries
 - redact high-sensitivity values where needed
+- module SSOTs should explicitly define whether a flow is auditable, best-effort, or read-only
+
+Attendance-specific audit scope:
+- tenant-side attendance check-in and check-out
+- tenant-side break start and break end
+- attendance session timing corrections
+- attendance break timing corrections
+- correction request submit, approve, and reject
 
 ## 4. Idempotency
 

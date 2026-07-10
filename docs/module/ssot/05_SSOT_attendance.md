@@ -6,7 +6,7 @@
 **Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_work-schedules.md`, `04_PRD.md`
 
 ## 1. Purpose
-This module manages employee attendance days, explicit attendance login/logout actions, sessions, and breaks.
+This module manages employee attendance days, explicit attendance login/logout actions, sessions, breaks, and the tenant-side audit trail for attendance changes.
 
 It owns:
 - explicit attendance login
@@ -15,6 +15,7 @@ It owns:
 - multiple attendance sessions per day
 - multiple breaks per session
 - attendance history retrieval
+- tenant attendance audit review for tenant_admin users
 - ESS employee attendance entry surfaces
 - current-session and current-break status needed for ESS banners and dashboard snippets
 
@@ -36,6 +37,10 @@ Primary tables:
 - `attendance_days`
 - `attendance_sessions`
 - `attendance_breaks`
+
+Shared audit table used by this module:
+- `audit_events` in the same Postgres database
+- append-only, tenant-scoped, and written through the shared audit writer
 
 Minimum `attendance_days` fields:
 - `id`
@@ -71,6 +76,27 @@ Minimum `attendance_breaks` fields:
 - `created_at`
 - `updated_at`
 
+Minimum `audit_events` fields used by attendance:
+- `id`
+- `tenant_id`
+- `module`
+- `action`
+- `entity_type`
+- `entity_id`
+- `summary`
+- `actor_user_id`
+- `actor_membership_id`
+- `actor_role`
+- `correlation_id`
+- `request_method`
+- `request_path`
+- `ip_address`
+- `user_agent`
+- `before_data`
+- `after_data`
+- `metadata`
+- `created_at`
+
 ## 4. Interface Contracts
 
 Required behaviors:
@@ -83,6 +109,12 @@ Required behaviors:
 - `resolveWorkScheduleForEmployee(employeeId, targetDate, ctx)`
 - `resolveAttendanceTimezone(employeeId, targetDate, ctx)`
 - `getCurrentAttendanceBannerState(employeeId, ctx)` or equivalent status payload derived from `getTodayAttendance` for shared ESS shell use
+- `listTenantAttendanceAuditEvents(session, filters)` for the tenant admin audit page
+
+Expected audit surfaces:
+- `/app/attendance/audit`
+- `GET /api/tenant/attendance/audit`
+- table-first audit view with a side drawer for full change details
 
 Expected ESS surfaces:
 - `/ess/attendance`
@@ -111,6 +143,17 @@ Expected ESS surfaces:
 - the shared ESS shell may display the current attendance state, including an active break banner, but the attendance module remains the source of truth for that state
 - tenant attendance export defaults to all employees and allows optional explicit single- or multi-employee selection inside the export modal
 - tenant attendance export must evaluate the selected employees independently from the page-level search, department, or status filters
+- successful tenant-side attendance writes must emit an audit event through the shared audit writer
+- audit writes should be performed with the business mutation in the same transaction where practical
+- audit payloads must stay tenant-safe: no secrets, no tokens, no raw auth cookies, no raw auth headers, and no unnecessary free-text
+- user-facing attendance actions map to audit actions as follows:
+  - check in / session creation -> `session_create`
+  - check out / session updates -> `session_update`
+  - break start -> `break_create`
+  - break end -> `break_update`
+  - correction request submit -> `correction_request_submit`
+  - correction request approve -> `correction_request_approve`
+  - correction request reject -> `correction_request_reject`
 
 ## 6. Failure Cases
 - login without valid employee context -> forbidden/unauthorized
@@ -122,10 +165,30 @@ Expected ESS surfaces:
 - cross-tenant attendance access -> not found
 
 ## 7. Audit Requirements
-Audit events required for:
-- admin attendance corrections if introduced
+Audit events required for tenant-side attendance flows:
+- check in
+- check out
+- start break
+- end break
+- session timing correction
+- break timing correction
+- correction request submit
+- correction request approve
+- correction request reject
 
-Normal employee attendance self-actions may be logged operationally even if not fully audit-logged as admin actions.
+Every attendance audit event must include:
+- tenant, actor user, actor membership, and actor role
+- module, action, entity type, entity id
+- correlation id
+- before and after snapshots when the action changes timing or state
+- business metadata such as business date, session id, break id, and employee id
+- request context such as request method, request path, IP address, and user agent when available
+
+Audit viewer rules:
+- the `/app/attendance/audit` page is tenant_admin-only
+- the table shows only the most important fields up front
+- the side drawer reveals the full summary, business context, request context, before/after data, and metadata
+- operational logger output is not the same thing as the audit viewer
 
 ## 8. Tests Required
 - explicit attendance login creates a session for current tenant business date
@@ -141,6 +204,11 @@ Normal employee attendance self-actions may be logged operationally even if not 
 - shared ESS shell banner shows the current active break state consistently across `/ess` and nested ESS pages
 - manager team attendance summary derives visibility from real direct reports only
 - tenant attendance export modal can export all employees by default or a selected employee subset without relying on page filters
+- tenant-side attendance actions write an audit event into `audit_events`
+- timing changes preserve before/after snapshots in the audit record
+- the attendance audit viewer is hidden from non-tenant-admin sessions
+- the audit payload never stores secrets, raw cookies, or tokens
+- schema coverage exists for `audit_events` indexes used by tenant, entity, and action filtering
 
 ## 9. SSOT Rule
-Attendance code must keep authentication separate from attendance intent and must preserve normalized session and break storage.
+Attendance code must keep authentication separate from attendance intent, preserve normalized session and break storage, and keep the tenant-side audit trail append-only in the shared Postgres database.
