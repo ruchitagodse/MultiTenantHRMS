@@ -164,6 +164,44 @@ const hireActivityInclude = {
   }
 } satisfies Prisma.HireActivityEventInclude;
 
+const hireOfferInclude = {
+  createdBy: {
+    select: {
+      id: true,
+      user: { select: { displayName: true, email: true } }
+    }
+  },
+  approvedBy: {
+    select: {
+      id: true,
+      user: { select: { displayName: true, email: true } }
+    }
+  },
+  releasedBy: {
+    select: {
+      id: true,
+      user: { select: { displayName: true, email: true } }
+    }
+  },
+  respondedBy: {
+    select: {
+      id: true,
+      user: { select: { displayName: true, email: true } }
+    }
+  },
+  onboardingCase: {
+    include: {
+      startedBy: {
+        select: {
+          id: true,
+          user: { select: { displayName: true, email: true } }
+        }
+      },
+      prejoining: true
+    }
+  }
+} satisfies Prisma.HireOfferInclude;
+
 const attachCandidateActivityEvents = async <
   T extends {
     id: string;
@@ -301,6 +339,26 @@ const findCandidateOrThrow = async (tenantId: string, candidateId: string) => {
                 }
               }
             }
+          },
+          selection: {
+            include: {
+              recommendedBy: {
+                select: {
+                  id: true,
+                  user: { select: { displayName: true, email: true } }
+                }
+              },
+              approvedBy: {
+                select: {
+                  id: true,
+                  user: { select: { displayName: true, email: true } }
+                }
+              }
+            }
+          },
+          offers: {
+            orderBy: { version: 'desc' },
+            include: hireOfferInclude
           },
           submissions: {
             orderBy: { submittedAt: 'desc' },
@@ -614,9 +672,9 @@ export const listHireCandidates = async (
       },
       requisitionLinks: {
         orderBy: { createdAt: 'desc' },
-        include: {
-          requisition: {
-            select: {
+            include: {
+              requisition: {
+                select: {
               id: true,
               requisitionCode: true,
               positionTitle: true,
@@ -631,10 +689,10 @@ export const listHireCandidates = async (
               conversionClause: true,
               contractTerm: true,
               skills: { include: { skill: true } },
-              client: { select: { id: true, name: true, code: true } }
-            }
-          },
-          sourceChannel: true,
+                  client: { select: { id: true, name: true, code: true } }
+                }
+              },
+              sourceChannel: true,
           owner: {
             select: {
               id: true,
@@ -646,23 +704,43 @@ export const listHireCandidates = async (
             take: 1,
             include: { reason: true }
           },
-          interviewRounds: {
-            orderBy: { sequence: 'asc' },
-            include: {
-              roundType: true,
-              mode: true,
+              interviewRounds: {
+                orderBy: { sequence: 'asc' },
+                include: {
+                  roundType: true,
+                  mode: true,
               outcomeReason: true,
               scheduledBy: {
                 select: {
                   id: true,
                   user: { select: { displayName: true, email: true } }
                 }
-              }
-            }
-          },
-          submissions: {
-            orderBy: { submittedAt: 'desc' },
-            take: 1,
+                  }
+                }
+              },
+              selection: {
+                include: {
+                  recommendedBy: {
+                    select: {
+                      id: true,
+                      user: { select: { displayName: true, email: true } }
+                    }
+                  },
+                  approvedBy: {
+                    select: {
+                      id: true,
+                      user: { select: { displayName: true, email: true } }
+                    }
+                  }
+                }
+              },
+              offers: {
+                orderBy: { version: 'desc' },
+                include: hireOfferInclude
+              },
+              submissions: {
+                orderBy: { submittedAt: 'desc' },
+                take: 1,
             include: {
               clientContact: true,
               submittedBy: {

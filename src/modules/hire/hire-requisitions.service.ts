@@ -491,6 +491,62 @@ const includeRequisition = {
         orderBy: { submittedAt: 'desc' as const },
         take: 1
       },
+      selection: {
+        include: {
+          recommendedBy: {
+            select: {
+              id: true,
+              user: { select: { displayName: true, email: true } }
+            }
+          },
+          approvedBy: {
+            select: {
+              id: true,
+              user: { select: { displayName: true, email: true } }
+            }
+          }
+        }
+      },
+      offers: {
+        orderBy: { version: 'desc' as const },
+        include: {
+          createdBy: {
+            select: {
+              id: true,
+              user: { select: { displayName: true, email: true } }
+            }
+          },
+          approvedBy: {
+            select: {
+              id: true,
+              user: { select: { displayName: true, email: true } }
+            }
+          },
+          releasedBy: {
+            select: {
+              id: true,
+              user: { select: { displayName: true, email: true } }
+            }
+          },
+          respondedBy: {
+            select: {
+              id: true,
+              user: { select: { displayName: true, email: true } }
+            }
+          },
+          onboardingCase: {
+            include: {
+              startedBy: {
+                select: {
+                  id: true,
+                  user: { select: { displayName: true, email: true } }
+                }
+              },
+              prejoining: true
+            }
+          }
+        }
+      },
       interviewRounds: {
         orderBy: { sequence: 'asc' as const },
         include: {

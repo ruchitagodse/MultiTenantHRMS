@@ -47,6 +47,59 @@ type CandidateLink = {
   sourceChannel: SourceChannel | null;
   owner: { id: string; user: { displayName: string | null; email: string } } | null;
   activityEvents: ActivityEvent[];
+  selection: {
+    id: string;
+    decision: 'recommended' | 'approved' | 'not_approved';
+    clientConfirmationStatus: 'not_required' | 'pending' | 'confirmed' | 'rejected';
+    recommendedCompMonthlyInr: string | null;
+    recommendationRemarks: string | null;
+    decisionRemarks: string | null;
+    clientConfirmationRemarks: string | null;
+    recommendedAt: string;
+    approvedAt: string | null;
+    notApprovedAt: string | null;
+    clientConfirmedAt: string | null;
+    recommendedBy: { id: string; user: { displayName: string | null; email: string } } | null;
+    approvedBy: { id: string; user: { displayName: string | null; email: string } } | null;
+  } | null;
+  offers: Array<{
+    id: string;
+    version: number;
+    status: 'draft' | 'pending_approval' | 'approved' | 'released' | 'accepted' | 'declined' | 'expired' | 'superseded';
+    candidateCompMonthlyInr: string | null;
+    candidateAnnualCtcInr: string | null;
+    clientBillingRateMonthlyInr: string | null;
+    joiningDate: string | null;
+    expiryAt: string | null;
+    releaseRemarks: string | null;
+    approvalRemarks: string | null;
+    responseRemarks: string | null;
+    revisionReason: string | null;
+    declineReasonId: string | null;
+    approvedAt: string | null;
+    releasedAt: string | null;
+    respondedAt: string | null;
+    createdAt: string;
+    createdBy: { id: string; user: { displayName: string | null; email: string } } | null;
+    approvedBy: { id: string; user: { displayName: string | null; email: string } } | null;
+    releasedBy: { id: string; user: { displayName: string | null; email: string } } | null;
+    respondedBy: { id: string; user: { displayName: string | null; email: string } } | null;
+    onboardingCase: {
+      id: string;
+      employeeCategory: string;
+      track: 'full' | 'light';
+      overallStatus: string;
+      createdAt: string;
+      startedBy: { id: string; user: { displayName: string | null; email: string } } | null;
+      prejoining: {
+        id: string;
+        confirmedJoiningDate: string | null;
+        bgvRequired: boolean;
+        bgvStatus: string;
+        status: string;
+      } | null;
+    } | null;
+  }>;
   submissions: Array<{
     id: string;
     submittedAt: string;
@@ -261,6 +314,29 @@ const emptySubmissionForm = {
   remarks: ''
 };
 
+const emptySelectionForm = {
+  candidateRequisitionId: '',
+  decision: 'recommended',
+  recommendedCompMonthlyInr: '',
+  clientConfirmationStatus: 'not_required',
+  recommendationRemarks: '',
+  decisionRemarks: '',
+  clientConfirmationRemarks: ''
+};
+
+const emptyOfferForm = {
+  offerId: '',
+  candidateRequisitionId: '',
+  action: 'create' as 'create' | 'submit' | 'approve' | 'release' | 'revise' | 'accepted' | 'declined',
+  candidateCompMonthlyInr: '',
+  candidateAnnualCtcInr: '',
+  clientBillingRateMonthlyInr: '',
+  joiningDate: '',
+  expiryAt: '',
+  remarks: '',
+  revisionReason: ''
+};
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
@@ -376,6 +452,21 @@ const formatShortDate = (value: string | null | undefined) => {
   return new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short' }).format(date);
 };
 
+const formatDate = (value: string | null | undefined) => {
+  if (!value) {
+    return '-';
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return '-';
+  }
+  return new Intl.DateTimeFormat('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric'
+  }).format(date);
+};
+
 const formatDateTime = (value: string | null | undefined) => {
   if (!value) {
     return '-';
@@ -443,6 +534,48 @@ const clientContactNames = (contacts: ClientContact[], ids: unknown) => {
 
 const roundCanChange = (status: string) => status !== 'cleared' && status !== 'rejected';
 
+const selectionDecisionLabel = (value: string | null | undefined) =>
+  value === 'not_approved'
+    ? 'Not approved'
+    : value === 'approved'
+      ? 'Approved'
+      : value === 'recommended'
+        ? 'Recommended'
+        : '-';
+
+const selectionClientConfirmationLabel = (value: string | null | undefined) =>
+  value === 'not_required'
+    ? 'Not required'
+    : value === 'confirmed'
+      ? 'Confirmed'
+      : value === 'rejected'
+        ? 'Rejected'
+        : value === 'pending'
+          ? 'Pending'
+          : '-';
+
+const selectionDecisionChipClass = (value: string | null | undefined) =>
+  value === 'approved'
+    ? 'status-pill-success'
+    : value === 'not_approved'
+      ? 'status-pill-danger'
+      : 'status-pill-warning';
+
+const offerStatusLabel = (value: string | null | undefined) =>
+  value ? humanize(value) : 'No offer';
+
+const offerStatusChipClass = (value: string | null | undefined) =>
+  value === 'accepted'
+    ? 'status-pill-success'
+    : value === 'declined' || value === 'expired'
+      ? 'status-pill-danger'
+      : value === 'released' || value === 'approved'
+        ? 'status-pill-warning'
+        : 'status-pill-neutral';
+
+const onboardingTrackLabel = (value: string | null | undefined) =>
+  value === 'full' ? 'Full onboarding' : value === 'light' ? 'Light handoff' : 'Not started';
+
 const applicationLabel = (link: CandidateLink) =>
   `${link.requisition.requisitionCode} / ${link.requisition.positionTitle}`;
 
@@ -468,7 +601,17 @@ const activityEventLabel = (event: ActivityEvent) => {
     hire_candidate_submission_updated: 'Submission updated',
     hire_interview_round_scheduled: 'Interview scheduled',
     hire_interview_round_rescheduled: 'Interview rescheduled',
-    hire_interview_round_outcome_recorded: 'Interview outcome recorded'
+    hire_interview_outcome_recorded: 'Interview outcome recorded',
+    hire_selection_recommended: 'Selection recommended',
+    hire_selection_approved: 'Selection approved',
+    hire_selection_not_approved: 'Selection not approved',
+    hire_offer_created: 'Offer created',
+    hire_offer_submitted: 'Offer submitted',
+    hire_offer_approved: 'Offer approved',
+    hire_offer_released: 'Offer released',
+    hire_offer_revised: 'Offer revised',
+    hire_offer_accepted: 'Offer accepted',
+    hire_offer_declined: 'Offer declined'
   };
 
   return labels[event.eventType] ?? humanize(event.eventType);
@@ -617,6 +760,31 @@ const readableActivityEntry = (
         { label: 'Panel', value: round.conductor === 'client'
           ? clientContactNames(referenceData.clientContacts, round.clientPanelContactIds)
           : membershipNames(referenceData.memberships, round.internalInterviewerMembershipIds) },
+        { label: 'Done by', value: actor },
+        { label: 'Time', value: when }
+      ]
+    };
+  }
+
+  if ((event.eventType === 'hire_selection_recommended' || event.eventType === 'hire_selection_approved' || event.eventType === 'hire_selection_not_approved') && link) {
+    return {
+      title:
+        event.eventType === 'hire_selection_approved'
+          ? 'Selection approved'
+          : event.eventType === 'hire_selection_not_approved'
+            ? 'Selection not approved'
+            : 'Selection recommended',
+      summary:
+        event.eventType === 'hire_selection_approved'
+          ? `${candidate.fullName} moved to offer stage for ${link.requisition.positionTitle}.`
+          : event.eventType === 'hire_selection_not_approved'
+            ? `${candidate.fullName} was not approved after interviews for ${link.requisition.positionTitle}.`
+            : `${candidate.fullName} was recommended for selection on ${link.requisition.positionTitle}.`,
+      details: [
+        { label: 'Requisition', value: application },
+        { label: 'Decision', value: selectionDecisionLabel(link.selection?.decision) },
+        { label: 'Client confirmation', value: selectionClientConfirmationLabel(link.selection?.clientConfirmationStatus) },
+        { label: 'Recommended comp', value: formatMoney(link.selection?.recommendedCompMonthlyInr ?? null) },
         { label: 'Done by', value: actor },
         { label: 'Time', value: when }
       ]
@@ -816,11 +984,13 @@ export function HireCandidatesManager() {
   const [interviewOutcomeForm, setInterviewOutcomeForm] = useState(emptyInterviewOutcomeForm);
   const [interviewRescheduleForm, setInterviewRescheduleForm] = useState(emptyInterviewRescheduleForm);
   const [submissionForm, setSubmissionForm] = useState(emptySubmissionForm);
+  const [selectionForm, setSelectionForm] = useState(emptySelectionForm);
+  const [offerForm, setOfferForm] = useState(emptyOfferForm);
   const [candidateFilters, setCandidateFilters] = useState(emptyCandidateFilters);
-  const [candidateViewTab, setCandidateViewTab] = useState<'profile' | 'requisitions' | 'screening' | 'submissions' | 'interviews' | 'audit'>('profile');
+  const [candidateViewTab, setCandidateViewTab] = useState<'profile' | 'requisitions' | 'screening' | 'submissions' | 'interviews' | 'selection' | 'offers' | 'audit'>('profile');
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
   const [selectedPipelineLinkId, setSelectedPipelineLinkId] = useState<string | null>(null);
-  const [drawerMode, setDrawerMode] = useState<'candidate' | 'view' | 'link' | 'pipeline' | 'screening' | 'submission' | 'interview' | 'interview-outcome' | 'interview-reschedule' | null>(null);
+  const [drawerMode, setDrawerMode] = useState<'candidate' | 'view' | 'link' | 'pipeline' | 'screening' | 'submission' | 'interview' | 'interview-outcome' | 'interview-reschedule' | 'selection' | 'offer' | null>(null);
   const [search, setSearch] = useState('');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -848,6 +1018,12 @@ export function HireCandidatesManager() {
     .find((item) => item.round.id === interviewRescheduleForm.roundId);
   const selectedSubmissionLink = selectedCandidate?.requisitionLinks.find(
     (link) => link.id === submissionForm.candidateRequisitionId
+  );
+  const selectedSelectionLink = selectedCandidate?.requisitionLinks.find(
+    (link) => link.id === selectionForm.candidateRequisitionId
+  );
+  const selectedOfferLink = selectedCandidate?.requisitionLinks.find(
+    (link) => link.id === offerForm.candidateRequisitionId
   );
   const selectedPipelineLink = selectedCandidate?.requisitionLinks.find(
     (link) => link.id === selectedPipelineLinkId
@@ -1137,6 +1313,57 @@ export function HireCandidatesManager() {
     setDrawerMode('submission');
   };
 
+  const openSelectionDrawer = (candidate: Candidate, link: CandidateLink) => {
+    setSelectedCandidateId(candidate.id);
+    setSelectedPipelineLinkId(link.id);
+    setSelectionForm({
+      ...emptySelectionForm,
+      candidateRequisitionId: link.id,
+      decision: link.selection?.decision ?? 'recommended',
+      recommendedCompMonthlyInr: link.selection?.recommendedCompMonthlyInr ?? '',
+      clientConfirmationStatus:
+        link.selection?.clientConfirmationStatus ??
+        (link.requisition.payrollRelationship === 'internal' ? 'not_required' : 'pending'),
+      recommendationRemarks: link.selection?.recommendationRemarks ?? '',
+      decisionRemarks: link.selection?.decisionRemarks ?? '',
+      clientConfirmationRemarks: link.selection?.clientConfirmationRemarks ?? ''
+    });
+    setStatusMessage(null);
+    setError(null);
+    setDrawerMode('selection');
+  };
+
+  const openOfferDrawer = (
+    candidate: Candidate,
+    link: CandidateLink,
+    action: typeof emptyOfferForm.action = link.offers[0] ? 'submit' : 'create'
+  ) => {
+const latestOffer = link.offers?.[0];    setSelectedCandidateId(candidate.id);
+    setSelectedPipelineLinkId(link.id);
+    setOfferForm({
+      ...emptyOfferForm,
+      offerId: latestOffer?.id ?? '',
+      candidateRequisitionId: link.id,
+      action,
+      candidateCompMonthlyInr:
+        latestOffer?.candidateCompMonthlyInr ??
+        link.selection?.recommendedCompMonthlyInr ??
+        '',
+      candidateAnnualCtcInr: latestOffer?.candidateAnnualCtcInr ?? '',
+      clientBillingRateMonthlyInr:
+        latestOffer?.clientBillingRateMonthlyInr ??
+        link.requisition.budgetOrRateMonthlyInr ??
+        '',
+      joiningDate: toDateInputValue(latestOffer?.joiningDate ?? link.requisition.targetJoiningDate),
+      expiryAt: toDateInputValue(latestOffer?.expiryAt),
+      remarks: '',
+      revisionReason: ''
+    });
+    setStatusMessage(null);
+    setError(null);
+    setDrawerMode('offer');
+  };
+
   const openPipelineDrawer = (candidate: Candidate, link: CandidateLink) => {
     setSelectedCandidateId(candidate.id);
     setSelectedPipelineLinkId(link.id);
@@ -1146,7 +1373,7 @@ export function HireCandidatesManager() {
   };
 
   const closeDrawer = () => {
-    const stageModes = ['screening', 'submission', 'interview', 'interview-outcome', 'interview-reschedule'];
+    const stageModes = ['screening', 'submission', 'interview', 'interview-outcome', 'interview-reschedule', 'selection', 'offer'];
     if (drawerMode && stageModes.includes(drawerMode) && selectedPipelineLinkId) {
       setDrawerMode('view');
       return;
@@ -1327,6 +1554,155 @@ export function HireCandidatesManager() {
         loadData(false);
       } catch (interviewError) {
         setError(interviewError instanceof Error ? interviewError.message : 'Unable to schedule interview');
+      } finally {
+        setLoading(false);
+      }
+    });
+  };
+
+  const saveSelection = () => {
+    if (!selectionForm.candidateRequisitionId) {
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    setStatusMessage(null);
+
+    startTransition(async () => {
+      try {
+        await requestJson('/api/v1/hire/candidate-requisitions/' + selectionForm.candidateRequisitionId + '/selection', {
+          method: 'POST',
+          body: JSON.stringify({
+            decision: selectionForm.decision,
+            recommendedCompMonthlyInr: selectionForm.recommendedCompMonthlyInr || null,
+            clientConfirmationStatus: selectionForm.clientConfirmationStatus,
+            recommendationRemarks: selectionForm.recommendationRemarks || null,
+            decisionRemarks: selectionForm.decisionRemarks || null,
+            clientConfirmationRemarks: selectionForm.clientConfirmationRemarks || null
+          })
+        });
+        setStatusMessage(
+          selectionForm.decision === 'approved'
+            ? 'Selection approved and moved to offer stage'
+            : selectionForm.decision === 'not_approved'
+              ? 'Selection marked as not approved'
+              : 'Selection recommendation recorded'
+        );
+        setDrawerMode('view');
+        loadData(false);
+      } catch (selectionError) {
+        setError(selectionError instanceof Error ? selectionError.message : 'Unable to save selection');
+      } finally {
+        setLoading(false);
+      }
+    });
+  };
+
+  const saveOffer = () => {
+    if (!offerForm.candidateRequisitionId) {
+      return;
+    }
+
+    if ((offerForm.action === 'create' || offerForm.action === 'revise') && !offerForm.candidateCompMonthlyInr && !offerForm.candidateAnnualCtcInr) {
+      setError('Candidate monthly compensation or annual CTC is required');
+      return;
+    }
+
+    if (offerForm.action === 'revise' && !offerForm.revisionReason.trim()) {
+      setError('Revision reason is required');
+      return;
+    }
+    if (offerForm.action !== 'create' && !offerForm.offerId) {
+      setError('Create an offer draft before taking this action');
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    setStatusMessage(null);
+
+    startTransition(async () => {
+      try {
+        if (offerForm.action === 'create') {
+          await requestJson('/api/v1/hire/candidate-requisitions/' + offerForm.candidateRequisitionId + '/offers', {
+            method: 'POST',
+            body: JSON.stringify({
+              candidateCompMonthlyInr: offerForm.candidateCompMonthlyInr || null,
+              candidateAnnualCtcInr: offerForm.candidateAnnualCtcInr || null,
+              clientBillingRateMonthlyInr: offerForm.clientBillingRateMonthlyInr || null,
+              joiningDate: offerForm.joiningDate || null,
+              expiryAt: offerForm.expiryAt || null,
+              releaseRemarks: offerForm.remarks || null
+            })
+          });
+          setStatusMessage('Offer draft created');
+        } else if (offerForm.action === 'revise') {
+          await requestJson('/api/v1/hire/offers/' + offerForm.offerId + '/revise', {
+            method: 'POST',
+            body: JSON.stringify({
+              candidateCompMonthlyInr: offerForm.candidateCompMonthlyInr || null,
+              candidateAnnualCtcInr: offerForm.candidateAnnualCtcInr || null,
+              clientBillingRateMonthlyInr: offerForm.clientBillingRateMonthlyInr || null,
+              joiningDate: offerForm.joiningDate || null,
+              expiryAt: offerForm.expiryAt || null,
+              releaseRemarks: offerForm.remarks || null,
+              revisionReason: offerForm.revisionReason
+            })
+          });
+          setStatusMessage('Offer revised with a new version');
+        } else if (offerForm.action === 'accepted' || offerForm.action === 'declined') {
+          await requestJson('/api/v1/hire/offers/' + offerForm.offerId + '/response', {
+            method: 'POST',
+            body: JSON.stringify({
+              response: offerForm.action,
+              responseRemarks: offerForm.remarks || null
+            })
+          });
+          setStatusMessage(offerForm.action === 'accepted' ? 'Offer accepted' : 'Offer declined');
+        } else {
+          const endpoint =
+            offerForm.action === 'submit'
+              ? 'submit'
+              : offerForm.action === 'approve'
+                ? 'approve'
+                : 'release';
+          await requestJson('/api/v1/hire/offers/' + offerForm.offerId + '/' + endpoint, {
+            method: 'POST',
+            body: JSON.stringify({ remarks: offerForm.remarks || null })
+          });
+          setStatusMessage(
+            offerForm.action === 'submit'
+              ? 'Offer submitted for approval'
+              : offerForm.action === 'approve'
+                ? 'Offer approved'
+                : 'Offer released'
+          );
+        }
+        setDrawerMode('view');
+        loadData(false);
+      } catch (offerError) {
+        setError(offerError instanceof Error ? offerError.message : 'Unable to save offer');
+      } finally {
+        setLoading(false);
+      }
+    });
+  };
+
+  const startOnboarding = (offerId: string) => {
+    setLoading(true);
+    setError(null);
+    setStatusMessage(null);
+
+    startTransition(async () => {
+      try {
+        await requestJson('/api/v1/hire/offers/' + offerId + '/onboarding', {
+          method: 'POST'
+        });
+        setStatusMessage('Onboarding case started');
+        loadData(false);
+      } catch (onboardingError) {
+        setError(onboardingError instanceof Error ? onboardingError.message : 'Unable to start onboarding');
       } finally {
         setLoading(false);
       }
@@ -1730,7 +2106,7 @@ export function HireCandidatesManager() {
                       const latestScreening = link.screenings[0];
                       const latestSubmission = link.submissions[0];
                       const latestInterview = link.interviewRounds[0];
-
+const latestOffer = (link.offers ?? [])[0];
                       return (
                         <div className="space-y-3">
                           <div className="flex items-start justify-between gap-3">
@@ -1765,6 +2141,14 @@ export function HireCandidatesManager() {
                             <span className="inline-flex items-center gap-1.5">
                               <span className={stageDotClass(Boolean(latestInterview))} />
                               Interview {latestInterview ? `R${latestInterview.sequence}` : 'pending'}
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className={stageDotClass(Boolean(link.selection))} />
+                              Selection {link.selection ? selectionDecisionLabel(link.selection.decision) : 'pending'}
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className={stageDotClass(Boolean(latestOffer))} />
+                              Offer {latestOffer ? offerStatusLabel(latestOffer.status) : 'pending'}
                             </span>
                           </div>
                           <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -1823,8 +2207,12 @@ export function HireCandidatesManager() {
                         ? 'Candidate pipeline'
                         : drawerMode === 'screening'
                           ? 'Record screening'
-                        : drawerMode === 'submission'
-                          ? 'Client submission'
+                    : drawerMode === 'submission'
+                      ? 'Client submission'
+                      : drawerMode === 'selection'
+                        ? 'Record selection'
+                        : drawerMode === 'offer'
+                          ? 'Manage offer'
                         : drawerMode === 'interview-outcome'
                           ? 'Record interview outcome'
                         : drawerMode === 'interview-reschedule'
@@ -1833,7 +2221,7 @@ export function HireCandidatesManager() {
                 </h2>
               </div>
               <button type="button" onClick={closeDrawer} className="btn-secondary">
-                  {drawerMode === 'screening' || drawerMode === 'submission' || drawerMode === 'interview' || drawerMode === 'interview-outcome' || drawerMode === 'interview-reschedule' || (drawerMode === 'candidate' && selectedCandidateId)
+                  {drawerMode === 'screening' || drawerMode === 'submission' || drawerMode === 'selection' || drawerMode === 'offer' || drawerMode === 'interview' || drawerMode === 'interview-outcome' || drawerMode === 'interview-reschedule' || (drawerMode === 'candidate' && selectedCandidateId)
                   ? 'Back'
                   : 'Close'}
               </button>
@@ -2181,6 +2569,8 @@ export function HireCandidatesManager() {
                     ['screening', 'Screening'],
                     ['submissions', 'Submissions'],
                     ['interviews', 'Interviews'],
+                    ['selection', 'Selection'],
+                    ['offers', 'Offers'],
                     ['audit', 'Activity log']
                   ].map(([key, label]) => (
                     <button
@@ -2275,6 +2665,12 @@ export function HireCandidatesManager() {
                                 {link.interviewRounds[0]
                                   ? `R${link.interviewRounds[0].sequence} ${humanize(link.interviewRounds[0].status)}`
                                   : 'Not scheduled'}
+                              </div>
+                              <div>
+                                <span className="block font-semibold text-slate-700">Selection</span>
+                                {link.selection
+                                  ? `${selectionDecisionLabel(link.selection.decision)} / ${selectionClientConfirmationLabel(link.selection.clientConfirmationStatus)}`
+                                  : 'Not recorded'}
                               </div>
                               {link.sourceSubValue ? (
                                 <div className="sm:col-span-3">
@@ -2378,6 +2774,186 @@ export function HireCandidatesManager() {
                         ) : null}
                       </div>
                     ))}
+                  </div>
+                ) : candidateViewTab === 'selection' ? (
+                  <div className="space-y-3">
+                    {(selectedCandidate?.requisitionLinks ?? []).map((link) => (
+                      <div key={link.id} className="rounded-lg border border-slate-200 bg-white p-4">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                          <div className="min-w-0 flex-1">
+                            <p className="font-semibold text-slate-900">{link.requisition.requisitionCode} / {link.requisition.positionTitle}</p>
+                            <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                              {link.requisition.client.name} / current status {humanize(link.status)}
+                            </p>
+                            {link.selection ? (
+                              <div className="mt-3 space-y-3">
+                                <div className="flex flex-wrap gap-2">
+                                  <span className={selectionDecisionChipClass(link.selection.decision)}>
+                                    {selectionDecisionLabel(link.selection.decision)}
+                                  </span>
+                                  <span className="status-pill-neutral">
+                                    Client: {selectionClientConfirmationLabel(link.selection.clientConfirmationStatus)}
+                                  </span>
+                                </div>
+                                <div className="grid gap-3 text-xs text-[color:var(--text-muted)] sm:grid-cols-2">
+                                  <div>
+                                    <span className="block font-semibold text-slate-700">Recommended comp</span>
+                                    {formatMoney(link.selection.recommendedCompMonthlyInr)}
+                                  </div>
+                                  <div>
+                                    <span className="block font-semibold text-slate-700">Recommended by</span>
+                                    {actorLabel(link.selection.recommendedBy)}
+                                  </div>
+                                  <div>
+                                    <span className="block font-semibold text-slate-700">Recommended on</span>
+                                    {formatDateTime(link.selection.recommendedAt)}
+                                  </div>
+                                  <div>
+                                    <span className="block font-semibold text-slate-700">Approved by</span>
+                                    {actorLabel(link.selection.approvedBy)}
+                                  </div>
+                                </div>
+                                {link.selection.recommendationRemarks ? (
+                                  <p className="text-sm leading-6 text-slate-700">{link.selection.recommendationRemarks}</p>
+                                ) : null}
+                                {link.selection.decisionRemarks ? (
+                                  <p className="text-sm leading-6 text-slate-700">{link.selection.decisionRemarks}</p>
+                                ) : null}
+                              </div>
+                            ) : (
+                              <p className="mt-3 text-sm text-[color:var(--text-muted)]">
+                                No selection recommendation recorded yet.
+                              </p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => selectedCandidate ? openSelectionDrawer(selectedCandidate, link) : undefined}
+                            className="btn-secondary"
+                          >
+                            {link.selection ? 'Update selection' : 'Record selection'}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                    {selectedCandidate?.requisitionLinks.length ? null : (
+                      <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-[color:var(--text-muted)]">
+                        No requisition linked yet.
+                      </div>
+                    )}
+                  </div>
+                ) : candidateViewTab === 'offers' ? (
+                  <div className="space-y-3">
+             {(selectedCandidate?.requisitionLinks ?? []).map((link) => {
+  const latestOffer = link.offers?.[0];
+                      return (
+                        <div key={link.id} className="rounded-lg border border-slate-200 bg-white p-4">
+                          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                            <div className="min-w-0 flex-1">
+                              <p className="font-semibold text-slate-900">{link.requisition.requisitionCode} / {link.requisition.positionTitle}</p>
+                              <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                                {link.requisition.client.name} / {commercialLabel(link.requisition.commercialModel)}
+                              </p>
+                              <div className="mt-3 flex flex-wrap gap-2">
+                                <span className={offerStatusChipClass(latestOffer?.status)}>
+                                  {latestOffer ? `V${latestOffer.version} ${offerStatusLabel(latestOffer.status)}` : 'No offer'}
+                                </span>
+                                {latestOffer?.expiryAt ? (
+                                  <span className="status-pill-neutral">Expires {formatDate(latestOffer.expiryAt)}</span>
+                                ) : null}
+                                {latestOffer?.onboardingCase ? (
+                                  <span className="status-pill-success">
+                                    {onboardingTrackLabel(latestOffer.onboardingCase.track)} / {humanize(latestOffer.onboardingCase.overallStatus)}
+                                  </span>
+                                ) : latestOffer?.status === 'accepted' ? (
+                                  <span className="status-pill-warning">Onboarding not started</span>
+                                ) : null}
+                              </div>
+{(link.offers?.length ?? 0) > 0 ? (                                <div className="mt-4 space-y-2">
+{(link.offers ?? []).map((offer) => (                                    <div key={offer.id} className="rounded-lg border border-slate-100 bg-slate-50 p-3 text-sm">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="font-semibold text-slate-900">Version {offer.version}</span>
+                                        <span className={offerStatusChipClass(offer.status)}>{offerStatusLabel(offer.status)}</span>
+                                      </div>
+                                      <div className="mt-2 grid gap-2 text-xs text-[color:var(--text-muted)] sm:grid-cols-3">
+                                        <div><span className="block font-semibold text-slate-700">Candidate monthly</span>{formatMoney(offer.candidateCompMonthlyInr)}</div>
+                                        <div><span className="block font-semibold text-slate-700">Annual CTC</span>{formatMoney(offer.candidateAnnualCtcInr)}</div>
+                                        <div><span className="block font-semibold text-slate-700">Client billing</span>{formatMoney(offer.clientBillingRateMonthlyInr)}</div>
+                                        <div><span className="block font-semibold text-slate-700">Joining</span>{formatDate(offer.joiningDate)}</div>
+                                        <div><span className="block font-semibold text-slate-700">Approved by</span>{actorLabel(offer.approvedBy)}</div>
+                                        <div><span className="block font-semibold text-slate-700">Released by</span>{actorLabel(offer.releasedBy)}</div>
+                                        <div><span className="block font-semibold text-slate-700">Onboarding</span>{offer.onboardingCase ? `${onboardingTrackLabel(offer.onboardingCase.track)} / ${humanize(offer.onboardingCase.overallStatus)}` : '-'}</div>
+                                        <div><span className="block font-semibold text-slate-700">BGV</span>{offer.onboardingCase?.prejoining ? humanize(offer.onboardingCase.prejoining.bgvStatus) : '-'}</div>
+                                      </div>
+                                      {offer.revisionReason ? (
+                                        <p className="mt-2 text-xs text-slate-600">Revision: {offer.revisionReason}</p>
+                                      ) : null}
+                                      {offer.responseRemarks ? (
+                                        <p className="mt-2 text-xs text-slate-600">Response: {offer.responseRemarks}</p>
+                                      ) : null}
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <p className="mt-3 text-sm text-[color:var(--text-muted)]">
+                                  No offer created yet. Create the first draft after selection approval.
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex flex-col gap-2 sm:w-44">
+                              {!latestOffer ? (
+                                <button type="button" onClick={() => selectedCandidate ? openOfferDrawer(selectedCandidate, link, 'create') : undefined} className="btn-primary">
+                                  Create offer
+                                </button>
+                              ) : (
+                                <>
+                                  {latestOffer.status === 'draft' ? (
+                                    <button type="button" onClick={() => selectedCandidate ? openOfferDrawer(selectedCandidate, link, 'submit') : undefined} className="btn-secondary">
+                                      Submit approval
+                                    </button>
+                                  ) : null}
+                                  {latestOffer.status === 'draft' || latestOffer.status === 'pending_approval' ? (
+                                    <button type="button" onClick={() => selectedCandidate ? openOfferDrawer(selectedCandidate, link, 'approve') : undefined} className="btn-secondary">
+                                      Approve
+                                    </button>
+                                  ) : null}
+                                  {latestOffer.status === 'approved' ? (
+                                    <button type="button" onClick={() => selectedCandidate ? openOfferDrawer(selectedCandidate, link, 'release') : undefined} className="btn-primary">
+                                      Release
+                                    </button>
+                                  ) : null}
+                                  {latestOffer.status === 'released' ? (
+                                    <>
+                                      <button type="button" onClick={() => selectedCandidate ? openOfferDrawer(selectedCandidate, link, 'accepted') : undefined} className="btn-secondary">
+                                        Accept
+                                      </button>
+                                      <button type="button" onClick={() => selectedCandidate ? openOfferDrawer(selectedCandidate, link, 'declined') : undefined} className="btn-secondary">
+                                        Decline
+                                      </button>
+                                    </>
+                                  ) : null}
+                                  {latestOffer.status === 'accepted' && !latestOffer.onboardingCase ? (
+                                    <button type="button" onClick={() => startOnboarding(latestOffer.id)} className="btn-primary">
+                                      Start onboarding
+                                    </button>
+                                  ) : null}
+                                  {latestOffer.status !== 'accepted' && latestOffer.status !== 'superseded' ? (
+                                    <button type="button" onClick={() => selectedCandidate ? openOfferDrawer(selectedCandidate, link, 'revise') : undefined} className="btn-secondary">
+                                      Revise
+                                    </button>
+                                  ) : null}
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {selectedCandidate?.requisitionLinks.length ? null : (
+                      <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-[color:var(--text-muted)]">
+                        No requisition linked yet.
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="rounded-lg border border-slate-200 bg-white p-4">
@@ -2652,6 +3228,40 @@ export function HireCandidatesManager() {
                           : 'Not scheduled'}
                       </span>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => selectedCandidate && selectedPipelineLink ? openSelectionDrawer(selectedCandidate, selectedPipelineLink) : undefined}
+                      className="flex w-full items-center justify-between gap-4 p-4 text-left hover:bg-red-50"
+                    >
+                      <span>
+                        <span className="block text-sm font-semibold text-slate-900">Selection</span>
+                        <span className="mt-1 block text-xs text-slate-500">
+                          Recommendation, client confirmation, and approval to move into offer.
+                        </span>
+                      </span>
+                      <span className={pipelineChipClass(Boolean(selectedPipelineLink?.selection))}>
+                        {selectedPipelineLink?.selection
+                          ? selectionDecisionLabel(selectedPipelineLink.selection.decision)
+                          : 'Not recorded'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => selectedCandidate && selectedPipelineLink ? openOfferDrawer(selectedCandidate, selectedPipelineLink, selectedPipelineLink.offers[0] ? 'submit' : 'create') : undefined}
+                      className="flex w-full items-center justify-between gap-4 p-4 text-left hover:bg-red-50"
+                    >
+                      <span>
+                        <span className="block text-sm font-semibold text-slate-900">Offer</span>
+                        <span className="mt-1 block text-xs text-slate-500">
+                          Versioned offer, approval, release, and candidate response.
+                        </span>
+                      </span>
+                      <span className={pipelineChipClass(Boolean(selectedPipelineLink?.offers[0]))}>
+                        {selectedPipelineLink?.offers[0]
+                          ? `V${selectedPipelineLink.offers[0].version} ${offerStatusLabel(selectedPipelineLink.offers[0].status)}`
+                          : 'No offer'}
+                      </span>
+                    </button>
                   </div>
                 </section>
 
@@ -2668,6 +3278,28 @@ export function HireCandidatesManager() {
                       onOutcome={(round) => openInterviewOutcomeDrawer(selectedCandidate, selectedPipelineLink, round)}
                       onReschedule={(round) => openInterviewRescheduleDrawer(selectedCandidate, selectedPipelineLink, round)}
                     />
+                  </section>
+                ) : null}
+
+                {selectedPipelineLink?.selection ? (
+                  <section className="rounded-lg border border-slate-200 bg-slate-50/70 p-4">
+                    <h3 className="text-sm font-semibold uppercase tracking-[0.14em] text-slate-500">
+                      Selection summary
+                    </h3>
+                    <div className="mt-4 grid gap-3 text-sm md:grid-cols-2">
+                      <div className="rounded-lg bg-white p-3">
+                        <p className="font-semibold text-slate-900">{selectionDecisionLabel(selectedPipelineLink.selection.decision)}</p>
+                        <p className="mt-1 text-[color:var(--text-muted)]">
+                          Client confirmation: {selectionClientConfirmationLabel(selectedPipelineLink.selection.clientConfirmationStatus)}
+                        </p>
+                      </div>
+                      <div className="rounded-lg bg-white p-3">
+                        <p className="font-semibold text-slate-900">{formatMoney(selectedPipelineLink.selection.recommendedCompMonthlyInr)}</p>
+                        <p className="mt-1 text-[color:var(--text-muted)]">
+                          Recommended compensation
+                        </p>
+                      </div>
+                    </div>
                   </section>
                 ) : null}
 
@@ -3046,6 +3678,220 @@ export function HireCandidatesManager() {
                   </button>
                   <button type="button" onClick={saveSubmission} disabled={loading} className="btn-primary">
                     {loading ? 'Saving...' : submissionForm.submissionId ? 'Update submission' : 'Submit to client'}
+                  </button>
+                </div>
+              </div>
+            ) : drawerMode === 'selection' ? (
+              <div className="mt-6 space-y-5">
+                <FormSection title="Selection context">
+                  <div className="md:col-span-2 rounded-lg border border-slate-200 bg-white p-4">
+                    <p className="text-sm font-semibold text-slate-900">{selectedCandidate?.fullName}</p>
+                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                      {selectedSelectionLink?.requisition.requisitionCode} / {selectedSelectionLink?.requisition.positionTitle} / {selectedSelectionLink?.requisition.client.name}
+                    </p>
+                    <div className="mt-3 grid gap-3 text-xs text-[color:var(--text-muted)] sm:grid-cols-2">
+                      <div>
+                        <span className="font-semibold text-slate-700">Latest round:</span>{' '}
+                        {selectedSelectionLink?.interviewRounds.length
+                          ? `R${selectedSelectionLink.interviewRounds[selectedSelectionLink.interviewRounds.length - 1]?.sequence} ${humanize(selectedSelectionLink.interviewRounds[selectedSelectionLink.interviewRounds.length - 1]?.status)}`
+                          : 'No interview rounds recorded'}
+                      </div>
+                      <div>
+                        <span className="font-semibold text-slate-700">Current link status:</span>{' '}
+                        {humanize(selectedSelectionLink?.status)}
+                      </div>
+                    </div>
+                  </div>
+                </FormSection>
+
+                <FormSection title="Decision">
+                  <label>
+                    <FormLabel>Selection decision</FormLabel>
+                    <select
+                      value={selectionForm.decision}
+                      onChange={(event) => setSelectionForm({ ...selectionForm, decision: event.target.value })}
+                      className={fieldClass}
+                    >
+                      <option value="recommended">Recommended</option>
+                      <option value="approved">Approved</option>
+                      <option value="not_approved">Not approved</option>
+                    </select>
+                  </label>
+                  <label>
+                    <FormLabel>Recommended compensation monthly</FormLabel>
+                    <input
+                      type="number"
+                      min="0"
+                      value={selectionForm.recommendedCompMonthlyInr}
+                      onChange={(event) => setSelectionForm({ ...selectionForm, recommendedCompMonthlyInr: event.target.value })}
+                      className={fieldClass}
+                    />
+                  </label>
+                  <label>
+                    <FormLabel>Client confirmation</FormLabel>
+                    <select
+                      value={selectionForm.clientConfirmationStatus}
+                      onChange={(event) => setSelectionForm({ ...selectionForm, clientConfirmationStatus: event.target.value })}
+                      className={fieldClass}
+                    >
+                      <option value="not_required">Not required</option>
+                      <option value="pending">Pending</option>
+                      <option value="confirmed">Confirmed</option>
+                      <option value="rejected">Rejected</option>
+                    </select>
+                  </label>
+                  <label className="md:col-span-2">
+                    <FormLabel>Recommendation remarks</FormLabel>
+                    <textarea
+                      value={selectionForm.recommendationRemarks}
+                      onChange={(event) => setSelectionForm({ ...selectionForm, recommendationRemarks: event.target.value })}
+                      className={`${fieldClass} min-h-24`}
+                    />
+                  </label>
+                  <label className="md:col-span-2">
+                    <FormLabel>Decision remarks</FormLabel>
+                    <textarea
+                      value={selectionForm.decisionRemarks}
+                      onChange={(event) => setSelectionForm({ ...selectionForm, decisionRemarks: event.target.value })}
+                      className={`${fieldClass} min-h-24`}
+                    />
+                  </label>
+                  <label className="md:col-span-2">
+                    <FormLabel>Client confirmation remarks</FormLabel>
+                    <textarea
+                      value={selectionForm.clientConfirmationRemarks}
+                      onChange={(event) => setSelectionForm({ ...selectionForm, clientConfirmationRemarks: event.target.value })}
+                      className={`${fieldClass} min-h-24`}
+                    />
+                  </label>
+                </FormSection>
+
+                <div className="flex justify-end gap-3 pt-2">
+                  <button type="button" onClick={closeDrawer} className="btn-secondary">
+                    Cancel
+                  </button>
+                  <button type="button" onClick={saveSelection} disabled={loading} className="btn-primary">
+                    {loading ? 'Saving...' : 'Save selection'}
+                  </button>
+                </div>
+              </div>
+            ) : drawerMode === 'offer' ? (
+              <div className="mt-6 space-y-5">
+                <FormSection title="Offer context">
+                  <div className="md:col-span-2 rounded-lg border border-slate-200 bg-white p-4">
+                    <p className="text-sm font-semibold text-slate-900">{selectedCandidate?.fullName}</p>
+                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                      {selectedOfferLink?.requisition.requisitionCode} / {selectedOfferLink?.requisition.positionTitle} / {selectedOfferLink?.requisition.client.name}
+                    </p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <span className={selectionDecisionChipClass(selectedOfferLink?.selection?.decision)}>
+                        Selection: {selectionDecisionLabel(selectedOfferLink?.selection?.decision)}
+                      </span>
+<span className={offerStatusChipClass(selectedOfferLink?.offers?.[0]?.status)}>                        Offer: {selectedOfferLink?.offers?.[0]
+  ? `V${selectedOfferLink.offers?.[0]?.version} ${offerStatusLabel(selectedOfferLink.offers?.[0]?.status)}`
+  : "No offer"}
+                      </span>
+                    </div>
+                  </div>
+                </FormSection>
+
+                <FormSection title="Action">
+                  <label>
+                    <FormLabel>Offer action</FormLabel>
+                    <select
+                      value={offerForm.action}
+                      onChange={(event) => setOfferForm({ ...offerForm, action: event.target.value as typeof offerForm.action })}
+                      className={fieldClass}
+                    >
+                      <option value="create">Create draft</option>
+                      <option value="submit">Submit for approval</option>
+                      <option value="approve">Approve</option>
+                      <option value="release">Release</option>
+                      <option value="revise">Revise</option>
+                      <option value="accepted">Mark accepted</option>
+                      <option value="declined">Mark declined</option>
+                    </select>
+                  </label>
+                  {(offerForm.action === 'create' || offerForm.action === 'revise') ? (
+                    <>
+                      <label>
+                        <FormLabel>Candidate monthly compensation</FormLabel>
+                        <input
+                          type="number"
+                          min="0"
+                          value={offerForm.candidateCompMonthlyInr}
+                          onChange={(event) => setOfferForm({ ...offerForm, candidateCompMonthlyInr: event.target.value })}
+                          className={fieldClass}
+                        />
+                      </label>
+                      <label>
+                        <FormLabel>Candidate annual CTC</FormLabel>
+                        <input
+                          type="number"
+                          min="0"
+                          value={offerForm.candidateAnnualCtcInr}
+                          onChange={(event) => setOfferForm({ ...offerForm, candidateAnnualCtcInr: event.target.value })}
+                          className={fieldClass}
+                        />
+                      </label>
+                      <label>
+                        <FormLabel>Client billing rate monthly</FormLabel>
+                        <input
+                          type="number"
+                          min="0"
+                          value={offerForm.clientBillingRateMonthlyInr}
+                          onChange={(event) => setOfferForm({ ...offerForm, clientBillingRateMonthlyInr: event.target.value })}
+                          className={fieldClass}
+                        />
+                      </label>
+                      <label>
+                        <FormLabel>Joining date</FormLabel>
+                        <input
+                          type="date"
+                          value={offerForm.joiningDate}
+                          onChange={(event) => setOfferForm({ ...offerForm, joiningDate: event.target.value })}
+                          className={fieldClass}
+                        />
+                      </label>
+                      <label>
+                        <FormLabel>Offer expiry date</FormLabel>
+                        <input
+                          type="date"
+                          value={offerForm.expiryAt}
+                          onChange={(event) => setOfferForm({ ...offerForm, expiryAt: event.target.value })}
+                          className={fieldClass}
+                        />
+                      </label>
+                    </>
+                  ) : null}
+                  {offerForm.action === 'revise' ? (
+                    <label className="md:col-span-2">
+                      <FormLabel>Revision reason *</FormLabel>
+                      <textarea
+                        value={offerForm.revisionReason}
+                        onChange={(event) => setOfferForm({ ...offerForm, revisionReason: event.target.value })}
+                        className={`${fieldClass} min-h-20`}
+                      />
+                    </label>
+                  ) : null}
+                  <label className="md:col-span-2">
+                    <FormLabel>
+                      {offerForm.action === 'declined' ? 'Decline remarks' : 'Remarks'}
+                    </FormLabel>
+                    <textarea
+                      value={offerForm.remarks}
+                      onChange={(event) => setOfferForm({ ...offerForm, remarks: event.target.value })}
+                      className={`${fieldClass} min-h-24`}
+                    />
+                  </label>
+                </FormSection>
+
+                <div className="flex justify-end gap-3 pt-2">
+                  <button type="button" onClick={closeDrawer} className="btn-secondary">
+                    Cancel
+                  </button>
+                  <button type="button" onClick={saveOffer} disabled={loading} className="btn-primary">
+                    {loading ? 'Saving...' : 'Save offer'}
                   </button>
                 </div>
               </div>

@@ -62,6 +62,38 @@ type CandidateLink = {
   sourceChannel: { id: string; channel: string; subFieldKind: string | null } | null;
   screenings: Array<{ id: string; outcome: string; score: number }>;
   submissions: Array<{ id: string; status: string; submittedAt: string }>;
+  selection: {
+    id: string;
+    decision: 'recommended' | 'approved' | 'not_approved';
+    clientConfirmationStatus: 'not_required' | 'pending' | 'confirmed' | 'rejected';
+    recommendedCompMonthlyInr: string | null;
+    recommendationRemarks: string | null;
+    decisionRemarks: string | null;
+    recommendedAt: string;
+  } | null;
+  offers: Array<{
+    id: string;
+    version: number;
+    status: string;
+    candidateCompMonthlyInr: string | null;
+    candidateAnnualCtcInr: string | null;
+    clientBillingRateMonthlyInr: string | null;
+    joiningDate: string | null;
+    expiryAt: string | null;
+    onboardingCase: {
+      id: string;
+      employeeCategory: string;
+      track: 'full' | 'light';
+      overallStatus: string;
+      prejoining: {
+        id: string;
+        confirmedJoiningDate: string | null;
+        bgvRequired: boolean;
+        bgvStatus: string;
+        status: string;
+      } | null;
+    } | null;
+  }>;
   activityEvents?: ActivityEvent[];
   interviewRounds: Array<{
     id: string;
@@ -88,6 +120,8 @@ type Requisition = {
   hiringStream: 'internal' | 'external';
   positionTitle: string;
   status: string;
+  experienceMinYears: string | null;
+  experienceMaxYears: string | null;
   numberOfPositions: number;
   positionsFilled: number;
   targetJoiningDate: string | null;
@@ -115,14 +149,16 @@ type Requisition = {
   conversionFeeValue: string | null;
   billingGstin: string | null;
   commercialNotes: string | null;
+  departmentId: string | null;
   client: { id: string; name: string; code: string };
   clientLocation: { id: string; label: string } | null;
   createdBy: { id: string; user: { displayName: string | null; email: string } } | null;
   accountOwner: { id: string; user: { displayName: string | null; email: string } } | null;
   sourceRequirement: Requirement | null;
-  roleFamily: { roleFamily: string } | null;
+  roleFamily: { id: string; roleFamily: string } | null;
   skills: Array<{ skill: SkillOption }>;
-  rounds: Array<{ conductor: string; roundType: Option }>;
+  spocContactIds: string[];
+  rounds: Array<{ conductor: 'internal' | 'client'; roundType: Option; isCustom?: boolean; customLabel?: string | null }>;
   candidateLinks: CandidateLink[];
   activityEvents: ActivityEvent[];
   _count?: { candidateLinks: number };
@@ -275,6 +311,14 @@ const rateBasisLabel = (value: string | null | undefined) =>
   value ? labelFromOptions(rateBasisOptions, value) : '-';
 
 const statusLabel = (value: string) => value.replace(/_/g, ' ');
+const selectionDecisionLabel = (value: string | null | undefined) =>
+  value === 'not_approved' ? 'Not approved' : value === 'approved' ? 'Approved' : value === 'recommended' ? 'Recommended' : '-';
+const selectionClientStatusLabel = (value: string | null | undefined) =>
+  value === 'not_required' ? 'Not required' : value === 'confirmed' ? 'Confirmed' : value === 'rejected' ? 'Rejected' : value === 'pending' ? 'Pending' : '-';
+const offerStatusLabel = (value: string | null | undefined) =>
+  value ? statusLabel(value) : 'No offer';
+const onboardingTrackLabel = (value: string | null | undefined) =>
+  value === 'full' ? 'Full onboarding' : value === 'light' ? 'Light handoff' : 'Not started';
 
 const actorLabel = (
   actor: { user: { displayName: string | null; email: string } } | null | undefined
@@ -621,6 +665,7 @@ export function HireRequisitionsManager() {
   const [requirements, setRequirements] = useState<Requirement[]>([]);
   const [requisitions, setRequisitions] = useState<Requisition[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editingRequisitionId, setEditingRequisitionId] = useState<string | null>(null);
   const [viewRequisitionId, setViewRequisitionId] = useState<string | null>(null);
   const [viewTab, setViewTab] = useState<'overview' | 'requirement' | 'rounds' | 'candidates' | 'commercial' | 'audit'>('overview');
   const [filters, setFilters] = useState(emptyFilters);
@@ -719,11 +764,14 @@ export function HireRequisitionsManager() {
     loadData(true);
   }, []);
 
+  const toFormValue = (value: string | number | null | undefined) => (value === null || value === undefined ? '' : String(value));
+
   const resetForm = () => {
     setForm(emptyForm);
     setSkillIds([]);
     setSpocContactIds([]);
     setRoundRows([emptyRound()]);
+    setEditingRequisitionId(null);
     setDrawerOpen(false);
   };
 
@@ -735,8 +783,59 @@ export function HireRequisitionsManager() {
     setSkillIds([]);
     setSpocContactIds([]);
     setRoundRows(getClientDefaultRoundRows(clientId, ''));
+    setEditingRequisitionId(null);
     setStatusMessage(null);
     setError(null);
+    setDrawerOpen(true);
+  };
+
+  const openEdit = (requisition: Requisition) => {
+    setForm({
+      hiringStream: requisition.hiringStream,
+      clientId: requisition.client.id,
+      positionTitle: requisition.positionTitle,
+      roleFamilyId: requisition.roleFamily?.id ?? '',
+      experienceMinYears: toFormValue(requisition.experienceMinYears),
+      experienceMaxYears: toFormValue(requisition.experienceMaxYears),
+      numberOfPositions: toFormValue(requisition.numberOfPositions),
+      targetJoiningDate: requisition.targetJoiningDate ? requisition.targetJoiningDate.slice(0, 10) : '',
+      budgetOrRateMonthlyInr: toFormValue(requisition.budgetOrRateMonthlyInr),
+      workModel: requisition.workModel ?? '',
+      shift: requisition.shift ?? '',
+      payrollRelationship: requisition.payrollRelationship,
+      commercialModel: requisition.commercialModel,
+      rateBasis: requisition.rateBasis ?? '',
+      rateValue: toFormValue(requisition.rateValue),
+      paymentTermsDays: toFormValue(requisition.paymentTermsDays),
+      replacementGuaranteeDays: toFormValue(requisition.replacementGuaranteeDays),
+      overheadPercent: toFormValue(requisition.overheadPercent),
+      conversionFeeEligible: requisition.conversionFeeEligible,
+      conversionWindowBasis: requisition.conversionWindowBasis ?? '',
+      conversionWindowDays: toFormValue(requisition.conversionWindowDays),
+      conversionFeeBasis: requisition.conversionFeeBasis ?? '',
+      conversionFeeValue: toFormValue(requisition.conversionFeeValue),
+      billingGstin: requisition.billingGstin ?? '',
+      commercialNotes: requisition.commercialNotes ?? '',
+      clientLocationId: requisition.clientLocation?.id ?? '',
+      departmentId: requisition.departmentId ?? '',
+      contractTerm: requisition.contractTerm ?? '',
+      accountOwnerMembershipId: requisition.accountOwner?.id ?? ''
+    });
+    setSkillIds(requisition.skills.map((entry) => entry.skill.id));
+    setSpocContactIds(requisition.spocContactIds ?? []);
+    setRoundRows(
+      requisition.rounds.length > 0
+        ? requisition.rounds.map((round) => ({
+            roundTypeId: round.roundType.id,
+            conductor: round.conductor,
+            customLabel: round.customLabel ?? ''
+          }))
+        : [emptyRound()]
+    );
+    setEditingRequisitionId(requisition.id);
+    setStatusMessage(null);
+    setError(null);
+    setViewRequisitionId(null);
     setDrawerOpen(true);
   };
 
@@ -774,48 +873,56 @@ export function HireRequisitionsManager() {
 
     startTransition(async () => {
       try {
-        await requestJson<{ requisition: Requisition }>('/api/v1/hire/requisitions', {
-          method: 'POST',
-          body: JSON.stringify({
-            ...form,
-            experienceMinYears: form.experienceMinYears || null,
-            experienceMaxYears: form.experienceMaxYears || null,
-            targetJoiningDate: form.targetJoiningDate || null,
-            budgetOrRateMonthlyInr: form.budgetOrRateMonthlyInr || null,
-            workModel: form.workModel || null,
-            shift: form.shift || null,
-            rateBasis: form.rateBasis || null,
-            rateValue: form.rateValue || null,
-            paymentTermsDays: form.paymentTermsDays || null,
-            replacementGuaranteeDays: form.replacementGuaranteeDays || null,
-            overheadPercent: form.overheadPercent || null,
-            conversionWindowBasis: form.conversionWindowBasis || null,
-            conversionWindowDays: form.conversionWindowDays || null,
-            conversionFeeBasis: form.conversionFeeBasis || null,
-            conversionFeeValue: form.conversionFeeValue || null,
-            billingGstin: form.billingGstin || null,
-            commercialNotes: form.commercialNotes || null,
-            roleFamilyId: form.roleFamilyId || null,
-            clientLocationId: form.clientLocationId || null,
-            contractTerm: form.contractTerm || null,
-            accountOwnerMembershipId: form.accountOwnerMembershipId || null,
-            spocContactIds,
-            skillIds,
-            roundPlan: roundRows
-              .filter((row) => row.roundTypeId)
-              .map((row) => ({
-                roundTypeId: row.roundTypeId,
-                conductor: row.conductor,
-                isCustom: row.customLabel.trim().length > 0,
-                customLabel: row.customLabel || null
-              }))
-          })
-        });
-        setStatusMessage('Requisition created.');
+        const response = await requestJson<{ requisition: Requisition }>(
+          editingRequisitionId ? `/api/v1/hire/requisitions/${editingRequisitionId}` : '/api/v1/hire/requisitions',
+          {
+            method: editingRequisitionId ? 'PATCH' : 'POST',
+            body: JSON.stringify({
+              ...form,
+              experienceMinYears: form.experienceMinYears || null,
+              experienceMaxYears: form.experienceMaxYears || null,
+              targetJoiningDate: form.targetJoiningDate || null,
+              budgetOrRateMonthlyInr: form.budgetOrRateMonthlyInr || null,
+              workModel: form.workModel || null,
+              shift: form.shift || null,
+              rateBasis: form.rateBasis || null,
+              rateValue: form.rateValue || null,
+              paymentTermsDays: form.paymentTermsDays || null,
+              replacementGuaranteeDays: form.replacementGuaranteeDays || null,
+              overheadPercent: form.overheadPercent || null,
+              conversionWindowBasis: form.conversionWindowBasis || null,
+              conversionWindowDays: form.conversionWindowDays || null,
+              conversionFeeBasis: form.conversionFeeBasis || null,
+              conversionFeeValue: form.conversionFeeValue || null,
+              billingGstin: form.billingGstin || null,
+              commercialNotes: form.commercialNotes || null,
+              roleFamilyId: form.roleFamilyId || null,
+              clientLocationId: form.clientLocationId || null,
+              contractTerm: form.contractTerm || null,
+              accountOwnerMembershipId: form.accountOwnerMembershipId || null,
+              spocContactIds,
+              skillIds,
+              roundPlan: roundRows
+                .filter((row) => row.roundTypeId)
+                .map((row) => ({
+                  roundTypeId: row.roundTypeId,
+                  conductor: row.conductor,
+                  isCustom: row.customLabel.trim().length > 0,
+                  customLabel: row.customLabel || null
+                }))
+            })
+          }
+        );
+        setStatusMessage(editingRequisitionId ? 'Requisition updated.' : 'Requisition created.');
+        const updatedId = response.requisition.id;
         resetForm();
+        if (editingRequisitionId) {
+          setViewRequisitionId(updatedId);
+          setViewTab('overview');
+        }
         loadData(false);
       } catch (saveError) {
-        setError(saveError instanceof Error ? saveError.message : 'Unable to create requisition');
+        setError(saveError instanceof Error ? saveError.message : editingRequisitionId ? 'Unable to update requisition' : 'Unable to create requisition');
       } finally {
         setLoading(false);
       }
@@ -1239,6 +1346,14 @@ export function HireRequisitionsManager() {
             </div>
 
             <div className="mt-6 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => openEdit(selectedViewRequisition)}
+                disabled={loading}
+                className="btn-secondary !px-3 !py-2"
+              >
+                Edit requisition
+              </button>
               {selectedViewRequisition.status === 'draft' || selectedViewRequisition.status === 'pending_approval' ? (
                 <button type="button" onClick={() => transition(selectedViewRequisition, 'open')} disabled={loading} className="btn-secondary !px-3 !py-2">
                   Open
@@ -1352,18 +1467,56 @@ export function HireRequisitionsManager() {
                 </div>
               ) : viewTab === 'candidates' ? (
                 <div className="space-y-3">
-                  {selectedViewRequisition.candidateLinks.map((link) => (
-                    <div key={link.id} className="rounded-lg border border-slate-200 bg-white p-4">
-                      <p className="font-semibold text-slate-900">{link.candidate.fullName}</p>
-                      <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                        {link.candidate.email ?? link.candidate.phone ?? 'No contact'} / {statusLabel(link.status)} / applied {formatShortDate(link.applicationDate)}
-                      </p>
-                      <p className="mt-2 text-xs text-[color:var(--text-muted)]">
-                        Source {link.sourceChannel?.channel ?? '-'} / Screening {link.screenings[0]?.outcome ?? '-'} / Submission {link.submissions[0]?.status ?? '-'}
-                      </p>
-                      <RequisitionInterviewTimeline link={link} />
-                    </div>
-                  ))}
+                  {selectedViewRequisition.candidateLinks.map((link) => {
+                    const latestOffer = link.offers[0];
+                    return (
+                      <div key={link.id} className="rounded-lg border border-slate-200 bg-white p-4">
+                        <p className="font-semibold text-slate-900">{link.candidate.fullName}</p>
+                        <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                          {link.candidate.email ?? link.candidate.phone ?? 'No contact'} / {statusLabel(link.status)} / applied {formatShortDate(link.applicationDate)}
+                        </p>
+                        <p className="mt-2 text-xs text-[color:var(--text-muted)]">
+                          Source {link.sourceChannel?.channel ?? '-'} / Screening {link.screenings[0]?.outcome ?? '-'} / Submission {link.submissions[0]?.status ?? '-'}
+                        </p>
+                        <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                          <span className={link.selection?.decision === 'approved' ? 'status-pill-success' : link.selection?.decision === 'not_approved' ? 'status-pill-danger' : 'status-pill-neutral'}>
+                            Selection: {selectionDecisionLabel(link.selection?.decision)}
+                          </span>
+                          {link.selection ? (
+                            <span className="status-pill-neutral">
+                              Client: {selectionClientStatusLabel(link.selection.clientConfirmationStatus)}
+                            </span>
+                          ) : null}
+                          {link.selection?.recommendedCompMonthlyInr ? (
+                            <span className="status-pill-neutral">
+                              Comp: {formatMoney(link.selection.recommendedCompMonthlyInr)}
+                            </span>
+                          ) : null}
+                          <span className={latestOffer?.status === 'accepted' ? 'status-pill-success' : latestOffer?.status === 'declined' || latestOffer?.status === 'expired' ? 'status-pill-danger' : 'status-pill-neutral'}>
+                            Offer: {latestOffer ? `V${latestOffer.version} ${offerStatusLabel(latestOffer.status)}` : 'No offer'}
+                          </span>
+                          {latestOffer?.onboardingCase ? (
+                            <span className="status-pill-success">
+                              Onboarding: {onboardingTrackLabel(latestOffer.onboardingCase.track)} / {statusLabel(latestOffer.onboardingCase.overallStatus)}
+                            </span>
+                          ) : latestOffer?.status === 'accepted' ? (
+                            <span className="status-pill-warning">Onboarding not started</span>
+                          ) : null}
+                          {latestOffer?.clientBillingRateMonthlyInr ? (
+                            <span className="status-pill-neutral">
+                              Client billing: {formatMoney(latestOffer.clientBillingRateMonthlyInr)}
+                            </span>
+                          ) : null}
+                        </div>
+                        {link.selection?.recommendationRemarks ? (
+                          <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                            {link.selection.recommendationRemarks}
+                          </p>
+                        ) : null}
+                        <RequisitionInterviewTimeline link={link} />
+                      </div>
+                    );
+                  })}
                   {selectedViewRequisition.candidateLinks.length === 0 ? <p className="text-sm text-[color:var(--text-muted)]">No candidates linked yet.</p> : null}
                 </div>
               ) : viewTab === 'commercial' ? (
@@ -1433,7 +1586,9 @@ export function HireRequisitionsManager() {
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-label">Requirement</p>
-                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">Add requisition</h2>
+                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                  {editingRequisitionId ? 'Edit requisition' : 'Add requisition'}
+                </h2>
               </div>
               <button type="button" onClick={resetForm} disabled={loading} className="btn-secondary !px-4 !py-2">
                 Close
@@ -1771,12 +1926,14 @@ export function HireRequisitionsManager() {
               <div className="flex flex-wrap gap-3">
                 <button type="button" onClick={saveRequisition} disabled={loading || requisitionFormHasErrors} className="btn-primary inline-flex items-center gap-2">
                   {loading ? <InlineSpinner /> : null}
-                  Create requisition
+                  {editingRequisitionId ? 'Update requisition' : 'Create requisition'}
                 </button>
-                <button type="button" onClick={submitRequirement} disabled={loading || requisitionFormHasErrors} className="btn-secondary inline-flex items-center gap-2">
-                  {loading ? <InlineSpinner /> : null}
-                  Submit intake
-                </button>
+                {!editingRequisitionId ? (
+                  <button type="button" onClick={submitRequirement} disabled={loading || requisitionFormHasErrors} className="btn-secondary inline-flex items-center gap-2">
+                    {loading ? <InlineSpinner /> : null}
+                    Submit intake
+                  </button>
+                ) : null}
                 <button type="button" onClick={resetForm} disabled={loading} className="btn-secondary">Cancel</button>
               </div>
             </div>

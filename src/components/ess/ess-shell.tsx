@@ -402,7 +402,8 @@ export function EssShell({
                   ...(user.canAccessHire
                     ? [
                         { label: 'Hire', href: '/ess/hire', icon: 'users' as const },
-                        { label: 'Hire Candidates', href: '/ess/hire/candidates', icon: 'users' as const }
+                        { label: 'Hire Candidates', href: '/ess/hire/candidates', icon: 'users' as const },
+                        { label: 'Hire Onboarding', href: '/ess/hire/onboarding', icon: 'folder' as const }
                       ]
                     : []),
                   ...(user.canAccessProjects

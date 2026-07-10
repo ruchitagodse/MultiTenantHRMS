@@ -7,10 +7,12 @@ import { getFirebaseAdminStorage } from '@/modules/auth-session/firebase-admin';
 import {
   addClientContact,
   addClientLocation,
+  approveHireOffer,
   archiveHireClient,
   createHireCandidateSubmission,
   createHireCandidate,
   createHireClient,
+  createHireOffer,
   createHireMasterValue,
   createHireRequirement,
   createHireRequisition,
@@ -29,16 +31,23 @@ import {
   listHireClients,
   listHireMasterRegistry,
   listHireMasterValues,
+  listHireOnboardingCases,
   listHireRequirements,
   listHireRequisitionReferenceData,
   listHireRequisitions,
   listRequisitionCandidates,
   recordHireScreening,
+  recordHireOfferResponse,
+  recordHireSelection,
   recordInterviewOutcome,
   rescheduleInterviewRound,
   resolveHireCapabilities,
+  releaseHireOffer,
+  reviseHireOffer,
   scheduleInterviewRound,
   seedHireMasters,
+  startOnboardingCaseForAcceptedOffer,
+  submitHireOfferForApproval,
   transitionHireRequisition,
   updateClientContact,
   updateClientLocation,
@@ -159,6 +168,18 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     if (path[0] === 'candidates' && path[1] && path.length === 2) {
       return NextResponse.json(await getHireCandidate(tenantId, path[1], session));
+    }
+
+    if (path[0] === 'onboarding-cases' && path.length === 1) {
+      const url = new URL(request.url);
+
+      return NextResponse.json(
+        await listHireOnboardingCases(tenantId, session, {
+          status: url.searchParams.get('status') ?? undefined,
+          track: url.searchParams.get('track') ?? undefined,
+          search: url.searchParams.get('search') ?? undefined
+        })
+      );
     }
 
     if (path[0] === 'clients' && path.length === 1) {
@@ -356,6 +377,32 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     if (
       path[0] === 'candidate-requisitions' &&
       path[1] &&
+      path[2] === 'offers' &&
+      path.length === 3
+    ) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await createHireOffer(tenantId, path[1], body, session), {
+        status: 201
+      });
+    }
+
+    if (
+      path[0] === 'candidate-requisitions' &&
+      path[1] &&
+      path[2] === 'selection' &&
+      path.length === 3
+    ) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await recordHireSelection(tenantId, path[1], body, session), {
+        status: 201
+      });
+    }
+
+    if (
+      path[0] === 'candidate-requisitions' &&
+      path[1] &&
       path[2] === 'screening' &&
       path.length === 3
     ) {
@@ -388,6 +435,44 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       const body = await request.json().catch(() => ({}));
 
       return NextResponse.json(await scheduleInterviewRound(tenantId, path[1], body, session), {
+        status: 201
+      });
+    }
+
+    if (path[0] === 'offers' && path[1] && path[2] === 'submit' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await submitHireOfferForApproval(tenantId, path[1], body, session));
+    }
+
+    if (path[0] === 'offers' && path[1] && path[2] === 'approve' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await approveHireOffer(tenantId, path[1], body, session));
+    }
+
+    if (path[0] === 'offers' && path[1] && path[2] === 'release' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await releaseHireOffer(tenantId, path[1], body, session));
+    }
+
+    if (path[0] === 'offers' && path[1] && path[2] === 'revise' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await reviseHireOffer(tenantId, path[1], body, session), {
+        status: 201
+      });
+    }
+
+    if (path[0] === 'offers' && path[1] && path[2] === 'response' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await recordHireOfferResponse(tenantId, path[1], body, session));
+    }
+
+    if (path[0] === 'offers' && path[1] && path[2] === 'onboarding' && path.length === 3) {
+      return NextResponse.json(await startOnboardingCaseForAcceptedOffer(tenantId, path[1], session), {
         status: 201
       });
     }
