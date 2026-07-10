@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { EssAttendanceActionHero } from '@/components/ess/ess-attendance-action-hero';
 import { EssBirthdayCelebrations } from '@/components/ess/ess-birthday-celebrations';
+import { ScoreTrendChart } from '@/components/ess/score-trend-chart';
 import { SplitPanel } from '@/components/ui/workspace-primitives';
 import type { EssDashboardData } from '@/modules/ess-portal';
 import { type DateDisplaySettings, formatDisplayDate } from '@/shared/config/date-display';
@@ -42,6 +43,9 @@ type PerformanceReviewCardProps = {
   currentBandColor: string | null;
   assignedCount: number;
   pendingCount: number;
+  employeeCompletedCount: number;
+  averageScore: number | null;
+  trendSeries: EssDashboardData['performanceReview']['trendSeries'];
 };
 
 function PerformanceReviewCard({
@@ -49,13 +53,32 @@ function PerformanceReviewCard({
   currentBand,
   currentBandColor,
   assignedCount,
-  pendingCount
+  pendingCount,
+  employeeCompletedCount,
+  averageScore,
+  trendSeries
 }: PerformanceReviewCardProps) {
   const radius = 52;
   const circumference = 2 * Math.PI * radius;
   const fraction = currentScore === null ? 0 : Math.max(0, Math.min(1, currentScore / 5));
   const dashOffset = circumference * (1 - fraction);
   const ringColor = currentBandColor ?? 'var(--brand)';
+  const completionRatio = assignedCount > 0 ? employeeCompletedCount / assignedCount : 0;
+  const completionPercent = Math.round(completionRatio * 100);
+  const sortedTrendSeries = [...trendSeries].sort((left, right) => {
+    const leftLatest = left.points[left.points.length - 1]?.periodEnd ?? '';
+    const rightLatest = right.points[right.points.length - 1]?.periodEnd ?? '';
+    return rightLatest.localeCompare(leftLatest);
+  });
+  const spotlightSeries = trendSeries.length > 0 ? sortedTrendSeries[0] : null;
+  const spotlightPoints = spotlightSeries
+    ? spotlightSeries.points
+        .slice(-4)
+        .map((point) => ({ label: point.cycleName, score: point.finalScore }))
+    : [];
+  const spotlightLatestScore = spotlightSeries
+    ? [...spotlightSeries.points].reverse().find((point) => point.finalScore !== null)
+    : null;
 
   return (
     <section className="surface-card p-5">
@@ -129,6 +152,75 @@ function PerformanceReviewCard({
         <div className="rounded-xl border border-[color:var(--border)] p-3 text-center">
           <p className="text-xl font-semibold text-[color:var(--brand)]">{pendingCount}</p>
           <p className="mt-1 text-xs text-[color:var(--text-muted)]">Pending my input</p>
+        </div>
+      </div>
+
+      <div className="mt-4 rounded-2xl bg-[color:var(--surface-muted)] p-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold text-slate-900">Self-review progress</p>
+            <p className="text-xs text-[color:var(--text-muted)]">
+              {employeeCompletedCount} of {assignedCount} submitted
+            </p>
+          </div>
+          <p className="text-lg font-semibold text-[color:var(--brand)]">{completionPercent}%</p>
+        </div>
+        <div className="mt-3 h-2 overflow-hidden rounded-full bg-white">
+          <div
+            className="h-full rounded-full bg-[color:var(--brand)] transition-[width]"
+            style={{ width: `${String(completionPercent)}%` }}
+          />
+        </div>
+        <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-xl bg-white p-2.5">
+            <p className="text-base font-semibold text-slate-900">{employeeCompletedCount}</p>
+            <p className="mt-1 text-[10px] uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+              Submitted
+            </p>
+          </div>
+          <div className="rounded-xl bg-white p-2.5">
+            <p className="text-base font-semibold text-[color:var(--brand)]">{pendingCount}</p>
+            <p className="mt-1 text-[10px] uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+              Waiting
+            </p>
+          </div>
+          <div className="rounded-xl bg-white p-2.5">
+            <p className="text-base font-semibold text-slate-900">
+              {averageScore === null ? '--' : averageScore.toFixed(1)}
+            </p>
+            <p className="mt-1 text-[10px] uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+              Avg score
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-4 rounded-2xl border border-[color:var(--border)] p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold text-slate-900">Score trend</p>
+            <p className="text-xs text-[color:var(--text-muted)]">
+              {spotlightSeries ? spotlightSeries.performanceReviewName : 'Waiting for finalized scores'}
+            </p>
+          </div>
+          <div className="text-right">
+            <p className="text-lg font-semibold text-slate-900">
+              {spotlightLatestScore?.finalScore !== null && spotlightLatestScore
+                ? spotlightLatestScore.finalScore.toFixed(1)
+                : '--'}
+            </p>
+            <p className="text-[11px] text-[color:var(--text-muted)]">
+              {spotlightLatestScore?.finalScoreBandLabel ?? 'Latest result'}
+            </p>
+          </div>
+        </div>
+        <div className="mt-3">
+          <ScoreTrendChart
+            points={spotlightPoints}
+            height={144}
+            emptyTitle="No finalized scores yet"
+            emptyHint="Your trend appears here once a review gets a computed score"
+          />
         </div>
       </div>
 
@@ -649,6 +741,9 @@ export function EssDashboard({ data, initialNowIso, dateDisplaySettings }: EssDa
               currentBandColor={performanceReview.currentBandColor}
               assignedCount={performanceReview.assignedCount}
               pendingCount={performanceReview.pendingCount}
+              employeeCompletedCount={performanceReview.employeeCompletedCount}
+              averageScore={performanceReview.averageScore}
+              trendSeries={performanceReview.trendSeries}
             />
 
             <AnnouncementsAsideCard

@@ -144,6 +144,16 @@ textarea {
     box-shadow: 0 0 0 4px var(--brand-ring);
   }
 
+  .control-input-no-spin {
+    -moz-appearance: textfield;
+  }
+
+  .control-input-no-spin::-webkit-outer-spin-button,
+  .control-input-no-spin::-webkit-inner-spin-button {
+    margin: 0;
+    -webkit-appearance: none;
+  }
+
   .input-field {
     @apply w-full rounded-2xl border bg-white px-4 py-3 text-sm text-slate-900 outline-none transition;
     border-color: var(--border-strong);

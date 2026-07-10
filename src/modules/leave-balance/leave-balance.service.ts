@@ -1089,7 +1089,7 @@ export const createEmployeeManualLeaveAdjustment = async (
   const defaultBucket = await ensureEmployeeLeaveBucketHistory(tx, input.tenantId, input.employeeId);
   const bucketId = input.bucketId ?? defaultBucket.id;
   const leaveYear = input.leaveYear ?? getYear(input.asOfDate ?? new Date());
-  const normalizedAmount = Number(input.amount);
+  const normalizedAmount = input.amount;
 
   if (!Number.isFinite(normalizedAmount) || Math.abs(normalizedAmount) < 0.0001) {
     return;

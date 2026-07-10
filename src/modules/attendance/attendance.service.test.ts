@@ -29,6 +29,10 @@ const createResolution = (input: {
   effectiveTo?: string | null;
   timezone?: string;
   saturdayRules?: Array<{ occurrenceNumber: number; enabled: boolean }>;
+  mondayOverride?: {
+    fullDayMinimumMinutes: number;
+    halfDayMinimumMinutes: number;
+  };
 }) => ({
   source: input.source ?? 'tenant',
   sourceLabel: input.sourceLabel ?? 'Tenant default schedule',
@@ -73,7 +77,26 @@ const createResolution = (input: {
         dailyMinutes: 480,
         dailyHoursLabel: '8h 00m',
         startTime: null,
-        endTime: null
+        endTime: null,
+        fullDayMinimumMinutes: input.mondayOverride?.fullDayMinimumMinutes ?? null,
+        fullDayMinimumLabel: input.mondayOverride
+          ? attendanceUtils.formatMinutesAsHours(input.mondayOverride.fullDayMinimumMinutes)
+          : null,
+        halfDayMinimumMinutes: input.mondayOverride?.halfDayMinimumMinutes ?? null,
+        halfDayMinimumLabel: input.mondayOverride
+          ? attendanceUtils.formatMinutesAsHours(input.mondayOverride.halfDayMinimumMinutes)
+          : null,
+        inheritsScheduleThresholds: !input.mondayOverride,
+        resolvedFullDayMinimumMinutes:
+          input.mondayOverride?.fullDayMinimumMinutes ?? 420,
+        resolvedFullDayMinimumLabel: attendanceUtils.formatMinutesAsHours(
+          input.mondayOverride?.fullDayMinimumMinutes ?? 420
+        ),
+        resolvedHalfDayMinimumMinutes:
+          input.mondayOverride?.halfDayMinimumMinutes ?? 240,
+        resolvedHalfDayMinimumLabel: attendanceUtils.formatMinutesAsHours(
+          input.mondayOverride?.halfDayMinimumMinutes ?? 240
+        )
       },
       {
         id: 'day-tue',
@@ -83,7 +106,16 @@ const createResolution = (input: {
         dailyMinutes: 480,
         dailyHoursLabel: '8h 00m',
         startTime: null,
-        endTime: null
+        endTime: null,
+        fullDayMinimumMinutes: null,
+        fullDayMinimumLabel: null,
+        halfDayMinimumMinutes: null,
+        halfDayMinimumLabel: null,
+        inheritsScheduleThresholds: true,
+        resolvedFullDayMinimumMinutes: 420,
+        resolvedFullDayMinimumLabel: '7h 00m',
+        resolvedHalfDayMinimumMinutes: 240,
+        resolvedHalfDayMinimumLabel: '4h 00m'
       },
       {
         id: 'day-wed',
@@ -93,7 +125,16 @@ const createResolution = (input: {
         dailyMinutes: 480,
         dailyHoursLabel: '8h 00m',
         startTime: null,
-        endTime: null
+        endTime: null,
+        fullDayMinimumMinutes: null,
+        fullDayMinimumLabel: null,
+        halfDayMinimumMinutes: null,
+        halfDayMinimumLabel: null,
+        inheritsScheduleThresholds: true,
+        resolvedFullDayMinimumMinutes: 420,
+        resolvedFullDayMinimumLabel: '7h 00m',
+        resolvedHalfDayMinimumMinutes: 240,
+        resolvedHalfDayMinimumLabel: '4h 00m'
       },
       {
         id: 'day-thu',
@@ -103,7 +144,16 @@ const createResolution = (input: {
         dailyMinutes: 480,
         dailyHoursLabel: '8h 00m',
         startTime: null,
-        endTime: null
+        endTime: null,
+        fullDayMinimumMinutes: null,
+        fullDayMinimumLabel: null,
+        halfDayMinimumMinutes: null,
+        halfDayMinimumLabel: null,
+        inheritsScheduleThresholds: true,
+        resolvedFullDayMinimumMinutes: 420,
+        resolvedFullDayMinimumLabel: '7h 00m',
+        resolvedHalfDayMinimumMinutes: 240,
+        resolvedHalfDayMinimumLabel: '4h 00m'
       },
       {
         id: 'day-fri',
@@ -113,7 +163,16 @@ const createResolution = (input: {
         dailyMinutes: 480,
         dailyHoursLabel: '8h 00m',
         startTime: null,
-        endTime: null
+        endTime: null,
+        fullDayMinimumMinutes: null,
+        fullDayMinimumLabel: null,
+        halfDayMinimumMinutes: null,
+        halfDayMinimumLabel: null,
+        inheritsScheduleThresholds: true,
+        resolvedFullDayMinimumMinutes: 420,
+        resolvedFullDayMinimumLabel: '7h 00m',
+        resolvedHalfDayMinimumMinutes: 240,
+        resolvedHalfDayMinimumLabel: '4h 00m'
       },
       {
         id: 'day-sat',
@@ -123,7 +182,16 @@ const createResolution = (input: {
         dailyMinutes: null,
         dailyHoursLabel: '0h 00m',
         startTime: null,
-        endTime: null
+        endTime: null,
+        fullDayMinimumMinutes: null,
+        fullDayMinimumLabel: null,
+        halfDayMinimumMinutes: null,
+        halfDayMinimumLabel: null,
+        inheritsScheduleThresholds: true,
+        resolvedFullDayMinimumMinutes: 420,
+        resolvedFullDayMinimumLabel: '7h 00m',
+        resolvedHalfDayMinimumMinutes: 240,
+        resolvedHalfDayMinimumLabel: '4h 00m'
       },
       {
         id: 'day-sun',
@@ -133,7 +201,16 @@ const createResolution = (input: {
         dailyMinutes: null,
         dailyHoursLabel: '0h 00m',
         startTime: null,
-        endTime: null
+        endTime: null,
+        fullDayMinimumMinutes: null,
+        fullDayMinimumLabel: null,
+        halfDayMinimumMinutes: null,
+        halfDayMinimumLabel: null,
+        inheritsScheduleThresholds: true,
+        resolvedFullDayMinimumMinutes: 420,
+        resolvedFullDayMinimumLabel: '7h 00m',
+        resolvedHalfDayMinimumMinutes: 240,
+        resolvedHalfDayMinimumLabel: '4h 00m'
       }
     ]
   }
@@ -216,7 +293,16 @@ describe('attendanceUtils', () => {
               dailyMinutes: 480,
               dailyHoursLabel: '8h 00m',
               startTime: null,
-              endTime: null
+              endTime: null,
+              fullDayMinimumMinutes: null,
+              fullDayMinimumLabel: null,
+              halfDayMinimumMinutes: null,
+              halfDayMinimumLabel: null,
+              inheritsScheduleThresholds: true,
+              resolvedFullDayMinimumMinutes: 420,
+              resolvedFullDayMinimumLabel: '7h 00m',
+              resolvedHalfDayMinimumMinutes: 240,
+              resolvedHalfDayMinimumLabel: '4h 00m'
             },
             {
               id: 'day-tue',
@@ -226,7 +312,16 @@ describe('attendanceUtils', () => {
               dailyMinutes: 480,
               dailyHoursLabel: '8h 00m',
               startTime: null,
-              endTime: null
+              endTime: null,
+              fullDayMinimumMinutes: null,
+              fullDayMinimumLabel: null,
+              halfDayMinimumMinutes: null,
+              halfDayMinimumLabel: null,
+              inheritsScheduleThresholds: true,
+              resolvedFullDayMinimumMinutes: 420,
+              resolvedFullDayMinimumLabel: '7h 00m',
+              resolvedHalfDayMinimumMinutes: 240,
+              resolvedHalfDayMinimumLabel: '4h 00m'
             },
             {
               id: 'day-wed',
@@ -236,7 +331,16 @@ describe('attendanceUtils', () => {
               dailyMinutes: 480,
               dailyHoursLabel: '8h 00m',
               startTime: null,
-              endTime: null
+              endTime: null,
+              fullDayMinimumMinutes: null,
+              fullDayMinimumLabel: null,
+              halfDayMinimumMinutes: null,
+              halfDayMinimumLabel: null,
+              inheritsScheduleThresholds: true,
+              resolvedFullDayMinimumMinutes: 420,
+              resolvedFullDayMinimumLabel: '7h 00m',
+              resolvedHalfDayMinimumMinutes: 240,
+              resolvedHalfDayMinimumLabel: '4h 00m'
             },
             {
               id: 'day-thu',
@@ -246,7 +350,16 @@ describe('attendanceUtils', () => {
               dailyMinutes: 480,
               dailyHoursLabel: '8h 00m',
               startTime: null,
-              endTime: null
+              endTime: null,
+              fullDayMinimumMinutes: null,
+              fullDayMinimumLabel: null,
+              halfDayMinimumMinutes: null,
+              halfDayMinimumLabel: null,
+              inheritsScheduleThresholds: true,
+              resolvedFullDayMinimumMinutes: 420,
+              resolvedFullDayMinimumLabel: '7h 00m',
+              resolvedHalfDayMinimumMinutes: 240,
+              resolvedHalfDayMinimumLabel: '4h 00m'
             },
             {
               id: 'day-fri',
@@ -256,7 +369,16 @@ describe('attendanceUtils', () => {
               dailyMinutes: 480,
               dailyHoursLabel: '8h 00m',
               startTime: null,
-              endTime: null
+              endTime: null,
+              fullDayMinimumMinutes: null,
+              fullDayMinimumLabel: null,
+              halfDayMinimumMinutes: null,
+              halfDayMinimumLabel: null,
+              inheritsScheduleThresholds: true,
+              resolvedFullDayMinimumMinutes: 420,
+              resolvedFullDayMinimumLabel: '7h 00m',
+              resolvedHalfDayMinimumMinutes: 240,
+              resolvedHalfDayMinimumLabel: '4h 00m'
             },
             {
               id: 'day-sat',
@@ -266,7 +388,16 @@ describe('attendanceUtils', () => {
               dailyMinutes: 360,
               dailyHoursLabel: '6h 00m',
               startTime: null,
-              endTime: null
+              endTime: null,
+              fullDayMinimumMinutes: null,
+              fullDayMinimumLabel: null,
+              halfDayMinimumMinutes: null,
+              halfDayMinimumLabel: null,
+              inheritsScheduleThresholds: true,
+              resolvedFullDayMinimumMinutes: 420,
+              resolvedFullDayMinimumLabel: '7h 00m',
+              resolvedHalfDayMinimumMinutes: 240,
+              resolvedHalfDayMinimumLabel: '4h 00m'
             },
             {
               id: 'day-sun',
@@ -276,7 +407,16 @@ describe('attendanceUtils', () => {
               dailyMinutes: null,
               dailyHoursLabel: '0h 00m',
               startTime: null,
-              endTime: null
+              endTime: null,
+              fullDayMinimumMinutes: null,
+              fullDayMinimumLabel: null,
+              halfDayMinimumMinutes: null,
+              halfDayMinimumLabel: null,
+              inheritsScheduleThresholds: true,
+              resolvedFullDayMinimumMinutes: 420,
+              resolvedFullDayMinimumLabel: '7h 00m',
+              resolvedHalfDayMinimumMinutes: 240,
+              resolvedHalfDayMinimumLabel: '4h 00m'
             }
           ]
         }
@@ -363,6 +503,15 @@ describe('attendanceUtils', () => {
         dailyHoursLabel: '7h 45m',
         startTime: '09:00',
         endTime: '18:00',
+        fullDayMinimumMinutes: null,
+        fullDayMinimumLabel: null,
+        halfDayMinimumMinutes: null,
+        halfDayMinimumLabel: null,
+        inheritsScheduleThresholds: true,
+        resolvedFullDayMinimumMinutes: 420,
+        resolvedFullDayMinimumLabel: '7h 00m',
+        resolvedHalfDayMinimumMinutes: 240,
+        resolvedHalfDayMinimumLabel: '4h 00m',
         occurrenceNumber: null,
         breaks: [
           {
@@ -410,6 +559,15 @@ describe('attendanceUtils', () => {
         dailyHoursLabel: '8h 00m',
         startTime: '09:00',
         endTime: '18:00',
+        fullDayMinimumMinutes: null,
+        fullDayMinimumLabel: null,
+        halfDayMinimumMinutes: null,
+        halfDayMinimumLabel: null,
+        inheritsScheduleThresholds: true,
+        resolvedFullDayMinimumMinutes: 420,
+        resolvedFullDayMinimumLabel: '7h 00m',
+        resolvedHalfDayMinimumMinutes: 240,
+        resolvedHalfDayMinimumLabel: '4h 00m',
         occurrenceNumber: null,
         breaks: [
           {
@@ -446,6 +604,15 @@ describe('attendanceUtils', () => {
         dailyHoursLabel: '8h 00m',
         startTime: '09:00',
         endTime: '18:00',
+        fullDayMinimumMinutes: null,
+        fullDayMinimumLabel: null,
+        halfDayMinimumMinutes: null,
+        halfDayMinimumLabel: null,
+        inheritsScheduleThresholds: true,
+        resolvedFullDayMinimumMinutes: 420,
+        resolvedFullDayMinimumLabel: '7h 00m',
+        resolvedHalfDayMinimumMinutes: 240,
+        resolvedHalfDayMinimumLabel: '4h 00m',
         occurrenceNumber: null,
         breaks: [
           {
@@ -550,6 +717,32 @@ describe('attendanceUtils', () => {
         workSchedule: resolution.workSchedule
       }).dayResult
     ).toBe('short_day');
+  });
+
+  it('uses weekday threshold overrides exactly when they are configured', () => {
+    const resolution = createResolution({
+      effectiveFrom: '2026-01-01T00:00:00.000Z',
+      mondayOverride: {
+        fullDayMinimumMinutes: 300,
+        halfDayMinimumMinutes: 150
+      }
+    });
+    const scheduleDay = attendanceUtils.getScheduleDaySnapshot(resolution, '2026-04-20');
+
+    expect(
+      attendanceUtils.classifyAttendanceDayResult({
+        totalWorkedMinutes: 300,
+        scheduleDay,
+        workSchedule: resolution.workSchedule
+      }).dayResult
+    ).toBe('full_day');
+    expect(
+      attendanceUtils.classifyAttendanceDayResult({
+        totalWorkedMinutes: 150,
+        scheduleDay,
+        workSchedule: resolution.workSchedule
+      }).dayResult
+    ).toBe('half_day');
   });
 
   it('prefers the highest-precedence applicable schedule assignment for a day', () => {

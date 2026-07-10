@@ -44,8 +44,12 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     const { employeeId } = await params;
     const policy = await getEffectiveLeavePolicy(tenant.tenantId);
-    const leaveBalance = await prisma.$transaction((tx) =>
-      getStoredEmployeeLeaveLedgerView(tx, tenant.tenantId, employeeId, new Date(), policy)
+    const leaveBalance = await prisma.$transaction(
+      (tx) =>
+        getStoredEmployeeLeaveLedgerView(tx, tenant.tenantId, employeeId, new Date(), policy),
+      {
+        timeout: 20000
+      }
     );
 
     return NextResponse.json({ leaveBalance });

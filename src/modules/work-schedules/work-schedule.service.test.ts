@@ -22,7 +22,87 @@ describe('workScheduleUtils', () => {
     );
 
     expect(days[0].dailyMinutes).toBe(480);
+    expect(days[0].inheritsScheduleThresholds).toBe(true);
     expect(days[5].enabled).toBe(false);
+  });
+
+  it('accepts weekday attendance threshold overrides on working days', () => {
+    const days = workScheduleUtils.normalizeDays(
+      'duration_based',
+      [
+        {
+          dayOfWeek: 'monday',
+          enabled: true,
+          dailyMinutes: 480,
+          fullDayMinimumMinutes: 420,
+          halfDayMinimumMinutes: 240,
+          startTime: null,
+          endTime: null
+        },
+        { dayOfWeek: 'tuesday', enabled: true, dailyMinutes: 480, startTime: null, endTime: null },
+        { dayOfWeek: 'wednesday', enabled: true, dailyMinutes: 480, startTime: null, endTime: null },
+        { dayOfWeek: 'thursday', enabled: true, dailyMinutes: 480, startTime: null, endTime: null },
+        { dayOfWeek: 'friday', enabled: true, dailyMinutes: 420, startTime: null, endTime: null },
+        { dayOfWeek: 'saturday', enabled: false, dailyMinutes: null, startTime: null, endTime: null },
+        { dayOfWeek: 'sunday', enabled: false, dailyMinutes: null, startTime: null, endTime: null }
+      ]
+    );
+
+    expect(days[0].inheritsScheduleThresholds).toBe(false);
+    expect(days[0].fullDayMinimumMinutes).toBe(420);
+    expect(days[0].halfDayMinimumMinutes).toBe(240);
+  });
+
+  it('rejects invalid weekday attendance threshold overrides', () => {
+    expect(() =>
+      workScheduleUtils.normalizeDays(
+        'duration_based',
+        [
+          {
+            dayOfWeek: 'monday',
+            enabled: true,
+            dailyMinutes: 480,
+            fullDayMinimumMinutes: 240,
+            halfDayMinimumMinutes: 240,
+            startTime: null,
+            endTime: null
+          },
+          { dayOfWeek: 'tuesday', enabled: true, dailyMinutes: 480, startTime: null, endTime: null },
+          { dayOfWeek: 'wednesday', enabled: true, dailyMinutes: 480, startTime: null, endTime: null },
+          { dayOfWeek: 'thursday', enabled: true, dailyMinutes: 480, startTime: null, endTime: null },
+          { dayOfWeek: 'friday', enabled: true, dailyMinutes: 420, startTime: null, endTime: null },
+          { dayOfWeek: 'saturday', enabled: false, dailyMinutes: null, startTime: null, endTime: null },
+          { dayOfWeek: 'sunday', enabled: false, dailyMinutes: null, startTime: null, endTime: null }
+        ]
+      )
+    ).toThrow('Monday half-day minimum must be less than full-day minimum');
+  });
+
+  it('clears weekday threshold overrides for off days', () => {
+    const days = workScheduleUtils.normalizeDays(
+      'duration_based',
+      [
+        { dayOfWeek: 'monday', enabled: true, dailyMinutes: 480, startTime: null, endTime: null },
+        { dayOfWeek: 'tuesday', enabled: true, dailyMinutes: 480, startTime: null, endTime: null },
+        { dayOfWeek: 'wednesday', enabled: true, dailyMinutes: 480, startTime: null, endTime: null },
+        { dayOfWeek: 'thursday', enabled: true, dailyMinutes: 480, startTime: null, endTime: null },
+        { dayOfWeek: 'friday', enabled: true, dailyMinutes: 420, startTime: null, endTime: null },
+        {
+          dayOfWeek: 'saturday',
+          enabled: false,
+          dailyMinutes: null,
+          fullDayMinimumMinutes: 180,
+          halfDayMinimumMinutes: 90,
+          startTime: null,
+          endTime: null
+        },
+        { dayOfWeek: 'sunday', enabled: false, dailyMinutes: null, startTime: null, endTime: null }
+      ]
+    );
+
+    expect(days[5].fullDayMinimumMinutes).toBeNull();
+    expect(days[5].halfDayMinimumMinutes).toBeNull();
+    expect(days[5].inheritsScheduleThresholds).toBe(true);
   });
 
   it('normalizes clock-based day breaks and deducts them from daily minutes', () => {
