@@ -11,5 +11,7 @@ describe('vendorMasterUtils', () => {
     expect(vendorMasterUtils.normalizeEmail('  Vendor@Example.Com  ')).toBe(
       'vendor@example.com'
     );
+    expect(vendorMasterUtils.normalizeDecimal(12.5)?.toString()).toBe('12.5');
+    expect(vendorMasterUtils.normalizeDecimal(null)).toBeNull();
   });
 });
