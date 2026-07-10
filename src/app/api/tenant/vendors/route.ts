@@ -8,9 +8,28 @@ import { toErrorResponse } from '@/shared/http/error-response';
 type CreateVendorBody = {
   vendorName?: string;
   vendorCode?: string | null;
+  serviceCategory?: string | null;
+  subCategory?: string | null;
+  ownerName?: string | null;
+  ownerNumber?: string | null;
   contactPerson?: string | null;
   email?: string | null;
   phone?: string | null;
+  pocPhoneNumber?: string | null;
+  gstNumber?: string | null;
+  pan?: string | null;
+  bankAccountNo?: string | null;
+  accountName?: string | null;
+  ifscCode?: string | null;
+  paymentTerms?: string | null;
+  rateCardReference?: string | null;
+  tdsPercentageApplicable?: number | null;
+  billingAddress?: string | null;
+  currentCity?: string | null;
+  serviceLocation?: string | null;
+  establishedYear?: number | null;
+  vendorRating?: number | null;
+  introducedBy?: string | null;
   addressLine1?: string | null;
   addressLine2?: string | null;
   city?: string | null;
@@ -20,6 +39,7 @@ type CreateVendorBody = {
   taxId?: string | null;
   website?: string | null;
   notes?: string | null;
+  remarks?: string | null;
 };
 
 export async function GET(request: NextRequest) {
@@ -63,10 +83,29 @@ export async function POST(request: NextRequest) {
       {
         tenantId: tenant.tenantId,
         vendorName: body.vendorName ?? '',
-        vendorCode: body.vendorCode ?? null,
+        vendorCode: body.vendorCode ?? '',
+        serviceCategory: body.serviceCategory ?? null,
+        subCategory: body.subCategory ?? null,
+        ownerName: body.ownerName ?? null,
+        ownerNumber: body.ownerNumber ?? null,
         contactPerson: body.contactPerson ?? null,
         email: body.email ?? null,
         phone: body.phone ?? null,
+        pocPhoneNumber: body.pocPhoneNumber ?? null,
+        gstNumber: body.gstNumber ?? null,
+        pan: body.pan ?? null,
+        bankAccountNo: body.bankAccountNo ?? null,
+        accountName: body.accountName ?? null,
+        ifscCode: body.ifscCode ?? null,
+        paymentTerms: body.paymentTerms ?? null,
+        rateCardReference: body.rateCardReference ?? null,
+        tdsPercentageApplicable: body.tdsPercentageApplicable ?? null,
+        billingAddress: body.billingAddress ?? null,
+        currentCity: body.currentCity ?? null,
+        serviceLocation: body.serviceLocation ?? null,
+        establishedYear: body.establishedYear ?? null,
+        vendorRating: body.vendorRating ?? null,
+        introducedBy: body.introducedBy ?? null,
         addressLine1: body.addressLine1 ?? null,
         addressLine2: body.addressLine2 ?? null,
         city: body.city ?? null,
@@ -75,7 +114,8 @@ export async function POST(request: NextRequest) {
         country: body.country ?? null,
         taxId: body.taxId ?? null,
         website: body.website ?? null,
-        notes: body.notes ?? null
+        notes: body.notes ?? null,
+        remarks: body.remarks ?? null
       },
       session
     );

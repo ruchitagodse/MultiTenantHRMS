@@ -71,6 +71,15 @@ type AttendanceResolutionSnapshot = {
       dailyHoursLabel: string;
       startTime: string | null;
       endTime: string | null;
+      fullDayMinimumMinutes: number | null;
+      fullDayMinimumLabel: string | null;
+      halfDayMinimumMinutes: number | null;
+      halfDayMinimumLabel: string | null;
+      inheritsScheduleThresholds: boolean;
+      resolvedFullDayMinimumMinutes: number;
+      resolvedFullDayMinimumLabel: string;
+      resolvedHalfDayMinimumMinutes: number;
+      resolvedHalfDayMinimumLabel: string;
       breaks?: Array<{
         id: string;
         name: string;
@@ -884,6 +893,15 @@ const getScheduleDaySnapshot = (
       dailyHoursLabel: '0h 00m',
       startTime: null,
       endTime: null,
+      fullDayMinimumMinutes: null,
+      fullDayMinimumLabel: null,
+      halfDayMinimumMinutes: null,
+      halfDayMinimumLabel: null,
+      inheritsScheduleThresholds: true,
+      resolvedFullDayMinimumMinutes: resolution.workSchedule.fullDayMinimumMinutes,
+      resolvedFullDayMinimumLabel: resolution.workSchedule.fullDayMinimumLabel,
+      resolvedHalfDayMinimumMinutes: resolution.workSchedule.halfDayMinimumMinutes,
+      resolvedHalfDayMinimumLabel: resolution.workSchedule.halfDayMinimumLabel,
       occurrenceNumber: null,
       breaks: []
     };
@@ -919,6 +937,15 @@ const getScheduleDaySnapshot = (
     dailyHoursLabel: formatMinutesAsHours(dailyMinutes),
     startTime: enabled ? weekdayConfig.startTime : null,
     endTime: enabled ? weekdayConfig.endTime : null,
+    fullDayMinimumMinutes: weekdayConfig.fullDayMinimumMinutes,
+    fullDayMinimumLabel: weekdayConfig.fullDayMinimumLabel,
+    halfDayMinimumMinutes: weekdayConfig.halfDayMinimumMinutes,
+    halfDayMinimumLabel: weekdayConfig.halfDayMinimumLabel,
+    inheritsScheduleThresholds: weekdayConfig.inheritsScheduleThresholds,
+    resolvedFullDayMinimumMinutes: weekdayConfig.resolvedFullDayMinimumMinutes,
+    resolvedFullDayMinimumLabel: weekdayConfig.resolvedFullDayMinimumLabel,
+    resolvedHalfDayMinimumMinutes: weekdayConfig.resolvedHalfDayMinimumMinutes,
+    resolvedHalfDayMinimumLabel: weekdayConfig.resolvedHalfDayMinimumLabel,
     occurrenceNumber,
     breaks: enabled ? weekdayConfig.breaks ?? [] : []
   };
@@ -1307,22 +1334,6 @@ const buildAttendanceState = (
   };
 };
 
-const scaleThresholdForScheduleDay = ({
-  thresholdMinutes,
-  standardMinutes,
-  scheduledMinutes
-}: {
-  thresholdMinutes: number;
-  standardMinutes: number;
-  scheduledMinutes: number;
-}) => {
-  if (standardMinutes <= 0 || scheduledMinutes <= 0) {
-    return thresholdMinutes;
-  }
-
-  return Math.max(1, Math.round((thresholdMinutes / standardMinutes) * scheduledMinutes));
-};
-
 const classifyAttendanceDayResult = ({
   totalWorkedMinutes,
   scheduleDay,
@@ -1339,21 +1350,10 @@ const classifyAttendanceDayResult = ({
   halfDayMinimumMinutes: number;
   halfDayMinimumLabel: string;
 } => {
-  const scheduledMinutes = scheduleDay.enabled
-    ? scheduleDay.dailyMinutes || workSchedule.standardHoursPerDayMinutes
-    : workSchedule.standardHoursPerDayMinutes;
-  const fullDayMinimumMinutes = scaleThresholdForScheduleDay({
-    thresholdMinutes: workSchedule.fullDayMinimumMinutes,
-    standardMinutes: workSchedule.standardHoursPerDayMinutes,
-    scheduledMinutes
-  });
+  const fullDayMinimumMinutes = scheduleDay.resolvedFullDayMinimumMinutes;
   const halfDayMinimumMinutes = Math.min(
     fullDayMinimumMinutes - 1,
-    scaleThresholdForScheduleDay({
-      thresholdMinutes: workSchedule.halfDayMinimumMinutes,
-      standardMinutes: workSchedule.standardHoursPerDayMinutes,
-      scheduledMinutes
-    })
+    scheduleDay.resolvedHalfDayMinimumMinutes
   );
 
   if (totalWorkedMinutes >= fullDayMinimumMinutes) {
@@ -1572,6 +1572,15 @@ const formatAttendanceDayFromSnapshot = (
       dailyHoursLabel: '0h 00m',
       startTime: null,
       endTime: null,
+      fullDayMinimumMinutes: null,
+      fullDayMinimumLabel: null,
+      halfDayMinimumMinutes: null,
+      halfDayMinimumLabel: null,
+      inheritsScheduleThresholds: true,
+      resolvedFullDayMinimumMinutes: 0,
+      resolvedFullDayMinimumLabel: '0h 00m',
+      resolvedHalfDayMinimumMinutes: 0,
+      resolvedHalfDayMinimumLabel: '0h 00m',
       occurrenceNumber: null,
       breaks: []
     },
@@ -3932,6 +3941,180 @@ const getAttendanceReportPresentAdjustedValue = (code: string) => {
   return 0;
 };
 
+type AttendanceReportFrozenSummary = {
+  employeeId: string;
+  employeeName: string;
+  employeeCode: string | null;
+  monthDays: number;
+  workingDays: number;
+  offDays: number;
+  payableDays: number;
+  lopDays: number;
+  halfDayDays: number;
+  paidLeaveDays: number;
+  presentDays: number;
+  presentAdjustedLeaves: number;
+  absentDays: number;
+  holidayDays: number;
+  notes: string;
+};
+
+type AttendanceReportPayrollFreezeRow = AttendanceReportFrozenSummary & {
+  payrollInputId: string;
+  departmentName: string | null;
+  summary: {
+    monthDays: number;
+    workingDays: number;
+    presentAdjustedLeaves: number;
+    lop: number;
+    offDays: number;
+    payableDays: number;
+    lopDays: number;
+    halfDayDays: number;
+    paidLeaveDays: number;
+    presentDays: number;
+    absentDays: number;
+    holidayDays: number;
+    notes: string;
+  };
+};
+
+type AttendanceReportPayrollFreeze = {
+  payrollPeriodId: string;
+  status: string;
+  attendanceFrozenAt: string | null;
+  monthKey: string;
+  monthLabel: string;
+  rows: AttendanceReportPayrollFreezeRow[];
+};
+
+const parseFrozenAttendanceSummaryNotes = (notes: string | null) => {
+  if (!notes) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(notes) as AttendanceReportFrozenSummary;
+  } catch {
+    return null;
+  }
+};
+
+const getPayrollFrozenAttendanceForMonth = async (input: {
+  tenantId: string;
+  monthKey: string;
+  monthLabel: string;
+}) => {
+  const [periodYearPart, periodMonthPart] = input.monthKey.split('-');
+  const periodYear = Number(periodYearPart);
+  const periodMonth = Number(periodMonthPart);
+
+  if (!Number.isInteger(periodYear) || !Number.isInteger(periodMonth)) {
+    return null;
+  }
+
+  const payrollPeriod = await prisma.payrollPeriod.findFirst({
+    where: {
+      tenantId: input.tenantId,
+      periodYear,
+      periodMonth
+    },
+    select: {
+      id: true,
+      status: true,
+      attendanceFrozenAt: true
+    }
+  });
+
+  if (!payrollPeriod) {
+    return null;
+  }
+
+  const payrollInputs = await prisma.payrollInput.findMany({
+    where: {
+      tenantId: input.tenantId,
+      payrollPeriodId: payrollPeriod.id,
+      inputType: 'attendance_summary'
+    },
+    include: {
+      employee: {
+        select: {
+          displayName: true,
+          employeeCode: true,
+          department: {
+            select: {
+              name: true
+            }
+          }
+        }
+      }
+    },
+    orderBy: [
+      {
+        createdAt: 'asc'
+      }
+    ]
+  });
+
+  const rows = payrollInputs
+    .map((inputRecord) => {
+      const summary = parseFrozenAttendanceSummaryNotes(inputRecord.notes);
+      if (!summary) {
+        return null;
+      }
+
+      return {
+        payrollInputId: inputRecord.id,
+        employeeId: summary.employeeId,
+        employeeName: summary.employeeName,
+        employeeCode: summary.employeeCode,
+        departmentName: inputRecord.employee.department?.name ?? null,
+        monthDays: summary.monthDays,
+        workingDays: summary.workingDays,
+        offDays: summary.offDays,
+        payableDays: summary.payableDays,
+        lopDays: summary.lopDays,
+        halfDayDays: summary.halfDayDays,
+        paidLeaveDays: summary.paidLeaveDays,
+        presentDays: summary.presentDays,
+        presentAdjustedLeaves: Number((summary.presentDays + summary.paidLeaveDays).toFixed(1)),
+        absentDays: summary.absentDays,
+        holidayDays: summary.holidayDays,
+        notes: summary.notes,
+        summary: {
+          monthDays: summary.monthDays,
+          workingDays: summary.workingDays,
+          presentAdjustedLeaves: Number((summary.presentDays + summary.paidLeaveDays).toFixed(1)),
+          lop: summary.lopDays,
+          offDays: summary.offDays,
+          payableDays: summary.payableDays,
+          lopDays: summary.lopDays,
+          halfDayDays: summary.halfDayDays,
+          paidLeaveDays: summary.paidLeaveDays,
+          presentDays: summary.presentDays,
+          absentDays: summary.absentDays,
+          holidayDays: summary.holidayDays,
+          notes: summary.notes
+        }
+      };
+    })
+    .filter((row): row is AttendanceReportPayrollFreezeRow => row !== null)
+    .sort((left, right) => left.employeeName.localeCompare(right.employeeName));
+
+  if (rows.length === 0) {
+    return null;
+  }
+
+  return {
+    payrollPeriodId: payrollPeriod.id,
+    status: payrollPeriod.status,
+    attendanceFrozenAt: payrollPeriod.attendanceFrozenAt?.toISOString() ?? null,
+    monthKey: input.monthKey,
+    monthLabel: input.monthLabel,
+    rows
+  } satisfies AttendanceReportPayrollFreeze;
+};
+
 export const getTenantMonthlyAttendanceReportData = async (
   session: TenantScopedSession,
   filters?: {
@@ -3962,6 +4145,11 @@ export const getTenantMonthlyAttendanceReportData = async (
   const workspaceData = await getTenantAttendanceWorkspaceData(session, {
     fromDate: fromDateKey,
     toDate: toDateKey
+  });
+  const payrollFreeze = await getPayrollFrozenAttendanceForMonth({
+    tenantId: session.tenantId,
+    monthKey: requestedMonth,
+    monthLabel: formatAttendanceReportMonthLabel(requestedMonth)
   });
   const reportByEmployeeAndDate = new Map<
     string,
@@ -4004,6 +4192,7 @@ export const getTenantMonthlyAttendanceReportData = async (
         code,
         loginTimeLabel: report?.loginTimeLabel ?? '--',
         logoutTimeLabel: report?.logoutTimeLabel ?? '--',
+        totalWorkedLabel: report?.totalWorkedLabel ?? '--',
         breakTimeLabel: report?.totalBreakLabel ?? '--',
         breakMinutes: report?.totalBreakMinutes ?? 0,
         scheduleStartTime: report?.scheduleStartTime ?? null,
@@ -4096,7 +4285,8 @@ export const getTenantMonthlyAttendanceReportData = async (
       defaultStartTime: ATTENDANCE_REPORT_DEFAULT_START_TIME,
       lateLoginGraceMinutes: ATTENDANCE_REPORT_LATE_LOGIN_GRACE_MINUTES,
       breakWarningMinutes: ATTENDANCE_REPORT_BREAK_WARNING_MINUTES
-    }
+    },
+    payrollFreeze
   };
 };
 

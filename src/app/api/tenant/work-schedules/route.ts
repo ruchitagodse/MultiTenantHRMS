@@ -22,6 +22,8 @@ type WorkScheduleDayBody = {
     | 'sunday';
   enabled?: boolean;
   dailyMinutes?: number | null;
+  fullDayMinimumMinutes?: number | null;
+  halfDayMinimumMinutes?: number | null;
   startTime?: string | null;
   endTime?: string | null;
   breaks?: WorkScheduleDayBreakBody[];
@@ -103,6 +105,8 @@ export async function POST(request: NextRequest) {
                   dayOfWeek: day.dayOfWeek,
                   enabled: day.enabled,
                   dailyMinutes: day.dailyMinutes ?? null,
+                  fullDayMinimumMinutes: day.fullDayMinimumMinutes ?? null,
+                  halfDayMinimumMinutes: day.halfDayMinimumMinutes ?? null,
                   startTime: day.startTime ?? null,
                   endTime: day.endTime ?? null,
                   breaks: Array.isArray(day.breaks)

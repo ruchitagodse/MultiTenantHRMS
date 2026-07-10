@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, useTransition } from 'react';
+import { DateInputAssist } from '@/components/shared/date-input-assist';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate, type DateDisplaySettings } from '@/shared/config/date-display';
@@ -403,6 +404,7 @@ export function EssApprovalsManager() {
               className="control-input"
               aria-label="From date"
             />
+            <DateInputAssist mode="date" value={filters.fromDate} settings={dateDisplaySettings} />
             <input
               type="date"
               value={filters.toDate}
@@ -412,6 +414,7 @@ export function EssApprovalsManager() {
               className="control-input"
               aria-label="To date"
             />
+            <DateInputAssist mode="date" value={filters.toDate} settings={dateDisplaySettings} />
           </div>
 
           <div className="flex flex-wrap gap-3">

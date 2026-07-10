@@ -12,8 +12,10 @@ It owns:
 - work schedule template create/update/list/archive/restore operations
 - default schedule designation
 - schedule timezone
+- schedule-level attendance thresholds for full day and half day classification
 - duration-based and clock-based schedule definitions
 - per-day working time configuration
+- optional weekday attendance-threshold overrides that inherit from the schedule by default
 - monthly occurrence rules for alternate working Saturdays and similar recurring weekday patterns
 - effective-dated schedule assignment and resolution
 - attendance-timezone resolution through the resolved work schedule
@@ -29,8 +31,10 @@ Work schedules in this slice support:
 - effective from date
 - schedule timezone
 - standard hours per day
+- schedule-level full-day and half-day attendance minimums
 - schedule type (`duration_based`, `clock_based`)
 - day-level enabled/disabled working time configuration
+- optional weekday-level full-day and half-day attendance minimum overrides
 - monthly occurrence overrides for weekday rules, starting with Saturday patterns such as:
   - 1st/3rd/5th Saturday working
   - 2nd/4th Saturday working
@@ -64,9 +68,24 @@ Minimum `work_schedules` fields:
 - `effective_from`
 - `timezone`
 - `standard_hours_per_day`
+- `full_day_minimum_minutes`
+- `half_day_minimum_minutes`
 - `schedule_type`
 - `is_default`
 - `status`
+- `created_at`
+- `updated_at`
+
+Minimum `work_schedule_days` fields:
+- `id`
+- `work_schedule_id`
+- `day_of_week`
+- `enabled`
+- `daily_minutes`
+- `start_time`
+- `end_time`
+- `full_day_minimum_minutes`
+- `half_day_minimum_minutes`
 - `created_at`
 - `updated_at`
 
@@ -101,6 +120,8 @@ Implemented behaviors:
 Live tenant admin UI surfaces:
 - `/app/settings/work-schedules`
 - add/edit schedule drawer in the settings workspace
+  - schedule-level attendance thresholds
+  - per-weekday `Use custom thresholds for this day` toggle with inherited-default behavior
 - direct assignment controls inside:
   - `/app/settings/departments`
   - `/app/settings/offices`
@@ -126,6 +147,12 @@ Live HTTP surfaces:
 - archived schedules may be restored back to `active` by tenant admins
 - restoring a schedule does not automatically mark it as default
 - schedule day rows must be consistent with the selected schedule type
+- schedule-level full-day and half-day minimums are the default attendance classification thresholds for all working days
+- weekday-level attendance thresholds are optional overrides; when absent, the weekday inherits the schedule-level thresholds
+- if a weekday override is present, both full-day and half-day minimums must be provided together
+- weekday half-day minimum must be less than weekday full-day minimum
+- weekday full-day minimum must not exceed that weekday's scheduled working minutes
+- off days must not carry active weekday attendance-threshold overrides
 - schedule timezone is the attendance-timezone source once schedule assignment is live
 - monthly occurrence rules may override the base weekday rule for the matching occurrence only
 - if no monthly occurrence rule matches a weekday, the normal weekday rule applies
@@ -152,6 +179,9 @@ Live HTTP surfaces:
 - duplicate schedule name in tenant -> conflict
 - invalid schedule timezone -> validation error
 - invalid day or time payload -> validation error
+- incomplete weekday attendance-threshold override -> validation error
+- weekday half-day threshold greater than or equal to weekday full-day threshold -> validation error
+- weekday full-day threshold greater than scheduled day minutes -> validation error
 - overlapping assignment for the same assignee -> conflict
 - missing tenant default schedule for attendance resolution -> validation error
 - cross-tenant schedule lookup -> not found
@@ -170,7 +200,7 @@ Audit events required for:
 - work schedule assignment ended
 
 ## 8. Dependency Notes
-- attendance depends on this module for work schedule assignment, timezone resolution, and target-date schedule interpretation
+- attendance depends on this module for work schedule assignment, timezone resolution, target-date schedule interpretation, and exact threshold resolution for day classification
 - leave should later rely on these templates for business-day logic where schedule-aware leave rules are needed
 - employee, department, and office modules are the assignment sources for layered fallback
 - reporting-manager authority depends on a real employee-manager relationship rather than free-text manager names

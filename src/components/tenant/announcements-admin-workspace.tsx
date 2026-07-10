@@ -3,6 +3,7 @@
 import { AnnouncementStatus, AnnouncementType } from '@prisma/client';
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { AnnouncementRichTextEditor } from '@/components/tenant/announcement-rich-text-editor';
+import { DateInputAssist } from '@/components/shared/date-input-assist';
 import { SectionCard } from '@/components/ui/workspace-primitives';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
@@ -344,6 +345,12 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
   const { settings: dateDisplaySettings, dateTimeHint } = useTenantDateTimeFormat();
   const formatDateTime = (value: string | null) =>
     formatDisplayDateTime(value, '--', dateDisplaySettings);
+  const AnnouncementDateCell = ({ value }: { value: string | null }) => (
+    <div className="min-w-0">
+      <p className="text-sm text-slate-700">{formatDateTime(value)}</p>
+      <p className="mt-1 text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
+    </div>
+  );
   const PAGE_SIZE_OPTIONS = [10, 30, 50] as const;
   const [filters, setFilters] = useState({
     search: '',
@@ -1202,8 +1209,8 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                   </div>
                   <span className="status-pill-brand">{typeLabels[item.announcementType]}</span>
                   <span className="status-pill-neutral">{statusLabels[item.status]}</span>
-                  <p className="text-sm text-slate-700">{formatDateTime(item.publishAt)}</p>
-                  <p className="text-sm text-slate-700">{formatDateTime(item.expiresAt)}</p>
+                  <AnnouncementDateCell value={item.publishAt} />
+                  <AnnouncementDateCell value={item.expiresAt} />
                   <span className={item.isActive ? 'status-pill-success' : 'status-pill-warning'}>
                     {item.isActive ? 'Yes' : 'No'}
                   </span>
@@ -1433,7 +1440,11 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 }}
                 placeholder={dateTimeHint}
               />
-              <p className="mt-1 text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
+              <DateInputAssist
+                mode="datetime"
+                value={form.publishAt}
+                settings={dateDisplaySettings}
+              />
               {formErrors.publishAt ? <p className="text-xs text-red-600 mt-1">{formErrors.publishAt}</p> : null}
             </label>
             <label className="text-sm text-[color:var(--text-muted)]">
@@ -1447,7 +1458,11 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 }}
                 placeholder={dateTimeHint}
               />
-              <p className="mt-1 text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
+              <DateInputAssist
+                mode="datetime"
+                value={form.expiresAt}
+                settings={dateDisplaySettings}
+              />
               {formErrors.expiresAt ? <p className="text-xs text-red-600 mt-1">{formErrors.expiresAt}</p> : null}
             </label>
           </div>
