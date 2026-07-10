@@ -176,7 +176,14 @@ describe('payrollManagementUtils.getPayrollAttendanceDayValue', () => {
   it('counts half-day and short-day attendance as 0.5 for payroll freeze', () => {
     const workSchedule = buildTestWorkSchedule();
 
-    const scheduleResolution = { workSchedule };
+    const scheduleResolution = {
+      source: 'tenant' as const,
+      sourceLabel: 'Tenant default schedule',
+      assignmentId: null,
+      effectiveFrom: '2026-01-01T00:00:00.000Z',
+      effectiveTo: null,
+      workSchedule
+    };
     const scheduleDay = attendanceUtils.getScheduleDaySnapshot(scheduleResolution, '2026-04-20');
     const halfDayRecord: PayrollAttendanceDayRecord = {
       businessDateKey: '2026-04-20',
@@ -184,7 +191,6 @@ describe('payrollManagementUtils.getPayrollAttendanceDayValue', () => {
       isHoliday: false,
       sessions: [
         {
-          id: 'session-half',
           loginAt: new Date('2026-04-20T03:30:00.000Z'),
           logoutAt: new Date('2026-04-20T07:30:00.000Z'),
           breaks: []
@@ -197,7 +203,6 @@ describe('payrollManagementUtils.getPayrollAttendanceDayValue', () => {
       isHoliday: false,
       sessions: [
         {
-          id: 'session-short',
           loginAt: new Date('2026-04-20T03:30:00.000Z'),
           logoutAt: new Date('2026-04-20T05:30:00.000Z'),
           breaks: []

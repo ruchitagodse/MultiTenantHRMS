@@ -1,10 +1,23 @@
 import type { NextRequest } from 'next/server';
+import { runWithRequestContext, getRequestContext } from '@/shared/request/request-context';
 import {
   assertTenantSession,
   getCurrentSessionFromRequest
 } from '@/modules/auth-session';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
 import { ValidationError } from '@/shared/errors';
+
+export const withTenantAttendanceRequestContext = async <T>(
+  request: NextRequest,
+  handler: () => Promise<T>
+) =>
+  runWithRequestContext(
+    getRequestContext(request, {
+      requestMethod: request.method,
+      requestPath: request.nextUrl.pathname
+    }),
+    handler
+  );
 
 export const requireTenantAttendanceSession = async (
   request: NextRequest,

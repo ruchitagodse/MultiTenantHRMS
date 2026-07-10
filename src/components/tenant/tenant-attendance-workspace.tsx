@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   SectionCard,
@@ -1154,6 +1155,12 @@ export function TenantAttendanceWorkspace({
           title="Attendance"
           actions={
             <div className="flex flex-wrap items-center gap-3">
+              <Link
+                href="/app/attendance/audit"
+                className="btn-secondary"
+              >
+                Audit logs
+              </Link>
               <button
                 type="button"
                 className="btn-secondary"

@@ -1,18 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { endBreak } from '@/modules/attendance';
 import { toErrorResponse } from '@/shared/http/error-response';
-import { requireTenantAttendanceSession } from '../../route-helpers';
+import {
+  requireTenantAttendanceSession,
+  withTenantAttendanceRequestContext
+} from '../../route-helpers';
 
 export async function POST(request: NextRequest) {
-  try {
-    const { session } = await requireTenantAttendanceSession(request);
+  return withTenantAttendanceRequestContext(request, async () => {
+    try {
+      const { session } = await requireTenantAttendanceSession(request);
 
-    const attendance = await endBreak(session);
+      const attendance = await endBreak(session);
 
-    return NextResponse.json({
-      attendance
-    });
-  } catch (error) {
-    return toErrorResponse(error);
-  }
+      return NextResponse.json({
+        attendance
+      });
+    } catch (error) {
+      return toErrorResponse(error);
+    }
+  });
 }

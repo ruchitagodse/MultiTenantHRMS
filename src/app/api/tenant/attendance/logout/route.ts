@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { markAttendanceLogout } from '@/modules/attendance';
 import { toErrorResponse } from '@/shared/http/error-response';
-import { requireTenantAttendanceSession } from '../route-helpers';
+import {
+  requireTenantAttendanceSession,
+  withTenantAttendanceRequestContext
+} from '../route-helpers';
 
 type LogoutBody = {
   breaks?: Array<{
@@ -18,21 +21,23 @@ type LogoutBody = {
 };
 
 export async function POST(request: NextRequest) {
-  try {
-    const { session } = await requireTenantAttendanceSession(request);
-    const body = (await request.json().catch(() => ({}))) as LogoutBody;
+  return withTenantAttendanceRequestContext(request, async () => {
+    try {
+      const { session } = await requireTenantAttendanceSession(request);
+      const body = (await request.json().catch(() => ({}))) as LogoutBody;
 
-    const attendance = await markAttendanceLogout(session, {
-      breaks: Array.isArray(body.breaks) ? body.breaks : [],
-      skippedScheduledBreaks: Array.isArray(body.skippedScheduledBreaks)
-        ? body.skippedScheduledBreaks
-        : []
-    });
+      const attendance = await markAttendanceLogout(session, {
+        breaks: Array.isArray(body.breaks) ? body.breaks : [],
+        skippedScheduledBreaks: Array.isArray(body.skippedScheduledBreaks)
+          ? body.skippedScheduledBreaks
+          : []
+      });
 
-    return NextResponse.json({
-      attendance
-    });
-  } catch (error) {
-    return toErrorResponse(error);
-  }
+      return NextResponse.json({
+        attendance
+      });
+    } catch (error) {
+      return toErrorResponse(error);
+    }
+  });
 }

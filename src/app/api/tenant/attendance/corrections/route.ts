@@ -5,7 +5,10 @@ import {
 } from '@/modules/attendance';
 import { toErrorResponse } from '@/shared/http/error-response';
 import { ValidationError } from '@/shared/errors';
-import { requireTenantAttendanceSession } from '../route-helpers';
+import {
+  requireTenantAttendanceSession,
+  withTenantAttendanceRequestContext
+} from '../route-helpers';
 
 type CreateCorrectionBody = {
   attendanceDayId?: string;
@@ -34,41 +37,45 @@ const parseStatus = (value: string | null) => {
 };
 
 export async function GET(request: NextRequest) {
-  try {
-    const { session } = await requireTenantAttendanceSession(request);
-    const status = parseStatus(request.nextUrl.searchParams.get('status'));
-    const correctionRequests = await listReviewableAttendanceCorrectionRequests(session, {
-      status
-    });
+  return withTenantAttendanceRequestContext(request, async () => {
+    try {
+      const { session } = await requireTenantAttendanceSession(request);
+      const status = parseStatus(request.nextUrl.searchParams.get('status'));
+      const correctionRequests = await listReviewableAttendanceCorrectionRequests(session, {
+        status
+      });
 
-    return NextResponse.json({
-      correctionRequests
-    });
-  } catch (error) {
-    return toErrorResponse(error);
-  }
+      return NextResponse.json({
+        correctionRequests
+      });
+    } catch (error) {
+      return toErrorResponse(error);
+    }
+  });
 }
 
 export async function POST(request: NextRequest) {
-  try {
-    const { session } = await requireTenantAttendanceSession(request);
-    const body = (await request.json()) as CreateCorrectionBody;
+  return withTenantAttendanceRequestContext(request, async () => {
+    try {
+      const { session } = await requireTenantAttendanceSession(request);
+      const body = (await request.json()) as CreateCorrectionBody;
 
-    const correctionRequest = await createEmployeeAttendanceCorrectionRequest(session, {
-      attendanceDayId: body.attendanceDayId ?? '',
-      requestedSnapshot: body.requestedSnapshot ?? {},
-      employeeReason: body.employeeReason ?? ''
-    });
+      const correctionRequest = await createEmployeeAttendanceCorrectionRequest(session, {
+        attendanceDayId: body.attendanceDayId ?? '',
+        requestedSnapshot: body.requestedSnapshot ?? {},
+        employeeReason: body.employeeReason ?? ''
+      });
 
-    return NextResponse.json(
-      {
-        correctionRequest
-      },
-      {
-        status: 201
-      }
-    );
-  } catch (error) {
-    return toErrorResponse(error);
-  }
+      return NextResponse.json(
+        {
+          correctionRequest
+        },
+        {
+          status: 201
+        }
+      );
+    } catch (error) {
+      return toErrorResponse(error);
+    }
+  });
 }

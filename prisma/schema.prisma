@@ -3839,5 +3839,33 @@ model AttendanceBreakSkipLog {
   @@map("attendance_break_skip_logs")
 }
 
+model AuditEvent {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @map("tenant_id")
+  module            String
+  action            String
+  entityType        String   @map("entity_type")
+  entityId          String   @map("entity_id")
+  summary           String
+  actorUserId       String   @map("actor_user_id")
+  actorMembershipId String?  @map("actor_membership_id")
+  actorRole         String?  @map("actor_role")
+  correlationId     String?  @map("correlation_id")
+  requestMethod     String?  @map("request_method")
+  requestPath       String?  @map("request_path")
+  ipAddress         String?  @map("ip_address")
+  userAgent         String?  @map("user_agent")
+  beforeData        Json     @map("before_data")
+  afterData         Json     @map("after_data")
+  metadata          Json     @default("{}")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  @@index([tenantId, createdAt], map: "audit_events_tenant_created_at_idx")
+  @@index([tenantId, entityType, entityId, createdAt], map: "audit_events_tenant_entity_created_at_idx")
+  @@index([tenantId, action, createdAt], map: "audit_events_tenant_action_created_at_idx")
+  @@index([correlationId], map: "audit_events_correlation_id_idx")
+  @@map("audit_events")
+}
+
 
 

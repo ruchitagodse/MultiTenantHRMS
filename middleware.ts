@@ -8,6 +8,10 @@ import {
   isPlatformAdminPath,
   isPublicPath
 } from '@/modules/tenant-resolution/route-config';
+import {
+  CORRELATION_ID_HEADER,
+  resolveCorrelationId
+} from '@/shared/request/request-context';
 
 const TENANT_PROTECTED_PREFIXES = ['/admin', '/employee', '/app'];
 const SHARED_APP_PATHS = new Set(['/app/notifications']);
@@ -66,25 +70,39 @@ const hasTenantSubdomain = (hostname: string) => {
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const correlationId = resolveCorrelationId(request.headers);
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set(CORRELATION_ID_HEADER, correlationId);
+  requestHeaders.set('x-request-id', correlationId);
+
+  const withCorrelationId = (response: NextResponse) => {
+    response.headers.set(CORRELATION_ID_HEADER, correlationId);
+    response.headers.set('x-request-id', correlationId);
+    return response;
+  };
 
   if (isPublicPath(pathname)) {
-    return NextResponse.next();
+    return withCorrelationId(
+      NextResponse.next({ request: { headers: requestHeaders } })
+    );
   }
 
   if (isPlatformAdminPath(pathname)) {
     const session = await getCurrentSessionFromRequest(request);
 
     if (!session) {
-      return NextResponse.redirect(new URL('/', request.url));
+      return withCorrelationId(NextResponse.redirect(new URL('/', request.url)));
     }
 
     if (session.scope !== 'platform') {
       const response = NextResponse.redirect(new URL('/', request.url));
       response.cookies.set(getClearedSessionCookie());
-      return response;
+      return withCorrelationId(response);
     }
 
-    return NextResponse.next();
+    return withCorrelationId(
+      NextResponse.next({ request: { headers: requestHeaders } })
+    );
   }
 
   if (isTenantProtectedPath(pathname)) {
@@ -92,15 +110,17 @@ export async function middleware(request: NextRequest) {
       request.headers.get('x-forwarded-host') ?? request.headers.get('host') ?? '';
 
     if (!hasTenantSubdomain(hostname)) {
-      return new NextResponse('Not Found', {
-        status: 404
-      });
+      return withCorrelationId(
+        new NextResponse('Not Found', {
+          status: 404
+        })
+      );
     }
 
     const session = await getCurrentSessionFromRequest(request);
 
     if (!session) {
-      return NextResponse.redirect(new URL('/', request.url));
+      return withCorrelationId(NextResponse.redirect(new URL('/', request.url)));
     }
 
     if (session.scope !== 'tenant') {
@@ -108,19 +128,27 @@ export async function middleware(request: NextRequest) {
       if (request.cookies.get(getSessionCookieName())) {
         response.cookies.set(getClearedSessionCookie());
       }
-      return response;
+      return withCorrelationId(response);
     }
 
     if (SHARED_APP_PATHS.has(pathname) && session.role === 'employee') {
       const rewriteUrl = request.nextUrl.clone();
       rewriteUrl.pathname = '/ess/notifications';
-      return NextResponse.rewrite(rewriteUrl);
+      return withCorrelationId(
+        NextResponse.rewrite(rewriteUrl, {
+          request: { headers: requestHeaders }
+        })
+      );
     }
 
-    return NextResponse.next();
+    return withCorrelationId(
+      NextResponse.next({ request: { headers: requestHeaders } })
+    );
   }
 
-  return NextResponse.next();
+  return withCorrelationId(
+    NextResponse.next({ request: { headers: requestHeaders } })
+  );
 }
 
 export const config = {

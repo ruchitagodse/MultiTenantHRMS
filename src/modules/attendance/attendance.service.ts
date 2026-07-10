@@ -9,6 +9,7 @@ import { HolidayType } from '@prisma/client';
 import { resolveHolidayForDepartment } from '@/modules/holidays';
 import type { PlatformAdminSession, TenantScopedSession } from '@/modules/auth-session/types';
 import { prisma } from '@/shared/db/prisma';
+import { writeAuditEvent, type AuditWriterClient } from '@/shared/audit/audit-writer';
 import {
   ConflictError,
   ForbiddenError,
@@ -19,6 +20,13 @@ import { logger } from '@/shared/logging/logger';
 import { measureAsync } from '@/shared/perf/timing';
 import { formatWorkSchedule, resolveWorkScheduleForEmployee } from '@/modules/work-schedules';
 import { notifyEvent } from '@/modules/notifications';
+import {
+  TENANT_ATTENDANCE_AUDIT_ACTIONS,
+  type AttendanceAuditEntityType,
+  type TenantAttendanceAuditAction,
+  type TenantAttendanceAuditEvent,
+  tenantAttendanceAuditActionLabels
+} from './attendance-audit.types';
 
 type EmployeeEssSession = TenantScopedSession & {
   scope: 'tenant';
@@ -1595,6 +1603,250 @@ const logOperationalEvent = (message: string, payload: Record<string, unknown>) 
   });
 };
 
+type AttendanceAuditAction =
+  | 'check_in'
+  | 'check_out'
+  | 'break_start'
+  | 'break_end'
+  | 'correction_request_submit'
+  | 'correction_request_approve'
+  | 'correction_request_reject'
+  | 'session_create'
+  | 'session_update'
+  | 'break_create'
+  | 'break_update';
+
+const isTenantAttendanceAuditAction = (value: string): value is TenantAttendanceAuditAction =>
+  Object.prototype.hasOwnProperty.call(tenantAttendanceAuditActionLabels, value);
+
+const readJsonString = (value: Prisma.JsonValue, key: string) => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+
+  const candidate = (value as Record<string, unknown>)[key];
+
+  return typeof candidate === 'string' ? candidate : null;
+};
+
+const parseAuditDateFilter = (value?: string | null, bound?: 'start' | 'end') => {
+  const trimmed = value?.trim();
+
+  if (!trimmed || !/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return null;
+  }
+
+  return bound === 'end'
+    ? new Date(`${trimmed}T23:59:59.999Z`)
+    : new Date(`${trimmed}T00:00:00.000Z`);
+};
+
+const normalizeAuditLimit = (value?: string | number | null) => {
+  if (value === null || value === undefined || value === '') {
+    return 100;
+  }
+
+  const parsed = typeof value === 'number' ? value : Number(value);
+
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return 100;
+  }
+
+  return Math.min(Math.floor(parsed), 250);
+};
+
+const recordAttendanceAuditEvent = async (
+  client: AuditWriterClient,
+  session: TenantScopedSession,
+  input: {
+    action: AttendanceAuditAction;
+    entityType: AttendanceAuditEntityType;
+    entityId: string;
+    summary: string;
+    beforeData?: unknown;
+    afterData?: unknown;
+    metadata?: Record<string, unknown>;
+  }
+) => {
+  logger.info({
+    service: 'attendance',
+    auditEvent: true,
+    attendanceAuditAction: input.action,
+    message: input.summary,
+    tenantId: session.tenantId,
+    entityType: input.entityType,
+    entityId: input.entityId,
+    ...input.metadata
+  });
+
+  await writeAuditEvent(client, {
+    tenantId: session.tenantId,
+    module: 'attendance',
+    action: input.action,
+    entityType: input.entityType,
+    entityId: input.entityId,
+    summary: input.summary,
+    actor: {
+      userId: session.userId,
+      membershipId: session.membershipId,
+      role: session.role
+    },
+    beforeData: input.beforeData,
+    afterData: input.afterData,
+    metadata: input.metadata
+  });
+};
+
+export const listTenantAttendanceAuditEvents = async (
+  session: TenantScopedSession,
+  filters?: {
+    fromDate?: string | null;
+    toDate?: string | null;
+    action?: string | null;
+    limit?: string | number | null;
+  }
+): Promise<TenantAttendanceAuditEvent[]> => {
+  if (session.role !== 'tenant_admin') {
+    throw new ForbiddenError('Tenant admin session required for attendance audit logs');
+  }
+
+  const requestedAction = filters?.action?.trim();
+  const action =
+    requestedAction && requestedAction !== 'all' && isTenantAttendanceAuditAction(requestedAction)
+      ? (requestedAction as TenantAttendanceAuditAction)
+      : null;
+  const fromDate = parseAuditDateFilter(filters?.fromDate, 'start');
+  const toDate = parseAuditDateFilter(filters?.toDate, 'end');
+  const limit = normalizeAuditLimit(filters?.limit);
+
+  const auditEvents = await prisma.auditEvent.findMany({
+    where: {
+      tenantId: session.tenantId,
+      module: 'attendance',
+      action: {
+        in: [...TENANT_ATTENDANCE_AUDIT_ACTIONS]
+      },
+      ...(action
+        ? {
+            action
+          }
+        : {}),
+      ...(fromDate || toDate
+        ? {
+            createdAt: {
+              ...(fromDate
+                ? {
+                    gte: fromDate
+                  }
+                : {}),
+              ...(toDate
+                ? {
+                    lte: toDate
+                  }
+                : {})
+            }
+          }
+        : {})
+    },
+    orderBy: {
+      createdAt: 'desc'
+    },
+    take: limit
+  });
+
+  const actorUserIds = Array.from(new Set(auditEvents.map((auditEvent) => auditEvent.actorUserId)));
+  const employeeIds = Array.from(
+    new Set(
+      auditEvents
+        .map((auditEvent) => readJsonString(auditEvent.metadata, 'employeeId'))
+        .filter((employeeId): employeeId is string => Boolean(employeeId))
+    )
+  );
+
+  const [users, employees] = await Promise.all([
+    actorUserIds.length
+      ? prisma.user.findMany({
+          where: {
+            id: {
+              in: actorUserIds
+            }
+          },
+          select: {
+            id: true,
+            displayName: true,
+            email: true
+          }
+        })
+      : [],
+    employeeIds.length
+      ? prisma.employee.findMany({
+          where: {
+            id: {
+              in: employeeIds
+            },
+            tenantId: session.tenantId
+          },
+          select: {
+            id: true,
+            displayName: true,
+            employeeCode: true
+          }
+        })
+      : []
+  ]);
+
+  const actorLookup = new Map(
+    users.map((user) => [
+      user.id,
+      {
+        displayName: user.displayName,
+        email: user.email
+      }
+    ])
+  );
+  const employeeLookup = new Map(
+    employees.map((employee) => [
+      employee.id,
+      {
+        displayName: employee.displayName,
+        employeeCode: employee.employeeCode
+      }
+    ])
+  );
+
+  return auditEvents.map((auditEvent) => ({
+    id: auditEvent.id,
+    createdAt: auditEvent.createdAt,
+    action: auditEvent.action as TenantAttendanceAuditAction,
+    entityType: auditEvent.entityType as AttendanceAuditEntityType,
+    entityId: auditEvent.entityId,
+    summary: auditEvent.summary,
+    actorUserId: auditEvent.actorUserId,
+    actorDisplayName: actorLookup.get(auditEvent.actorUserId)?.displayName ?? null,
+    actorEmail: actorLookup.get(auditEvent.actorUserId)?.email ?? null,
+    actorMembershipId: auditEvent.actorMembershipId,
+    actorRole: auditEvent.actorRole,
+    correlationId: auditEvent.correlationId,
+    requestMethod: auditEvent.requestMethod,
+    requestPath: auditEvent.requestPath,
+    ipAddress: auditEvent.ipAddress,
+    userAgent: auditEvent.userAgent,
+    beforeData: auditEvent.beforeData,
+    afterData: auditEvent.afterData,
+    metadata: auditEvent.metadata,
+    businessDateKey: readJsonString(auditEvent.metadata, 'businessDateKey'),
+    employeeId: readJsonString(auditEvent.metadata, 'employeeId'),
+    employeeDisplayName:
+      employeeLookup.get(readJsonString(auditEvent.metadata, 'employeeId') ?? '')?.displayName ??
+      null,
+    employeeCode:
+      employeeLookup.get(readJsonString(auditEvent.metadata, 'employeeId') ?? '')?.employeeCode ??
+      null,
+    sessionId: readJsonString(auditEvent.metadata, 'sessionId'),
+    breakId: readJsonString(auditEvent.metadata, 'breakId')
+  }));
+};
+
 const resolveMonthScheduleContextMap = async (
   employee: EmployeeScheduleResolutionSubject,
   monthCursorStart: Date,
@@ -2466,10 +2718,29 @@ export const markAttendanceLogin = async (session: TenantScopedSession) => {
         holidayName: context.holiday?.name ?? null
       }
     });
-    await transaction.attendanceSession.create({
+    const createdSession = await transaction.attendanceSession.create({
       data: {
         attendanceDayId: attendanceDay.id,
         loginAt: now
+      }
+    });
+
+    await recordAttendanceAuditEvent(transaction, session, {
+      action: 'check_in',
+      entityType: 'attendance_session',
+      entityId: createdSession.id,
+      summary: 'Attendance checked in',
+      afterData: {
+        attendanceDayId: attendanceDay.id,
+        businessDateKey: context.businessDateKey,
+        sessionId: createdSession.id,
+        loginAt: createdSession.loginAt.toISOString()
+      },
+      metadata: {
+        attendanceDayId: attendanceDay.id,
+        businessDateKey: context.businessDateKey,
+        employeeId: employee.id,
+        sessionId: createdSession.id
       }
     });
 
@@ -2775,6 +3046,33 @@ export const markAttendanceLogout = async (
       }
     });
 
+    await recordAttendanceAuditEvent(transaction, session, {
+      action: 'check_out',
+      entityType: 'attendance_session',
+      entityId: activeSession.id,
+      summary: 'Attendance checked out',
+      beforeData: {
+        sessionId: activeSession.id,
+        loginAt: activeSession.loginAt.toISOString(),
+        logoutAt: activeSession.logoutAt?.toISOString() ?? null
+      },
+      afterData: {
+        sessionId: activeSession.id,
+        loginAt: activeSession.loginAt.toISOString(),
+        logoutAt: now.toISOString(),
+        breakCount: logoutBreaks.length,
+        skippedScheduledBreakCount: skippedScheduledBreaks.length
+      },
+      metadata: {
+        attendanceDayId: day.id,
+        businessDateKey: context.businessDateKey,
+        employeeId: employee.id,
+        sessionId: activeSession.id,
+        breakCount: logoutBreaks.length,
+        skippedScheduledBreakCount: skippedScheduledBreaks.length
+      }
+    });
+
     return transaction.attendanceDay.findFirst({
       where: {
         id: day.id
@@ -2833,11 +3131,31 @@ export const startBreak = async (session: TenantScopedSession) => {
   }
 
   const updatedDay = await prisma.$transaction(async (transaction) => {
-    await transaction.attendanceBreak.create({
+    const createdBreak = await transaction.attendanceBreak.create({
       data: {
         attendanceSessionId: activeSession.id,
         breakStartAt: now,
         source: 'manual'
+      }
+    });
+
+    await recordAttendanceAuditEvent(transaction, session, {
+      action: 'break_start',
+      entityType: 'attendance_break',
+      entityId: createdBreak.id,
+      summary: 'Attendance break started',
+      afterData: {
+        breakId: createdBreak.id,
+        sessionId: activeSession.id,
+        breakStartAt: createdBreak.breakStartAt.toISOString(),
+        breakEndAt: createdBreak.breakEndAt?.toISOString() ?? null
+      },
+      metadata: {
+        attendanceDayId: day.id,
+        businessDateKey: context.businessDateKey,
+        employeeId: employee.id,
+        sessionId: activeSession.id,
+        breakId: createdBreak.id
       }
     });
 
@@ -2896,12 +3214,36 @@ export const endBreak = async (session: TenantScopedSession) => {
   }
 
   const updatedDay = await prisma.$transaction(async (transaction) => {
-    await transaction.attendanceBreak.update({
+    const endedBreak = await transaction.attendanceBreak.update({
       where: {
         id: activeBreak.id
       },
       data: {
         breakEndAt: now
+      }
+    });
+
+    await recordAttendanceAuditEvent(transaction, session, {
+      action: 'break_end',
+      entityType: 'attendance_break',
+      entityId: activeBreak.id,
+      summary: 'Attendance break ended',
+      beforeData: {
+        breakId: activeBreak.id,
+        breakStartAt: activeBreak.breakStartAt.toISOString(),
+        breakEndAt: activeBreak.breakEndAt?.toISOString() ?? null
+      },
+      afterData: {
+        breakId: endedBreak.id,
+        breakStartAt: endedBreak.breakStartAt.toISOString(),
+        breakEndAt: endedBreak.breakEndAt?.toISOString() ?? null
+      },
+      metadata: {
+        attendanceDayId: day.id,
+        businessDateKey: context.businessDateKey,
+        employeeId: employee.id,
+        sessionId: activeSession.id,
+        breakId: activeBreak.id
       }
     });
 
@@ -4415,7 +4757,7 @@ export const createEmployeeAttendanceCorrectionRequest = async (
       throw new ConflictError('A pending correction request already exists for this attendance date');
     }
 
-    return tx.attendanceCorrectionRequest.create({
+    const request = await tx.attendanceCorrectionRequest.create({
       data: {
         tenantId: employee.tenantId,
         employeeId: employee.id,
@@ -4429,6 +4771,29 @@ export const createEmployeeAttendanceCorrectionRequest = async (
       },
       include: correctionRequestInclude
     });
+
+    await recordAttendanceAuditEvent(tx, session, {
+      action: 'correction_request_submit',
+      entityType: 'attendance_correction_request',
+      entityId: request.id,
+      summary: 'Attendance correction requested',
+      afterData: {
+        requestId: request.id,
+        attendanceDayId: attendanceDay.id,
+        attendanceSessionId: primarySession.id,
+        businessDateKey: attendanceDay.businessDateKey,
+        status: request.status
+      },
+      metadata: {
+        attendanceDayId: attendanceDay.id,
+        attendanceSessionId: primarySession.id,
+        businessDateKey: attendanceDay.businessDateKey,
+        employeeId: employee.id,
+        requestId: request.id
+      }
+    });
+
+    return request;
   });
 
   logOperationalEvent('Attendance correction requested', {
@@ -4635,7 +5000,7 @@ export const approveAttendanceCorrectionRequest = async (
 
     const finalSnapshot = formatCorrectionSnapshot(finalSession);
 
-    return tx.attendanceCorrectionRequest.update({
+    const updatedRequest = await tx.attendanceCorrectionRequest.update({
       where: {
         id: request.id
       },
@@ -4647,6 +5012,32 @@ export const approveAttendanceCorrectionRequest = async (
       },
       include: correctionRequestInclude
     });
+
+    await recordAttendanceAuditEvent(tx, session, {
+      action: 'correction_request_approve',
+      entityType: 'attendance_correction_request',
+      entityId: updatedRequest.id,
+      summary: 'Attendance correction approved',
+      beforeData: {
+        requestId: request.id,
+        status: request.status,
+        requestedSnapshot: requestedSnapshot
+      },
+      afterData: {
+        requestId: updatedRequest.id,
+        status: updatedRequest.status,
+        finalSnapshot
+      },
+      metadata: {
+        attendanceDayId: request.attendanceDayId,
+        attendanceSessionId: request.attendanceSessionId,
+        businessDateKey: request.businessDateKey,
+        employeeId: request.employeeId,
+        requestId: request.id
+      }
+    });
+
+    return updatedRequest;
   });
 
   logOperationalEvent('Attendance correction approved', {
@@ -4696,7 +5087,11 @@ export const rejectAttendanceCorrectionRequest = async (
       },
       select: {
         id: true,
-        status: true
+        status: true,
+        attendanceDayId: true,
+        attendanceSessionId: true,
+        businessDateKey: true,
+        employeeId: true
       }
     });
 
@@ -4708,7 +5103,7 @@ export const rejectAttendanceCorrectionRequest = async (
       throw new ConflictError('Only pending correction requests can be rejected');
     }
 
-    return tx.attendanceCorrectionRequest.update({
+    const updatedRequest = await tx.attendanceCorrectionRequest.update({
       where: {
         id: request.id
       },
@@ -4720,6 +5115,30 @@ export const rejectAttendanceCorrectionRequest = async (
       },
       include: correctionRequestInclude
     });
+
+    await recordAttendanceAuditEvent(tx, session, {
+      action: 'correction_request_reject',
+      entityType: 'attendance_correction_request',
+      entityId: updatedRequest.id,
+      summary: 'Attendance correction rejected',
+      beforeData: {
+        requestId: request.id,
+        status: request.status
+      },
+      afterData: {
+        requestId: updatedRequest.id,
+        status: updatedRequest.status
+      },
+      metadata: {
+        attendanceDayId: request.attendanceDayId,
+        attendanceSessionId: request.attendanceSessionId,
+        businessDateKey: request.businessDateKey,
+        employeeId: request.employeeId,
+        requestId: request.id
+      }
+    });
+
+    return updatedRequest;
   });
 
   logOperationalEvent('Attendance correction rejected', {
@@ -4927,46 +5346,12 @@ export const createTenantAttendanceSession = async (
     throw new ValidationError('Logout time must stay within the selected attendance date');
   }
 
-  let attendanceDay = await prisma.attendanceDay.findFirst({
-    where: {
-      tenantId: session.tenantId,
-      employeeId: employee.id,
-      businessDateKey: input.businessDateKey
-    },
-    include: {
-      sessions: {
-        include: {
-          breaks: true
-        }
-      }
-    }
-  });
-
-  if (!attendanceDay) {
-    const holiday = await resolveHolidayForDepartment(
-      employee.departmentId,
-      targetDate,
-      {
-        tenantId: session.tenantId,
-        timeZone: timezone
-      }
-    ).catch(() => null);
-
-    attendanceDay = await prisma.attendanceDay.create({
-      data: {
+  const createdSessionResult = await prisma.$transaction(async (tx) => {
+    let attendanceDay = await tx.attendanceDay.findFirst({
+      where: {
         tenantId: session.tenantId,
         employeeId: employee.id,
-        businessDate: toBusinessDate(input.businessDateKey),
-        businessDateKey: input.businessDateKey,
-        timezone,
-        workScheduleId: resolution?.workSchedule.id ?? null,
-        workScheduleName: resolution?.workSchedule.name ?? null,
-        workScheduleSource: resolution?.source ?? null,
-        workScheduleSourceLabel: resolution?.sourceLabel ?? null,
-        workScheduleAssignmentId: resolution?.assignmentId ?? null,
-        isHoliday: Boolean(holiday),
-        holidayId: holiday?.id ?? null,
-        holidayName: holiday?.name ?? null
+        businessDateKey: input.businessDateKey
       },
       include: {
         sessions: {
@@ -4976,40 +5361,101 @@ export const createTenantAttendanceSession = async (
         }
       }
     });
-  }
 
-  const proposedEnd = logoutAt ?? new Date('9999-12-31T23:59:59.999Z');
-  const overlapsSiblingSession = attendanceDay.sessions.some((sibling) => {
-    const siblingEnd = sibling.logoutAt ?? new Date('9999-12-31T23:59:59.999Z');
-    return loginAt < siblingEnd && sibling.loginAt < proposedEnd;
-  });
+    if (!attendanceDay) {
+      const holiday = await resolveHolidayForDepartment(
+        employee.departmentId,
+        targetDate,
+        {
+          tenantId: session.tenantId,
+          timeZone: timezone
+        }
+      ).catch(() => null);
 
-  if (overlapsSiblingSession) {
-    throw new ConflictError('Entered timing overlaps another attendance session for this day');
-  }
-
-  const createdSession = await prisma.attendanceSession.create({
-    data: {
-      attendanceDayId: attendanceDay.id,
-      loginAt,
-      logoutAt
+      attendanceDay = await tx.attendanceDay.create({
+        data: {
+          tenantId: session.tenantId,
+          employeeId: employee.id,
+          businessDate: toBusinessDate(input.businessDateKey),
+          businessDateKey: input.businessDateKey,
+          timezone,
+          workScheduleId: resolution?.workSchedule.id ?? null,
+          workScheduleName: resolution?.workSchedule.name ?? null,
+          workScheduleSource: resolution?.source ?? null,
+          workScheduleSourceLabel: resolution?.sourceLabel ?? null,
+          workScheduleAssignmentId: resolution?.assignmentId ?? null,
+          isHoliday: Boolean(holiday),
+          holidayId: holiday?.id ?? null,
+          holidayName: holiday?.name ?? null
+        },
+        include: {
+          sessions: {
+            include: {
+              breaks: true
+            }
+          }
+        }
+      });
     }
+
+    const proposedEnd = logoutAt ?? new Date('9999-12-31T23:59:59.999Z');
+    const overlapsSiblingSession = attendanceDay.sessions.some((sibling) => {
+      const siblingEnd = sibling.logoutAt ?? new Date('9999-12-31T23:59:59.999Z');
+      return loginAt < siblingEnd && sibling.loginAt < proposedEnd;
+    });
+
+    if (overlapsSiblingSession) {
+      throw new ConflictError('Entered timing overlaps another attendance session for this day');
+    }
+
+    const createdSession = await tx.attendanceSession.create({
+      data: {
+        attendanceDayId: attendanceDay.id,
+        loginAt,
+        logoutAt
+      }
+    });
+
+    await recordAttendanceAuditEvent(tx, session, {
+      action: 'session_create',
+      entityType: 'attendance_session',
+      entityId: createdSession.id,
+      summary: 'Attendance session created from tenant attendance workspace',
+      afterData: {
+        sessionId: createdSession.id,
+        attendanceDayId: attendanceDay.id,
+        businessDateKey: input.businessDateKey,
+        loginAt: createdSession.loginAt.toISOString(),
+        logoutAt: createdSession.logoutAt?.toISOString() ?? null
+      },
+      metadata: {
+        attendanceDayId: attendanceDay.id,
+        businessDateKey: input.businessDateKey,
+        employeeId: employee.id,
+        sessionId: createdSession.id
+      }
+    });
+
+    return {
+      attendanceDayId: attendanceDay.id,
+      createdSession
+    };
   });
 
   logOperationalEvent('Attendance session created from tenant attendance workspace', {
     tenantId: session.tenantId,
     employeeId: employee.id,
     employeeDisplayName: employee.displayName,
-    sessionId: createdSession.id,
+    sessionId: createdSessionResult.createdSession.id,
     correctedByUserId: session.userId,
     businessDateKey: input.businessDateKey
   });
 
   return {
-    sessionId: createdSession.id,
-    attendanceDayId: attendanceDay.id,
-    loginAt: createdSession.loginAt.toISOString(),
-    logoutAt: createdSession.logoutAt?.toISOString() ?? null
+    sessionId: createdSessionResult.createdSession.id,
+    attendanceDayId: createdSessionResult.attendanceDayId,
+    loginAt: createdSessionResult.createdSession.loginAt.toISOString(),
+    logoutAt: createdSessionResult.createdSession.logoutAt?.toISOString() ?? null
   };
 };
 
@@ -5115,22 +5561,49 @@ export const updateTenantAttendanceSession = async (
     throw new ConflictError('Corrected timing overlaps another attendance session for this day');
   }
 
-  const updatedSession = await prisma.attendanceSession.update({
-    where: {
-      id: sessionRecord.id
-    },
-    data: {
-      loginAt,
-      logoutAt
-    },
-    include: {
-      breaks: {
-        orderBy: {
-          breakStartAt: 'asc'
-        }
+  const updatedSession = await prisma.$transaction(async (tx) => {
+    const sessionUpdate = await tx.attendanceSession.update({
+      where: {
+        id: sessionRecord.id
       },
-      attendanceDay: true
-    }
+      data: {
+        loginAt,
+        logoutAt
+      },
+      include: {
+        breaks: {
+          orderBy: {
+            breakStartAt: 'asc'
+          }
+        },
+        attendanceDay: true
+      }
+    });
+
+    await recordAttendanceAuditEvent(tx, session, {
+      action: 'session_update',
+      entityType: 'attendance_session',
+      entityId: sessionUpdate.id,
+      summary: 'Attendance session corrected',
+      beforeData: {
+        sessionId: sessionRecord.id,
+        loginAt: sessionRecord.loginAt.toISOString(),
+        logoutAt: sessionRecord.logoutAt?.toISOString() ?? null
+      },
+      afterData: {
+        sessionId: sessionUpdate.id,
+        loginAt: sessionUpdate.loginAt.toISOString(),
+        logoutAt: sessionUpdate.logoutAt?.toISOString() ?? null
+      },
+      metadata: {
+        attendanceDayId: sessionRecord.attendanceDayId,
+        businessDateKey: sessionRecord.attendanceDay.businessDateKey,
+        employeeId: sessionRecord.attendanceDay.employee.id,
+        sessionId: sessionUpdate.id
+      }
+    });
+
+    return sessionUpdate;
   });
 
   logOperationalEvent('Attendance session corrected', {
@@ -5229,13 +5702,37 @@ export const createTenantAttendanceBreak = async (
     throw new ConflictError('Entered break timing overlaps another break in this session');
   }
 
-  const createdBreak = await prisma.attendanceBreak.create({
-    data: {
-      attendanceSessionId: sessionRecord.id,
-      breakStartAt,
-      breakEndAt,
-      source: 'manager'
-    }
+  const createdBreak = await prisma.$transaction(async (tx) => {
+    const breakRecord = await tx.attendanceBreak.create({
+      data: {
+        attendanceSessionId: sessionRecord.id,
+        breakStartAt,
+        breakEndAt,
+        source: 'manager'
+      }
+    });
+
+    await recordAttendanceAuditEvent(tx, session, {
+      action: 'break_create',
+      entityType: 'attendance_break',
+      entityId: breakRecord.id,
+      summary: 'Attendance break created from tenant attendance workspace',
+      afterData: {
+        breakId: breakRecord.id,
+        sessionId: sessionRecord.id,
+        breakStartAt: breakRecord.breakStartAt.toISOString(),
+        breakEndAt: breakRecord.breakEndAt?.toISOString() ?? null
+      },
+      metadata: {
+        attendanceDayId: sessionRecord.attendanceDayId,
+        businessDateKey: sessionRecord.attendanceDay.businessDateKey,
+        employeeId: sessionRecord.attendanceDay.employee.id,
+        sessionId: sessionRecord.id,
+        breakId: breakRecord.id
+      }
+    });
+
+    return breakRecord;
   });
 
   logOperationalEvent('Attendance break created from tenant attendance workspace', {
@@ -5347,21 +5844,49 @@ export const updateTenantAttendanceBreak = async (
     throw new ConflictError('Corrected break timing overlaps another break in this session');
   }
 
-  const updatedBreak = await prisma.attendanceBreak.update({
-    where: {
-      id: breakRecord.id
-    },
-    data: {
-      breakStartAt,
-      breakEndAt
-    },
-    include: {
-      attendanceSession: {
-        include: {
-          attendanceDay: true
+  const updatedBreak = await prisma.$transaction(async (tx) => {
+    const breakUpdate = await tx.attendanceBreak.update({
+      where: {
+        id: breakRecord.id
+      },
+      data: {
+        breakStartAt,
+        breakEndAt
+      },
+      include: {
+        attendanceSession: {
+          include: {
+            attendanceDay: true
+          }
         }
       }
-    }
+    });
+
+    await recordAttendanceAuditEvent(tx, session, {
+      action: 'break_update',
+      entityType: 'attendance_break',
+      entityId: breakUpdate.id,
+      summary: 'Attendance break corrected',
+      beforeData: {
+        breakId: breakRecord.id,
+        breakStartAt: breakRecord.breakStartAt.toISOString(),
+        breakEndAt: breakRecord.breakEndAt?.toISOString() ?? null
+      },
+      afterData: {
+        breakId: breakUpdate.id,
+        breakStartAt: breakUpdate.breakStartAt.toISOString(),
+        breakEndAt: breakUpdate.breakEndAt?.toISOString() ?? null
+      },
+      metadata: {
+        attendanceDayId: breakRecord.attendanceSession.attendanceDayId,
+        businessDateKey: breakRecord.attendanceSession.attendanceDay.businessDateKey,
+        employeeId: breakRecord.attendanceSession.attendanceDay.employee.id,
+        sessionId: breakRecord.attendanceSession.id,
+        breakId: breakUpdate.id
+      }
+    });
+
+    return breakUpdate;
   });
 
   logOperationalEvent('Attendance break corrected', {

@@ -10,7 +10,8 @@ const logResponseError = (error: unknown) => {
         service: 'http',
         errorCode: error.errorCode,
         statusCode: error.statusCode,
-        message: error.message
+        message: error.message,
+        context: error.context
       },
       'Request failed'
     );
