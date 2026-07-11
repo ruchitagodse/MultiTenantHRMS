@@ -6,6 +6,5 @@ import { getWorkManagementTenantData } from '@/modules/work-management';
 export default async function TenantWorkManagementPage() {
   const session = assertTenantSession(await getCurrentServerSession());
   const initialData = await getWorkManagementTenantData(session);
-
   return <TenantWorkManagementWorkspace initialData={initialData} />;
 }

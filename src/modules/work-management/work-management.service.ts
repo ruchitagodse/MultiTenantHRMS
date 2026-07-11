@@ -23,7 +23,8 @@ type ActorEmployee = Awaited<ReturnType<typeof getActorEmployee>>;
 const categorySchema = z.object({
   name: z.string().trim().min(2).max(100),
   description: z.string().trim().max(1000).optional().nullable(),
-  shareWithDirectReports: z.boolean().optional()
+  shareWithDirectReports: z.boolean().optional(),
+  workspaceProjectActivityId: z.string().min(1).optional().nullable()
 });
 
 const taskSchema = z.object({
@@ -31,6 +32,8 @@ const taskSchema = z.object({
   title: z.string().trim().min(2).max(160),
   description: z.string().trim().max(5000).optional().nullable(),
   assigneeEmployeeId: z.string().min(1),
+  workspaceProjectId: z.string().min(1).optional().nullable(),
+  workspaceActivityId: z.string().min(1).optional().nullable(),
   dueDate: z.string().trim().optional().nullable(),
   priority: z.nativeEnum(WorkTaskPriority).default('medium')
 });
@@ -41,6 +44,8 @@ const updateTaskSchema = z.object({
   description: z.string().trim().max(5000).optional().nullable(),
   dueDate: z.string().trim().optional().nullable(),
   priority: z.nativeEnum(WorkTaskPriority).optional()
+  ,workspaceProjectId: z.string().min(1).optional().nullable()
+  ,workspaceActivityId: z.string().min(1).optional().nullable()
 });
 
 const taskStatusSchema = z.object({
@@ -197,6 +202,27 @@ const ensureCategoryBelongsToTenant = async (categoryId: string, tenantId: strin
   }
 
   return category;
+};
+
+const resolveWorkspaceLinks = async (
+  tenantId: string,
+  input: { workspaceProjectId?: string | null; workspaceActivityId?: string | null },
+  categoryActivityId?: string | null
+) => {
+  const activityId = input.workspaceActivityId ?? categoryActivityId ?? null;
+  const projectId = input.workspaceProjectId ?? null;
+  if (!activityId && !projectId) return { workspaceProjectId: null, workspaceActivityId: null };
+  const activity = activityId
+    ? await prisma.workspaceProjectActivity.findFirst({ where: { id: activityId, tenantId, archivedAt: null }, select: { id: true, projectId: true } })
+    : null;
+  if (activityId && !activity) throw new NotFoundError('Workspace project activity', activityId);
+  const resolvedProjectId = projectId ?? activity?.projectId ?? null;
+  if (resolvedProjectId) {
+    const project = await prisma.workspaceProject.findFirst({ where: { id: resolvedProjectId, tenantId, archivedAt: null }, select: { id: true } });
+    if (!project) throw new NotFoundError('Workspace project', resolvedProjectId);
+  }
+  if (activity && projectId && activity.projectId !== projectId) throw new ValidationError('Workspace activity does not belong to the selected project');
+  return { workspaceProjectId: resolvedProjectId, workspaceActivityId: activity?.id ?? activityId };
 };
 
 const getAssignableEmployees = (actorEmployee: ActorEmployee) =>
@@ -920,6 +946,8 @@ const createActivityEvent = async (
     entityType: 'category' | 'task' | 'time_log';
     entityId: string;
     eventType: string;
+    workspaceProjectId?: string | null;
+    workspaceActivityId?: string | null;
     metadata?: Prisma.InputJsonValue;
   },
   tx: Prisma.TransactionClient | typeof prisma = prisma
@@ -934,6 +962,8 @@ const createActivityEvent = async (
       entityType: input.entityType,
       entityId: input.entityId,
       eventType: input.eventType,
+      workspaceProjectId: input.workspaceProjectId ?? null,
+      workspaceActivityId: input.workspaceActivityId ?? null,
       metadata: input.metadata ?? {}
     }
   });
@@ -1322,6 +1352,7 @@ export const createWorkCategory = async (
     parsedInput.shareWithDirectReports,
     actorEmployee.directReports.length
   );
+  const workspaceLinks = await resolveWorkspaceLinks(ctx.tenantId, { workspaceActivityId: parsedInput.workspaceProjectActivityId });
 
   const existing = await prisma.workCategory.findFirst({
     where: {
@@ -1344,7 +1375,8 @@ export const createWorkCategory = async (
       description: parsedInput.description?.trim() || null,
       shareWithDirectReports,
       createdByMembershipId: ctx.membershipId,
-      createdByEmployeeId: actorEmployee.id
+      createdByEmployeeId: actorEmployee.id,
+      workspaceProjectActivityId: workspaceLinks.workspaceActivityId
     } as Prisma.WorkCategoryUncheckedCreateInput,
     include: workCategoryInclude
   });
@@ -1381,6 +1413,7 @@ export const updateWorkCategory = async (
     actorEmployee?.directReports.length ?? 0,
     category.shareWithDirectReports
   );
+  const workspaceLinks = await resolveWorkspaceLinks(ctx.tenantId, { workspaceActivityId: parsedInput.workspaceProjectActivityId === undefined ? category.workspaceProjectActivityId : parsedInput.workspaceProjectActivityId });
 
   const duplicate = await prisma.workCategory.findFirst({
     where: {
@@ -1406,7 +1439,8 @@ export const updateWorkCategory = async (
     data: {
       name: parsedInput.name.trim(),
       description: parsedInput.description?.trim() || null,
-      shareWithDirectReports
+      shareWithDirectReports,
+      workspaceProjectActivityId: workspaceLinks.workspaceActivityId
     } as Prisma.WorkCategoryUncheckedUpdateInput,
     include: workCategoryInclude
   });
@@ -1532,6 +1566,7 @@ export const createWorkTask = async (
   if (category.archivedAt) {
     throw new ConflictError('Archived categories cannot receive new tasks');
   }
+  const workspaceLinks = await resolveWorkspaceLinks(ctx.tenantId, parsedInput, category.workspaceProjectActivityId);
 
   const assignee = await resolveAssignableEmployee(ctx, actorEmployee, parsedInput.assigneeEmployeeId);
 
@@ -1554,7 +1589,9 @@ export const createWorkTask = async (
         dueDate,
         priority: parsedInput.priority,
         createdByMembershipId: ctx.membershipId,
-        createdByEmployeeId: actorEmployee.id
+        createdByEmployeeId: actorEmployee.id,
+        workspaceProjectId: workspaceLinks.workspaceProjectId,
+        workspaceActivityId: workspaceLinks.workspaceActivityId
       },
       include: workTaskInclude
     });
@@ -1568,6 +1605,8 @@ export const createWorkTask = async (
       entityType: 'task',
       entityId: createdTask.id,
       eventType: 'work_task_created',
+      workspaceProjectId: workspaceLinks.workspaceProjectId,
+      workspaceActivityId: workspaceLinks.workspaceActivityId,
       metadata: {
         assigneeEmployeeId: assignee.id
       }
@@ -1639,6 +1678,10 @@ export const updateWorkTask = async (
     await ensureCategoryManageAccess(parsedInput.categoryId, ctx);
     nextCategoryId = parsedInput.categoryId;
   }
+  const workspaceLinks = await resolveWorkspaceLinks(ctx.tenantId, {
+    workspaceProjectId: parsedInput.workspaceProjectId === undefined ? task.workspaceProjectId : parsedInput.workspaceProjectId,
+    workspaceActivityId: parsedInput.workspaceActivityId === undefined ? task.workspaceActivityId : parsedInput.workspaceActivityId
+  });
 
   const updatedTask = await prisma.$transaction(async (tx) => {
     const nextTask = await tx.workTask.update({
@@ -1657,6 +1700,8 @@ export const updateWorkTask = async (
             ? task.dueDate
             : parseOptionalDate(parsedInput.dueDate, 'Due date'),
         priority: parsedInput.priority ?? task.priority
+        ,workspaceProjectId: workspaceLinks.workspaceProjectId
+        ,workspaceActivityId: workspaceLinks.workspaceActivityId
       },
       include: workTaskInclude
     });
@@ -1670,6 +1715,8 @@ export const updateWorkTask = async (
       entityType: 'task',
       entityId: nextTask.id,
       eventType: 'work_task_updated'
+      ,workspaceProjectId: workspaceLinks.workspaceProjectId
+      ,workspaceActivityId: workspaceLinks.workspaceActivityId
     }, tx);
 
     return nextTask;

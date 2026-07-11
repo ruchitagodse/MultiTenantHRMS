@@ -44,8 +44,22 @@ const navigationGroups = [
           { label: 'Payroll', href: '/app/payroll', icon: 'grid' as const },
           { label: 'Announcement', href: '/app/announcements', icon: 'layers' as const },
           { label: 'Helpdesk', href: '/app/helpdesk', icon: 'message' as const },
-          { label: 'Work Management', href: '/app/work-management', icon: 'grid' as const },
           { label: 'Scrum Governance', href: '/app/scrum', icon: 'layers' as const }
+        ]
+      }
+    ]
+  },
+  {
+    label: 'Workspaces',
+    items: [
+      {
+        label: 'Workspaces',
+        icon: 'grid' as const,
+        children: [
+          { label: 'Dashboard', href: '/app/workspaces', icon: 'home' as const },
+          { label: 'Clients', href: '/app/workspaces/clients', icon: 'building' as const },
+          { label: 'Projects', href: '/app/workspaces/projects', icon: 'folder' as const },
+          { label: 'Work Management', href: '/app/work-management', icon: 'grid' as const }
         ]
       }
     ]
