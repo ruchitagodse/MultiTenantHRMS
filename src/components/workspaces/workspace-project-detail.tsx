@@ -1,7 +1,14 @@
 import Link from 'next/link';
 import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
-import type { WorkspaceProjectDetailResponse, WorkspaceProjectActivity } from '@/modules/workspaces';
+import type { WorkspaceProjectDetailResponse } from '@/modules/workspaces';
 import { WorkspaceMemberActions } from '@/components/workspaces/workspace-member-actions';
+import { WorkspaceProjectTasks } from '@/components/workspaces/workspace-project-tasks';
+import {
+  AddMemberDrawerButton,
+  CategoryDrawerButton,
+  EditMemberNoteDrawerButton,
+  EditProjectDrawerButton
+} from '@/components/workspaces/workspace-project-drawers';
 
 const formatDate = (value: string | null) => value
   ? new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(value))
@@ -9,25 +16,29 @@ const formatDate = (value: string | null) => value
 
 const label = (value: string) => value.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase());
 
-const activityTone: Record<WorkspaceProjectActivity['status'], string> = {
-  planned: 'bg-blue-50 text-blue-700',
-  in_progress: 'bg-amber-50 text-amber-700',
-  completed: 'bg-emerald-50 text-emerald-700',
-  on_hold: 'bg-slate-100 text-slate-600',
-  cancelled: 'bg-rose-50 text-rose-700'
-};
-
-const button = 'inline-flex items-center justify-center rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-700';
-const ghostButton = 'inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50';
-
 const formatMinutes = (minutes: number) => {
   const hours = Math.floor(minutes / 60);
   const remainder = minutes % 60;
   return remainder === 0 ? `${String(hours)}h` : `${String(hours)}h ${String(remainder)}m`;
 };
 
-export function WorkspaceProjectDetail({ response, basePath = '/app/workspaces', canManage = true }: { response: WorkspaceProjectDetailResponse; basePath?: string; canManage?: boolean }) {
+export function WorkspaceProjectDetail({
+  response,
+  basePath = '/app/workspaces',
+  canManage = true,
+  employees = [],
+  taskEmployees = []
+}: {
+  response: WorkspaceProjectDetailResponse;
+  basePath?: string;
+  canManage?: boolean;
+  employees?: Array<{ id: string; label: string }>;
+  taskEmployees?: Array<{ id: string; label: string }>;
+}) {
   const project = response.data;
+  const apiBase = basePath.startsWith('/ess') ? '/api/ess/workspaces' : '/api/tenant/workspaces';
+  const availableEmployees = employees.filter((employee) => !project.members.some((member) => member.employee.id === employee.id));
+  const taskApiBase = basePath.startsWith('/ess') ? '/api/ess/work-management' : '/api/tenant/work-management';
 
   return (
     <div className="space-y-6">
@@ -39,12 +50,13 @@ export function WorkspaceProjectDetail({ response, basePath = '/app/workspaces',
         label={`Project · ${project.projectCode}`}
         title={project.name}
         subtitle={project.description ?? 'No description added.'}
-        actions={canManage ? <button type="button" className={ghostButton}>Edit project</button> : undefined}
+        actions={canManage ? <EditProjectDrawerButton project={project} apiBase={apiBase} /> : undefined}
       />
 
       <nav className="flex gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5" aria-label="Project navigation">
         <a href="#dashboard" className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Dashboard</a>
-        <a href="#activities" className="rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50">Activities</a>
+        <a href="#categories" className="rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50">Categories</a>
+        <a href="#tasks" className="rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50">Tasks</a>
         <a href="#team" className="rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50">Team</a>
       </nav>
 
@@ -53,6 +65,7 @@ export function WorkspaceProjectDetail({ response, basePath = '/app/workspaces',
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
           {[
             ['Client', project.client.displayName],
+            ['Manager assigned', project.manager.displayName],
             ['Status', label(project.status)],
             ['Type', project.projectType ?? 'Not set'],
             ['Delivery model', project.deliveryModel ?? 'Not set'],
@@ -67,102 +80,130 @@ export function WorkspaceProjectDetail({ response, basePath = '/app/workspaces',
         </div>
       </SectionCard>
       <div className="grid gap-4 sm:grid-cols-3">
-        <div className="kpi-card"><p className="section-label">Activities</p><p className="mt-4 text-3xl font-semibold text-slate-900">{project.activities.length}</p><p className="mt-2 text-sm text-slate-500">Project work areas</p></div>
-        <div className="kpi-card"><p className="section-label">In progress</p><p className="mt-4 text-3xl font-semibold text-slate-900">{project.activities.filter((item) => item.status === 'in_progress').length}</p><p className="mt-2 text-sm text-slate-500">Activities underway</p></div>
+        <div className="kpi-card"><p className="section-label">Categories</p><p className="mt-4 text-3xl font-semibold text-slate-900">{project.categories.length}</p><p className="mt-2 text-sm text-slate-500">Project work classifications</p></div>
+        <div className="kpi-card"><p className="section-label">Completed tasks</p><p className="mt-4 text-3xl font-semibold text-slate-900">{project.categories.reduce((total, item) => total + item.completedTaskCount, 0)}</p><p className="mt-2 text-sm text-slate-500">Tasks completed</p></div>
         <div className="kpi-card"><p className="section-label">Team members</p><p className="mt-4 text-3xl font-semibold text-slate-900">{project.members.length}</p><p className="mt-2 text-sm text-slate-500">Employees added</p></div>
       </div>
       </section>
 
-      <section id="activities" className="scroll-mt-6">
+      <section id="categories" className="scroll-mt-6">
       <SectionCard
-        label="Project work areas"
-        title="Activities"
-        description="Add the different areas of work that make up this project. Activities are not tasks and are not automatic history events."
-        actions={canManage ? <Link href={`${basePath}/projects/${project.id}/activities/new`} className={button}>Add activity</Link> : undefined}
+        label="Project work classification"
+        title="Work categories"
+        description="Categories are the project activities used to classify work-management tasks."
+        actions={canManage ? <CategoryDrawerButton projectId={project.id} apiBase={apiBase} /> : undefined}
       >
-        <div className="overflow-x-auto">
+        <div className="table-shell">
           <table className="w-full min-w-[1100px] text-left text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500">
-                <th className="pb-3 font-semibold">Activity</th>
-                <th className="pb-3 font-semibold">Status</th>
-                <th className="pb-3 text-center font-semibold">Members</th>
-                <th className="pb-3 font-semibold">Tasks</th>
-                <th className="pb-3 font-semibold">Completed</th>
-                <th className="pb-3 font-semibold">Completed time</th>
-                <th className="pb-3 text-center font-semibold">Open issues</th>
-                <th className="pb-3 font-semibold">Note</th>
-                <th className="pb-3 font-semibold">Latest update</th>
-                <th className="pb-3 text-right font-semibold">Action</th>
+            <thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+              <tr>
+                <th className="px-5 py-3 font-semibold">Category</th>
+                <th className="px-5 py-3 text-center font-semibold">Members</th>
+                <th className="px-5 py-3 font-semibold">Tasks</th>
+                <th className="px-5 py-3 font-semibold">Completed</th>
+                <th className="px-5 py-3 font-semibold">Completed time</th>
+                <th className="px-5 py-3 text-center font-semibold">Open issues</th>
+                <th className="px-5 py-3 font-semibold">Note</th>
+                <th className="px-5 py-3 font-semibold">Latest update</th>
+                <th className="px-5 py-3 text-right font-semibold">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {project.activities.map((activity) => {
-                const summary = activity.executionSummary;
+            <tbody>
+              {project.categories.map((category) => {
                 return (
-                  <tr key={activity.id}>
-                    <td className="max-w-64 py-4 pr-4">
-                      <p className="font-semibold text-slate-900">{activity.name}</p>
-                      <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-500">{activity.description}</p>
+                  <tr key={category.id} className="border-t border-[color:var(--border)]">
+                    <td className="max-w-64 px-5 py-4">
+                      <p className="font-semibold text-slate-900">{category.name}</p>
+                      <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-500">{category.description}</p>
                     </td>
-                    <td className="py-4 pr-4">
-                      <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${activityTone[activity.status]}`}>
-                        {label(activity.status)}
-                      </span>
+                    <td className="px-5 py-4 text-center font-semibold text-slate-700">{category.memberCount}</td>
+                    <td className="px-5 py-4 font-semibold text-slate-700">{category.taskCount}</td>
+                    <td className="px-5 py-4 font-semibold text-slate-700">{category.completedTaskCount}</td>
+                    <td className="px-5 py-4 font-semibold text-slate-700">{formatMinutes(category.completedTaskTimeMinutes)}</td>
+                    <td className="px-5 py-4 text-center">
+                      <span className="text-slate-500">—</span>
                     </td>
-                    <td className="py-4 text-center font-semibold text-slate-700">{summary.memberCount}</td>
-                    <td className="py-4 pr-4 font-semibold text-slate-700">{summary.taskCount}</td>
-                    <td className="py-4 pr-4 font-semibold text-slate-700">{summary.completedTaskCount}</td>
-                    <td className="py-4 pr-4 font-semibold text-slate-700">{formatMinutes(summary.completedTaskTimeMinutes)}</td>
-                    <td className="py-4 text-center">
-                      <span className={summary.openIssueCount > 0 ? 'font-semibold text-rose-600' : 'text-slate-500'}>
-                        {summary.openIssueCount}
-                      </span>
-                    </td>
-                    <td className="max-w-56 py-4 pr-4 text-slate-600"><p className="line-clamp-2">{activity.note ?? 'No note added.'}</p></td>
-                    <td className="whitespace-nowrap py-4 pr-4 text-slate-600">{formatDate(summary.latestWorkUpdateAt)}</td>
-                    <td className="py-4 text-right">
-                      <Link href={`${basePath}/projects/${project.id}/activities/${activity.id}`} className={ghostButton}>
-                        Open activity
-                      </Link>
+                    <td className="max-w-56 px-5 py-4 text-slate-600">—</td>
+                    <td className="whitespace-nowrap px-5 py-4 text-slate-600">{formatDate(category.latestWorkUpdateAt)}</td>
+                    <td className="px-5 py-4 text-right">
+                      {canManage ? <CategoryDrawerButton projectId={project.id} apiBase={apiBase} category={category} /> : '—'}
                     </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-          {project.activities.length === 0 ? <p className="py-8 text-sm text-slate-500">No activities have been added.</p> : null}
+          {project.categories.length === 0 ? <p className="py-8 text-sm text-slate-500">No work categories have been linked to this project.</p> : null}
         </div>
       </SectionCard>
+      </section>
+
+      <section id="tasks" className="scroll-mt-6">
+        <SectionCard
+          label="Project delivery"
+          title="Tasks"
+          description="Review assigned and completed project work, create tasks, and move active work between assignees."
+        >
+          <WorkspaceProjectTasks
+            projectId={project.id}
+            tasks={project.tasks}
+            categories={project.categories}
+            employees={taskEmployees}
+            canManage={canManage}
+            taskApiBase={taskApiBase}
+          />
+        </SectionCard>
       </section>
 
       <section id="team" className="scroll-mt-6">
       <SectionCard
         title="Members"
         description="Add employees involved in this project with an optional note. Roles and allocation are intentionally excluded."
-        actions={canManage ? <Link href={`${basePath}/projects/${project.id}/members/new`} className={button}>Add member</Link> : undefined}
+        actions={canManage ? <AddMemberDrawerButton projectId={project.id} apiBase={apiBase} employees={availableEmployees} /> : undefined}
       >
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {project.members.map((member) => (
-            <article key={member.id} className="rounded-2xl border border-slate-200 p-5">
-              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-blue-50 font-semibold text-blue-700">
-                {member.employee.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2)}
-              </div>
-              <h3 className="mt-4 font-semibold text-slate-900">{member.employee.displayName}</h3>
-              <p className="mt-1 text-sm text-slate-500">{member.employee.jobTitle ?? member.employee.email}</p>
-              <div className="mt-4 rounded-xl bg-slate-50 p-3 text-sm leading-6 text-slate-600">
-                {member.note ?? 'No note added.'}
-              </div>
-              {canManage ? (
-                <WorkspaceMemberActions
-                  apiBase={basePath.startsWith('/ess') ? '/api/ess/workspaces' : '/api/tenant/workspaces'}
-                  projectId={project.id}
-                  memberId={member.id}
-                  memberName={member.employee.displayName}
-                />
-              ) : null}
-            </article>
-          ))}
+        <div className="table-shell">
+          <table className="w-full min-w-[760px] text-left text-sm">
+            <thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+              <tr>
+                <th className="px-5 py-3 font-semibold">Member</th>
+                <th className="px-5 py-3 font-semibold">Job title</th>
+                <th className="px-5 py-3 font-semibold">Email</th>
+                <th className="px-5 py-3 font-semibold">Note</th>
+                {canManage ? <th className="px-5 py-3 text-right font-semibold">Action</th> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {project.members.map((member) => (
+                <tr key={member.id} className="border-t border-[color:var(--border)]">
+                  <td className="px-5 py-4">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-50 font-semibold text-blue-700">
+                        {member.employee.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2)}
+                      </div>
+                      <p className="font-semibold text-slate-900">{member.employee.displayName}</p>
+                    </div>
+                  </td>
+                  <td className="whitespace-nowrap px-5 py-4 text-slate-600">{member.employee.jobTitle ?? 'Not set'}</td>
+                  <td className="px-5 py-4 text-slate-600">{member.employee.email}</td>
+                  <td className="max-w-80 px-5 py-4 leading-6 text-slate-600">{member.note ?? 'No note added.'}</td>
+                  {canManage ? (
+                    <td className="px-5 py-4 text-right">
+                      <div className="flex items-start justify-end gap-4">
+                        <EditMemberNoteDrawerButton projectId={project.id} apiBase={apiBase} member={member} />
+                        <WorkspaceMemberActions
+                          apiBase={apiBase}
+                          projectId={project.id}
+                          memberId={member.id}
+                          memberName={member.employee.displayName}
+                        />
+                      </div>
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {project.members.length === 0 ? <p className="py-8 text-sm text-slate-500">No members have been added to this project.</p> : null}
         </div>
       </SectionCard>
       </section>

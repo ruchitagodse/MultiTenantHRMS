@@ -276,9 +276,15 @@ export function TenantAttendanceWorkspace({
   initialDateDisplaySettings
 }: TenantAttendanceWorkspaceProps) {
   const router = useRouter();
-  const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
+  const { settings: tenantDateTimeSettings, dateHint } = useTenantDateTimeFormat();
   const dateDisplaySettings = initialDateDisplaySettings ?? tenantDateTimeSettings;
   const dateTimeHint = getDisplayDateTimeFormatLabel(dateDisplaySettings);
+  const AttendanceDateCell = ({ value }: { value: string | null }) => (
+    <div className="min-w-0">
+      <p className="text-sm text-slate-700">{formatDisplayDate(value, '--', dateDisplaySettings)}</p>
+      <p className="mt-1 text-xs text-[color:var(--text-muted)]">Format: {dateHint}</p>
+    </div>
+  );
   const todayDateKey = formatDateKeyInTimeZone(new Date(), 'Asia/Kolkata');
   const todayMonthKey = todayDateKey.slice(0, 7);
   const [pending, startTransition] = useTransition();
@@ -1199,17 +1205,17 @@ export function TenantAttendanceWorkspace({
           ) : null}
 
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-              <input
-                value={filters.search}
-                onChange={(event) => {
-                  setFilters((current) => ({
-                    ...current,
-                    search: event.target.value
-                  }));
-                }}
-                placeholder="Search employees"
-                className="control-input min-w-0"
-              />
+            <input
+              value={filters.search}
+              onChange={(event) => {
+                setFilters((current) => ({
+                  ...current,
+                  search: event.target.value
+                }));
+              }}
+              placeholder="Search employees"
+              className="control-input min-w-0"
+            />
             <select
               value={filters.department}
               onChange={(event) => {
@@ -1244,30 +1250,46 @@ export function TenantAttendanceWorkspace({
                 </option>
               ))}
             </select>
-            <input
-              type="date"
-              value={filters.fromDate}
-              onChange={(event) => {
-                setFilters((current) => ({
-                  ...current,
-                  fromDate: event.target.value
-                }));
-              }}
-              className="control-input min-w-0"
-              aria-label="From date"
-            />
-            <input
-              type="date"
-              value={filters.toDate}
-              onChange={(event) => {
-                setFilters((current) => ({
-                  ...current,
-                  toDate: event.target.value
-                }));
-              }}
-              className="control-input min-w-0"
-              aria-label="To date"
-            />
+            <div className="min-w-0">
+              <input
+                type="date"
+                value={filters.fromDate}
+                onChange={(event) => {
+                  setFilters((current) => ({
+                    ...current,
+                    fromDate: event.target.value
+                  }));
+                }}
+                className="control-input min-w-0"
+                aria-label="From date"
+              />
+              <DateInputAssist
+                mode="date"
+                value={filters.fromDate}
+                settings={dateDisplaySettings}
+                showValue={false}
+              />
+            </div>
+            <div className="min-w-0">
+              <input
+                type="date"
+                value={filters.toDate}
+                onChange={(event) => {
+                  setFilters((current) => ({
+                    ...current,
+                    toDate: event.target.value
+                  }));
+                }}
+                className="control-input min-w-0"
+                aria-label="To date"
+              />
+              <DateInputAssist
+                mode="date"
+                value={filters.toDate}
+                settings={dateDisplaySettings}
+                showValue={false}
+              />
+            </div>
           </div>
 
           <div className="mt-6 flex flex-wrap gap-3">
@@ -1322,9 +1344,7 @@ export function TenantAttendanceWorkspace({
                     <p className="text-sm text-slate-700">
                       {report.departmentName ?? 'Not linked'}
                     </p>
-                  <p className="text-sm text-slate-700">
-                    {formatDisplayDate(report.businessDateKey, '--', dateDisplaySettings)}
-                  </p>
+                  <AttendanceDateCell value={report.businessDateKey} />
                     <div className="min-w-0">
                       <p className="text-sm text-slate-700">{report.loginTimeLabel}</p>
                     </div>

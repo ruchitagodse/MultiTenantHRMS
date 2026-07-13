@@ -511,8 +511,16 @@ enum WorkCategoryStatus {
 enum WorkTaskStatus {
   pending
   in_progress
+  awaiting_review
   completed
   on_hold
+  cancelled
+}
+
+enum WorkTaskReviewStatus {
+  open
+  approved
+  changes_requested
   cancelled
 }
 
@@ -670,14 +678,6 @@ enum WorkspaceProjectPriority {
   critical
 }
 
-enum WorkspaceActivityStatus {
-  planned
-  in_progress
-  completed
-  on_hold
-  cancelled
-}
-
 model Tenant {
   id        String       @id @default(cuid())
   name      String
@@ -766,11 +766,12 @@ model Tenant {
   workTasks                              WorkTask[]
   workTimeLogs                           WorkTimeLog[]
   workActivityEvents                     WorkActivityEvent[]
+  workTaskReviews                        WorkTaskReview[]
+  workTaskReviewComments                 WorkTaskReviewComment[]
   workspaceClients                       WorkspaceClient[]
   workspaceClientContacts                WorkspaceClientContact[]
   workspaceProjects                      WorkspaceProject[]
   workspaceProjectMembers                WorkspaceProjectMember[]
-  workspaceProjectActivities             WorkspaceProjectActivity[]
   performanceReviewDefinitions           PerformanceReviewDefinition[]
   performanceReviewDefinitionColumns     PerformanceReviewDefinitionColumn[]
   performanceReviewColumnSources         PerformanceReviewColumnSource[]
@@ -1276,7 +1277,6 @@ model Membership {
   createdWorkspaceProjects         WorkspaceProject[]               @relation("WorkspaceProjectCreatedByMembership")
   addedWorkspaceProjectMembers     WorkspaceProjectMember[]         @relation("WorkspaceProjectMemberAddedByMembership")
   removedWorkspaceProjectMembers   WorkspaceProjectMember[]         @relation("WorkspaceProjectMemberRemovedByMembership")
-  createdWorkspaceActivities       WorkspaceProjectActivity[]       @relation("WorkspaceProjectActivityCreatedByMembership")
   createdTenantDocuments           TenantDocument[]                 @relation("TenantDocumentCreatedByMembership")
   createdTenantDocumentVersions    TenantDocumentVersion[]          @relation("TenantDocumentVersionCreatedByMembership")
   assetAllocations                 EmployeeAssetAllocation[]        @relation("EmployeeAssetAllocationAllocatedByMembership")
@@ -1885,21 +1885,21 @@ model WorkCategory {
   createdAt              DateTime           @default(now()) @map("created_at")
   updatedAt              DateTime           @updatedAt @map("updated_at")
   archivedAt             DateTime?          @map("archived_at")
-  workspaceProjectActivityId String?        @map("workspace_project_activity_id")
+  workspaceProjectId        String?        @map("workspace_project_id")
 
   tenant              Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   createdByMembership Membership          @relation("WorkCategoryCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
   createdByEmployee   Employee            @relation("WorkCategoryCreatedByEmployee", fields: [createdByEmployeeId], references: [id], onDelete: Restrict)
   tasks               WorkTask[]
   activityEvents      WorkActivityEvent[]
-  workspaceProjectActivity WorkspaceProjectActivity? @relation(fields: [workspaceProjectActivityId], references: [id], onDelete: SetNull)
+  workspaceProject      WorkspaceProject?  @relation(fields: [workspaceProjectId], references: [id], onDelete: SetNull)
 
-  @@unique([tenantId, name])
+  @@unique([tenantId, workspaceProjectId, name])
   @@index([tenantId, status])
   @@index([createdByMembershipId])
   @@index([createdByEmployeeId])
-  @@index([workspaceProjectActivityId])
-  @@map("work_categories")
+  @@index([workspaceProjectId])
+  @@map("workspace_categories")
 }
 
 model WorkTask {
@@ -1921,7 +1921,6 @@ model WorkTask {
   updatedAt              DateTime         @updatedAt @map("updated_at")
   archivedAt             DateTime?        @map("archived_at")
   workspaceProjectId     String?          @map("workspace_project_id")
-  workspaceActivityId    String?          @map("workspace_activity_id")
 
   tenant               Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   category             WorkCategory        @relation(fields: [categoryId], references: [id], onDelete: Cascade)
@@ -1932,16 +1931,60 @@ model WorkTask {
   createdByEmployee    Employee            @relation("WorkTaskCreatedByEmployee", fields: [createdByEmployeeId], references: [id], onDelete: Restrict)
   timeLogs             WorkTimeLog[]
   activityEvents       WorkActivityEvent[]
+  reviews              WorkTaskReview[]
   workspaceProject     WorkspaceProject?         @relation(fields: [workspaceProjectId], references: [id], onDelete: SetNull)
-  workspaceActivity    WorkspaceProjectActivity? @relation(fields: [workspaceActivityId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, categoryId, archivedAt])
   @@index([tenantId, assigneeEmployeeId, archivedAt])
   @@index([tenantId, assigneeMembershipId, archivedAt])
   @@index([tenantId, status, dueDate])
   @@index([createdByMembershipId])
-  @@index([workspaceProjectId, workspaceActivityId])
-  @@map("work_tasks")
+  @@index([workspaceProjectId])
+  @@map("workspace_tasks")
+}
+
+model WorkTaskReview {
+  id                       String               @id @default(cuid())
+  tenantId                 String               @map("tenant_id")
+  taskId                   String               @map("task_id")
+  cycleNumber              Int                  @map("cycle_number")
+  reviewerEmployeeId       String               @map("reviewer_employee_id")
+  reviewerMembershipId     String               @map("reviewer_membership_id")
+  submittedByEmployeeId    String               @map("submitted_by_employee_id")
+  submittedByMembershipId  String               @map("submitted_by_membership_id")
+  submissionNote           String?              @map("submission_note")
+  status                   WorkTaskReviewStatus @default(open)
+  decisionNote             String?              @map("decision_note")
+  submittedAt              DateTime             @default(now()) @map("submitted_at")
+  resolvedAt               DateTime?            @map("resolved_at")
+  createdAt                DateTime             @default(now()) @map("created_at")
+  updatedAt                DateTime             @updatedAt @map("updated_at")
+
+  tenant   Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  task     WorkTask                @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  comments WorkTaskReviewComment[]
+
+  @@unique([taskId, cycleNumber])
+  @@index([tenantId, reviewerMembershipId, status, submittedAt])
+  @@index([tenantId, taskId, submittedAt])
+  @@map("workspace_task_reviews")
+}
+
+model WorkTaskReviewComment {
+  id                 String         @id @default(cuid())
+  tenantId           String         @map("tenant_id")
+  reviewId           String         @map("review_id")
+  authorEmployeeId   String         @map("author_employee_id")
+  authorMembershipId String         @map("author_membership_id")
+  body               String
+  createdAt          DateTime       @default(now()) @map("created_at")
+  updatedAt          DateTime       @updatedAt @map("updated_at")
+
+  tenant Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  review WorkTaskReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, reviewId, createdAt])
+  @@map("workspace_task_review_comments")
 }
 
 model WorkTimeLog {
@@ -1963,7 +2006,7 @@ model WorkTimeLog {
 
   @@index([tenantId, taskId, logDate])
   @@index([employeeId])
-  @@map("work_time_logs")
+  @@map("workspace_time_logs")
 }
 
 model WorkActivityEvent {
@@ -1979,7 +2022,6 @@ model WorkActivityEvent {
   metadata          Json     @default("{}")
   createdAt         DateTime @default(now()) @map("created_at")
   workspaceProjectId  String? @map("workspace_project_id")
-  workspaceActivityId String? @map("workspace_activity_id")
 
   tenant          Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   category        WorkCategory? @relation(fields: [categoryId], references: [id], onDelete: Cascade)
@@ -1987,14 +2029,13 @@ model WorkActivityEvent {
   actorMembership Membership    @relation(fields: [actorMembershipId], references: [id], onDelete: Restrict)
   actorEmployee   Employee?     @relation(fields: [actorEmployeeId], references: [id], onDelete: SetNull)
   workspaceProject  WorkspaceProject?         @relation(fields: [workspaceProjectId], references: [id], onDelete: SetNull)
-  workspaceActivity WorkspaceProjectActivity? @relation(fields: [workspaceActivityId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, categoryId, createdAt])
   @@index([tenantId, taskId, createdAt])
   @@index([actorMembershipId])
   @@index([actorEmployeeId])
-  @@index([workspaceProjectId, workspaceActivityId, createdAt])
-  @@map("work_activity_events")
+  @@index([workspaceProjectId, createdAt])
+  @@map("workspace_activity_events")
 }
 
 model ScrumSettings {
@@ -3973,7 +4014,7 @@ model WorkspaceProject {
   managerEmployee     Employee                   @relation("WorkspaceProjectManager", fields: [managerEmployeeId], references: [id], onDelete: Restrict)
   createdByMembership Membership                 @relation("WorkspaceProjectCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
   members             WorkspaceProjectMember[]
-  activities          WorkspaceProjectActivity[]
+  workCategories      WorkCategory[]
   workTasks           WorkTask[]
   workActivityEvents  WorkActivityEvent[]
 
@@ -4005,30 +4046,6 @@ model WorkspaceProjectMember {
   @@index([tenantId, projectId, removedAt])
   @@index([tenantId, employeeId, removedAt])
   @@map("workspace_project_members")
-}
-
-model WorkspaceProjectActivity {
-  id                    String                  @id @default(cuid())
-  tenantId              String                  @map("tenant_id")
-  projectId             String                  @map("project_id")
-  name                  String
-  description           String?
-  status                WorkspaceActivityStatus @default(planned)
-  note                  String?
-  createdByMembershipId String                  @map("created_by_membership_id")
-  createdAt             DateTime                @default(now()) @map("created_at")
-  updatedAt             DateTime                @updatedAt @map("updated_at")
-  archivedAt            DateTime?               @map("archived_at")
-
-  tenant              Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  project             WorkspaceProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  createdByMembership Membership       @relation("WorkspaceProjectActivityCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
-  workCategories      WorkCategory[]
-  workTasks           WorkTask[]
-  workActivityEvents  WorkActivityEvent[]
-
-  @@index([tenantId, projectId, status])
-  @@map("workspace_project_activities")
 }
 
 model AuditEvent {

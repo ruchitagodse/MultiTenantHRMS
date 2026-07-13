@@ -7,6 +7,7 @@ import {
 import {
   archiveWorkCategory,
   archiveWorkTask,
+  addWorkTaskReviewComment,
   createWorkCategory,
   createWorkTask,
   createWorkTimeLog,
@@ -16,6 +17,8 @@ import {
   listWorkTasks,
   listWorkTimeLogs,
   reassignWorkTask,
+  decideWorkTaskReview,
+  submitWorkTaskForReview,
   updateWorkCategory,
   updateWorkTask,
   updateWorkTaskStatus
@@ -33,6 +36,7 @@ type RouteParams = {
 const parseOptionalStatus = (value: string | null) =>
   value === WorkTaskStatus.pending ||
   value === WorkTaskStatus.in_progress ||
+  value === WorkTaskStatus.awaiting_review ||
   value === WorkTaskStatus.completed ||
   value === WorkTaskStatus.on_hold ||
   value === WorkTaskStatus.cancelled
@@ -141,6 +145,22 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     if (path[0] === 'tasks' && path[2] === 'status') {
       return NextResponse.json(await updateWorkTaskStatus(path[1], body, session));
+    }
+
+    if (path[0] === 'tasks' && path[2] === 'reviews' && path.length === 3) {
+      return NextResponse.json(await submitWorkTaskForReview(path[1], body, session), { status: 201 });
+    }
+
+    if (path[0] === 'tasks' && path[3] === 'comments') {
+      return NextResponse.json(await addWorkTaskReviewComment(path[1], path[2], body, session), { status: 201 });
+    }
+
+    if (path[0] === 'tasks' && path[3] === 'approve') {
+      return NextResponse.json(await decideWorkTaskReview(path[1], path[2], 'approved', body, session));
+    }
+
+    if (path[0] === 'tasks' && path[3] === 'request-changes') {
+      return NextResponse.json(await decideWorkTaskReview(path[1], path[2], 'changes_requested', body, session));
     }
 
     if (path[0] === 'tasks' && path[2] === 'reassign') {

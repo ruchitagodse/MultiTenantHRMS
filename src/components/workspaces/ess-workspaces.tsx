@@ -11,7 +11,7 @@ export function EssWorkspaces({ projects, isManager, directReportsCount }: { pro
     <PageHeader
       label="Employee Workspaces"
       title={isManager ? 'Your project delivery workspace' : 'Projects you belong to'}
-      subtitle={isManager ? `Manager access is enabled from ${String(directReportsCount)} active direct report${directReportsCount === 1 ? '' : 's'}.` : 'Open a project to view its dashboard, activities, and team.'}
+      subtitle={isManager ? `Manager access is enabled from ${String(directReportsCount)} active direct report${directReportsCount === 1 ? '' : 's'}.` : 'Open a project to view its dashboard, categories, and team.'}
       actions={isManager ? <Link href="/ess/workspaces/projects/new" className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white">Create project</Link> : undefined}
     />
     <section className="grid gap-4 sm:grid-cols-3">

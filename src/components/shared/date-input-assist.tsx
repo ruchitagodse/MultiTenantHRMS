@@ -17,6 +17,7 @@ type DateInputAssistProps = {
   settings?: DateDisplaySettings;
   className?: string;
   emptyValueLabel?: string;
+  showValue?: boolean;
 };
 
 const hasValue = (value: DateInputAssistProps['value']) =>
@@ -28,7 +29,8 @@ export function DateInputAssist({
   timezone,
   settings,
   className,
-  emptyValueLabel = '--'
+  emptyValueLabel = '--',
+  showValue = true
 }: DateInputAssistProps) {
   const { settings: tenantSettings } = useTenantDateTimeFormat();
   const resolvedSettings = settings ?? tenantSettings;
@@ -50,7 +52,7 @@ export function DateInputAssist({
         <p>Displayed in {timezone}</p>
       ) : null}
       <p>Format: {formatLabel}</p>
-      {valueLabel ? (
+      {showValue && valueLabel ? (
         <p className="font-semibold text-[color:var(--brand-strong)]">Value: {valueLabel}</p>
       ) : null}
     </div>

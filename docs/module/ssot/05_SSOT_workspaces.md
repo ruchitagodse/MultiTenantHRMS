@@ -4,7 +4,7 @@
 
 ## 1. Purpose and boundary
 
-Workspaces owns project-delivery clients, general delivery projects, project membership, and project activities. A Workspace Client purchases project/delivery services and is a different entity from a Hire Client, which purchases recruitment or staffing services. Neither client type is reused by the other module.
+Workspaces owns project-delivery clients, general delivery projects, project membership, and project work categories. A Workspace Client purchases project/delivery services and is a different entity from a Hire Client, which purchases recruitment or staffing services. Neither client type is reused by the other module.
 
 Workspaces does not own employee identity or Scrum execution. It references canonical Employees. Work items and time logs remain stored in the existing work tables, while nullable workspace links make Workspaces their delivery context.
 
@@ -17,24 +17,25 @@ Workspaces does not own employee identity or Scrum execution. It references cano
 - one project has exactly one manager
 - a project manager is automatically an active project member
 - a project has many active or removed members
-- a project has many activities
-- activities are project work areas, not tasks and not audit events
+- a project has many work categories
+- categories are the project activity classification used by tasks
 
 ## 3. Access and panels
 
-Tenant admin (`/app/workspaces`) has tenant-wide governance: client CRUD, all-project CRUD, manager correction, membership correction, activity correction, archive/restore, and all tenant views.
+Tenant admin (`/app/workspaces`) has tenant-wide governance: client CRUD, all-project CRUD, manager correction, membership correction, category correction, archive/restore, and all tenant views.
 
 ESS (`/ess/workspaces`) is operational:
 
-- a normal employee sees only projects with active membership
+- a normal employee sees projects with active membership or an active Workspace-linked work-task assignment
 - a manager sees projects they manage or actively belong to
 - manager capability is derived from at least one active direct report
 - only a manager may create an ESS project
 - an ESS-created project assigns that manager as project manager and member
 - a manager may mutate only projects they manage
-- ordinary members have read-only project, member, and activity access
+- ordinary members have read-only project, member, and category access
 - ESS clients are read-only and visible only through accessible projects
 - an employee with no membership has no Workspaces navigation; a manager retains access to create a project
+- Work Management is a child of the Workspaces navigation; tenant users see all tenant work, while ESS users see only allocated work items
 
 Every rule is enforced in the service layer. Panel or hidden-button state is never authorization.
 
@@ -52,13 +53,15 @@ Fields: tenant, client, unique tenant project code, name, description, type, del
 
 An active tenant employee plus optional note. No allocation, role, availability, or assignment-date semantics exist in v1. Removal is soft and auditable. Duplicate active membership is forbidden.
 
-### Project activity
+### Project category
 
-Fields: project, name, description, status (`planned`, `in_progress`, `completed`, `on_hold`, `cancelled`), optional note, creator, timestamps, archive timestamp.
+Fields: project, name, description, creator, timestamps, and archive timestamp. Every new category belongs to exactly one project.
 
 ## 5. Work item integration contract
 
-Work items may link to `workspace_project_id` and `workspace_activity_id`; categories may be mapped to a workspace activity. Derived activity output includes distinct assigned members, task count, completed task count, completed-task time, open issues, and latest work update. Work Management remains available as a linked operational surface: tenant users receive tenant-wide data, while ESS users receive only their allocated tasks (and managers' separate direct-report view).
+Work items link to `workspace_project_id` and use Workspace Category as their project activity classification. Work Management remains available as a linked operational surface: tenant users receive tenant-wide data, while ESS users receive only their allocated tasks (and managers' separate direct-report view).
+
+New tasks must select a Workspace project and category. The category is the project activity classification. Existing legacy tasks may remain unlinked until migrated manually through task edit; task IDs, time logs, and event history are preserved.
 
 Completed-task time is the sum of logs belonging only to tasks whose current status is completed. Pending, in-progress, on-hold, cancelled, or reopened tasks contribute zero. No completion percentage is canonical or stored by Workspaces.
 
@@ -72,14 +75,14 @@ Tenant and ESS route families call the same service layer:
 - `GET/PATCH /api/tenant/workspaces/projects/[projectId]`
 - `POST /api/tenant/workspaces/projects/[projectId]/members`
 - `PATCH/DELETE /api/tenant/workspaces/projects/[projectId]/members/[memberId]`
-- `POST /api/tenant/workspaces/projects/[projectId]/activities`
-- `PATCH/DELETE /api/tenant/workspaces/projects/[projectId]/activities/[activityId]`
+- `POST /api/tenant/workspaces/projects/[projectId]/categories`
+- `PATCH/DELETE /api/tenant/workspaces/projects/[projectId]/categories/[categoryId]`
 - equivalent authorized operational surfaces under `/api/ess/workspaces/...`
 
 ## 7. Invariants
 
 - every row is tenant-scoped
-- all referenced client, project, employee, membership, and activity rows belong to the resolved tenant
+- all referenced client, project, employee, membership, and category rows belong to the resolved tenant
 - Hire Clients and Workspace Clients are never interchangeable
 - project code and client code are unique within a tenant
 - archived clients cannot receive new projects

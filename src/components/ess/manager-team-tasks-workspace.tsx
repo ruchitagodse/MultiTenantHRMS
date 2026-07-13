@@ -6,6 +6,7 @@ import {
   PageHeader
 } from '@/components/ui/workspace-primitives';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
+import { TenantDateFilterInput } from '@/components/shared/tenant-date-filter-input';
 import {
   formatDisplayDateTime
 } from '@/shared/config/date-display';
@@ -13,6 +14,7 @@ import {
 type CategorySummary = {
   id: string;
   name: string;
+  workspaceProjectId: string | null;
   description: string | null;
   shareWithDirectReports: boolean;
   status: string;
@@ -31,6 +33,7 @@ type CategorySummary = {
 
 type TaskSummary = {
   id: string;
+  workspaceProjectId: string | null;
   title: string;
   description: string | null;
   status: string;
@@ -117,6 +120,7 @@ type TeamWorkspacePayload = {
   teamTasks: TaskSummary[];
   directReports: AssignableEmployee[];
   assignableEmployees: AssignableEmployee[];
+  workspaceProjects: Array<{ id: string; projectCode: string; name: string }>;
 };
 
 type ManagerTeamTasksWorkspaceProps = {
@@ -129,6 +133,14 @@ type FeedbackState = {
 } | null;
 
 type FeedbackSurface = 'task' | 'status' | 'timeLog' | 'reassign';
+
+const categoryOptionLabel = (
+  category: CategorySummary,
+  projects: TeamWorkspacePayload['workspaceProjects']
+) => {
+  const project = projects.find((item) => item.id === category.workspaceProjectId);
+  return project ? `${category.name} (${project.name})` : category.name;
+};
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
@@ -303,17 +315,20 @@ function Modal({
 
 export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorkspaceProps) {
   const [workspace, setWorkspace] = useState(initialData);
-  const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
+  const { settings: dateDisplaySettings, dateHint } = useTenantDateTimeFormat();
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [taskDetail, setTaskDetail] = useState<TaskDetail | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [search, setSearch] = useState('');
+  const [projectFilter, setProjectFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [assigneeFilter, setAssigneeFilter] = useState('');
   const [dueFrom, setDueFrom] = useState('');
   const [dueTo, setDueTo] = useState('');
+  const [dueFromInput, setDueFromInput] = useState('');
+  const [dueToInput, setDueToInput] = useState('');
 
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [statusModalOpen, setStatusModalOpen] = useState(false);
@@ -464,6 +479,10 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
         return false;
       }
 
+      if (projectFilter && task.workspaceProjectId !== projectFilter) {
+        return false;
+      }
+
       if (statusFilter && task.status !== statusFilter) {
         return false;
       }
@@ -487,7 +506,7 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
 
       return true;
     });
-  }, [activeTasks, assigneeFilter, categoryFilter, dueFrom, dueTo, search, statusFilter]);
+  }, [activeTasks, assigneeFilter, categoryFilter, dueFrom, dueTo, projectFilter, search, statusFilter]);
 
   const taskStats = useMemo(() => {
     const filteredAssignees = new Set(filteredTasks.map((task) => task.assignee.employeeId));
@@ -746,91 +765,53 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
             </div>
           </div>
 
-          <div className="mt-6 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-            <div className="grid flex-1 gap-3 md:grid-cols-[minmax(0,1.1fr)_11rem_11rem_11rem_11rem_11rem]">
-              <input
-                className="input-field min-h-14"
-                value={search}
-                onChange={(event) => {
-                  setSearch(event.target.value);
-                }}
-                placeholder="Search tasks"
-              />
-              <select
-                className="input-field min-h-14"
-                value={assigneeFilter}
-                onChange={(event) => {
-                  setAssigneeFilter(event.target.value);
-                }}
-              >
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+              Task name
+              <input className="input-field min-h-14 w-full min-w-0" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by task name" />
+            </label>
+            <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+              Report
+              <select className="input-field min-h-14 w-full min-w-0" value={assigneeFilter} onChange={(event) => setAssigneeFilter(event.target.value)}>
                 <option value="">All reports</option>
-                {workspace.directReports.map((employee) => (
-                  <option key={employee.id} value={employee.id}>
-                    {employee.displayName}
-                  </option>
-                ))}
+                {workspace.directReports.map((employee) => <option key={employee.id} value={employee.id}>{employee.displayName}</option>)}
               </select>
-              <select
-                className="input-field min-h-14"
-                value={categoryFilter}
-                onChange={(event) => {
-                  setCategoryFilter(event.target.value);
-                }}
-              >
+            </label>
+            <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+              Project
+              <select className="input-field min-h-14 w-full min-w-0" value={projectFilter} onChange={(event) => { setProjectFilter(event.target.value); setCategoryFilter(''); }}>
+                <option value="">All projects</option>
+                {workspace.workspaceProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+              </select>
+            </label>
+            <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+              Category
+              <select className="input-field min-h-14 w-full min-w-0" value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
                 <option value="">All categories</option>
-                {workspace.categories.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
+                {workspace.categories.filter((category) => !projectFilter || category.workspaceProjectId === projectFilter).map((category) => <option key={category.id} value={category.id}>{categoryOptionLabel(category, workspace.workspaceProjects)}</option>)}
               </select>
-              <select
-                className="input-field min-h-14"
-                value={statusFilter}
-                onChange={(event) => {
-                  setStatusFilter(event.target.value);
-                }}
-              >
+            </label>
+            <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+              Status
+              <select className="input-field min-h-14 w-full min-w-0" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
                 <option value="">All statuses</option>
-                {['pending', 'in_progress', 'completed', 'on_hold', 'cancelled'].map((status) => (
-                  <option key={status} value={status}>
-                    {labelize(status)}
-                  </option>
-                ))}
+                {['pending', 'in_progress', 'completed', 'on_hold', 'cancelled'].map((status) => <option key={status} value={status}>{labelize(status)}</option>)}
               </select>
-              <input
-                className="input-field min-h-14"
-                type="date"
-                value={dueFrom}
-                max={dueTo || undefined}
-                onChange={(event) => {
-                  setDueFrom(event.target.value);
-                }}
-                aria-label="Due from"
-                title="Due from"
-              />
-              <input
-                className="input-field min-h-14"
-                type="date"
-                value={dueTo}
-                min={dueFrom || undefined}
-                onChange={(event) => {
-                  setDueTo(event.target.value);
-                }}
-                aria-label="Due to"
-                title="Due to"
-              />
+            </label>
+            <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+              Due from
+              <TenantDateFilterInput label="Due from" displayValue={dueFromInput} isoValue={dueFrom} settings={dateDisplaySettings} dateHint={dateHint} onChange={(displayValue, isoValue) => { setDueFromInput(displayValue); setDueFrom(isoValue); }} />
+            </label>
+            <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+              Due to
+              <TenantDateFilterInput label="Due to" displayValue={dueToInput} isoValue={dueTo} settings={dateDisplaySettings} dateHint={dateHint} onChange={(displayValue, isoValue) => { setDueToInput(displayValue); setDueTo(isoValue); }} />
+            </label>
+            <div className="grid min-w-0 content-start gap-2">
+              <span className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">Action</span>
+              <button type="button" className="inline-flex min-h-14 w-full items-center justify-center rounded-xl bg-red-500 px-6 text-base font-semibold text-white shadow-sm transition hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-60" onClick={() => openTaskModal()} disabled={pending || !canCreateTask}>
+                + Add Task
+              </button>
             </div>
-            <button
-              type="button"
-              className="inline-flex min-h-14 items-center justify-center rounded-full bg-red-500 px-7 text-base font-semibold text-white shadow-sm transition hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-60"
-              onClick={() => {
-                openTaskModal();
-              }}
-              disabled={pending || !canCreateTask}
-            >
-              + Add Task
-            </button>
           </div>
 
           <div className="mt-4 rounded-[var(--radius-xl)] border border-[color:var(--border)] bg-white p-4 md:p-5">
@@ -987,7 +968,7 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
                     .filter((category) => category.permissions.canCreateTask || editingTask?.category.id === category.id)
                     .map((category) => (
                       <option key={category.id} value={category.id}>
-                        {category.name}
+                        {categoryOptionLabel(category, workspace.workspaceProjects)}
                       </option>
                     ))}
                 </select>

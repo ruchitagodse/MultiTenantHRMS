@@ -52,7 +52,7 @@ export function WorkspaceMemberActions({
   };
 
   return (
-    <div className="mt-4">
+    <div>
       <button
         type="button"
         disabled={pending}

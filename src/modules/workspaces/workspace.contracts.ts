@@ -56,47 +56,6 @@ export type WorkspaceProjectMember = {
   updatedAt: string;
 };
 
-export type WorkspaceProjectActivity = {
-  id: string;
-  projectId: string;
-  name: string;
-  description: string | null;
-  status: 'planned' | 'in_progress' | 'completed' | 'on_hold' | 'cancelled';
-  note: string | null;
-  executionSummary: {
-    memberCount: number;
-    taskCount: number;
-    completedTaskCount: number;
-    completedTaskTimeMinutes: number;
-    openIssueCount: number;
-    latestWorkUpdateAt: string | null;
-  };
-  createdBy: WorkspacePersonReference;
-  createdAt: string;
-  updatedAt: string;
-};
-
-export type WorkspaceProjectActivityDetailResponse = {
-  data: WorkspaceProjectActivity & {
-    project: { id: string; projectCode: string; name: string };
-    members: Array<{
-      employee: { id: string; displayName: string; email: string };
-      assignedWorkItemCount: number;
-      completedWorkItemCount: number;
-      totalTimeSpentMinutes: number;
-    }>;
-    workItems: Array<{
-      id: string;
-      title: string;
-      type: 'task' | 'bug' | 'error' | 'issue' | 'change_request';
-      status: 'pending' | 'in_progress' | 'completed' | 'on_hold' | 'cancelled';
-      assignee: { id: string; displayName: string } | null;
-      totalTimeSpentMinutes: number;
-      updatedAt: string;
-    }>;
-  };
-};
-
 export type WorkspaceActivityEvent = {
   id: string;
   eventType: string;
@@ -135,9 +94,36 @@ export type WorkspaceClientDetailResponse = {
 
 export type WorkspaceProjectDetailResponse = {
   data: WorkspaceProjectSummary & {
+    manager: { id: string; displayName: string; email: string };
     members: WorkspaceProjectMember[];
-    activities: WorkspaceProjectActivity[];
+    categories: WorkspaceProjectCategory[];
+    tasks: WorkspaceProjectTask[];
     history: WorkspaceActivityEvent[];
     activity: WorkspaceActivityEvent[];
   };
+};
+
+export type WorkspaceProjectTask = {
+  id: string;
+  title: string;
+  description: string | null;
+  status: 'pending' | 'in_progress' | 'completed' | 'on_hold' | 'cancelled';
+  priority: 'low' | 'medium' | 'high' | 'urgent';
+  dueDate: string | null;
+  completedAt: string | null;
+  updatedAt: string;
+  category: { id: string; name: string };
+  assignee: { employeeId: string; displayName: string; email: string };
+  totalTimeLoggedMinutes: number;
+};
+
+export type WorkspaceProjectCategory = {
+  id: string;
+  name: string;
+  description: string | null;
+  taskCount: number;
+  completedTaskCount: number;
+  completedTaskTimeMinutes: number;
+  memberCount: number;
+  latestWorkUpdateAt: string | null;
 };

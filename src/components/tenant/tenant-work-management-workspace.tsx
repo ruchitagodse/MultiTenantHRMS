@@ -16,6 +16,7 @@ type CategorySummary = {
   description: string | null;
   shareWithDirectReports: boolean;
   status: string;
+  workspaceProjectId: string | null;
   createdBy: {
     membershipId: string;
     employeeId: string | null;
@@ -37,6 +38,7 @@ type TaskSummary = {
   priority: string;
   dueDate: string | null;
   completedAt: string | null;
+  workspaceProjectId: string | null;
   category: {
     id: string;
     name: string;
@@ -110,6 +112,7 @@ type TenantWorkspacePayload = {
   tasks: TaskSummary[];
   employees: AssignableEmployee[];
   assignableEmployees: AssignableEmployee[];
+  workspaceProjects: Array<{ id: string; projectCode: string; name: string; workCategories: Array<{ id: string; name: string }> }>;
 };
 
 type TenantWorkManagementWorkspaceProps = {
@@ -303,6 +306,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
   const [search, setSearch] = useState('');
   const [assigneeFilter, setAssigneeFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [projectFilter, setProjectFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [dueFrom, setDueFrom] = useState('');
   const [dueTo, setDueTo] = useState('');
@@ -391,6 +395,10 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
         return false;
       }
 
+      if (projectFilter && task.workspaceProjectId !== projectFilter) {
+        return false;
+      }
+
       if (statusFilter && task.status !== statusFilter) {
         return false;
       }
@@ -410,12 +418,13 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
 
       return true;
     });
-  }, [activeTasks, assigneeFilter, categoryFilter, dueFrom, dueTo, search, statusFilter]);
+  }, [activeTasks, assigneeFilter, categoryFilter, dueFrom, dueTo, projectFilter, search, statusFilter]);
 
   const filteredCategories = useMemo(() => {
     const query = search.trim().toLowerCase();
 
     return workspace.categories.filter((category) => {
+      if (projectFilter && category.workspaceProjectId !== projectFilter) return false;
       if (!query) {
         return true;
       }
@@ -425,7 +434,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
         .toLowerCase()
         .includes(query);
     });
-  }, [search, workspace.categories]);
+  }, [projectFilter, search, workspace.categories]);
 
   const taskStats = useMemo(() => {
     const filteredAssignees = new Set(filteredTasks.map((task) => task.assignee.employeeId));
@@ -446,6 +455,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     setSearch('');
     setAssigneeFilter('');
     setCategoryFilter('');
+    setProjectFilter('');
     setStatusFilter('');
     setDueFrom('');
     setDueTo('');
@@ -596,7 +606,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
           </div>
 
           <div className="mt-6">
-            <div className="grid gap-3 md:grid-cols-[minmax(0,1.1fr)_11rem_11rem_11rem_11rem_11rem]">
+            <div className="grid gap-3 md:grid-cols-[minmax(0,1.1fr)_11rem_11rem_11rem_11rem_11rem_11rem]">
               <input
                 className="input-field min-h-14"
                 value={search}
@@ -622,6 +632,19 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
               </select>
               <select
                 className="input-field min-h-14"
+                value={projectFilter}
+                onChange={(event) => {
+                  setProjectFilter(event.target.value);
+                  setCategoryFilter('');
+                }}
+              >
+                <option value="">All projects</option>
+                {workspace.workspaceProjects.map((project) => (
+                  <option key={project.id} value={project.id}>{project.projectCode} · {project.name}</option>
+                ))}
+              </select>
+              <select
+                className="input-field min-h-14"
                 value={categoryFilter}
                 onChange={(event) => {
                   setCategoryFilter(event.target.value);
@@ -629,7 +652,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                 disabled={isCategoryView}
               >
                 <option value="">All categories</option>
-                {workspace.categories.map((category) => (
+                {workspace.categories.filter((category) => !projectFilter || category.workspaceProjectId === projectFilter).map((category) => (
                   <option key={category.id} value={category.id}>
                     {category.name}
                   </option>

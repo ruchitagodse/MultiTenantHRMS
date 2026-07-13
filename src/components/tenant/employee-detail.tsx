@@ -21,6 +21,10 @@ import {
   type InternationalPhoneInputValue
 } from '@/shared/phone-number';
 import { EmployeePhotoUploader } from '@/components/shared/employee-photo-uploader';
+import {
+  GeneratedPayslipDocument,
+  type GeneratedPayslipProfile
+} from '@/components/shared/generated-payslip-document';
 
 type DepartmentOption = {
   id: string;
@@ -1243,6 +1247,7 @@ export function EmployeeDetail({
   const [payrollStructures, setPayrollStructures] = useState<PayrollStructureOption[]>([]);
   const [legacyPayslips, setLegacyPayslips] = useState<EmployeePayslip[]>([]);
   const [generatedPayslips, setGeneratedPayslips] = useState<GeneratedPayrollPayslip[]>([]);
+  const [payslipProfile, setPayslipProfile] = useState<GeneratedPayslipProfile | null>(null);
   const [expandedGeneratedPayslipId, setExpandedGeneratedPayslipId] = useState<string | null>(null);
   const [payrollEditingAssignmentId, setPayrollEditingAssignmentId] = useState<string | null>(null);
   const [payrollForm, setPayrollForm] = useState<PayrollAssignmentForm>({
@@ -1373,6 +1378,7 @@ export function EmployeeDetail({
             salaryStructures: PayrollStructureOption[];
             legacyPayslips: EmployeePayslip[];
             generatedPayslips: GeneratedPayrollPayslip[];
+            payslipProfile: GeneratedPayslipProfile;
           }>(
             `/api/tenant/payroll/salary-assignments?employeeId=${employeeId}`
           );
@@ -1380,6 +1386,7 @@ export function EmployeeDetail({
           setPayrollStructures(response.salaryStructures);
           setLegacyPayslips(response.legacyPayslips);
           setGeneratedPayslips(response.generatedPayslips);
+          setPayslipProfile(response.payslipProfile);
           const currentAssignment = getPrimaryPayrollAssignment(response.assignments);
           setPayrollEditingAssignmentId(null);
           setPayrollForm(buildPayrollFormFromAssignment(currentAssignment));
@@ -2778,6 +2785,7 @@ export function EmployeeDetail({
           error={tabState.payroll.error}
           assignments={payrollAssignments}
           generatedPayslips={generatedPayslips}
+          payslipProfile={payslipProfile}
           salaryStructures={payrollStructures}
           legacyPayslips={legacyPayslips}
           form={payrollForm}
@@ -5683,6 +5691,7 @@ type PayrollTabProps = {
   form: PayrollAssignmentForm;
   assignments: PayrollAssignment[];
   generatedPayslips: GeneratedPayrollPayslip[];
+  payslipProfile: GeneratedPayslipProfile | null;
   salaryStructures: PayrollStructureOption[];
   legacyPayslips: EmployeePayslip[];
   expandedGeneratedPayslipId: string | null;
@@ -5703,6 +5712,7 @@ function PayrollTab({
   form,
   assignments,
   generatedPayslips,
+  payslipProfile,
   salaryStructures,
   legacyPayslips,
   expandedGeneratedPayslipId,
@@ -5985,88 +5995,24 @@ function PayrollTab({
                       </div>
 
                       {expanded ? (
-                        <div className="mt-4 space-y-4 border-t border-[color:var(--border)] pt-4">
-                          {calculationSummary?.assignment ? (
-                            <div className="grid gap-3 text-sm text-[color:var(--text-muted)] md:grid-cols-3">
-                              <p>
-                                Structure: {calculationSummary.assignment.salaryStructureName}
-                              </p>
-                              <p>
-                                Monthly gross: {calculationSummary.assignment.monthlyGross.toFixed(2)}
-                              </p>
-                              <p>
-                                Monthly CTC:{' '}
-                                {calculationSummary.assignment.monthlyCtc?.toFixed(2) ?? 'Not set'}
-                              </p>
-                            </div>
-                          ) : null}
-
-                          {attendanceSummary ? (
-                            <div className="grid gap-3 text-sm text-[color:var(--text-muted)] md:grid-cols-4">
-                              <p>Working days: {attendanceSummary.workingDays ?? '-'}</p>
-                              <p>Off days: {attendanceSummary.offDays ?? '-'}</p>
-                              <p>Present days: {attendanceSummary.presentDays ?? '-'}</p>
-                              <p>Paid leave: {attendanceSummary.paidLeaveDays ?? '-'}</p>
-                              <p className={(attendanceSummary.lopDays ?? 0) >= 0.5 ? 'font-semibold text-rose-700' : ''}>
-                                LOP days: {attendanceSummary.lopDays ?? '-'}
-                              </p>
-                              <p>Absent days: {attendanceSummary.absentDays ?? '-'}</p>
-                              <p>Holiday days: {attendanceSummary.holidayDays ?? '-'}</p>
-                              <p>Payable days: {attendanceSummary.payableDays ?? '-'}</p>
-                            </div>
-                          ) : null}
-
-                          {calculationSummary?.lines?.length ? (
-                            <div className="table-shell overflow-x-auto">
-                              <table className="min-w-full text-sm">
-                                <thead className="bg-slate-50 text-left text-slate-600">
-                                  <tr>
-                                    <th className="px-4 py-3 font-semibold">Component</th>
-                                    <th className="px-4 py-3 font-semibold">Code</th>
-                                    <th className="px-4 py-3 font-semibold">Type</th>
-                                    <th className="px-4 py-3 font-semibold">Mode</th>
-                                    <th className="px-4 py-3 font-semibold">Planned</th>
-                                    <th className="px-4 py-3 font-semibold">Credited</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {calculationSummary.lines.map((line) => (
-                                    <tr
-                                      key={`${payslip.id}-${line.componentCode}-${line.componentId ?? 'custom'}`}
-                                      className="border-t border-[color:var(--border)]"
-                                    >
-                                      <td className="px-4 py-4 font-medium text-slate-900">
-                                        {line.componentName}
-                                      </td>
-                                      <td className="px-4 py-4 text-[color:var(--text-muted)]">
-                                        {line.componentCode}
-                                      </td>
-                                      <td className="px-4 py-4">
-                                        <span
-                                          className={
-                                            line.componentType === 'earning'
-                                              ? 'status-pill-success'
-                                              : 'status-pill-neutral'
-                                          }
-                                        >
-                                          {line.componentType}
-                                        </span>
-                                      </td>
-                                      <td className="px-4 py-4 text-[color:var(--text-muted)]">
-                                        {line.calculationMode}
-                                      </td>
-                                      <td className="px-4 py-4 text-[color:var(--text-muted)]">
-                                        {line.plannedAmount.toFixed(2)}
-                                      </td>
-                                      <td className="px-4 py-4 font-semibold text-slate-900">
-                                        {line.creditedAmount.toFixed(2)}
-                                      </td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            </div>
-                          ) : null}
+                        <div className="mt-4 border-t border-[color:var(--border)] pt-4">
+                          {payslipProfile ? (
+                            <GeneratedPayslipDocument
+                              profile={payslipProfile}
+                              periodLabel={payslip.periodLabel}
+                              payMonth={payslip.payMonth}
+                              payYear={payslip.payYear}
+                              lines={calculationSummary?.lines ?? []}
+                              grossEarnings={payslip.grossEarnings}
+                              totalDeductions={payslip.totalDeductions}
+                              netPay={payslip.netPay}
+                              attendance={attendanceSummary}
+                            />
+                          ) : (
+                            <p className="text-sm text-[color:var(--text-muted)]">
+                              Payslip profile information is unavailable.
+                            </p>
+                          )}
                         </div>
                       ) : null}
                     </div>

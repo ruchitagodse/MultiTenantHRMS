@@ -6,6 +6,7 @@ import {
   PageHeader
 } from '@/components/ui/workspace-primitives';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
+import { TenantDateFilterInput } from '@/components/shared/tenant-date-filter-input';
 import {
   formatDisplayDateTime
 } from '@/shared/config/date-display';
@@ -16,6 +17,7 @@ type CategorySummary = {
   description: string | null;
   shareWithDirectReports: boolean;
   status: string;
+  workspaceProjectId: string | null;
   createdBy: {
     membershipId: string;
     employeeId: string | null;
@@ -37,6 +39,7 @@ type TaskSummary = {
   priority: string;
   dueDate: string | null;
   completedAt: string | null;
+  workspaceProjectId: string | null;
   category: {
     id: string;
     name: string;
@@ -71,6 +74,19 @@ type TaskSummary = {
 };
 
 type TaskDetail = TaskSummary & {
+  reviewerOptions: AssignableEmployee[];
+  reviews: Array<{
+    id: string;
+    cycleNumber: number;
+    status: string;
+    submissionNote: string | null;
+    decisionNote: string | null;
+    submittedAt: string;
+    resolvedAt: string | null;
+    reviewer: { membershipId: string; employeeId: string | null; displayName: string; email: string };
+    submittedBy: { membershipId: string; employeeId: string | null; displayName: string; email: string };
+    comments: Array<{ id: string; body: string; createdAt: string; updatedAt: string; author: { membershipId: string; employeeId: string | null; displayName: string; email: string } }>;
+  }>;
   timeLogs: Array<{
     id: string;
     logDate: string;
@@ -116,7 +132,32 @@ type WorkspacePayload = {
   categories: CategorySummary[];
   myTasks: TaskSummary[];
   teamTasks: TaskSummary[];
+  pendingReviews: Array<{
+    id: string;
+    taskId: string;
+    title: string;
+    priority: string;
+    categoryName: string;
+    assigneeName: string;
+    submittedAt: string;
+    submissionNote: string | null;
+    hasUnreadConversation: boolean;
+  }>;
+  reviewInbox: Array<{
+    id: string;
+    taskId: string;
+    title: string;
+    priority: string;
+    categoryName: string;
+    assigneeName: string;
+    submittedAt: string;
+    resolvedAt: string | null;
+    status: string;
+    submissionNote: string | null;
+    hasUnreadConversation: boolean;
+  }>;
   assignableEmployees: AssignableEmployee[];
+  workspaceProjects: Array<{ id: string; projectCode: string; name: string; workCategories: Array<{ id: string; name: string }> }>;
 };
 
 type WorkManagementWorkspaceProps = {
@@ -305,17 +346,20 @@ function Modal({
 
 export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspaceProps) {
   const [workspace, setWorkspace] = useState(initialData);
-  const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
-  const [activeView, setActiveView] = useState<'my' | 'category'>('my');
+  const { settings: dateDisplaySettings, dateHint } = useTenantDateTimeFormat();
+  const [activeView, setActiveView] = useState<'my' | 'review' | 'category'>('my');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [taskDetail, setTaskDetail] = useState<TaskDetail | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [projectFilter, setProjectFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [dueFrom, setDueFrom] = useState('');
   const [dueTo, setDueTo] = useState('');
+  const [dueFromInput, setDueFromInput] = useState('');
+  const [dueToInput, setDueToInput] = useState('');
 
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
   const [taskModalOpen, setTaskModalOpen] = useState(false);
@@ -333,6 +377,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     shareWithDirectReports: false
   });
   const [taskForm, setTaskForm] = useState({
+    workspaceProjectId: '',
     categoryId: '',
     title: '',
     description: '',
@@ -347,6 +392,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     notes: ''
   });
   const [reassignEmployeeId, setReassignEmployeeId] = useState('');
+  const [reviewerEmployeeId, setReviewerEmployeeId] = useState('');
+  const [reviewSubmissionNote, setReviewSubmissionNote] = useState('');
+  const [reviewComment, setReviewComment] = useState('');
   const [surfaceFeedback, setSurfaceFeedback] = useState<Record<FeedbackSurface, FeedbackState>>({
     category: null,
     task: null,
@@ -448,6 +496,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   }, []);
 
   const isCategoryView = activeView === 'category';
+  const isReviewView = activeView === 'review';
   const activeTasks = workspace.myTasks;
 
   const filteredTasks = useMemo(() => {
@@ -473,6 +522,10 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         return false;
       }
 
+      if (projectFilter && task.workspaceProjectId !== projectFilter) {
+        return false;
+      }
+
       if (statusFilter && task.status !== statusFilter) {
         return false;
       }
@@ -492,12 +545,13 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
       return true;
     });
-  }, [activeTasks, categoryFilter, dueFrom, dueTo, search, statusFilter]);
+  }, [activeTasks, categoryFilter, dueFrom, dueTo, projectFilter, search, statusFilter]);
 
   const filteredCategories = useMemo(() => {
     const query = search.trim().toLowerCase();
 
     return workspace.categories.filter((category) => {
+      if (projectFilter && category.workspaceProjectId !== projectFilter) return false;
       if (!query) {
         return true;
       }
@@ -507,7 +561,17 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         .toLowerCase()
         .includes(query);
     });
-  }, [search, workspace.categories]);
+  }, [projectFilter, search, workspace.categories]);
+
+  const selectedProjectCategories = useMemo(() => {
+    if (!taskForm.workspaceProjectId) return [];
+    const project = workspace.workspaceProjects.find((item) => item.id === taskForm.workspaceProjectId);
+    if (!project) return [];
+    const linked = project.workCategories
+      .map((option) => workspace.categories.find((category) => category.id === option.id))
+      .filter((category): category is CategorySummary => Boolean(category));
+    return linked;
+  }, [taskForm.workspaceProjectId, workspace.categories, workspace.workspaceProjects]);
 
   const taskStats = useMemo(() => {
     const filteredTaskCategories = new Set(filteredTasks.map((task) => task.category.id));
@@ -536,7 +600,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const resetTaskForm = () => {
     setEditingTask(null);
     setTaskForm({
-      categoryId: workspace.categories[0]?.id ?? '',
+      workspaceProjectId: workspace.workspaceProjects[0]?.id ?? '',
+      categoryId: workspace.workspaceProjects[0]?.workCategories[0]?.id ?? '',
       title: '',
       description: '',
       assigneeEmployeeId: workspace.assignableEmployees[0]?.id ?? '',
@@ -565,6 +630,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     if (task) {
       setEditingTask(task);
       setTaskForm({
+        workspaceProjectId: task.workspaceProjectId ?? '',
         categoryId: task.category.id,
         title: task.title,
         description: task.description ?? '',
@@ -803,6 +869,57 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     }
   };
 
+  const submitForReview = async () => {
+    if (!taskDetail || !reviewerEmployeeId) return;
+    setPending(true);
+    try {
+      await requestJson(`/api/ess/work-management/tasks/${taskDetail.id}/reviews`, {
+        method: 'POST',
+        body: JSON.stringify({ reviewerEmployeeId, submissionNote: reviewSubmissionNote })
+      });
+      setReviewerEmployeeId('');
+      setReviewSubmissionNote('');
+      await Promise.all([loadTaskDetail(taskDetail.id), loadWorkspace()]);
+    } catch (error) {
+      setPageError(error instanceof Error ? error.message : 'Unable to send task for review');
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const postReviewComment = async (reviewId: string) => {
+    if (!taskDetail || !reviewComment.trim()) return;
+    setPending(true);
+    try {
+      await requestJson(`/api/ess/work-management/tasks/${taskDetail.id}/${reviewId}/comments`, {
+        method: 'POST',
+        body: JSON.stringify({ body: reviewComment })
+      });
+      setReviewComment('');
+      await Promise.all([loadTaskDetail(taskDetail.id), loadWorkspace()]);
+    } catch (error) {
+      setPageError(error instanceof Error ? error.message : 'Unable to post review comment');
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const decideReview = async (reviewId: string, action: 'approve' | 'request-changes') => {
+    if (!taskDetail) return;
+    setPending(true);
+    try {
+      await requestJson(`/api/ess/work-management/tasks/${taskDetail.id}/${reviewId}/${action}`, {
+        method: 'POST',
+        body: JSON.stringify({})
+      });
+      await Promise.all([loadTaskDetail(taskDetail.id), loadWorkspace()]);
+    } catch (error) {
+      setPageError(error instanceof Error ? error.message : 'Unable to update review');
+    } finally {
+      setPending(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -813,6 +930,31 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       />
 
       {pageError ? <div className="status-pill-warning">{pageError}</div> : null}
+
+      {workspace.pendingReviews.length > 0 ? (
+        <section className="surface-card border-2 border-amber-300 p-5 md:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="section-label">Priority queue</p>
+              <h2 className="mt-1 text-xl font-semibold text-slate-900">Needs your review ({workspace.pendingReviews.length})</h2>
+            </div>
+          </div>
+          <div className="mt-4 grid gap-3">
+            {workspace.pendingReviews.map((review) => (
+              <button key={review.id} type="button" className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-left" onClick={() => { void loadTaskDetail(review.taskId); }}>
+                <span>
+                  <span className="block font-semibold text-slate-900">Review: {review.title}</span>
+                  <span className="mt-1 block text-xs text-slate-600">{review.categoryName} · {review.assigneeName} · submitted {formatDateTimeValue(review.submittedAt, dateDisplaySettings)}</span>
+                </span>
+                <span className="flex items-center gap-2">
+                  {review.hasUnreadConversation ? <span className="status-pill-brand">New comment</span> : null}
+                  <span className={priorityTone(review.priority)}>{labelize(review.priority)}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       <section className="space-y-6">
         <div className="surface-card p-2">
@@ -838,6 +980,24 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
             <button
               type="button"
               className={
+                activeView === 'review'
+                  ? 'btn-primary !rounded-full !px-5 !py-2'
+                  : 'btn-secondary !rounded-full !px-5 !py-2'
+              }
+              onClick={() => {
+                setActiveView('review');
+                setSearch('');
+                setCategoryFilter('');
+                setStatusFilter('');
+                setDueFrom('');
+                setDueTo('');
+              }}
+            >
+              Reviews {workspace.pendingReviews.length ? `(${String(workspace.pendingReviews.length)})` : ''}
+            </button>
+            <button
+              type="button"
+              className={
                 activeView === 'category'
                   ? 'btn-primary !rounded-full !px-5 !py-2'
                   : 'btn-secondary !rounded-full !px-5 !py-2'
@@ -858,7 +1018,14 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
         <div className="surface-card p-5 md:p-6">
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            {isCategoryView ? (
+            {isReviewView ? (
+              <>
+                <div className="rounded-[var(--radius-lg)] border border-amber-200 bg-amber-50 px-6 py-5">
+                  <p className="text-sm font-semibold text-slate-700">Pending Reviews</p>
+                  <p className="mt-4 text-3xl font-bold text-slate-950">{workspace.pendingReviews.length}</p>
+                </div>
+              </>
+            ) : isCategoryView ? (
               <>
                 <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-[color:var(--surface-muted)] px-6 py-5">
                   <p className="text-sm font-semibold text-slate-700">Total Categories</p>
@@ -905,129 +1072,95 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
             )}
           </div>
 
-          <div className="mt-6 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-            <div className="grid flex-1 gap-3 md:grid-cols-[minmax(0,1.1fr)_13rem_13rem_13rem_13rem]">
-            <input
-              className="input-field min-h-14"
-              value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-              }}
-              placeholder={isCategoryView ? 'Search categories' : 'Search tasks'}
-            />
-            <select
-              className="input-field min-h-14"
-              value={categoryFilter}
-              onChange={(event) => {
-                setCategoryFilter(event.target.value);
-              }}
-              disabled={isCategoryView}
-            >
-              <option value="">All categories</option>
-              {workspace.categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-            </select>
-            <select
-              className="input-field min-h-14"
-              value={statusFilter}
-              onChange={(event) => {
-                setStatusFilter(event.target.value);
-              }}
-              disabled={isCategoryView}
-            >
-              <option value="">{isCategoryView ? 'Category view' : 'All statuses'}</option>
-              {['pending', 'in_progress', 'completed', 'on_hold', 'cancelled'].map((status) => (
-                <option key={status} value={status}>
-                  {labelize(status)}
-                </option>
-                ))}
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+            {isCategoryView ? 'Category name' : isReviewView ? 'Review queue' : 'Task name'}
+              <input className="input-field min-h-14 w-full min-w-0" value={search} onChange={(event) => { setSearch(event.target.value); }} placeholder={isCategoryView ? 'Search by category name' : isReviewView ? 'Search reviews' : 'Search by task name'} />
+            </label>
+            <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+              Project
+              <select className="input-field min-h-14 w-full min-w-0" value={projectFilter} onChange={(event) => { setProjectFilter(event.target.value); setCategoryFilter(''); }}>
+                <option value="">All projects</option>
+                {workspace.workspaceProjects.map((project) => <option key={project.id} value={project.id}>{project.projectCode} · {project.name}</option>)}
               </select>
-            <input
-              className="input-field min-h-14"
-              type="date"
-              value={dueFrom}
-              max={dueTo || undefined}
-              onChange={(event) => {
-                setDueFrom(event.target.value);
-              }}
-              disabled={isCategoryView}
-              aria-label="Due from"
-              title="Due from"
-            />
-            <input
-              className="input-field min-h-14"
-              type="date"
-              value={dueTo}
-              min={dueFrom || undefined}
-              onChange={(event) => {
-                setDueTo(event.target.value);
-              }}
-              disabled={isCategoryView}
-              aria-label="Due to"
-              title="Due to"
-            />
+            </label>
+            <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+              Category
+              <select className="input-field min-h-14 w-full min-w-0" value={categoryFilter} onChange={(event) => { setCategoryFilter(event.target.value); }} disabled={isCategoryView || isReviewView}>
+                <option value="">All categories</option>
+                {workspace.categories.filter((category) => !projectFilter || category.workspaceProjectId === projectFilter).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+              </select>
+            </label>
+            <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+              Status
+              <select className="input-field min-h-14 w-full min-w-0" value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); }} disabled={isCategoryView || isReviewView}>
+                <option value="">{isCategoryView ? 'Category view' : 'All statuses'}</option>
+                {['pending', 'in_progress', 'awaiting_review', 'completed', 'on_hold', 'cancelled'].map((status) => <option key={status} value={status}>{labelize(status)}</option>)}
+              </select>
+            </label>
+            <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+              Due from
+              <TenantDateFilterInput label="Due from" displayValue={dueFromInput} isoValue={dueFrom} settings={dateDisplaySettings} dateHint={dateHint} disabled={isCategoryView || isReviewView} onChange={(displayValue, isoValue) => { setDueFromInput(displayValue); setDueFrom(isoValue); }} />
+            </label>
+            <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+              Due to
+              <TenantDateFilterInput label="Due to" displayValue={dueToInput} isoValue={dueTo} settings={dateDisplaySettings} dateHint={dateHint} disabled={isCategoryView || isReviewView} onChange={(displayValue, isoValue) => { setDueToInput(displayValue); setDueTo(isoValue); }} />
+            </label>
+            <div className="grid min-w-0 content-start gap-2 sm:col-span-2 xl:col-span-1">
+              <span className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">Action</span>
+              <button type="button" className="inline-flex min-h-14 w-full items-center justify-center rounded-xl bg-red-500 px-6 text-base font-semibold text-white shadow-sm transition hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-60" onClick={() => { openTaskModal(); }} disabled={pending || isReviewView || workspace.workspaceProjects.length === 0}>
+                + Add Task
+              </button>
             </div>
-            <button
-              type="button"
-              className="inline-flex min-h-14 items-center justify-center rounded-full bg-red-500 px-7 text-base font-semibold text-white shadow-sm transition hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-60"
-              onClick={() => {
-                if (isCategoryView) {
-                  openCategoryModal();
-                  return;
-                }
-
-                openTaskModal();
-              }}
-              disabled={pending || (!isCategoryView && workspace.categories.length === 0)}
-            >
-              {isCategoryView ? '+ Add Category' : '+ Add Task'}
-            </button>
           </div>
 
-          <div className="mt-4 rounded-[var(--radius-xl)] border border-[color:var(--border)] bg-white p-4 md:p-5">
-            {isCategoryView ? (
+          <div className="mt-4">
+            {isReviewView ? (
+              workspace.reviewInbox.filter((review) => [review.title, review.categoryName, review.assigneeName, review.status].join(' ').toLowerCase().includes(search.trim().toLowerCase())).length === 0 ? (
+                <p className="py-16 text-center text-sm text-slate-500">No reviews found.</p>
+              ) : (
+                <div className="table-shell"><table className="w-full min-w-[950px] text-left text-sm"><thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500"><tr><th className="px-5 py-3">Task</th><th className="px-5 py-3">Assignee</th><th className="px-5 py-3">Submitted</th><th className="px-5 py-3">Review status</th><th className="px-5 py-3">Priority</th><th className="px-5 py-3 text-right">Action</th></tr></thead><tbody>{workspace.reviewInbox.filter((review) => [review.title, review.categoryName, review.assigneeName, review.status].join(' ').toLowerCase().includes(search.trim().toLowerCase())).map((review) => <tr key={review.id} className="border-t border-[color:var(--border)]"><td className="px-5 py-4"><p className="font-semibold text-slate-900">{review.title}</p><p className="mt-1 text-xs text-slate-500">{review.categoryName}</p></td><td className="px-5 py-4">{review.assigneeName}</td><td className="px-5 py-4">{formatDateTimeValue(review.submittedAt, dateDisplaySettings)}</td><td className="px-5 py-4"><span className={review.status === 'approved' ? 'status-pill-success' : review.status === 'changes_requested' ? 'status-pill-warning' : 'status-pill-brand'}>{labelize(review.status)}</span></td><td className="px-5 py-4"><span className={priorityTone(review.priority)}>{labelize(review.priority)}</span></td><td className="px-5 py-4 text-right"><button type="button" className="btn-primary" onClick={() => { void loadTaskDetail(review.taskId); }}>{review.status === 'open' ? 'Review' : 'View'}</button></td></tr>)}</tbody></table></div>
+              )
+            ) : isCategoryView ? (
               filteredCategories.length === 0 ? (
                 <p className="py-16 text-center text-sm text-slate-500">
                   No categories matched this view.
                 </p>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="min-w-full divide-y divide-slate-200 text-sm">
-                    <thead>
-                      <tr className="text-left text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-                        <th className="px-3 py-3">Category Name</th>
-                        <th className="px-3 py-3">Description</th>
-                        <th className="px-3 py-3">Created By</th>
-                        <th className="px-3 py-3">Visibility</th>
-                        <th className="px-3 py-3">Status</th>
-                        <th className="px-3 py-3">Actions</th>
+                <div className="table-shell">
+                  <table className="w-full min-w-[1000px] text-left text-sm">
+                    <thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+                      <tr>
+                        <th className="px-5 py-3 font-semibold">Category name</th>
+                        <th className="px-5 py-3 font-semibold">Description</th>
+                        <th className="px-5 py-3 font-semibold">Created by</th>
+                        <th className="px-5 py-3 font-semibold">Visibility</th>
+                        <th className="px-5 py-3 font-semibold">Status</th>
+                        <th className="px-5 py-3 text-right font-semibold">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody>
                       {filteredCategories.map((category) => (
-                        <tr key={category.id}>
-                          <td className="px-3 py-4">
+                        <tr key={category.id} className="border-t border-[color:var(--border)]">
+                          <td className="px-5 py-4">
                             <p className="font-semibold text-slate-900">{category.name}</p>
                           </td>
-                          <td className="px-3 py-4 text-[color:var(--text-muted)]">
+                          <td className="max-w-96 px-5 py-4 leading-6 text-[color:var(--text-muted)]">
                             {category.description || 'No description'}
                           </td>
-                          <td className="px-3 py-4">{category.createdBy.displayName}</td>
-                          <td className="px-3 py-4">
+                          <td className="px-5 py-4">{category.createdBy.displayName}</td>
+                          <td className="px-5 py-4">
                             {category.shareWithDirectReports ? (
                               <span className="status-pill-success">Shared to reports</span>
                             ) : (
                               <span className="status-pill-neutral">Private history only</span>
                             )}
                           </td>
-                          <td className="px-3 py-4">
+                          <td className="px-5 py-4">
                             <span className="status-pill-neutral">{labelize(category.status)}</span>
                           </td>
-                          <td className="px-3 py-4">
-                            <div className="flex flex-wrap gap-2">
+                          <td className="px-5 py-4 text-right">
+                            <div className="flex flex-wrap justify-end gap-2">
                               {category.permissions.canEdit ? (
                                 <button
                                   type="button"
@@ -1063,24 +1196,24 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 No tasks matched this view.
               </p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="min-w-full divide-y divide-slate-200 text-sm">
-                  <thead>
-                    <tr className="text-left text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-                      <th className="px-3 py-3">Task Name</th>
-                      <th className="px-3 py-3">Category</th>
-                      <th className="px-3 py-3">Assigned By</th>
-                      <th className="px-3 py-3">Due Date</th>
-                      <th className="px-3 py-3">Status</th>
-                      <th className="px-3 py-3">Priority</th>
-                      <th className="px-3 py-3">Time Logged</th>
-                      <th className="px-3 py-3">Actions</th>
+              <div className="table-shell">
+                <table className="w-full min-w-[1200px] text-left text-sm">
+                  <thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+                    <tr>
+                      <th className="px-5 py-3 font-semibold">Task name</th>
+                      <th className="px-5 py-3 font-semibold">Category</th>
+                      <th className="px-5 py-3 font-semibold">Assigned by</th>
+                      <th className="px-5 py-3 font-semibold">Due date</th>
+                      <th className="px-5 py-3 font-semibold">Status</th>
+                      <th className="px-5 py-3 font-semibold">Priority</th>
+                      <th className="px-5 py-3 font-semibold">Time logged</th>
+                      <th className="px-5 py-3 text-right font-semibold">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody>
                     {filteredTasks.map((task) => (
-                      <tr key={task.id}>
-                        <td className="px-3 py-4">
+                      <tr key={task.id} className="border-t border-[color:var(--border)]">
+                        <td className="px-5 py-4">
                           <div>
                             <p className="font-semibold text-slate-900">{task.title}</p>
                             <p className="mt-1 text-xs text-[color:var(--text-muted)]">
@@ -1088,18 +1221,18 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                             </p>
                           </div>
                         </td>
-                        <td className="px-3 py-4">{task.category.name}</td>
-                        <td className="px-3 py-4">{task.assignedBy.displayName}</td>
-                        <td className="px-3 py-4">{formatDate(task.dueDate)}</td>
-                        <td className="px-3 py-4">
+                        <td className="px-5 py-4">{task.category.name}</td>
+                        <td className="px-5 py-4">{task.assignedBy.displayName}</td>
+                        <td className="whitespace-nowrap px-5 py-4">{formatDate(task.dueDate)}</td>
+                        <td className="px-5 py-4">
                           <span className="status-pill-neutral">{labelize(task.status)}</span>
                         </td>
-                        <td className="px-3 py-4">
+                        <td className="px-5 py-4">
                           <span className={priorityTone(task.priority)}>{labelize(task.priority)}</span>
                         </td>
-                        <td className="px-3 py-4">{formatMinutes(task.totalTimeLoggedMinutes)}</td>
-                        <td className="px-3 py-4">
-                          <div className="flex flex-wrap gap-2">
+                        <td className="whitespace-nowrap px-5 py-4">{formatMinutes(task.totalTimeLoggedMinutes)}</td>
+                        <td className="px-5 py-4 text-right">
+                          <div className="flex flex-wrap justify-end gap-2">
                           <button
                             type="button"
                             className="btn-secondary"
@@ -1275,7 +1408,17 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
             ) : null}
             <div className="grid gap-4 md:grid-cols-2">
             <label className="space-y-2 text-sm font-medium">
-              <FormLabel required>Category</FormLabel>
+              <FormLabel required>Project</FormLabel>
+              <select className="input-field" value={taskForm.workspaceProjectId} onChange={(event) => {
+                const project = workspace.workspaceProjects.find((item) => item.id === event.target.value);
+                setTaskForm((current) => ({ ...current, workspaceProjectId: event.target.value, categoryId: project?.workCategories[0]?.id ?? '' }));
+              }}>
+                <option value="">Choose project</option>
+                {workspace.workspaceProjects.map((project) => <option key={project.id} value={project.id}>{project.projectCode} · {project.name}</option>)}
+              </select>
+            </label>
+            <label className="space-y-2 text-sm font-medium">
+              <FormLabel required>Category / Activity</FormLabel>
               <select
                 className="input-field"
                 value={taskForm.categoryId}
@@ -1284,8 +1427,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 }}
               >
                 <option value="">Choose category</option>
-                {workspace.categories
-                  .filter((category) => category.permissions.canCreateTask || editingTask?.category.id === category.id)
+                {selectedProjectCategories
+                  .filter((category) => category.permissions.canCreateTask || Boolean(category.workspaceProjectId) || editingTask?.category.id === category.id)
                   .map((category) => (
                     <option key={category.id} value={category.id}>
                       {category.name}
@@ -1406,7 +1549,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   setStatusDraft(event.target.value);
                 }}
               >
-                {['pending', 'in_progress', 'completed', 'on_hold', 'cancelled'].map((status) => (
+                {['pending', 'in_progress', 'awaiting_review', 'completed', 'on_hold', 'cancelled'].map((status) => (
                   <option key={status} value={status}>
                     {labelize(status)}
                   </option>
@@ -1606,6 +1749,51 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 {taskDetail.description || 'No description'}
               </p>
             </div>
+
+            {taskDetail.reviewerOptions.length > 0 && taskDetail.status !== 'awaiting_review' && taskDetail.status !== 'completed' && taskDetail.status !== 'cancelled' ? (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+                <p className="section-label">Send for review</p>
+                <p className="mt-2 text-sm text-slate-600">Choose one active project member to review this task.</p>
+                <div className="mt-3 grid gap-3 md:grid-cols-[1fr_auto]">
+                  <select className="input-field" value={reviewerEmployeeId} onChange={(event) => { setReviewerEmployeeId(event.target.value); }}>
+                    <option value="">Choose reviewer</option>
+                    {taskDetail.reviewerOptions.map((employee) => <option key={employee.id} value={employee.id}>{employee.displayName}</option>)}
+                  </select>
+                  <button type="button" className="btn-primary" disabled={pending || !reviewerEmployeeId} onClick={() => { void submitForReview(); }}>Send for review</button>
+                </div>
+                <textarea className="input-field mt-3 min-h-20" value={reviewSubmissionNote} onChange={(event) => { setReviewSubmissionNote(event.target.value); }} placeholder="Optional handover note" />
+              </div>
+            ) : null}
+
+            {taskDetail.reviews.map((review) => {
+              const isOpen = review.status === 'open';
+              const isReviewer = review.reviewer.employeeId === workspace.currentEmployee.id;
+              return (
+                <section key={review.id} className="rounded-2xl border border-slate-200 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="section-label">Review cycle {review.cycleNumber}</p>
+                      <p className="mt-1 font-semibold text-slate-900">{labelize(review.status)} · {review.reviewer.displayName}</p>
+                    </div>
+                    <p className="text-xs text-slate-500">{formatDateTimeValue(review.submittedAt, dateDisplaySettings)}</p>
+                  </div>
+                  {review.submissionNote ? <p className="mt-3 text-sm text-slate-600">{review.submissionNote}</p> : null}
+                  {review.decisionNote ? <p className="mt-3 text-sm text-slate-600">Decision: {review.decisionNote}</p> : null}
+                  <div className="mt-4 space-y-2">
+                    {review.comments.map((comment) => <div key={comment.id} className="rounded-xl bg-slate-50 p-3 text-sm"><p className="font-semibold text-slate-800">{comment.author.displayName}</p><p className="mt-1 text-slate-600">{comment.body}</p></div>)}
+                  </div>
+                  {isOpen ? (
+                    <div className="mt-4 space-y-3">
+                      <textarea className="input-field min-h-20" value={reviewComment} onChange={(event) => { setReviewComment(event.target.value); }} placeholder="Write a review comment" />
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" className="btn-secondary" disabled={pending || !reviewComment.trim()} onClick={() => { void postReviewComment(review.id); }}>Post comment</button>
+                        {isReviewer ? <><button type="button" className="btn-primary" disabled={pending} onClick={() => { void decideReview(review.id, 'approve'); }}>Approve</button><button type="button" className="btn-secondary" disabled={pending} onClick={() => { void decideReview(review.id, 'request-changes'); }}>Request changes</button></> : null}
+                      </div>
+                    </div>
+                  ) : null}
+                </section>
+              );
+            })}
 
             <div>
               <p className="section-label">Time Log History</p>

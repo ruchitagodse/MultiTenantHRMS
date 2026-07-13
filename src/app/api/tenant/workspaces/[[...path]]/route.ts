@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { assertTenantSession, getCurrentSessionFromRequest } from '@/modules/auth-session';
-import { addWorkspaceProjectMember, archiveWorkspaceActivity, createWorkspaceActivity, createWorkspaceClient, createWorkspaceClientContact, createWorkspaceProject, getWorkspaceClient, getWorkspaceProject, listWorkspaceAssignableEmployees, listWorkspaceClients, listWorkspaceProjects, removeWorkspaceProjectMember, updateWorkspaceActivity, updateWorkspaceClient, updateWorkspaceClientContact, updateWorkspaceProject, updateWorkspaceProjectMember } from '@/modules/workspaces';
+import { addWorkspaceProjectMember, archiveWorkspaceProjectCategory, createWorkspaceProjectCategory, createWorkspaceClient, createWorkspaceClientContact, createWorkspaceProject, getWorkspaceClient, getWorkspaceProject, listWorkspaceAssignableEmployees, listWorkspaceClients, listWorkspaceProjects, removeWorkspaceProjectMember, updateWorkspaceProjectCategory, updateWorkspaceClient, updateWorkspaceClientContact, updateWorkspaceProject, updateWorkspaceProjectMember } from '@/modules/workspaces';
 import { ForbiddenError, NotFoundError } from '@/shared/errors';
 import { toErrorResponse } from '@/shared/http/error-response';
 
@@ -27,7 +27,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     if (path[0] === 'clients' && path[2] === 'contacts' && path.length === 3) return NextResponse.json({ data: await createWorkspaceClientContact(path[1], input, ctx) }, { status: 201 });
     if (path[0] === 'projects' && path.length === 1) return NextResponse.json({ data: await createWorkspaceProject(input, ctx) }, { status: 201 });
     if (path[0] === 'projects' && path[2] === 'members' && path.length === 3) return NextResponse.json({ data: await addWorkspaceProjectMember(path[1], input, ctx) }, { status: 201 });
-    if (path[0] === 'projects' && path[2] === 'activities' && path.length === 3) return NextResponse.json({ data: await createWorkspaceActivity(path[1], input, ctx) }, { status: 201 });
+    if (path[0] === 'projects' && path[2] === 'categories' && path.length === 3) return NextResponse.json({ data: await createWorkspaceProjectCategory(path[1], input, ctx) }, { status: 201 });
     throw new NotFoundError('Workspaces API route');
   } catch (error) { return toErrorResponse(error); }
 }
@@ -39,7 +39,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     if (path[0] === 'clients' && path[2] === 'contacts' && path.length === 4) return NextResponse.json({ data: await updateWorkspaceClientContact(path[1], path[3], input, ctx) });
     if (path[0] === 'projects' && path.length === 2) return NextResponse.json({ data: await updateWorkspaceProject(path[1], input, ctx) });
     if (path[0] === 'projects' && path[2] === 'members' && path.length === 4) return NextResponse.json({ data: await updateWorkspaceProjectMember(path[1], path[3], input, ctx) });
-    if (path[0] === 'projects' && path[2] === 'activities' && path.length === 4) return NextResponse.json({ data: await updateWorkspaceActivity(path[1], path[3], input, ctx) });
+    if (path[0] === 'projects' && path[2] === 'categories' && path.length === 4) return NextResponse.json({ data: await updateWorkspaceProjectCategory(path[1], path[3], input, ctx) });
     throw new NotFoundError('Workspaces API route');
   } catch (error) { return toErrorResponse(error); }
 }
@@ -48,7 +48,7 @@ export async function DELETE(request: NextRequest, { params }: Params) {
   try {
     const ctx = await getContext(request); const { path = [] } = await params;
     if (path[0] === 'projects' && path[2] === 'members' && path.length === 4) return NextResponse.json({ data: await removeWorkspaceProjectMember(path[1], path[3], ctx) });
-    if (path[0] === 'projects' && path[2] === 'activities' && path.length === 4) return NextResponse.json({ data: await archiveWorkspaceActivity(path[1], path[3], ctx) });
+    if (path[0] === 'projects' && path[2] === 'categories' && path.length === 4) return NextResponse.json({ data: await archiveWorkspaceProjectCategory(path[1], path[3], ctx) });
     throw new NotFoundError('Workspaces API route');
   } catch (error) { return toErrorResponse(error); }
 }
