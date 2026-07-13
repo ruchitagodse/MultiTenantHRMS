@@ -317,6 +317,14 @@ const selectionClientStatusLabel = (value: string | null | undefined) =>
   value === 'not_required' ? 'Not required' : value === 'confirmed' ? 'Confirmed' : value === 'rejected' ? 'Rejected' : value === 'pending' ? 'Pending' : '-';
 const offerStatusLabel = (value: string | null | undefined) =>
   value ? statusLabel(value) : 'No offer';
+
+const requisitionSeatSummary = (requisition: Pick<Requisition, 'numberOfPositions' | 'positionsFilled'>) => {
+  const openings = requisition.numberOfPositions;
+  const filled = requisition.positionsFilled;
+  const remaining = Math.max(openings - filled, 0);
+
+  return { openings, filled, remaining };
+};
 const onboardingTrackLabel = (value: string | null | undefined) =>
   value === 'full' ? 'Full onboarding' : value === 'light' ? 'Light handoff' : 'Not started';
 
@@ -1276,6 +1284,9 @@ export function HireRequisitionsManager() {
                     {requisition.client.name} ({requisition.client.code}) / {requisition.numberOfPositions} position{requisition.numberOfPositions === 1 ? '' : 's'}
                   </p>
                   <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                    Filled {requisition.positionsFilled} / Remaining {Math.max(requisition.numberOfPositions - requisition.positionsFilled, 0)}
+                  </p>
+                  <p className="mt-1 text-xs text-[color:var(--text-muted)]">
                     Target {formatShortDate(requisition.targetJoiningDate)} / owner {actorLabel(requisition.accountOwner)}
                   </p>
                 </div>
@@ -1403,6 +1414,32 @@ export function HireRequisitionsManager() {
             <div className="mt-6">
               {viewTab === 'overview' ? (
                 <div className="grid gap-4 md:grid-cols-2">
+                  <div className="surface-muted p-4 md:col-span-2">
+                    <p className="section-label">Hiring capacity</p>
+                    <div className="mt-3 grid gap-3 md:grid-cols-3">
+                      {(() => {
+                        const seatSummary = requisitionSeatSummary(selectedViewRequisition);
+                        return (
+                          <>
+                            <div className="rounded-lg border border-slate-200 bg-white p-4">
+                              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Openings</p>
+                              <p className="mt-2 text-2xl font-semibold text-slate-900">{seatSummary.openings}</p>
+                            </div>
+                            <div className="rounded-lg border border-slate-200 bg-white p-4">
+                              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Filled</p>
+                              <p className="mt-2 text-2xl font-semibold text-slate-900">{seatSummary.filled}</p>
+                            </div>
+                            <div className="rounded-lg border border-slate-200 bg-white p-4">
+                              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Remaining</p>
+                              <p className={`mt-2 text-2xl font-semibold ${seatSummary.remaining > 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
+                                {seatSummary.remaining}
+                              </p>
+                            </div>
+                          </>
+                        );
+                      })()}
+                    </div>
+                  </div>
                   <div className="surface-muted p-4">
                     <p className="section-label">Identity</p>
                     <dl className="mt-3 space-y-2 text-sm">

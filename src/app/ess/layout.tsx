@@ -15,6 +15,8 @@ type EssLayoutProps = {
   children: React.ReactNode;
 };
 
+export const runtime = 'nodejs';
+
 export default async function EssLayout({ children }: EssLayoutProps) {
   const session = await getCurrentServerSession();
   let tenantSession;

@@ -17,6 +17,9 @@ type RequisitionOption = {
   requisitionCode: string;
   positionTitle: string;
   status: string;
+  numberOfPositions?: number;
+  positionsFilled?: number;
+  hiringStream?: string | null;
   shift?: string | null;
   workModel?: string | null;
   targetJoiningDate?: string | null;
@@ -381,6 +384,13 @@ const requestForm = async <T,>(input: RequestInfo, formData: FormData): Promise<
 const fieldClass =
   'mt-2 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm outline-none transition focus:border-red-500 focus:ring-2 focus:ring-red-100';
 
+const fieldErrorClass = `${fieldClass} border-red-300 bg-red-50/40 focus:border-red-500`;
+
+const getControlClass = (hasError: boolean) => (hasError ? fieldErrorClass : fieldClass);
+
+const FieldError = ({ message }: { message?: string }) =>
+  message ? <p className="mt-2 text-xs font-medium text-red-600">{message}</p> : null;
+
 const FormSection = ({
   title,
   children
@@ -571,7 +581,21 @@ const offerStatusChipClass = (value: string | null | undefined) =>
       ? 'status-pill-danger'
       : value === 'released' || value === 'approved'
         ? 'status-pill-warning'
-        : 'status-pill-neutral';
+    : 'status-pill-neutral';
+
+const requisitionSeatSummary = (
+  requisition: Pick<RequisitionOption, 'numberOfPositions' | 'positionsFilled'>
+) => {
+  const openings = requisition.numberOfPositions ?? 0;
+  const filled = requisition.positionsFilled ?? 0;
+  const remaining = Math.max(openings - filled, 0);
+
+  return {
+    openings,
+    filled,
+    remaining
+  };
+};
 
 const onboardingTrackLabel = (value: string | null | undefined) =>
   value === 'full' ? 'Full onboarding' : value === 'light' ? 'Light handoff' : 'Not started';
@@ -590,6 +614,12 @@ const applicationMetaLabel = (link: CandidateLink) =>
     .join(' / ');
 
 const latestApplication = (candidate: Candidate) => candidate.requisitionLinks[0] ?? null;
+
+const isExternalRequisition = (link: CandidateLink | null | undefined) =>
+  link?.requisition.hiringStream === 'external';
+
+const selectionStepLabel = (link: CandidateLink | null | undefined) =>
+  isExternalRequisition(link) ? 'Selection & client approval' : 'Selection';
 
 const activityEventLabel = (event: ActivityEvent) => {
   const labels: Record<string, string> = {
@@ -611,7 +641,27 @@ const activityEventLabel = (event: ActivityEvent) => {
     hire_offer_released: 'Offer released',
     hire_offer_revised: 'Offer revised',
     hire_offer_accepted: 'Offer accepted',
-    hire_offer_declined: 'Offer declined'
+    hire_offer_declined: 'Offer declined',
+    hire_onboarding_case_started: 'Onboarding started',
+    hire_onboarding_joining_date_confirmed: 'Joining date confirmed',
+    hire_onboarding_bgv_updated: 'BGV updated',
+    hire_onboarding_prejoining_updated: 'Pre-joining updated',
+    hire_onboarding_deferred: 'Joining deferred',
+    hire_onboarding_withdrawn: 'Candidate withdrawn before joining',
+    hire_onboarding_document_submitted: 'Document submitted',
+    hire_onboarding_document_approved: 'Document approved',
+    hire_onboarding_document_rejected: 'Document rejected',
+    hire_onboarding_document_under_verification: 'Document under verification',
+    hire_joining_recorded: 'Joining recorded',
+    hire_joining_no_show_recorded: 'No show recorded',
+    hire_induction_scheduled: 'Induction scheduled',
+    hire_induction_completed: 'Induction completed',
+    hire_asset_requested: 'Asset requested',
+    hire_asset_updated: 'Asset updated',
+    hire_asset_acknowledged: 'Asset acknowledged',
+    hire_onboarding_completion_evaluated: 'Completion evaluated',
+    hire_onboarding_manager_or_spoc_confirmed: 'Manager or SPOC confirmed',
+    hire_onboarding_closed: 'Onboarding closed'
   };
 
   return labels[event.eventType] ?? humanize(event.eventType);
@@ -719,6 +769,191 @@ const readableActivityEntry = (
     };
   }
 
+  if (event.eventType === 'hire_onboarding_case_started' && link) {
+    return {
+      title: 'Onboarding started',
+      summary: `${candidate.fullName}'s accepted offer moved into onboarding for ${link.requisition.requisitionCode}.`,
+      details: [
+        { label: 'Requisition', value: application },
+        { label: 'Track', value: humanize(metadataText(event.metadata, 'track')) },
+        { label: 'Employee category', value: humanize(metadataText(event.metadata, 'employeeCategory')) },
+        { label: 'Done by', value: actor },
+        { label: 'Time', value: when }
+      ]
+    };
+  }
+
+  if (event.eventType === 'hire_onboarding_joining_date_confirmed' && link) {
+    return {
+      title: 'Joining date confirmed',
+      summary: `${candidate.fullName}'s joining date was confirmed for ${link.requisition.requisitionCode}.`,
+      details: [
+        { label: 'Requisition', value: application },
+        { label: 'Joining date', value: metadataText(event.metadata, 'confirmedJoiningDate') },
+        { label: 'Done by', value: actor },
+        { label: 'Time', value: when }
+      ]
+    };
+  }
+
+  if (event.eventType === 'hire_onboarding_bgv_updated' && link) {
+    return {
+      title: 'BGV updated',
+      summary: `${candidate.fullName}'s background verification details were updated.`,
+      details: [
+        { label: 'Requisition', value: application },
+        { label: 'BGV status', value: humanize(metadataText(event.metadata, 'bgvStatus')) },
+        { label: 'Vendor', value: metadataText(event.metadata, 'bgvVendor') },
+        { label: 'Done by', value: actor },
+        { label: 'Time', value: when }
+      ]
+    };
+  }
+
+  if (event.eventType === 'hire_onboarding_deferred' && link) {
+    return {
+      title: 'Joining deferred',
+      summary: `${candidate.fullName}'s joining plan was deferred for ${link.requisition.requisitionCode}.`,
+      details: [
+        { label: 'Requisition', value: application },
+        { label: 'Previous joining', value: metadataText(event.metadata, 'previousJoiningDate') },
+        { label: 'New joining', value: metadataText(event.metadata, 'newJoiningDate') },
+        { label: 'Remarks', value: metadataText(event.metadata, 'remarks') },
+        { label: 'Done by', value: actor },
+        { label: 'Time', value: when }
+      ]
+    };
+  }
+
+  if (event.eventType === 'hire_onboarding_withdrawn' && link) {
+    return {
+      title: 'Candidate withdrawn before joining',
+      summary: `${candidate.fullName} was withdrawn during pre-joining for ${link.requisition.requisitionCode}.`,
+      details: [
+        { label: 'Requisition', value: application },
+        { label: 'Reason', value: metadataText(event.metadata, 'withdrawnReason') },
+        { label: 'Remarks', value: metadataText(event.metadata, 'remarks') },
+        { label: 'Done by', value: actor },
+        { label: 'Time', value: when }
+      ]
+    };
+  }
+
+  if (
+    [
+      'hire_onboarding_document_submitted',
+      'hire_onboarding_document_approved',
+      'hire_onboarding_document_rejected',
+      'hire_onboarding_document_under_verification'
+    ].includes(event.eventType) &&
+    link
+  ) {
+    return {
+      title: activityEventLabel(event),
+      summary: `${metadataText(event.metadata, 'documentType') ?? 'Document'} activity was recorded for ${candidate.fullName}.`,
+      details: [
+        { label: 'Requisition', value: application },
+        { label: 'Document', value: metadataText(event.metadata, 'documentType') },
+        { label: 'Version', value: metadataText(event.metadata, 'version') },
+        { label: 'Decision', value: humanize(metadataText(event.metadata, 'decision')) },
+        { label: 'Remarks', value: metadataText(event.metadata, 'rejectionRemark') },
+        { label: 'Done by', value: actor },
+        { label: 'Time', value: when }
+      ]
+    };
+  }
+
+  if (event.eventType === 'hire_joining_recorded' && link) {
+    return {
+      title: 'Joining recorded',
+      summary: `${candidate.fullName}'s joining was recorded for ${link.requisition.requisitionCode}.`,
+      details: [
+        { label: 'Requisition', value: application },
+        { label: 'Joining date', value: metadataText(event.metadata, 'joiningDate') },
+        { label: 'Employee ID', value: metadataText(event.metadata, 'employeeId') },
+        { label: 'Payroll triggered', value: metadataText(event.metadata, 'payrollEnrollmentTriggered') },
+        { label: 'Done by', value: actor },
+        { label: 'Time', value: when }
+      ]
+    };
+  }
+
+  if (event.eventType === 'hire_joining_no_show_recorded' && link) {
+    return {
+      title: 'No show recorded',
+      summary: `${candidate.fullName} was marked as no show after joining for ${link.requisition.requisitionCode}.`,
+      details: [
+        { label: 'Requisition', value: application },
+        { label: 'Event date', value: metadataText(event.metadata, 'eventDate') },
+        { label: 'Remarks', value: metadataText(event.metadata, 'remarks') },
+        { label: 'Done by', value: actor },
+        { label: 'Time', value: when }
+      ]
+    };
+  }
+
+  if (
+    ['hire_induction_scheduled', 'hire_induction_completed'].includes(event.eventType) &&
+    link
+  ) {
+    return {
+      title: activityEventLabel(event),
+      summary: `${humanize(metadataText(event.metadata, 'inductionType'))} induction was updated for ${candidate.fullName}.`,
+      details: [
+        { label: 'Requisition', value: application },
+        { label: 'Induction type', value: humanize(metadataText(event.metadata, 'inductionType')) },
+        { label: 'Status', value: humanize(metadataText(event.metadata, 'status')) },
+        { label: 'Attendance', value: humanize(metadataText(event.metadata, 'attendanceStatus')) },
+        { label: 'Scheduled at', value: metadataText(event.metadata, 'scheduledAt') },
+        { label: 'Done by', value: actor },
+        { label: 'Time', value: when }
+      ]
+    };
+  }
+
+  if (
+    ['hire_asset_requested', 'hire_asset_updated', 'hire_asset_acknowledged'].includes(event.eventType) &&
+    link
+  ) {
+    return {
+      title: activityEventLabel(event),
+      summary: `${metadataText(event.metadata, 'assetAccessType') ?? 'Asset'} activity was recorded for ${candidate.fullName}.`,
+      details: [
+        { label: 'Requisition', value: application },
+        { label: 'Asset / access', value: metadataText(event.metadata, 'assetAccessType') },
+        { label: 'Provided by', value: humanize(metadataText(event.metadata, 'providedBy')) },
+        { label: 'Status', value: humanize(metadataText(event.metadata, 'status')) },
+        { label: 'Asset ref', value: metadataText(event.metadata, 'assetRef') },
+        { label: 'Done by', value: actor },
+        { label: 'Time', value: when }
+      ]
+    };
+  }
+
+  if (
+    [
+      'hire_onboarding_completion_evaluated',
+      'hire_onboarding_manager_or_spoc_confirmed',
+      'hire_onboarding_closed'
+    ].includes(event.eventType) &&
+    link
+  ) {
+    return {
+      title: activityEventLabel(event),
+      summary: `Onboarding completion activity was recorded for ${candidate.fullName}.`,
+      details: [
+        { label: 'Requisition', value: application },
+        { label: 'Status', value: humanize(metadataText(event.metadata, 'status')) },
+        { label: 'Documents complete', value: metadataText(event.metadata, 'mandatoryDocsComplete') },
+        { label: 'Joined', value: metadataText(event.metadata, 'joinedComplete') },
+        { label: 'Manager / SPOC', value: metadataText(event.metadata, 'managerOrSpocConfirmed') },
+        { label: 'HR closed', value: metadataText(event.metadata, 'hrClosed') },
+        { label: 'Done by', value: actor },
+        { label: 'Time', value: when }
+      ]
+    };
+  }
+
   if (event.eventType === 'hire_candidate_submitted_to_client' && link) {
     const submission = link.submissions[0];
     return {
@@ -767,6 +1002,19 @@ const readableActivityEntry = (
   }
 
   if ((event.eventType === 'hire_selection_recommended' || event.eventType === 'hire_selection_approved' || event.eventType === 'hire_selection_not_approved') && link) {
+    const selectionDecision =
+      metadataText(event.metadata, 'decision') ??
+      link.selection?.decision ??
+      null;
+    const selectionClientConfirmation =
+      metadataText(event.metadata, 'clientConfirmationStatus') ??
+      link.selection?.clientConfirmationStatus ??
+      null;
+    const recommendedComp =
+      metadataText(event.metadata, 'recommendedCompMonthlyInr') ??
+      link.selection?.recommendedCompMonthlyInr ??
+      null;
+
     return {
       title:
         event.eventType === 'hire_selection_approved'
@@ -782,9 +1030,9 @@ const readableActivityEntry = (
             : `${candidate.fullName} was recommended for selection on ${link.requisition.positionTitle}.`,
       details: [
         { label: 'Requisition', value: application },
-        { label: 'Decision', value: selectionDecisionLabel(link.selection?.decision) },
-        { label: 'Client confirmation', value: selectionClientConfirmationLabel(link.selection?.clientConfirmationStatus) },
-        { label: 'Recommended comp', value: formatMoney(link.selection?.recommendedCompMonthlyInr ?? null) },
+        { label: 'Decision', value: selectionDecisionLabel(selectionDecision) },
+        { label: 'Client confirmation', value: selectionClientConfirmationLabel(selectionClientConfirmation) },
+        { label: 'Recommended comp', value: formatMoney(recommendedComp) },
         { label: 'Done by', value: actor },
         { label: 'Time', value: when }
       ]
@@ -961,6 +1209,7 @@ const stageDotClass = (isDone: boolean) =>
   isDone ? 'h-2 w-2 rounded-full bg-emerald-500' : 'h-2 w-2 rounded-full bg-slate-300';
 
 export function HireCandidatesManager() {
+  type FormErrors = Record<string, string>;
   const [referenceData, setReferenceData] = useState<ReferenceData>({
     cities: [],
     noticePeriods: [],
@@ -994,8 +1243,43 @@ export function HireCandidatesManager() {
   const [search, setSearch] = useState('');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [formErrors, setFormErrors] = useState<FormErrors>({});
   const [loading, setLoading] = useState(false);
   const [pending, startTransition] = useTransition();
+
+  const updateInterviewFormValue = (field: keyof typeof emptyInterviewForm, value: string) => {
+    setInterviewForm((current) => ({
+      ...current,
+      [field]: value
+    }));
+  };
+
+  const updateInterviewOutcomeFormValue = (
+    field: keyof typeof emptyInterviewOutcomeForm,
+    value: string | boolean
+  ) => {
+    setInterviewOutcomeForm((current) => ({
+      ...current,
+      [field]: value
+    }));
+  };
+
+  const updateInterviewRescheduleFormValue = (
+    field: keyof typeof emptyInterviewRescheduleForm,
+    value: string
+  ) => {
+    setInterviewRescheduleForm((current) => ({
+      ...current,
+      [field]: value
+    }));
+  };
+
+  const updateOfferFormValue = (field: keyof typeof emptyOfferForm, value: string) => {
+    setOfferForm((current) => ({
+      ...current,
+      [field]: value
+    }));
+  };
 
   const selectedCandidate = candidates.find((candidate) => candidate.id === selectedCandidateId);
   const selectedLinkRequisition = referenceData.requisitions.find(
@@ -1108,6 +1392,7 @@ export function HireCandidatesManager() {
     setResumeUploadLabel(null);
     setStatusMessage(null);
     setError(null);
+    setFormErrors({});
     setDrawerMode('candidate');
   };
 
@@ -1138,6 +1423,7 @@ export function HireCandidatesManager() {
     setResumeUploadLabel(candidate.resumeFileRef ? 'Existing resume attached' : null);
     setStatusMessage(null);
     setError(null);
+    setFormErrors({});
     setDrawerMode('candidate');
   };
 
@@ -1338,7 +1624,8 @@ export function HireCandidatesManager() {
     link: CandidateLink,
     action: typeof emptyOfferForm.action = link.offers[0] ? 'submit' : 'create'
   ) => {
-const latestOffer = link.offers?.[0];    setSelectedCandidateId(candidate.id);
+    const latestOffer = link.offers?.[0];
+    setSelectedCandidateId(candidate.id);
     setSelectedPipelineLinkId(link.id);
     setOfferForm({
       ...emptyOfferForm,
@@ -1361,6 +1648,7 @@ const latestOffer = link.offers?.[0];    setSelectedCandidateId(candidate.id);
     });
     setStatusMessage(null);
     setError(null);
+    setFormErrors({});
     setDrawerMode('offer');
   };
 
@@ -1373,6 +1661,7 @@ const latestOffer = link.offers?.[0];    setSelectedCandidateId(candidate.id);
   };
 
   const closeDrawer = () => {
+    setFormErrors({});
     const stageModes = ['screening', 'submission', 'interview', 'interview-outcome', 'interview-reschedule', 'selection', 'offer'];
     if (drawerMode && stageModes.includes(drawerMode) && selectedPipelineLinkId) {
       setDrawerMode('view');
@@ -1565,6 +1854,30 @@ const latestOffer = link.offers?.[0];    setSelectedCandidateId(candidate.id);
       return;
     }
 
+    const selectionSeatSummary = selectedSelectionLink
+      ? requisitionSeatSummary(selectedSelectionLink.requisition)
+      : null;
+    const alreadyApproved = selectedSelectionLink?.selection?.decision === 'approved';
+
+    if (
+      selectedSelectionLink?.requisition.hiringStream === 'external' &&
+      selectionForm.decision === 'approved' &&
+      selectionForm.clientConfirmationStatus !== 'confirmed'
+    ) {
+      setError('Mark client confirmation as confirmed before approving selection for an external requisition');
+      return;
+    }
+
+    if (
+      selectionForm.decision === 'approved' &&
+      !alreadyApproved &&
+      selectionSeatSummary &&
+      selectionSeatSummary.remaining === 0
+    ) {
+      setError('No remaining openings for this requisition. Another approved hire path has already consumed the available seat.');
+      return;
+    }
+
     setLoading(true);
     setError(null);
     setStatusMessage(null);
@@ -1592,7 +1905,12 @@ const latestOffer = link.offers?.[0];    setSelectedCandidateId(candidate.id);
         setDrawerMode('view');
         loadData(false);
       } catch (selectionError) {
-        setError(selectionError instanceof Error ? selectionError.message : 'Unable to save selection');
+        const message = selectionError instanceof Error ? selectionError.message : 'Unable to save selection';
+        setError(
+          message.includes('All approved positions are already filled for this requisition')
+            ? 'No remaining openings for this requisition. Another approved hire path has already consumed the available seat.'
+            : message
+        );
       } finally {
         setLoading(false);
       }
@@ -1604,21 +1922,46 @@ const latestOffer = link.offers?.[0];    setSelectedCandidateId(candidate.id);
       return;
     }
 
-    if ((offerForm.action === 'create' || offerForm.action === 'revise') && !offerForm.candidateCompMonthlyInr && !offerForm.candidateAnnualCtcInr) {
-      setError('Candidate monthly compensation or annual CTC is required');
-      return;
+    const nextErrors: FormErrors = {};
+    const requiresPricing = offerForm.action === 'create' || offerForm.action === 'revise';
+    const needsClientBilling =
+      selectedOfferLink?.requisition.commercialModel === 'contract_margin' ||
+      selectedOfferLink?.requisition.commercialModel === 'contract_plus_conversion' ||
+      selectedOfferLink?.requisition.commercialModel === 'management_fee';
+
+    if (requiresPricing && !offerForm.candidateCompMonthlyInr && !offerForm.candidateAnnualCtcInr) {
+      nextErrors.candidateCompMonthlyInr = 'Enter monthly compensation or annual CTC.';
+      nextErrors.candidateAnnualCtcInr = 'Enter annual CTC or monthly compensation.';
+    }
+
+    if (requiresPricing && needsClientBilling && !offerForm.clientBillingRateMonthlyInr) {
+      nextErrors.clientBillingRateMonthlyInr = 'Client billing rate is required for this commercial model.';
     }
 
     if (offerForm.action === 'revise' && !offerForm.revisionReason.trim()) {
-      setError('Revision reason is required');
-      return;
+      nextErrors.revisionReason = 'Revision reason is required.';
     }
+
+    if (offerForm.action === 'declined' && !offerForm.remarks.trim()) {
+      nextErrors.remarks = 'Decline remarks are required.';
+    }
+
     if (offerForm.action !== 'create' && !offerForm.offerId) {
-      setError('Create an offer draft before taking this action');
+      nextErrors.offerId = 'Create an offer draft before taking this action.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFormErrors(nextErrors);
+      setError(
+        nextErrors.offerId
+          ? nextErrors.offerId
+          : 'Please fix the highlighted offer fields before saving.'
+      );
       return;
     }
 
     setLoading(true);
+    setFormErrors({});
     setError(null);
     setStatusMessage(null);
 
@@ -1682,7 +2025,36 @@ const latestOffer = link.offers?.[0];    setSelectedCandidateId(candidate.id);
         setDrawerMode('view');
         loadData(false);
       } catch (offerError) {
-        setError(offerError instanceof Error ? offerError.message : 'Unable to save offer');
+        const message = offerError instanceof Error ? offerError.message : 'Unable to save offer';
+        const nextErrors: FormErrors = {};
+
+        if (message.includes('Candidate monthly compensation or annual CTC is required')) {
+          nextErrors.candidateCompMonthlyInr = 'Enter monthly compensation or annual CTC.';
+          nextErrors.candidateAnnualCtcInr = 'Enter annual CTC or monthly compensation.';
+        }
+
+        if (message.includes('Client billing rate is required')) {
+          nextErrors.clientBillingRateMonthlyInr = 'Client billing rate is required for this commercial model.';
+        }
+
+        if (message.includes('Decline reason or response remarks are required')) {
+          nextErrors.remarks = 'Decline remarks are required.';
+        }
+
+        if (message.includes('active offer')) {
+          nextErrors.offerId = 'This candidate already has an active offer. Use Revise instead of Create draft.';
+        }
+
+        if (message.includes('All openings for this requisition are already consumed by accepted hire paths')) {
+          nextErrors.offerId = 'This requisition has no remaining openings. Close or decline another accepted path before moving this candidate ahead.';
+        }
+
+        setFormErrors(nextErrors);
+        setError(
+          message.includes('All openings for this requisition are already consumed by accepted hire paths')
+            ? 'No remaining openings for this requisition. Another accepted hire path has already consumed the available seat.'
+            : message
+        );
       } finally {
         setLoading(false);
       }
@@ -1702,7 +2074,13 @@ const latestOffer = link.offers?.[0];    setSelectedCandidateId(candidate.id);
         setStatusMessage('Onboarding case started');
         loadData(false);
       } catch (onboardingError) {
-        setError(onboardingError instanceof Error ? onboardingError.message : 'Unable to start onboarding');
+        const message =
+          onboardingError instanceof Error ? onboardingError.message : 'Unable to start onboarding';
+        setError(
+          message.includes('All openings for this requisition are already consumed by accepted hire paths')
+            ? 'No remaining openings for this requisition. Another accepted hire path has already consumed the available seat.'
+            : message
+        );
       } finally {
         setLoading(false);
       }
@@ -2667,7 +3045,7 @@ const latestOffer = (link.offers ?? [])[0];
                                   : 'Not scheduled'}
                               </div>
                               <div>
-                                <span className="block font-semibold text-slate-700">Selection</span>
+                                <span className="block font-semibold text-slate-700">{selectionStepLabel(link)}</span>
                                 {link.selection
                                   ? `${selectionDecisionLabel(link.selection.decision)} / ${selectionClientConfirmationLabel(link.selection.clientConfirmationStatus)}`
                                   : 'Not recorded'}
@@ -2822,7 +3200,9 @@ const latestOffer = (link.offers ?? [])[0];
                               </div>
                             ) : (
                               <p className="mt-3 text-sm text-[color:var(--text-muted)]">
-                                No selection recommendation recorded yet.
+                                {isExternalRequisition(link)
+                                  ? 'No selection recommendation or client approval recorded yet.'
+                                  : 'No selection recommendation recorded yet.'}
                               </p>
                             )}
                           </div>
@@ -2831,7 +3211,13 @@ const latestOffer = (link.offers ?? [])[0];
                             onClick={() => selectedCandidate ? openSelectionDrawer(selectedCandidate, link) : undefined}
                             className="btn-secondary"
                           >
-                            {link.selection ? 'Update selection' : 'Record selection'}
+                            {link.selection
+                              ? isExternalRequisition(link)
+                                ? 'Update approval'
+                                : 'Update selection'
+                              : isExternalRequisition(link)
+                                ? 'Record approval'
+                                : 'Record selection'}
                           </button>
                         </div>
                       </div>
@@ -3234,14 +3620,20 @@ const latestOffer = (link.offers ?? [])[0];
                       className="flex w-full items-center justify-between gap-4 p-4 text-left hover:bg-red-50"
                     >
                       <span>
-                        <span className="block text-sm font-semibold text-slate-900">Selection</span>
+                        <span className="block text-sm font-semibold text-slate-900">
+                          {selectionStepLabel(selectedPipelineLink)}
+                        </span>
                         <span className="mt-1 block text-xs text-slate-500">
-                          Recommendation, client confirmation, and approval to move into offer.
+                          {isExternalRequisition(selectedPipelineLink)
+                            ? 'Recommendation, client approval, and final approval before moving into offer.'
+                            : 'Recommendation and final approval before moving into offer.'}
                         </span>
                       </span>
                       <span className={pipelineChipClass(Boolean(selectedPipelineLink?.selection))}>
                         {selectedPipelineLink?.selection
-                          ? selectionDecisionLabel(selectedPipelineLink.selection.decision)
+                          ? isExternalRequisition(selectedPipelineLink)
+                            ? `${selectionDecisionLabel(selectedPipelineLink.selection.decision)} / ${selectionClientConfirmationLabel(selectedPipelineLink.selection.clientConfirmationStatus)}`
+                            : selectionDecisionLabel(selectedPipelineLink.selection.decision)
                           : 'Not recorded'}
                       </span>
                     </button>
@@ -3284,7 +3676,7 @@ const latestOffer = (link.offers ?? [])[0];
                 {selectedPipelineLink?.selection ? (
                   <section className="rounded-lg border border-slate-200 bg-slate-50/70 p-4">
                     <h3 className="text-sm font-semibold uppercase tracking-[0.14em] text-slate-500">
-                      Selection summary
+                      {selectionStepLabel(selectedPipelineLink)} summary
                     </h3>
                     <div className="mt-4 grid gap-3 text-sm md:grid-cols-2">
                       <div className="rounded-lg bg-white p-3">
@@ -3683,8 +4075,31 @@ const latestOffer = (link.offers ?? [])[0];
               </div>
             ) : drawerMode === 'selection' ? (
               <div className="mt-6 space-y-5">
-                <FormSection title="Selection context">
+                <FormSection title={isExternalRequisition(selectedSelectionLink) ? 'Selection & client approval context' : 'Selection context'}>
                   <div className="md:col-span-2 rounded-lg border border-slate-200 bg-white p-4">
+                    {selectedSelectionLink ? (
+                      (() => {
+                        const seatSummary = requisitionSeatSummary(selectedSelectionLink.requisition);
+                        return (
+                          <div className="mb-4 grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 md:grid-cols-3">
+                            <div>
+                              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Openings</p>
+                              <p className="mt-1 text-lg font-semibold text-slate-900">{seatSummary.openings}</p>
+                            </div>
+                            <div>
+                              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Filled</p>
+                              <p className="mt-1 text-lg font-semibold text-slate-900">{seatSummary.filled}</p>
+                            </div>
+                            <div>
+                              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Remaining</p>
+                              <p className={`mt-1 text-lg font-semibold ${seatSummary.remaining > 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
+                                {seatSummary.remaining}
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })()
+                    ) : null}
                     <p className="text-sm font-semibold text-slate-900">{selectedCandidate?.fullName}</p>
                     <p className="mt-1 text-sm text-[color:var(--text-muted)]">
                       {selectedSelectionLink?.requisition.requisitionCode} / {selectedSelectionLink?.requisition.positionTitle} / {selectedSelectionLink?.requisition.client.name}
@@ -3701,10 +4116,20 @@ const latestOffer = (link.offers ?? [])[0];
                         {humanize(selectedSelectionLink?.status)}
                       </div>
                     </div>
+                    {isExternalRequisition(selectedSelectionLink) ? (
+                      <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                        Client confirmation is mandatory for external requisitions. Mark it as <span className="font-semibold">Confirmed</span> before saving final approval.
+                      </div>
+                    ) : null}
+                    {selectedSelectionLink && requisitionSeatSummary(selectedSelectionLink.requisition).remaining === 0 && selectedSelectionLink.selection?.decision !== 'approved' ? (
+                      <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                        This requisition is already full. You can still record recommendation notes, but final approval will stay blocked until a seat is freed.
+                      </div>
+                    ) : null}
                   </div>
                 </FormSection>
 
-                <FormSection title="Decision">
+                <FormSection title={isExternalRequisition(selectedSelectionLink) ? 'Recommendation & approval' : 'Decision'}>
                   <label>
                     <FormLabel>Selection decision</FormLabel>
                     <select
@@ -3728,17 +4153,29 @@ const latestOffer = (link.offers ?? [])[0];
                     />
                   </label>
                   <label>
-                    <FormLabel>Client confirmation</FormLabel>
-                    <select
-                      value={selectionForm.clientConfirmationStatus}
-                      onChange={(event) => setSelectionForm({ ...selectionForm, clientConfirmationStatus: event.target.value })}
-                      className={fieldClass}
-                    >
-                      <option value="not_required">Not required</option>
-                      <option value="pending">Pending</option>
-                      <option value="confirmed">Confirmed</option>
-                      <option value="rejected">Rejected</option>
-                    </select>
+                    <FormLabel>{isExternalRequisition(selectedSelectionLink) ? 'Client approval status' : 'Client confirmation'}</FormLabel>
+                    {isExternalRequisition(selectedSelectionLink) ? (
+                      <select
+                        value={selectionForm.clientConfirmationStatus === 'not_required' ? 'pending' : selectionForm.clientConfirmationStatus}
+                        onChange={(event) => setSelectionForm({ ...selectionForm, clientConfirmationStatus: event.target.value })}
+                        className={fieldClass}
+                      >
+                        <option value="pending">Pending</option>
+                        <option value="confirmed">Confirmed</option>
+                        <option value="rejected">Rejected</option>
+                      </select>
+                    ) : (
+                      <select
+                        value={selectionForm.clientConfirmationStatus}
+                        onChange={(event) => setSelectionForm({ ...selectionForm, clientConfirmationStatus: event.target.value })}
+                        className={fieldClass}
+                      >
+                        <option value="not_required">Not required</option>
+                        <option value="pending">Pending</option>
+                        <option value="confirmed">Confirmed</option>
+                        <option value="rejected">Rejected</option>
+                      </select>
+                    )}
                   </label>
                   <label className="md:col-span-2">
                     <FormLabel>Recommendation remarks</FormLabel>
@@ -3779,6 +4216,29 @@ const latestOffer = (link.offers ?? [])[0];
               <div className="mt-6 space-y-5">
                 <FormSection title="Offer context">
                   <div className="md:col-span-2 rounded-lg border border-slate-200 bg-white p-4">
+                    {selectedOfferLink ? (
+                      (() => {
+                        const seatSummary = requisitionSeatSummary(selectedOfferLink.requisition);
+                        return (
+                          <div className="mb-4 grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 md:grid-cols-3">
+                            <div>
+                              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Openings</p>
+                              <p className="mt-1 text-lg font-semibold text-slate-900">{seatSummary.openings}</p>
+                            </div>
+                            <div>
+                              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Filled</p>
+                              <p className="mt-1 text-lg font-semibold text-slate-900">{seatSummary.filled}</p>
+                            </div>
+                            <div>
+                              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Remaining</p>
+                              <p className={`mt-1 text-lg font-semibold ${seatSummary.remaining > 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
+                                {seatSummary.remaining}
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })()
+                    ) : null}
                     <p className="text-sm font-semibold text-slate-900">{selectedCandidate?.fullName}</p>
                     <p className="mt-1 text-sm text-[color:var(--text-muted)]">
                       {selectedOfferLink?.requisition.requisitionCode} / {selectedOfferLink?.requisition.positionTitle} / {selectedOfferLink?.requisition.client.name}
@@ -3787,21 +4247,39 @@ const latestOffer = (link.offers ?? [])[0];
                       <span className={selectionDecisionChipClass(selectedOfferLink?.selection?.decision)}>
                         Selection: {selectionDecisionLabel(selectedOfferLink?.selection?.decision)}
                       </span>
-<span className={offerStatusChipClass(selectedOfferLink?.offers?.[0]?.status)}>                        Offer: {selectedOfferLink?.offers?.[0]
-  ? `V${selectedOfferLink.offers?.[0]?.version} ${offerStatusLabel(selectedOfferLink.offers?.[0]?.status)}`
-  : "No offer"}
+                      <span className={offerStatusChipClass(selectedOfferLink?.offers?.[0]?.status)}>
+                        Offer: {selectedOfferLink?.offers?.[0]
+                          ? `V${selectedOfferLink.offers?.[0]?.version} ${offerStatusLabel(selectedOfferLink.offers?.[0]?.status)}`
+                          : 'No offer'}
                       </span>
                     </div>
+                    {selectedOfferLink && requisitionSeatSummary(selectedOfferLink.requisition).remaining === 0 ? (
+                      <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">
+                        All openings are currently consumed by accepted hire paths. New offer acceptance or onboarding start will be blocked until capacity is freed.
+                      </p>
+                    ) : null}
                   </div>
                 </FormSection>
 
                 <FormSection title="Action">
+                  {Object.keys(formErrors).length > 0 ? (
+                    <div className="md:col-span-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">
+                      Please review the highlighted offer fields and save again.
+                    </div>
+                  ) : null}
                   <label>
-                    <FormLabel>Offer action</FormLabel>
+                    <FormLabel required>Offer action</FormLabel>
                     <select
                       value={offerForm.action}
-                      onChange={(event) => setOfferForm({ ...offerForm, action: event.target.value as typeof offerForm.action })}
-                      className={fieldClass}
+                      onChange={(event) => {
+                        setOfferForm({ ...offerForm, action: event.target.value as typeof offerForm.action });
+                        setFormErrors((current) => {
+                          const next = { ...current };
+                          delete next.offerId;
+                          return next;
+                        });
+                      }}
+                      className={getControlClass(Boolean(formErrors.offerId))}
                     >
                       <option value="create">Create draft</option>
                       <option value="submit">Submit for approval</option>
@@ -3811,45 +4289,79 @@ const latestOffer = (link.offers ?? [])[0];
                       <option value="accepted">Mark accepted</option>
                       <option value="declined">Mark declined</option>
                     </select>
+                    <FieldError message={formErrors.offerId} />
                   </label>
                   {(offerForm.action === 'create' || offerForm.action === 'revise') ? (
                     <>
                       <label>
-                        <FormLabel>Candidate monthly compensation</FormLabel>
+                        <FormLabel required>Candidate monthly compensation</FormLabel>
                         <input
                           type="number"
                           min="0"
                           value={offerForm.candidateCompMonthlyInr}
-                          onChange={(event) => setOfferForm({ ...offerForm, candidateCompMonthlyInr: event.target.value })}
-                          className={fieldClass}
+                          onChange={(event) => {
+                            setOfferForm({ ...offerForm, candidateCompMonthlyInr: event.target.value });
+                            setFormErrors((current) => {
+                              const next = { ...current };
+                              delete next.candidateCompMonthlyInr;
+                              delete next.candidateAnnualCtcInr;
+                              return next;
+                            });
+                          }}
+                          className={getControlClass(Boolean(formErrors.candidateCompMonthlyInr))}
                         />
+                        <FieldError message={formErrors.candidateCompMonthlyInr} />
                       </label>
                       <label>
-                        <FormLabel>Candidate annual CTC</FormLabel>
+                        <FormLabel required>Candidate annual CTC</FormLabel>
                         <input
                           type="number"
                           min="0"
                           value={offerForm.candidateAnnualCtcInr}
-                          onChange={(event) => setOfferForm({ ...offerForm, candidateAnnualCtcInr: event.target.value })}
-                          className={fieldClass}
+                          onChange={(event) => {
+                            setOfferForm({ ...offerForm, candidateAnnualCtcInr: event.target.value });
+                            setFormErrors((current) => {
+                              const next = { ...current };
+                              delete next.candidateCompMonthlyInr;
+                              delete next.candidateAnnualCtcInr;
+                              return next;
+                            });
+                          }}
+                          className={getControlClass(Boolean(formErrors.candidateAnnualCtcInr))}
                         />
+                        <FieldError message={formErrors.candidateAnnualCtcInr} />
                       </label>
                       <label>
-                        <FormLabel>Client billing rate monthly</FormLabel>
+                        <FormLabel required={Boolean(
+                          selectedOfferLink?.requisition.commercialModel === 'contract_margin' ||
+                          selectedOfferLink?.requisition.commercialModel === 'contract_plus_conversion' ||
+                          selectedOfferLink?.requisition.commercialModel === 'management_fee'
+                        )}>Client billing rate monthly</FormLabel>
                         <input
                           type="number"
                           min="0"
                           value={offerForm.clientBillingRateMonthlyInr}
-                          onChange={(event) => setOfferForm({ ...offerForm, clientBillingRateMonthlyInr: event.target.value })}
-                          className={fieldClass}
+                          onChange={(event) => {
+                            setOfferForm({ ...offerForm, clientBillingRateMonthlyInr: event.target.value });
+                            setFormErrors((current) => {
+                              const next = { ...current };
+                              delete next.clientBillingRateMonthlyInr;
+                              return next;
+                            });
+                          }}
+                          className={getControlClass(Boolean(formErrors.clientBillingRateMonthlyInr))}
                         />
+                        <FieldError message={formErrors.clientBillingRateMonthlyInr} />
                       </label>
                       <label>
                         <FormLabel>Joining date</FormLabel>
                         <input
                           type="date"
                           value={offerForm.joiningDate}
-                          onChange={(event) => setOfferForm({ ...offerForm, joiningDate: event.target.value })}
+                          onChange={(event) => updateOfferFormValue('joiningDate', event.target.value)}
+                          onInput={(event) =>
+                            updateOfferFormValue('joiningDate', event.currentTarget.value)
+                          }
                           className={fieldClass}
                         />
                       </label>
@@ -3858,7 +4370,10 @@ const latestOffer = (link.offers ?? [])[0];
                         <input
                           type="date"
                           value={offerForm.expiryAt}
-                          onChange={(event) => setOfferForm({ ...offerForm, expiryAt: event.target.value })}
+                          onChange={(event) => updateOfferFormValue('expiryAt', event.target.value)}
+                          onInput={(event) =>
+                            updateOfferFormValue('expiryAt', event.currentTarget.value)
+                          }
                           className={fieldClass}
                         />
                       </label>
@@ -3869,20 +4384,36 @@ const latestOffer = (link.offers ?? [])[0];
                       <FormLabel>Revision reason *</FormLabel>
                       <textarea
                         value={offerForm.revisionReason}
-                        onChange={(event) => setOfferForm({ ...offerForm, revisionReason: event.target.value })}
-                        className={`${fieldClass} min-h-20`}
+                        onChange={(event) => {
+                          setOfferForm({ ...offerForm, revisionReason: event.target.value });
+                          setFormErrors((current) => {
+                            const next = { ...current };
+                            delete next.revisionReason;
+                            return next;
+                          });
+                        }}
+                        className={`${getControlClass(Boolean(formErrors.revisionReason))} min-h-20`}
                       />
+                      <FieldError message={formErrors.revisionReason} />
                     </label>
                   ) : null}
                   <label className="md:col-span-2">
-                    <FormLabel>
+                    <FormLabel required={offerForm.action === 'declined'}>
                       {offerForm.action === 'declined' ? 'Decline remarks' : 'Remarks'}
                     </FormLabel>
                     <textarea
                       value={offerForm.remarks}
-                      onChange={(event) => setOfferForm({ ...offerForm, remarks: event.target.value })}
-                      className={`${fieldClass} min-h-24`}
+                      onChange={(event) => {
+                        setOfferForm({ ...offerForm, remarks: event.target.value });
+                        setFormErrors((current) => {
+                          const next = { ...current };
+                          delete next.remarks;
+                          return next;
+                        });
+                      }}
+                      className={`${getControlClass(Boolean(formErrors.remarks))} min-h-24`}
                     />
+                    <FieldError message={formErrors.remarks} />
                   </label>
                 </FormSection>
 
@@ -3953,7 +4484,12 @@ const latestOffer = (link.offers ?? [])[0];
                     <input
                       type="date"
                       value={interviewOutcomeForm.followUpDate}
-                      onChange={(event) => setInterviewOutcomeForm({ ...interviewOutcomeForm, followUpDate: event.target.value })}
+                      onChange={(event) =>
+                        updateInterviewOutcomeFormValue('followUpDate', event.target.value)
+                      }
+                      onInput={(event) =>
+                        updateInterviewOutcomeFormValue('followUpDate', event.currentTarget.value)
+                      }
                       className={fieldClass}
                     />
                   </label>
@@ -3962,7 +4498,15 @@ const latestOffer = (link.offers ?? [])[0];
                     <input
                       type="date"
                       value={interviewOutcomeForm.clientFeedbackDate}
-                      onChange={(event) => setInterviewOutcomeForm({ ...interviewOutcomeForm, clientFeedbackDate: event.target.value })}
+                      onChange={(event) =>
+                        updateInterviewOutcomeFormValue('clientFeedbackDate', event.target.value)
+                      }
+                      onInput={(event) =>
+                        updateInterviewOutcomeFormValue(
+                          'clientFeedbackDate',
+                          event.currentTarget.value
+                        )
+                      }
                       className={fieldClass}
                     />
                   </label>
@@ -3986,13 +4530,24 @@ const latestOffer = (link.offers ?? [])[0];
                       </label>
                       <label>
                         <FormLabel>Portal update date</FormLabel>
-                        <input
-                          type="date"
-                          value={interviewOutcomeForm.externalPortalSubmittedDate}
-                          onChange={(event) => setInterviewOutcomeForm({ ...interviewOutcomeForm, externalPortalSubmittedDate: event.target.value })}
-                          className={fieldClass}
-                        />
-                      </label>
+                      <input
+                        type="date"
+                        value={interviewOutcomeForm.externalPortalSubmittedDate}
+                        onChange={(event) =>
+                          updateInterviewOutcomeFormValue(
+                            'externalPortalSubmittedDate',
+                            event.target.value
+                          )
+                        }
+                        onInput={(event) =>
+                          updateInterviewOutcomeFormValue(
+                            'externalPortalSubmittedDate',
+                            event.currentTarget.value
+                          )
+                        }
+                        className={fieldClass}
+                      />
+                    </label>
                     </>
                   ) : null}
                   <label className="md:col-span-2">
@@ -4042,7 +4597,15 @@ const latestOffer = (link.offers ?? [])[0];
                     <input
                       type="datetime-local"
                       value={interviewRescheduleForm.scheduledAt}
-                      onChange={(event) => setInterviewRescheduleForm({ ...interviewRescheduleForm, scheduledAt: event.target.value })}
+                      onChange={(event) =>
+                        updateInterviewRescheduleFormValue('scheduledAt', event.target.value)
+                      }
+                      onInput={(event) =>
+                        updateInterviewRescheduleFormValue(
+                          'scheduledAt',
+                          event.currentTarget.value
+                        )
+                      }
                       className={fieldClass}
                     />
                   </label>
@@ -4158,7 +4721,12 @@ const latestOffer = (link.offers ?? [])[0];
                     <input
                       type="datetime-local"
                       value={interviewForm.scheduledAt}
-                      onChange={(event) => setInterviewForm({ ...interviewForm, scheduledAt: event.target.value })}
+                      onChange={(event) =>
+                        updateInterviewFormValue('scheduledAt', event.target.value)
+                      }
+                      onInput={(event) =>
+                        updateInterviewFormValue('scheduledAt', event.currentTarget.value)
+                      }
                       className={fieldClass}
                     />
                   </label>

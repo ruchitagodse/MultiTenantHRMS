@@ -32,6 +32,7 @@ const withPWA = await (async () => {
 const nextConfig = {
   experimental: {},
   allowedDevOrigins: ['172.23.48.1'],
+  serverExternalPackages: ['@prisma/client', 'prisma'],
   turbopack: {
     root: __dirname
   }

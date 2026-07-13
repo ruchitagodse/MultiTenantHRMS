@@ -9,8 +9,10 @@ import {
   resolveHireCapabilities
 } from '@/modules/hire/hire-authorization.service';
 import {
+  countActiveAcceptedHirePaths,
   ensureHireTenantScope,
   recordHireActivity,
+  syncHireRequisitionPositionsFilled,
   writeHireAudit
 } from '@/modules/hire/hire-foundation.service';
 import { prisma } from '@/shared/db/prisma';
@@ -181,7 +183,8 @@ export const recordHireSelection = async (
   if (
     payload.decision === 'approved' &&
     !link.selection &&
-    link.requisition.positionsFilled >= link.requisition.numberOfPositions
+    (await countActiveAcceptedHirePaths(tenantId, link.requisition.id)) >=
+      link.requisition.numberOfPositions
   ) {
     throw new ConflictError('All approved positions are already filled for this requisition');
   }
@@ -189,7 +192,8 @@ export const recordHireSelection = async (
   if (
     payload.decision === 'approved' &&
     link.selection?.decision !== 'approved' &&
-    link.requisition.positionsFilled >= link.requisition.numberOfPositions
+    (await countActiveAcceptedHirePaths(tenantId, link.requisition.id, candidateRequisitionId)) >=
+      link.requisition.numberOfPositions
   ) {
     throw new ConflictError('All approved positions are already filled for this requisition');
   }
@@ -264,16 +268,7 @@ export const recordHireSelection = async (
       data: { status: linkStatus }
     });
 
-    if (payload.decision === 'approved' && link.selection?.decision !== 'approved') {
-      await tx.hireRequisition.update({
-        where: { id: link.requisition.id },
-        data: {
-          positionsFilled: {
-            increment: 1
-          }
-        }
-      });
-    }
+    await syncHireRequisitionPositionsFilled(tenantId, link.requisition.id, tx);
 
     return selection;
   });

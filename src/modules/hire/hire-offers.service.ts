@@ -10,8 +10,10 @@ import {
 } from '@/modules/hire/hire-authorization.service';
 import type { HireRole } from '@/modules/hire/hire-authorization.service';
 import {
+  countActiveAcceptedHirePaths,
   ensureHireTenantScope,
   recordHireActivity,
+  syncHireRequisitionPositionsFilled,
   writeHireAudit
 } from '@/modules/hire/hire-foundation.service';
 import { createOnboardingCaseFromAcceptedOffer } from '@/modules/hire/hire-onboarding.service';
@@ -187,6 +189,38 @@ const assertCanCreateOfferForLink = (
   const activeOffer = link.offers.find((offer) => !terminalOfferStatuses.has(offer.status));
   if (activeOffer) {
     throw new ConflictError('This candidate already has an active offer. Revise the offer instead.');
+  }
+};
+
+const assertRequisitionHasSeatCapacityForFinalHire = async ({
+  tenantId,
+  requisitionId,
+  currentCandidateRequisitionId
+}: {
+  tenantId: string;
+  requisitionId: string;
+  currentCandidateRequisitionId: string;
+}) => {
+  const requisition = await prisma.hireRequisition.findFirst({
+    where: { id: requisitionId, tenantId },
+    select: {
+      id: true,
+      numberOfPositions: true
+    }
+  });
+
+  if (!requisition) {
+    throw new NotFoundError('Hire requisition', requisitionId);
+  }
+
+  const otherAcceptedCount = await countActiveAcceptedHirePaths(
+    tenantId,
+    requisitionId,
+    currentCandidateRequisitionId
+  );
+
+  if (otherAcceptedCount >= requisition.numberOfPositions) {
+    throw new ConflictError('All openings for this requisition are already consumed by accepted hire paths');
   }
 };
 
@@ -423,6 +457,14 @@ export const recordHireOfferResponse = async (
     throw new ValidationError('Decline reason or response remarks are required when an offer is declined');
   }
 
+  if (payload.response === 'accepted') {
+    await assertRequisitionHasSeatCapacityForFinalHire({
+      tenantId,
+      requisitionId: offer.candidateRequisition.requisition.id,
+      currentCandidateRequisitionId: offer.candidateRequisitionId
+    });
+  }
+
   const updated = await prisma.hireOffer.update({
     where: { id: offerId },
     data: {
@@ -434,6 +476,11 @@ export const recordHireOfferResponse = async (
     },
     include: includeOffer
   });
+
+  await syncHireRequisitionPositionsFilled(
+    tenantId,
+    offer.candidateRequisition.requisition.id
+  );
 
   await writeHireAudit(
     { tenantId, action: `hire_offer_${payload.response}`, entityType: 'hire_offer', entityId: offerId },

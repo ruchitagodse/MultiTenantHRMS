@@ -9,20 +9,34 @@ import {
   addClientLocation,
   approveHireOffer,
   archiveHireClient,
+  assessHireConversionFee,
+  createHireInvoiceFromFeeEvents,
+  extendHireContract,
+  generateHireConversionLetter,
+  getHireContract,
+  getHireInvoice,
   createHireCandidateSubmission,
   createHireCandidate,
+  createHireAssetAllocation,
   createHireClient,
+  closeHireOnboarding,
+  confirmHireOnboardingManagerOrSpoc,
   createHireOffer,
   createHireMasterValue,
   createHireRequirement,
   createHireRequisition,
   decideHireRequirement,
+  deferHireOnboardingCase,
   deactivateHireMasterValue,
   ensureInternalOrgClient,
   getHireClient,
   getHireCandidate,
   getHireFoundationStatus,
+  getHireOnboardingCase,
+  getHireOnboardingDocumentFile,
   getHireRequisition,
+  listHireContracts,
+  listHireFeeEvents,
   linkCandidateToRequisition,
   listHireCandidateReferenceData,
   listHireCandidates,
@@ -32,32 +46,53 @@ import {
   listHireMasterRegistry,
   listHireMasterValues,
   listHireOnboardingCases,
+  listHireOnboardingDocuments,
+  listHireOnboardingReferenceData,
+  listHireInvoices,
+  listHirePlacements,
+  initiateHireOffboarding,
+  evaluateHireOnboardingCompletion,
   listHireRequirements,
   listHireRequisitionReferenceData,
   listHireRequisitions,
   listRequisitionCandidates,
+  initiateHireConversion,
   recordHireScreening,
+  recordHireConversionTransition,
   recordHireOfferResponse,
+  recordHireJoining,
+  recordHireNoShow,
   recordHireSelection,
+  recordHireContractLastWorkingDay,
   recordInterviewOutcome,
   rescheduleInterviewRound,
   resolveHireCapabilities,
+  resumeHireContract,
   releaseHireOffer,
   reviseHireOffer,
   scheduleInterviewRound,
   seedHireMasters,
   startOnboardingCaseForAcceptedOffer,
   submitHireOfferForApproval,
+  submitHireOnboardingDocument,
+  terminateHireContract,
   transitionHireRequisition,
+  updateHireOffboarding,
   updateClientContact,
   updateClientLocation,
+  updateHireAssetAllocation,
   updateHireCandidate,
   updateHireCandidateSubmission,
   updateHireClient,
   updateHireMasterValue,
+  updateHireOnboardingPrejoining,
   updateHireRequisition,
   upsertClientBillingConfig,
-  upsertClientRoundConfig
+  upsertClientRoundConfig,
+  upsertHireInduction,
+  verifyHireOnboardingDocument,
+  holdHireContract,
+  withdrawHireOnboardingCase
 } from '@/modules/hire';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
 import { NotFoundError, ValidationError } from '@/shared/errors';
@@ -67,6 +102,7 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 const MAX_RESUME_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024;
+const MAX_ONBOARDING_DOCUMENT_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024;
 
 const sanitizeFileName = (value: string) =>
   value
@@ -180,6 +216,84 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
           search: url.searchParams.get('search') ?? undefined
         })
       );
+    }
+
+    if (path[0] === 'onboarding' && path[1] === 'reference-data' && path.length === 2) {
+      return NextResponse.json(await listHireOnboardingReferenceData(tenantId, session));
+    }
+
+    if (path[0] === 'onboarding-cases' && path[1] && path.length === 2) {
+      return NextResponse.json(await getHireOnboardingCase(tenantId, path[1], session));
+    }
+
+    if (path[0] === 'contracts' && path.length === 1) {
+      const url = new URL(request.url);
+
+      return NextResponse.json(
+        await listHireContracts(tenantId, session, {
+          status: url.searchParams.get('status') ?? undefined,
+          search: url.searchParams.get('search') ?? undefined
+        })
+      );
+    }
+
+    if (path[0] === 'contracts' && path[1] && path.length === 2) {
+      return NextResponse.json(await getHireContract(tenantId, path[1], session));
+    }
+
+    if (path[0] === 'fee-events' && path.length === 1) {
+      const url = new URL(request.url);
+
+      return NextResponse.json(
+        await listHireFeeEvents(tenantId, session, {
+          status: url.searchParams.get('status') ?? undefined,
+          clientId: url.searchParams.get('clientId') ?? undefined
+        })
+      );
+    }
+
+    if (path[0] === 'invoices' && path.length === 1) {
+      const url = new URL(request.url);
+
+      return NextResponse.json(
+        await listHireInvoices(tenantId, session, {
+          status: url.searchParams.get('status') ?? undefined,
+          clientId: url.searchParams.get('clientId') ?? undefined
+        })
+      );
+    }
+
+    if (path[0] === 'invoices' && path[1] && path.length === 2) {
+      return NextResponse.json(await getHireInvoice(tenantId, path[1], session));
+    }
+
+    if (path[0] === 'placements' && path.length === 1) {
+      const url = new URL(request.url);
+
+      return NextResponse.json(
+        await listHirePlacements(tenantId, session, {
+          status: url.searchParams.get('status') ?? undefined,
+          search: url.searchParams.get('search') ?? undefined
+        })
+      );
+    }
+
+    if (path[0] === 'onboarding-cases' && path[1] && path[2] === 'documents' && path.length === 3) {
+      return NextResponse.json(await listHireOnboardingDocuments(tenantId, path[1], session));
+    }
+
+    if (path[0] === 'onboarding-documents' && path[1] && path[2] === 'file' && path.length === 3) {
+      const { document } = await getHireOnboardingDocumentFile(tenantId, path[1], session);
+      if (!document.documentRef) {
+        throw new ValidationError('No uploaded file is available for this onboarding document');
+      }
+      const storageFile = getFirebaseAdminStorage().bucket().file(document.documentRef);
+      const [fileUrl] = await storageFile.getSignedUrl({
+        action: 'read',
+        expires: Date.now() + 1000 * 60 * 15
+      });
+
+      return NextResponse.redirect(fileUrl);
     }
 
     if (path[0] === 'clients' && path.length === 1) {
@@ -477,6 +591,136 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       });
     }
 
+    if (path[0] === 'onboarding-cases' && path[1] && path[2] === 'joining' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await recordHireJoining(tenantId, path[1], body, session), {
+        status: 201
+      });
+    }
+
+    if (path[0] === 'onboarding-cases' && path[1] && path[2] === 'no-show' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await recordHireNoShow(tenantId, path[1], body, session));
+    }
+
+    if (path[0] === 'onboarding-cases' && path[1] && path[2] === 'documents' && path.length === 3) {
+      const formData = await request.formData();
+      const fileEntry = formData.get('file');
+
+      if (!(fileEntry instanceof File)) {
+        throw new ValidationError('Document file is required');
+      }
+
+      if (fileEntry.size <= 0) {
+        throw new ValidationError('Uploaded document is empty');
+      }
+
+      if (fileEntry.size > MAX_ONBOARDING_DOCUMENT_UPLOAD_SIZE_BYTES) {
+        throw new ValidationError('Document file size exceeds 10 MB limit');
+      }
+
+      const documentTypeId = String(formData.get('documentTypeId') ?? '').trim();
+      if (!documentTypeId) {
+        throw new ValidationError('Document type is required');
+      }
+
+      const documentNumber = String(formData.get('documentNumber') ?? '').trim() || null;
+      const originalName = fileEntry.name || 'document';
+      const safeName = sanitizeFileName(originalName) || 'document';
+      const storagePath = `tenants/${tenantId}/hire/onboarding-documents/${path[1]}/${String(Date.now())}-${safeName}`;
+      const buffer = Buffer.from(await fileEntry.arrayBuffer());
+      const storageFile = getFirebaseAdminStorage().bucket().file(storagePath);
+
+      await storageFile.save(buffer, {
+        resumable: false,
+        metadata: {
+          contentType: fileEntry.type || 'application/octet-stream'
+        }
+      });
+
+      return NextResponse.json(
+        await submitHireOnboardingDocument(
+          tenantId,
+          path[1],
+          {
+            documentTypeId,
+            documentRef: storagePath,
+            originalFileName: originalName,
+            mimeType: fileEntry.type || null,
+            fileSizeBytes: fileEntry.size,
+            documentNumber
+          },
+          session
+        ),
+        { status: 201 }
+      );
+    }
+
+    if (path[0] === 'onboarding-cases' && path[1] && path[2] === 'inductions' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await upsertHireInduction(tenantId, path[1], body, session), {
+        status: 201
+      });
+    }
+
+    if (path[0] === 'onboarding-cases' && path[1] && path[2] === 'assets' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(
+        await createHireAssetAllocation(tenantId, path[1], body, session),
+        { status: 201 }
+      );
+    }
+
+    if (
+      path[0] === 'onboarding-cases' &&
+      path[1] &&
+      path[2] === 'completion' &&
+      path[3] === 'evaluate' &&
+      path.length === 4
+    ) {
+      return NextResponse.json(await evaluateHireOnboardingCompletion(tenantId, path[1], session));
+    }
+
+    if (
+      path[0] === 'onboarding-cases' &&
+      path[1] &&
+      path[2] === 'completion' &&
+      path[3] === 'confirm' &&
+      path.length === 4
+    ) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(
+        await confirmHireOnboardingManagerOrSpoc(tenantId, path[1], body, session)
+      );
+    }
+
+    if (
+      path[0] === 'onboarding-cases' &&
+      path[1] &&
+      path[2] === 'completion' &&
+      path[3] === 'close' &&
+      path.length === 4
+    ) {
+      return NextResponse.json(await closeHireOnboarding(tenantId, path[1], session));
+    }
+
+    if (path[0] === 'onboarding-cases' && path[1] && path[2] === 'defer' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await deferHireOnboardingCase(tenantId, path[1], body, session));
+    }
+
+    if (path[0] === 'onboarding-cases' && path[1] && path[2] === 'withdraw' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await withdrawHireOnboardingCase(tenantId, path[1], body, session));
+    }
+
     if (path[0] === 'interview-rounds' && path[1] && path[2] === 'reschedule' && path.length === 3) {
       const body = await request.json().catch(() => ({}));
 
@@ -501,6 +745,74 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           session
         )
       );
+    }
+
+    if (path[0] === 'contracts' && path[1] && path[2] === 'hold' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await holdHireContract(tenantId, path[1], body, session));
+    }
+
+    if (path[0] === 'contracts' && path[1] && path[2] === 'resume' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await resumeHireContract(tenantId, path[1], body, session));
+    }
+
+    if (path[0] === 'contracts' && path[1] && path[2] === 'extend' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await extendHireContract(tenantId, path[1], body, session), {
+        status: 201
+      });
+    }
+
+    if (path[0] === 'contracts' && path[1] && path[2] === 'terminate' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await terminateHireContract(tenantId, path[1], body, session));
+    }
+
+    if (path[0] === 'contracts' && path[1] && path[2] === 'conversion' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await initiateHireConversion(tenantId, path[1], body, session), {
+        status: 201
+      });
+    }
+
+    if (path[0] === 'placements' && path[1] && path[2] === 'offboarding' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await initiateHireOffboarding(tenantId, path[1], body, session), {
+        status: 201
+      });
+    }
+
+    if (path[0] === 'conversions' && path[1] && path[2] === 'assess' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await assessHireConversionFee(tenantId, path[1], body, session));
+    }
+
+    if (path[0] === 'conversions' && path[1] && path[2] === 'transition' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(
+        await recordHireConversionTransition(tenantId, path[1], body, session)
+      );
+    }
+
+    if (path[0] === 'conversions' && path[1] && path[2] === 'letter' && path.length === 3) {
+      return NextResponse.json(await generateHireConversionLetter(tenantId, path[1], session));
+    }
+
+    if (path[0] === 'invoices' && path.length === 1) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await createHireInvoiceFromFeeEvents(tenantId, body, session), {
+        status: 201
+      });
     }
 
     if (path[0] === 'masters' && path[1] && path.length === 2) {
@@ -551,6 +863,40 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       const body = await request.json().catch(() => ({}));
 
       return NextResponse.json(await updateHireCandidateSubmission(tenantId, path[1], body, session));
+    }
+
+    if (path[0] === 'onboarding-documents' && path[1] && path[2] === 'verify' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await verifyHireOnboardingDocument(tenantId, path[1], body, session));
+    }
+
+    if (path[0] === 'onboarding-cases' && path[1] && path[2] === 'prejoining' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(
+        await updateHireOnboardingPrejoining(tenantId, path[1], body, session)
+      );
+    }
+
+    if (path[0] === 'asset-allocations' && path[1] && path.length === 2) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await updateHireAssetAllocation(tenantId, path[1], body, session));
+    }
+
+    if (path[0] === 'contracts' && path[1] && path[2] === 'last-working-day' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(
+        await recordHireContractLastWorkingDay(tenantId, path[1], body, session)
+      );
+    }
+
+    if (path[0] === 'offboardings' && path[1] && path.length === 2) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await updateHireOffboarding(tenantId, path[1], body, session));
     }
 
     if (

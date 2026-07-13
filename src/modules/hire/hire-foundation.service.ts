@@ -163,6 +163,75 @@ export const writeHireAudit = async (
   }
 };
 
+const ACTIVE_ACCEPTED_ONBOARDING_STATUSES = [
+  'initiated',
+  'pre_joining',
+  'ready_to_join',
+  'joined',
+  'completed'
+] as const;
+
+export const countActiveAcceptedHirePaths = async (
+  tenantId: string,
+  requisitionId: string,
+  currentCandidateRequisitionId?: string,
+  client: Prisma.TransactionClient | typeof prisma = prisma
+) =>
+  client.hireCandidateRequisition.count({
+    where: {
+      tenantId,
+      requisitionId,
+      ...(currentCandidateRequisitionId
+        ? {
+            id: {
+              not: currentCandidateRequisitionId
+            }
+          }
+        : {}),
+      offers: {
+        some: {
+          status: 'accepted'
+        }
+      },
+      OR: [
+        {
+          onboardingCases: {
+            none: {}
+          }
+        },
+        {
+          onboardingCases: {
+            some: {
+              overallStatus: {
+                in: [...ACTIVE_ACCEPTED_ONBOARDING_STATUSES]
+              }
+            }
+          }
+        }
+      ]
+    }
+  });
+
+export const syncHireRequisitionPositionsFilled = async (
+  tenantId: string,
+  requisitionId: string,
+  client: Prisma.TransactionClient | typeof prisma = prisma
+) => {
+  const filled = await countActiveAcceptedHirePaths(tenantId, requisitionId, undefined, client);
+
+  await client.hireRequisition.updateMany({
+    where: {
+      id: requisitionId,
+      tenantId
+    },
+    data: {
+      positionsFilled: filled
+    }
+  });
+
+  return filled;
+};
+
 export const getHireFoundationStatus = async (
   tenantId: string,
   ctx: HireContext
@@ -186,6 +255,8 @@ export const hireFoundationUtils = {
   buildHireTenantWhere,
   buildHireActiveWhere,
   buildHireSoftDeleteData,
+  countActiveAcceptedHirePaths,
   formatInrMoney,
-  getTenantBusinessDate
+  getTenantBusinessDate,
+  syncHireRequisitionPositionsFilled
 };
