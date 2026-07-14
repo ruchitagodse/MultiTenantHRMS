@@ -876,8 +876,7 @@ const getPayrollAttendanceDayBreakdown = (
       day as unknown as Parameters<typeof attendanceUtils.buildAttendanceState>[0],
       referenceNow
     ).totalWorkedMinutes,
-    scheduleDay: scheduleContext.scheduleDay,
-    workSchedule: scheduleContext.resolution.workSchedule
+    scheduleDay: scheduleContext.scheduleDay
   });
 
   if (classification.dayResult === 'full_day') {

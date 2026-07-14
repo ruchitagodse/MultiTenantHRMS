@@ -1262,7 +1262,8 @@ export const submitWorkTaskForReview = async (taskId: string, input: unknown, ct
   const parsed = submitTaskReviewSchema.parse(input);
   const reviewers = await getProjectReviewers(ctx.tenantId, task.workspaceProjectId);
   const reviewer = reviewers.find((employee) => employee.id === parsed.reviewerEmployeeId);
-  if (!reviewer?.membershipId || reviewer.id === actorEmployee.id || reviewer.id === task.assigneeEmployeeId) {
+  const reviewerMembershipId = reviewer?.membershipId;
+  if (!reviewer || !reviewerMembershipId || reviewer.id === actorEmployee.id || reviewer.id === task.assigneeEmployeeId) {
     throw new ValidationError('Choose another active member of this project as reviewer');
   }
 
@@ -1271,14 +1272,14 @@ export const submitWorkTaskForReview = async (taskId: string, input: unknown, ct
     const next = await tx.workTask.update({ where: { id: task.id }, data: { status: 'awaiting_review', completedAt: null } });
     const created = await tx.workTaskReview.create({ data: {
       tenantId: ctx.tenantId, taskId: task.id, cycleNumber: (latest._max.cycleNumber ?? 0) + 1,
-      reviewerEmployeeId: reviewer.id, reviewerMembershipId: reviewer.membershipId,
+      reviewerEmployeeId: reviewer.id, reviewerMembershipId,
       submittedByEmployeeId: actorEmployee.id, submittedByMembershipId: ctx.membershipId,
       submissionNote: parsed.submissionNote?.trim() || null
     } });
     await createActivityEvent({ tenantId: ctx.tenantId, categoryId: task.categoryId, taskId: task.id, actorMembershipId: ctx.membershipId, actorEmployeeId: actorEmployee.id, entityType: 'task', entityId: task.id, eventType: 'work_task_review_submitted', workspaceProjectId: task.workspaceProjectId, metadata: { reviewId: created.id, reviewerEmployeeId: reviewer.id, fromStatus: task.status, toStatus: next.status } }, tx);
     return created;
   });
-  await notifyEvent({ tenantId: ctx.tenantId, eventType: 'work_management.task.review_requested', actorMembershipId: ctx.membershipId, recipientMembershipIds: [reviewer.membershipId], recipientEmployeeIds: [reviewer.id], entityType: 'work_task_review', entityId: review.id, title: 'Task needs your review', message: `${task.title} was sent to you for review.`, actionUrl: `/ess/work-management?taskId=${encodeURIComponent(task.id)}`, metadata: { taskId: task.id, reviewId: review.id } });
+  await notifyEvent({ tenantId: ctx.tenantId, eventType: 'work_management.task.review_requested', actorMembershipId: ctx.membershipId, recipientMembershipIds: [reviewerMembershipId], recipientEmployeeIds: [reviewer.id], entityType: 'work_task_review', entityId: review.id, title: 'Task needs your review', message: `${task.title} was sent to you for review.`, actionUrl: `/ess/work-management?taskId=${encodeURIComponent(task.id)}`, metadata: { taskId: task.id, reviewId: review.id } });
   return { review };
 };
 

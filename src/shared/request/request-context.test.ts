@@ -60,7 +60,7 @@ describe('request-context', () => {
       requestPath: '/api/tenant/attendance/sessions/abc'
     };
 
-    await runWithRequestContext(context, async () => {
+    await runWithRequestContext(context, () => {
       expect(getCurrentRequestContext()).toEqual(context);
     });
   });

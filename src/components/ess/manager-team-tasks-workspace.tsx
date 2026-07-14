@@ -768,11 +768,11 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
           <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
               Task name
-              <input className="input-field min-h-14 w-full min-w-0" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by task name" />
+              <input className="input-field min-h-14 w-full min-w-0" value={search} onChange={(event) => { setSearch(event.target.value); }} placeholder="Search by task name" />
             </label>
             <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
               Report
-              <select className="input-field min-h-14 w-full min-w-0" value={assigneeFilter} onChange={(event) => setAssigneeFilter(event.target.value)}>
+              <select className="input-field min-h-14 w-full min-w-0" value={assigneeFilter} onChange={(event) => { setAssigneeFilter(event.target.value); }}>
                 <option value="">All reports</option>
                 {workspace.directReports.map((employee) => <option key={employee.id} value={employee.id}>{employee.displayName}</option>)}
               </select>
@@ -786,14 +786,14 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
             </label>
             <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
               Category
-              <select className="input-field min-h-14 w-full min-w-0" value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
+              <select className="input-field min-h-14 w-full min-w-0" value={categoryFilter} onChange={(event) => { setCategoryFilter(event.target.value); }}>
                 <option value="">All categories</option>
                 {workspace.categories.filter((category) => !projectFilter || category.workspaceProjectId === projectFilter).map((category) => <option key={category.id} value={category.id}>{categoryOptionLabel(category, workspace.workspaceProjects)}</option>)}
               </select>
             </label>
             <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
               Status
-              <select className="input-field min-h-14 w-full min-w-0" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+              <select className="input-field min-h-14 w-full min-w-0" value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); }}>
                 <option value="">All statuses</option>
                 {['pending', 'in_progress', 'completed', 'on_hold', 'cancelled'].map((status) => <option key={status} value={status}>{labelize(status)}</option>)}
               </select>
@@ -808,7 +808,7 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
             </label>
             <div className="grid min-w-0 content-start gap-2">
               <span className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">Action</span>
-              <button type="button" className="inline-flex min-h-14 w-full items-center justify-center rounded-xl bg-red-500 px-6 text-base font-semibold text-white shadow-sm transition hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-60" onClick={() => openTaskModal()} disabled={pending || !canCreateTask}>
+              <button type="button" className="inline-flex min-h-14 w-full items-center justify-center rounded-xl bg-red-500 px-6 text-base font-semibold text-white shadow-sm transition hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-60" onClick={() => { openTaskModal(); }} disabled={pending || !canCreateTask}>
                 + Add Task
               </button>
             </div>

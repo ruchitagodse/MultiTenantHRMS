@@ -171,6 +171,8 @@ type FeedbackState = {
 
 type FeedbackSurface = 'category' | 'task' | 'status' | 'timeLog' | 'reassign';
 
+const PRIORITY_QUEUE_LIMIT = 5;
+
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
   headers.set('Content-Type', 'application/json');
@@ -403,6 +405,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     reassign: null
   });
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const priorityQueue = workspace.pendingReviews.slice(0, PRIORITY_QUEUE_LIMIT);
 
   const clearSurfaceFeedback = (surface: FeedbackSurface) => {
     setSurfaceFeedback((current) => ({
@@ -931,16 +934,16 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
       {pageError ? <div className="status-pill-warning">{pageError}</div> : null}
 
-      {workspace.pendingReviews.length > 0 ? (
+      {priorityQueue.length > 0 ? (
         <section className="surface-card border-2 border-amber-300 p-5 md:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="section-label">Priority queue</p>
-              <h2 className="mt-1 text-xl font-semibold text-slate-900">Needs your review ({workspace.pendingReviews.length})</h2>
+              <h2 className="mt-1 text-xl font-semibold text-slate-900">Needs your review ({priorityQueue.length})</h2>
             </div>
           </div>
           <div className="mt-4 grid gap-3">
-            {workspace.pendingReviews.map((review) => (
+            {priorityQueue.map((review) => (
               <button key={review.id} type="button" className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-left" onClick={() => { void loadTaskDetail(review.taskId); }}>
                 <span>
                   <span className="block font-semibold text-slate-900">Review: {review.title}</span>
@@ -953,6 +956,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               </button>
             ))}
           </div>
+          {workspace.pendingReviews.length > PRIORITY_QUEUE_LIMIT ? <p className="mt-3 text-sm text-slate-600">Showing the first {String(PRIORITY_QUEUE_LIMIT)} reviews. Open the Reviews tab to see all {String(workspace.pendingReviews.length)} pending reviews.</p> : null}
         </section>
       ) : null}
 

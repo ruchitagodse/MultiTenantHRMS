@@ -107,7 +107,7 @@ export type WorkspaceProjectTask = {
   id: string;
   title: string;
   description: string | null;
-  status: 'pending' | 'in_progress' | 'completed' | 'on_hold' | 'cancelled';
+  status: 'pending' | 'in_progress' | 'awaiting_review' | 'completed' | 'on_hold' | 'cancelled';
   priority: 'low' | 'medium' | 'high' | 'urgent';
   dueDate: string | null;
   completedAt: string | null;

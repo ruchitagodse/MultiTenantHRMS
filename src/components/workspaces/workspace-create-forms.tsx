@@ -7,8 +7,8 @@ import { useRouter } from 'next/navigation';
 import { FormLabel, PageHeader } from '@/components/ui/workspace-primitives';
 
 type Option = { id: string; label: string };
-const inputClass = 'mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-blue-400';
-const submitClass = 'rounded-xl bg-slate-900 px-5 py-3 text-sm font-semibold text-white disabled:opacity-50';
+const inputClass = 'mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:ring-4 focus:ring-blue-50';
+const submitClass = 'rounded-xl bg-slate-900 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200 disabled:cursor-not-allowed disabled:opacity-50';
 
 async function send(url: string, payload: Record<string, unknown>) {
   const response = await fetch(url, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
@@ -17,14 +17,25 @@ async function send(url: string, payload: Record<string, unknown>) {
   return result?.data;
 }
 
-function FormShell({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
+function FormShell({ title, subtitle, children, unified = false }: { title: string; subtitle: string; children: React.ReactNode; unified?: boolean }) {
+  if (unified) {
+    return <div className="surface-card mx-auto max-w-5xl overflow-hidden">
+      <div className="border-b border-slate-100 bg-slate-50/60 px-6 py-7 md:px-10 md:py-8">
+        <p className="section-label">Workspaces</p>
+        <h1 className="page-title mt-3">{title}</h1>
+        <p className="page-subtitle mt-3">{subtitle}</p>
+      </div>
+      <div className="p-6 md:p-10">{children}</div>
+    </div>;
+  }
+
   return <div className="space-y-6"><PageHeader label="Workspaces" title={title} subtitle={subtitle}/><div className="surface-card mx-auto max-w-3xl p-6 md:p-8">{children}</div></div>;
 }
 
 export function CreateClientForm() {
   const router = useRouter(); const [pending, setPending] = useState(false); const [error, setError] = useState<string | null>(null);
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setPending(true); setError(null); const form = new FormData(event.currentTarget); try { const row = await send('/api/tenant/workspaces/clients', { clientCode: form.get('clientCode'), displayName: form.get('displayName'), legalName: form.get('legalName') || null, industry: form.get('industry') || null, primaryEmail: form.get('primaryEmail') || null, primaryPhone: form.get('primaryPhone') || null, description: form.get('description') || null }); router.push(`/app/workspaces/clients/${String(row?.id)}`); router.refresh(); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Unable to create client'); setPending(false); } };
-  return <FormShell title="Add project client" subtitle="Create a project-delivery client. This does not create a Hire client."><form onSubmit={onSubmit} className="grid gap-5 sm:grid-cols-2"><label><FormLabel required>Client code</FormLabel><input name="clientCode" required className={inputClass} placeholder="ACME"/></label><label><FormLabel required>Display name</FormLabel><input name="displayName" required className={inputClass}/></label><label><FormLabel>Legal name</FormLabel><input name="legalName" className={inputClass}/></label><label><FormLabel>Industry</FormLabel><input name="industry" className={inputClass}/></label><label><FormLabel>Primary email</FormLabel><input name="primaryEmail" type="email" className={inputClass}/></label><label><FormLabel>Primary phone</FormLabel><input name="primaryPhone" className={inputClass}/></label><label className="sm:col-span-2"><FormLabel>Description</FormLabel><textarea name="description" className={inputClass} rows={4}/></label>{error ? <p className="sm:col-span-2 text-sm text-rose-600">{error}</p> : null}<div className="sm:col-span-2"><button disabled={pending} className={submitClass}>{pending ? 'Creating...' : 'Create client'}</button></div></form></FormShell>;
+  return <FormShell unified title="Add project client" subtitle="Create a project-delivery client. This does not create a Hire client."><form onSubmit={onSubmit} className="grid gap-x-8 gap-y-6 sm:grid-cols-2"><label><FormLabel required>Client code</FormLabel><input name="clientCode" required className={inputClass} placeholder="ACME"/></label><label><FormLabel required>Display name</FormLabel><input name="displayName" required className={inputClass}/></label><label><FormLabel>Legal name</FormLabel><input name="legalName" className={inputClass}/></label><label><FormLabel>Industry</FormLabel><input name="industry" className={inputClass}/></label><label><FormLabel>Primary email</FormLabel><input name="primaryEmail" type="email" className={inputClass}/></label><label><FormLabel>Primary phone</FormLabel><input name="primaryPhone" className={inputClass}/></label><label className="sm:col-span-2"><FormLabel>Description</FormLabel><textarea name="description" className={inputClass} rows={4}/></label>{error ? <p className="sm:col-span-2 text-sm text-rose-600">{error}</p> : null}<div className="sm:col-span-2 flex justify-end border-t border-slate-100 pt-6"><button disabled={pending} className={submitClass}>{pending ? 'Creating...' : 'Create client'}</button></div></form></FormShell>;
 }
 
 export function CreateProjectForm({ apiBase, returnBase, clients, managers, managerRequired }: { apiBase: string; returnBase: string; clients: Option[]; managers: Option[]; managerRequired: boolean }) {
