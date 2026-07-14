@@ -995,6 +995,15 @@ const ensureTaskVisible = async (
   }
 
   const directReportIds = actorEmployee.directReports.map((employee) => employee.id);
+  const isDirectlyVisible =
+    task.assigneeEmployeeId === actorEmployee.id ||
+    task.createdByMembershipId === ctx.membershipId ||
+    directReportIds.includes(task.assigneeEmployeeId);
+
+  if (isDirectlyVisible) {
+    return task;
+  }
+
   const isReviewer = await prisma.workTaskReview.findFirst({
     where: {
       tenantId: ctx.tenantId,
@@ -1003,13 +1012,8 @@ const ensureTaskVisible = async (
     },
     select: { id: true }
   });
-  const isVisible =
-    task.assigneeEmployeeId === actorEmployee.id ||
-    task.createdByMembershipId === ctx.membershipId ||
-    directReportIds.includes(task.assigneeEmployeeId) ||
-    Boolean(isReviewer);
 
-  if (!isVisible) {
+  if (!isReviewer) {
     throw new NotFoundError('Work task', taskId);
   }
 
@@ -1252,8 +1256,8 @@ const listReviewsForActor = async (ctx: WorkContext) => {
 export const submitWorkTaskForReview = async (taskId: string, input: unknown, ctx: WorkContext) => {
   const actorEmployee = await getActorEmployee(ctx);
   const task = await ensureTaskVisible(taskId, ctx, actorEmployee);
-  if (task.createdByMembershipId !== ctx.membershipId) {
-    throw new ForbiddenError('Only the task owner can send this task for review');
+  if (task.assigneeMembershipId !== ctx.membershipId) {
+    throw new ForbiddenError('Only the task assignee can send this task for review');
   }
   if (!task.workspaceProjectId) throw new ValidationError('A workspace project is required for task review');
   if (task.status === 'awaiting_review') throw new ConflictError('This task is already awaiting review');
@@ -1924,7 +1928,7 @@ export const getWorkTask = async (taskId: string, ctx: WorkContext) => {
   const permissions = computeTaskPermissions(task, actorPermissionInput(ctx, actorEmployee));
   const [reviews, reviewerOptions] = await Promise.all([
     getReviewHistoryForTask(task.id, ctx.tenantId),
-    task.workspaceProjectId && task.createdByMembershipId === ctx.membershipId
+    task.workspaceProjectId && task.assigneeMembershipId === ctx.membershipId
       ? getProjectReviewers(ctx.tenantId, task.workspaceProjectId)
       : Promise.resolve([])
   ]);

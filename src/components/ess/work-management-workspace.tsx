@@ -352,6 +352,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const [activeView, setActiveView] = useState<'my' | 'review' | 'category'>('my');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [taskDetail, setTaskDetail] = useState<TaskDetail | null>(null);
+  const [taskDetailLoading, setTaskDetailLoading] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [search, setSearch] = useState('');
@@ -405,6 +406,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     reassign: null
   });
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const taskDetailRequestIdRef = useRef(0);
   const priorityQueue = workspace.pendingReviews.slice(0, PRIORITY_QUEUE_LIMIT);
 
   const clearSurfaceFeedback = (surface: FeedbackSurface) => {
@@ -475,19 +477,32 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   };
 
   const loadTaskDetail = async (taskId: string) => {
+    const requestId = taskDetailRequestIdRef.current + 1;
+    taskDetailRequestIdRef.current = requestId;
+    setSelectedTaskId(taskId);
+    setTaskDetail(null);
+    setTaskDetailOpen(true);
+    setTaskDetailLoading(true);
     setPending(true);
     try {
       const payload = await requestJson<{ task: TaskDetail }>(
         `/api/ess/work-management/tasks/${taskId}`
       );
+      if (taskDetailRequestIdRef.current !== requestId) {
+        return;
+      }
       setTaskDetail(payload.task);
-      setSelectedTaskId(taskId);
-      setTaskDetailOpen(true);
       setPageError(null);
     } catch (loadError) {
+      if (taskDetailRequestIdRef.current !== requestId) {
+        return;
+      }
       setPageError(loadError instanceof Error ? loadError.message : 'Unable to load task detail');
     } finally {
-      setPending(false);
+      if (taskDetailRequestIdRef.current === requestId) {
+        setTaskDetailLoading(false);
+        setPending(false);
+      }
     }
   };
 
@@ -1844,6 +1859,18 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 )}
               </div>
             </div>
+          </div>
+        </Modal>
+      ) : taskDetailOpen && taskDetailLoading ? (
+        <Modal
+          title="Loading task"
+          description="Getting the latest task details."
+          onClose={() => {
+            setTaskDetailOpen(false);
+          }}
+        >
+          <div className="flex min-h-40 items-center justify-center" role="status">
+            <p className="text-sm text-slate-600">Loading task details...</p>
           </div>
         </Modal>
       ) : null}
