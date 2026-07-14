@@ -136,7 +136,7 @@ const parseOptionalInteger = (
 
   const parsed = Number(trimmed);
   if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
-    throw new Error(`${label} must be an integer between ${min} and ${max}.`);
+    throw new Error(`${label} must be an integer between ${String(min)} and ${String(max)}.`);
   }
 
   return parsed;
@@ -155,7 +155,7 @@ const parseOptionalDecimal = (
 
   const parsed = Number(trimmed);
   if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
-    throw new Error(`${label} must be a number between ${min} and ${max}.`);
+    throw new Error(`${label} must be a number between ${String(min)} and ${String(max)}.`);
   }
 
   return parsed;
@@ -239,7 +239,7 @@ const formatVendorRating = (rating: number | null) => {
     return '-';
   }
 
-  return `${rating}/5`;
+  return `${String(rating)}/5`;
 };
 
 const VendorField = ({
@@ -733,7 +733,7 @@ export function VendorMasterManager({ initialVendors = [] }: VendorMasterManager
             </div>
             <VendorImportPanel
               variant="plain"
-              onImported={async () => {
+              onImported={() => {
                 setStatusMessage('Vendor import completed.');
                 loadVendors();
               }}

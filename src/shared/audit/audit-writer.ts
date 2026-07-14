@@ -62,9 +62,10 @@ export const sanitizeAuditValue = (value: unknown): unknown => {
   }
 
   if (value instanceof Map) {
-    return Array.from(value.entries()).reduce<Record<string, unknown>>((accumulator, [key, entry]) => {
-      if (!SENSITIVE_KEY_PATTERN.test(key)) {
-        accumulator[key] = sanitizeAuditValue(entry);
+    return Array.from((value as Map<unknown, unknown>).entries()).reduce<Record<string, unknown>>((accumulator, [key, entry]) => {
+      const keyString = String(key);
+      if (!SENSITIVE_KEY_PATTERN.test(keyString)) {
+        accumulator[keyString] = sanitizeAuditValue(entry);
       }
 
       return accumulator;
@@ -94,26 +95,18 @@ export const writeAuditEvent = async (
   client: AuditWriterClient,
   input: AuditEventInput
 ) => {
-  const requestContext = input.auditContext ?? getCurrentRequestContext();
+  const requestContext: AuditContext = input.auditContext ?? getCurrentRequestContext() ?? {};
   const occurredAt = input.occurredAt ?? new Date();
-  const metadata = {
-    ...((requestContext?.correlationId && {
-      correlationId: requestContext.correlationId
-    }) || {}),
-    ...((requestContext?.requestMethod && {
-      requestMethod: requestContext.requestMethod
-    }) || {}),
-    ...((requestContext?.requestPath && {
-      requestPath: requestContext.requestPath
-    }) || {}),
-    ...((requestContext?.ipAddress && {
-      ipAddress: requestContext.ipAddress
-    }) || {}),
-    ...((requestContext?.userAgent && {
-      userAgent: requestContext.userAgent
-    }) || {}),
-    ...((input.metadata ?? {}) as Record<string, unknown>)
-  };
+  const metadata = Object.fromEntries(
+    Object.entries({
+      correlationId: requestContext.correlationId,
+      requestMethod: requestContext.requestMethod,
+      requestPath: requestContext.requestPath,
+      ipAddress: requestContext.ipAddress,
+      userAgent: requestContext.userAgent,
+      ...input.metadata
+    }).filter(([, value]) => value !== undefined)
+  );
 
   const auditEvent = await client.auditEvent.create({
     data: {
@@ -126,11 +119,11 @@ export const writeAuditEvent = async (
       actorUserId: input.actor.userId,
       actorMembershipId: input.actor.membershipId ?? null,
       actorRole: input.actor.role ?? null,
-      correlationId: requestContext?.correlationId ?? null,
-      requestMethod: requestContext?.requestMethod ?? null,
-      requestPath: requestContext?.requestPath ?? null,
-      ipAddress: requestContext?.ipAddress ?? null,
-      userAgent: requestContext?.userAgent ?? null,
+      correlationId: requestContext.correlationId ?? null,
+      requestMethod: requestContext.requestMethod ?? null,
+      requestPath: requestContext.requestPath ?? null,
+      ipAddress: requestContext.ipAddress ?? null,
+      userAgent: requestContext.userAgent ?? null,
       beforeData: toJsonValue(input.beforeData),
       afterData: toJsonValue(input.afterData),
       metadata: toJsonValue(metadata),

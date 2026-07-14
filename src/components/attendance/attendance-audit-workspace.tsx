@@ -39,7 +39,7 @@ const formatJson = (value: unknown) => {
     return 'No data recorded.';
   }
 
-  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+  if (typeof value === 'object' && !Array.isArray(value)) {
     const entries = Object.entries(value as Record<string, unknown>);
 
     if (entries.length === 0) {
@@ -59,12 +59,12 @@ const formatIdentity = (
   meta: secondary?.trim() || null
 });
 
-const formatTimeSummary = (event: TenantAttendanceAuditEvent, timezone: string) =>
-  formatDisplayDateTimeInTimeZone(event.createdAt, timezone, '--');
+const formatTimeSummary = (event: TenantAttendanceAuditEvent, timezone: string, dateDisplaySettings: DateDisplaySettings) =>
+  formatDisplayDateTimeInTimeZone(event.createdAt, timezone, '--', dateDisplaySettings);
 
-const formatBusinessContext = (event: TenantAttendanceAuditEvent) => {
+const formatBusinessContext = (event: TenantAttendanceAuditEvent, dateDisplaySettings: DateDisplaySettings) => {
   const parts = [
-    event.businessDateKey ? `Business date ${formatDisplayDate(event.businessDateKey, '--')}` : null,
+    event.businessDateKey ? `Business date ${formatDisplayDate(event.businessDateKey, '--', dateDisplaySettings)}` : null,
     event.employeeDisplayName || event.employeeCode || event.employeeId
       ? `Employee ${formatIdentity(event.employeeDisplayName, event.employeeCode, event.employeeId ?? '').label}`
       : null,
@@ -238,7 +238,7 @@ export function AttendanceAuditWorkspace({
 
       <SectionCard
         title="Audit table"
-        description={`Showing the latest ${events.length} tenant-side attendance event${events.length === 1 ? '' : 's'} recorded in ${timezone}.`}
+        description={`Showing the latest ${String(events.length)} tenant-side attendance event${events.length === 1 ? '' : 's'} recorded in ${timezone}.`}
       >
         <div className="overflow-hidden rounded-[1.25rem] border border-[color:var(--border)] bg-white">
           <div className="overflow-x-auto">
@@ -259,7 +259,7 @@ export function AttendanceAuditWorkspace({
                     <tr key={event.id} className="border-t border-[color:var(--border)]">
                       <td className="px-4 py-4 align-top text-sm text-slate-900">
                         <div className="font-semibold">
-                          {formatTimeSummary(event, timezone)}
+                          {formatTimeSummary(event, timezone, dateDisplaySettings)}
                         </div>
                         <div className="mt-1 text-xs text-[color:var(--text-muted)]">
                           {event.correlationId ?? 'No correlation id'}
@@ -285,7 +285,7 @@ export function AttendanceAuditWorkspace({
                       <td className="px-4 py-4 align-top text-sm text-[color:var(--text-muted)]">
                         <div className="font-medium text-slate-900">{event.summary}</div>
                         <div className="mt-1 text-xs text-[color:var(--text-muted)]">
-                          {formatBusinessContext(event)}
+                          {formatBusinessContext(event, dateDisplaySettings)}
                         </div>
                       </td>
                       <td className="px-4 py-4 align-top text-sm">
@@ -354,7 +354,7 @@ export function AttendanceAuditWorkspace({
                     Time
                   </p>
                   <p className="mt-2 text-sm font-semibold text-slate-900">
-                    {formatTimeSummary(selectedEvent, timezone)}
+                    {formatTimeSummary(selectedEvent, timezone, dateDisplaySettings)}
                   </p>
                 </div>
                 <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
@@ -393,7 +393,7 @@ export function AttendanceAuditWorkspace({
                   </p>
                   <p className="mt-2 text-sm font-semibold text-slate-900">
                     {selectedEvent.businessDateKey
-                      ? formatDisplayDate(selectedEvent.businessDateKey, '--')
+                      ? formatDisplayDate(selectedEvent.businessDateKey, '--', dateDisplaySettings)
                       : '--'}
                   </p>
                   <p className="mt-1 text-xs text-[color:var(--text-muted)]">

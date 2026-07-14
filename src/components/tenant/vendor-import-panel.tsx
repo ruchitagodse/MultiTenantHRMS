@@ -442,7 +442,7 @@ export function VendorImportPanel({
                       </div>
                       <div className="text-right text-sm text-[color:var(--text-muted)]">
                         <p className="capitalize">{row.action}</p>
-                        <p>{row.vendorRating === null ? 'No rating' : `${row.vendorRating}/5`}</p>
+                        <p>{row.vendorRating === null ? 'No rating' : `${String(row.vendorRating)}/5`}</p>
                       </div>
                     </div>
 

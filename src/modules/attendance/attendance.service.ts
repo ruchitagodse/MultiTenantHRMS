@@ -1344,12 +1344,10 @@ const buildAttendanceState = (
 
 const classifyAttendanceDayResult = ({
   totalWorkedMinutes,
-  scheduleDay,
-  workSchedule
+  scheduleDay
 }: {
   totalWorkedMinutes: number;
   scheduleDay: AttendanceContext['scheduleDay'];
-  workSchedule: AttendanceResolutionSnapshot['workSchedule'];
 }): {
   dayResult: AttendanceDayResult;
   dayResultLabel: string;
@@ -1418,8 +1416,7 @@ const formatAttendanceDay = (
   const state = buildAttendanceState(day, referenceNow);
   const classification = classifyAttendanceDayResult({
     totalWorkedMinutes: state.totalWorkedMinutes,
-    scheduleDay,
-    workSchedule: resolution.workSchedule
+    scheduleDay
   });
   const sessions =
     day?.sessions.map((session) => {
@@ -1713,7 +1710,7 @@ export const listTenantAttendanceAuditEvents = async (
   const requestedAction = filters?.action?.trim();
   const action =
     requestedAction && requestedAction !== 'all' && isTenantAttendanceAuditAction(requestedAction)
-      ? (requestedAction as TenantAttendanceAuditAction)
+      ? (requestedAction)
       : null;
   const fromDate = parseAuditDateFilter(filters?.fromDate, 'start');
   const toDate = parseAuditDateFilter(filters?.toDate, 'end');
@@ -3955,8 +3952,7 @@ export const getTenantAttendanceWorkspaceData = async (
         dayState && scheduleContext
           ? classifyAttendanceDayResult({
               totalWorkedMinutes: dayState.totalWorkedMinutes,
-              scheduleDay: scheduleContext.scheduleDay,
-              workSchedule: scheduleContext.resolution.workSchedule
+              scheduleDay: scheduleContext.scheduleDay
             }).dayResult
           : null;
       const hasActiveSession = dayState?.state === 'active_session' || dayState?.state === 'on_break';

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+/* eslint-disable @typescript-eslint/no-unsafe-assignment -- Vitest mocks are dynamically typed. */
+
 const mocks = vi.hoisted(() => {
   const prisma = {
     auditEvent: {

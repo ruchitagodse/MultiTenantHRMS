@@ -636,6 +636,8 @@ export function UnifiedShell({
     }
     navigationTimeoutRef.current = window.setTimeout(() => {
       setNavigationPending(false);
+      setRoutePending(false);
+      setPendingHref(null);
       navigationTimeoutRef.current = null;
     }, 9000);
   };

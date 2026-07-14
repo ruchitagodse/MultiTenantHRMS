@@ -198,7 +198,7 @@ const parseOptionalInteger = (value: string | null | undefined, label: string, m
 
   const parsed = Number(normalized);
   if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
-    throw new ValidationError(`${label} must be an integer between ${min} and ${max}.`);
+    throw new ValidationError(`${label} must be an integer between ${String(min)} and ${String(max)}.`);
   }
 
   return parsed;
@@ -212,7 +212,7 @@ const parseOptionalDecimal = (value: string | null | undefined, label: string, m
 
   const parsed = Number(normalized);
   if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
-    throw new ValidationError(`${label} must be a number between ${min} and ${max}.`);
+    throw new ValidationError(`${label} must be a number between ${String(min)} and ${String(max)}.`);
   }
 
   return parsed;
@@ -398,18 +398,18 @@ const resolveVendorImportRows = async (
     if (existingVendor) {
       if (existingVendor.archivedAt || !existingVendor.isActive) {
         errors.push(
-          `Vendor ID ${String(vendorCode)} belongs to an archived vendor. Restore it before importing.`
+          `Vendor ID ${vendorCode ?? 'unknown'} belongs to an archived vendor. Restore it before importing.`
         );
       }
 
       if (vendorNameConflict && vendorNameConflict.id !== existingVendor.id) {
         errors.push(
-          `Vendor Name ${String(vendorName)} already exists for another vendor in this tenant.`
+          `Vendor Name ${vendorName} already exists for another vendor in this tenant.`
         );
       }
     } else if (vendorNameConflict) {
       errors.push(
-        `Vendor Name ${String(vendorName)} already exists for this tenant. Use the existing Vendor ID to update it.`
+        `Vendor Name ${vendorName} already exists for this tenant. Use the existing Vendor ID to update it.`
       );
     }
 

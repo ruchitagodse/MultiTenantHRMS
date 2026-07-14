@@ -1,0 +1,3 @@
+import { AddMemberForm } from '@/components/workspaces/workspace-create-forms';
+import { assertTenantSession } from '@/modules/auth-session'; import { getCurrentServerSession } from '@/modules/auth-session/request'; import { listWorkspaceAssignableEmployees } from '@/modules/workspaces';
+export default async function NewEssWorkspaceMemberPage({ params }: { params: Promise<{ projectId: string }> }) { const session = assertTenantSession(await getCurrentServerSession()); const employees = await listWorkspaceAssignableEmployees(session); return <AddMemberForm apiBase="/api/ess/workspaces" returnBase="/ess/workspaces" projectId={(await params).projectId} employees={employees.map((item) => ({ id: item.id, label: item.displayName }))}/>; }

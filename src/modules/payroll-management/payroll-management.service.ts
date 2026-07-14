@@ -876,8 +876,7 @@ const getPayrollAttendanceDayBreakdown = (
       day as unknown as Parameters<typeof attendanceUtils.buildAttendanceState>[0],
       referenceNow
     ).totalWorkedMinutes,
-    scheduleDay: scheduleContext.scheduleDay,
-    workSchedule: scheduleContext.resolution.workSchedule
+    scheduleDay: scheduleContext.scheduleDay
   });
 
   if (classification.dayResult === 'full_day') {
@@ -1645,7 +1644,40 @@ export const listEmployeeSalaryAssignments = async (
     },
     select: {
       id: true,
-      displayName: true
+      displayName: true,
+      employeeCode: true,
+      gender: true,
+      joinDate: true,
+      designation: true,
+      office: true,
+      department: {
+        select: {
+          name: true
+        }
+      },
+      jobTitleRecord: {
+        select: {
+          title: true
+        }
+      },
+      officeRecord: {
+        select: {
+          name: true
+        }
+      },
+      statutoryDetails: {
+        select: {
+          panNumber: true,
+          uanNumber: true,
+          epsAccountNumber: true
+        }
+      },
+      bankDetails: {
+        select: {
+          bankName: true,
+          bankAccountNumber: true
+        }
+      }
     }
   });
 
@@ -1653,7 +1685,7 @@ export const listEmployeeSalaryAssignments = async (
     throw new NotFoundError('Employee', employeeId);
   }
 
-  const [assignments, structures, legacyPayslips, generatedPayslips] = await Promise.all([
+  const [assignments, structures, legacyPayslips, generatedPayslips, tenantSettings] = await Promise.all([
     prisma.employeeSalaryAssignment.findMany({
       where: {
         tenantId,
@@ -1740,11 +1772,41 @@ export const listEmployeeSalaryAssignments = async (
           }
         }
       ]
+    }),
+    prisma.tenantSettings.findUnique({
+      where: {
+        tenantId
+      },
+      select: {
+        legalCompanyName: true,
+        brandingName: true,
+        logoUrl: true
+      }
     })
   ]);
 
   return {
-    employee,
+    employee: {
+      id: employee.id,
+      displayName: employee.displayName
+    },
+    payslipProfile: {
+      companyName:
+        tenantSettings?.legalCompanyName ?? tenantSettings?.brandingName ?? 'Company',
+      companyLogoUrl: tenantSettings?.logoUrl ?? null,
+      employeeName: employee.displayName,
+      employeeCode: employee.employeeCode,
+      gender: employee.gender,
+      joinDate: employee.joinDate?.toISOString() ?? null,
+      designation: employee.jobTitleRecord?.title ?? employee.designation,
+      department: employee.department?.name ?? null,
+      location: employee.officeRecord?.name ?? employee.office,
+      panNumber: employee.statutoryDetails?.panNumber ?? null,
+      uanNumber: employee.statutoryDetails?.uanNumber ?? null,
+      pfAccountNumber: employee.statutoryDetails?.epsAccountNumber ?? null,
+      bankName: employee.bankDetails?.bankName ?? null,
+      bankAccountNumber: employee.bankDetails?.bankAccountNumber ?? null
+    },
     assignments: assignments.map(formatAssignment),
     salaryStructures: structures,
     legacyPayslips: legacyPayslips.map((payslip) => ({

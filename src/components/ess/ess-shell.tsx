@@ -22,6 +22,8 @@ type EssShellProps = {
     tenantId: string;
     membershipId: string;
     canAccessProjects: boolean;
+    canAccessWorkspaces: boolean;
+    canAccessWorkManagement: boolean;
   };
   initialDateTimeSettings?: {
     dateFormat?: string | null;
@@ -398,7 +400,6 @@ export function EssShell({
                   { label: 'Celebrations', href: '/ess/celebrations', icon: 'bell' as const },
                   { label: 'Announcements', href: '/ess/announcements', icon: 'layers' as const },
                   { label: 'Performance Review', href: '/ess/performance', icon: 'folder' as const },
-                  { label: 'Work Management', href: '/ess/work-management', icon: 'grid' as const },
                   ...(user.canAccessProjects
                     ? [{ label: 'Projects', href: '/ess/projects', icon: 'layers' as const }]
                     : []),
@@ -410,6 +411,23 @@ export function EssShell({
               }
       ]
     },
+    ...(user.canAccessWorkspaces || user.canAccessWorkManagement
+      ? [{
+          label: 'Workspaces',
+          items: [{
+            label: 'Workspaces',
+            icon: 'folder' as const,
+            children: [
+              ...(user.canAccessWorkspaces ? [
+                { label: 'Dashboard', href: '/ess/workspaces', icon: 'home' as const },
+                { label: 'Clients', href: '/ess/workspaces/clients', icon: 'building' as const },
+                { label: 'Projects', href: '/ess/workspaces/projects', icon: 'folder' as const }
+              ] : []),
+              ...(user.canAccessWorkManagement ? [{ label: 'Work Management', href: '/ess/work-management', icon: 'grid' as const }] : [])
+            ]
+          }]
+        }]
+      : []),
     ...(user.isManager
       ? [
           {

@@ -1,0 +1,226 @@
+import {
+/* eslint-disable @typescript-eslint/no-non-null-assertion, @typescript-eslint/no-unused-vars -- employee presence is asserted by the scoped helpers; retained project guard establishes authorization. */
+  WorkspaceClientStatus,
+  WorkspaceProjectPriority,
+  WorkspaceProjectStatus
+} from '@prisma/client';
+import { z } from 'zod';
+import type { TenantScopedSession } from '@/modules/auth-session/types';
+import { prisma } from '@/shared/db/prisma';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
+import { writeAuditEvent } from '@/shared/audit/audit-writer';
+
+const nullableText = (max: number) => z.string().trim().max(max).optional().nullable();
+const clientInput = z.object({ clientCode: z.string().trim().min(2).max(30), displayName: z.string().trim().min(2).max(160), legalName: nullableText(200), description: nullableText(2000), industry: nullableText(120), website: nullableText(500), primaryEmail: z.string().trim().email().optional().nullable(), primaryPhone: nullableText(40), status: z.nativeEnum(WorkspaceClientStatus).optional() });
+const projectInput = z.object({ clientId: z.string().min(1), projectCode: z.string().trim().min(2).max(40), name: z.string().trim().min(2).max(180), description: nullableText(5000), projectType: nullableText(100), deliveryModel: nullableText(100), status: z.nativeEnum(WorkspaceProjectStatus).optional(), priority: z.nativeEnum(WorkspaceProjectPriority).optional().nullable(), startDate: z.string().optional().nullable(), targetDate: z.string().optional().nullable(), managerEmployeeId: z.string().optional() });
+const memberInput = z.object({ employeeId: z.string().min(1), note: nullableText(1000) });
+const contactInput = z.object({ name: z.string().trim().min(2).max(160), designation: nullableText(120), email: z.string().trim().email().optional().nullable(), phone: nullableText(40), note: nullableText(1000), isPrimary: z.boolean().optional(), isActive: z.boolean().optional() });
+
+const actor = (ctx: TenantScopedSession) => ({ userId: ctx.userId, membershipId: ctx.membershipId, role: ctx.role });
+const parseDate = (value: string | null | undefined, field: string) => {
+  if (!value) return null;
+  const result = new Date(value);
+  if (Number.isNaN(result.getTime())) throw new ValidationError(`${field} must be a valid date`);
+  return result;
+};
+
+const getEmployeeContext = async (ctx: TenantScopedSession) => {
+  if (ctx.role === 'tenant_admin') return null;
+  const employee = await prisma.employee.findFirst({ where: { tenantId: ctx.tenantId, membershipId: ctx.membershipId, employmentStatus: { not: 'terminated' } }, include: { directReports: { where: { employmentStatus: 'active' }, select: { id: true } } } });
+  if (!employee) throw new NotFoundError('Employee');
+  return employee;
+};
+
+const assertTenantAdmin = (ctx: TenantScopedSession) => { if (ctx.role !== 'tenant_admin') throw new ForbiddenError('Tenant admin session required'); };
+const getManagedProject = async (projectId: string, ctx: TenantScopedSession, mutate = false) => {
+  const employee = await getEmployeeContext(ctx);
+  const project = await prisma.workspaceProject.findFirst({ where: { id: projectId, tenantId: ctx.tenantId }, include: { members: { where: { removedAt: null }, select: { employeeId: true } }, workTasks: { where: { archivedAt: null }, select: { assigneeEmployeeId: true } } } });
+  if (!project) throw new NotFoundError('Workspace project');
+  if (ctx.role === 'tenant_admin') return project;
+  const isManager = employee?.directReports.length ? project.managerEmployeeId === employee.id : false;
+  const isMember = project.members.some((member) => member.employeeId === employee?.id) || project.workTasks.some((task) => task.assigneeEmployeeId === employee?.id);
+  if (mutate ? !isManager : !isManager && !isMember) throw new ForbiddenError(mutate ? 'Only this project manager may update the project' : 'Project membership required');
+  return project;
+};
+
+const projectInclude = {
+  client: true,
+  managerEmployee: true,
+  members: { where: { removedAt: null }, include: { employee: true, addedByMembership: { include: { employee: true } } } },
+  workCategories: {
+    where: { archivedAt: null },
+    orderBy: { name: 'asc' as const },
+    include: {
+      tasks: {
+        where: { archivedAt: null },
+        include: {
+          assigneeEmployee: { select: { id: true, displayName: true, email: true } },
+          timeLogs: { select: { minutesSpent: true } }
+        }
+      }
+    }
+  }
+};
+
+export const canAccessWorkspaces = async (ctx: TenantScopedSession) => {
+  if (ctx.role === 'tenant_admin') return true;
+  const employee = await getEmployeeContext(ctx);
+  if (!employee) return false;
+  if (employee.directReports.length > 0) return true;
+  return Boolean(await prisma.workspaceProject.findFirst({ where: { tenantId: ctx.tenantId, OR: [{ members: { some: { employeeId: employee.id, removedAt: null } } }, { workTasks: { some: { assigneeEmployeeId: employee.id, archivedAt: null } } }] }, select: { id: true } }));
+};
+
+export const canManageWorkspaceProject = async (projectId: string, ctx: TenantScopedSession) => {
+  if (ctx.role === 'tenant_admin') return true;
+  const employee = await getEmployeeContext(ctx);
+  if (!employee?.directReports.length) return false;
+  return Boolean(await prisma.workspaceProject.findFirst({ where: { id: projectId, tenantId: ctx.tenantId, managerEmployeeId: employee.id }, select: { id: true } }));
+};
+
+export const listWorkspaceProjects = async (ctx: TenantScopedSession) => {
+  const employee = await getEmployeeContext(ctx);
+  return prisma.workspaceProject.findMany({ where: { tenantId: ctx.tenantId, ...(ctx.role === 'tenant_admin' ? {} : { OR: [{ managerEmployeeId: employee!.id }, { members: { some: { employeeId: employee!.id, removedAt: null } } }, { workTasks: { some: { assigneeEmployeeId: employee!.id, archivedAt: null } } }] }) }, include: projectInclude, orderBy: { updatedAt: 'desc' } });
+};
+
+export const getWorkspaceProject = async (id: string, ctx: TenantScopedSession) => {
+  await getManagedProject(id, ctx);
+  const project = await prisma.workspaceProject.findFirst({ where: { id, tenantId: ctx.tenantId }, include: projectInclude });
+  if (!project) throw new NotFoundError('Workspace project');
+  return project;
+};
+
+export const listWorkspaceClients = async (ctx: TenantScopedSession) => {
+  const employee = await getEmployeeContext(ctx);
+  const accessibleProjects = ctx.role === 'tenant_admin'
+    ? {}
+    : {
+        OR: [
+          { managerEmployeeId: employee!.id },
+          { members: { some: { employeeId: employee!.id, removedAt: null } } },
+          { workTasks: { some: { assigneeEmployeeId: employee!.id, archivedAt: null } } }
+        ]
+      };
+
+  return prisma.workspaceClient.findMany({
+    where: {
+      tenantId: ctx.tenantId,
+      ...(ctx.role === 'tenant_admin'
+        ? {}
+        : { projects: { some: accessibleProjects } })
+    },
+    include: {
+      contacts: {
+        where: { isActive: true },
+        orderBy: [{ isPrimary: 'desc' }, { name: 'asc' }]
+      },
+      projects: { where: accessibleProjects }
+    },
+    orderBy: { displayName: 'asc' }
+  });
+};
+
+export const getWorkspaceClient = async (id: string, ctx: TenantScopedSession) => {
+  const clients = await listWorkspaceClients(ctx);
+  const client = clients.find((item) => item.id === id);
+  if (!client) throw new NotFoundError('Workspace client');
+  return client;
+};
+
+export const createWorkspaceClient = async (input: unknown, ctx: TenantScopedSession) => {
+  assertTenantAdmin(ctx); const data = clientInput.parse(input);
+  try { return await prisma.$transaction(async (tx) => { const row = await tx.workspaceClient.create({ data: { ...data, clientCode: data.clientCode.toUpperCase(), tenantId: ctx.tenantId, createdByMembershipId: ctx.membershipId } }); await writeAuditEvent(tx, { tenantId: ctx.tenantId, module: 'workspaces', action: 'workspace.client.created', entityType: 'workspace_client', entityId: row.id, summary: `${row.displayName} was created`, actor: actor(ctx), afterData: row }); return row; }); } catch (error) { if ((error as { code?: string }).code === 'P2002') throw new ConflictError('Workspace client code already exists'); throw error; }
+};
+
+export const updateWorkspaceClient = async (id: string, input: unknown, ctx: TenantScopedSession) => {
+  assertTenantAdmin(ctx); const data = clientInput.partial().parse(input); const before = await prisma.workspaceClient.findFirst({ where: { id, tenantId: ctx.tenantId } }); if (!before) throw new NotFoundError('Workspace client');
+  return prisma.$transaction(async (tx) => { const row = await tx.workspaceClient.update({ where: { id }, data: { ...data, ...(data.clientCode ? { clientCode: data.clientCode.toUpperCase() } : {}), archivedAt: data.status === 'archived' ? new Date() : data.status ? null : undefined } }); await writeAuditEvent(tx, { tenantId: ctx.tenantId, module: 'workspaces', action: 'workspace.client.updated', entityType: 'workspace_client', entityId: row.id, summary: `${row.displayName} was updated`, actor: actor(ctx), beforeData: before, afterData: row }); return row; });
+};
+
+export const createWorkspaceClientContact = async (clientId: string, input: unknown, ctx: TenantScopedSession) => {
+  assertTenantAdmin(ctx);
+  const data = contactInput.parse(input);
+  const client = await prisma.workspaceClient.findFirst({ where: { id: clientId, tenantId: ctx.tenantId, status: { not: 'archived' } } });
+  if (!client) throw new NotFoundError('Active Workspace client');
+  return prisma.$transaction(async (tx) => {
+    if (data.isPrimary) await tx.workspaceClientContact.updateMany({ where: { tenantId: ctx.tenantId, clientId, isPrimary: true }, data: { isPrimary: false } });
+    return tx.workspaceClientContact.create({ data: { ...data, tenantId: ctx.tenantId, clientId, createdByMembershipId: ctx.membershipId } });
+  });
+};
+
+export const updateWorkspaceClientContact = async (clientId: string, contactId: string, input: unknown, ctx: TenantScopedSession) => {
+  assertTenantAdmin(ctx);
+  const data = contactInput.partial().parse(input);
+  const contact = await prisma.workspaceClientContact.findFirst({ where: { id: contactId, clientId, tenantId: ctx.tenantId } });
+  if (!contact) throw new NotFoundError('Workspace client contact');
+  return prisma.$transaction(async (tx) => {
+    if (data.isPrimary) await tx.workspaceClientContact.updateMany({ where: { tenantId: ctx.tenantId, clientId, isPrimary: true, id: { not: contactId } }, data: { isPrimary: false } });
+    return tx.workspaceClientContact.update({ where: { id: contactId }, data });
+  });
+};
+
+export const listWorkspaceAssignableEmployees = async (ctx: TenantScopedSession) => {
+  return prisma.employee.findMany({ where: { tenantId: ctx.tenantId, employmentStatus: 'active', membershipId: { not: null } }, select: { id: true, membershipId: true, displayName: true, email: true, designation: true }, orderBy: { displayName: 'asc' } });
+};
+
+export const listWorkspaceTaskAssignableEmployees = async (ctx: TenantScopedSession, projectId?: string) => {
+  if (projectId) {
+    const project = await getManagedProject(projectId, ctx, true);
+    const employeeIds = [...new Set([project.managerEmployeeId, ...project.members.map((member) => member.employeeId)])];
+    return prisma.employee.findMany({
+      where: { id: { in: employeeIds }, tenantId: ctx.tenantId, employmentStatus: 'active', membershipId: { not: null } },
+      select: { id: true, membershipId: true, displayName: true, email: true, designation: true },
+      orderBy: { displayName: 'asc' }
+    });
+  }
+  if (ctx.role === 'tenant_admin') return listWorkspaceAssignableEmployees(ctx);
+  const employee = await getEmployeeContext(ctx);
+  if (!employee) return [];
+  return prisma.employee.findMany({
+    where: {
+      tenantId: ctx.tenantId,
+      employmentStatus: 'active',
+      membershipId: { not: null },
+      OR: [{ id: employee.id }, { managerEmployeeId: employee.id }]
+    },
+    select: { id: true, membershipId: true, displayName: true, email: true, designation: true },
+    orderBy: { displayName: 'asc' }
+  });
+};
+
+export const listWorkspaceProjectCreationClients = async (ctx: TenantScopedSession) => {
+  const employee = await getEmployeeContext(ctx);
+  if (ctx.role !== 'tenant_admin' && !employee?.directReports.length) throw new ForbiddenError('Reporting manager capability required');
+  return prisma.workspaceClient.findMany({ where: { tenantId: ctx.tenantId, status: { in: ['active', 'prospect'] } }, select: { id: true, clientCode: true, displayName: true }, orderBy: { displayName: 'asc' } });
+};
+
+export const createWorkspaceProject = async (input: unknown, ctx: TenantScopedSession) => {
+  const data = projectInput.parse(input); const employee = await getEmployeeContext(ctx); if (ctx.role !== 'tenant_admin' && !employee?.directReports.length) throw new ForbiddenError('Reporting manager capability required');
+  const managerEmployeeId = ctx.role === 'tenant_admin' ? data.managerEmployeeId : employee!.id; if (!managerEmployeeId) throw new ValidationError('managerEmployeeId is required');
+  const [client, manager] = await Promise.all([prisma.workspaceClient.findFirst({ where: { id: data.clientId, tenantId: ctx.tenantId, status: { not: 'archived' } } }), prisma.employee.findFirst({ where: { id: managerEmployeeId, tenantId: ctx.tenantId, employmentStatus: 'active' } })]); if (!client) throw new NotFoundError('Active Workspace client'); if (!manager) throw new NotFoundError('Active manager employee');
+  const startDate = parseDate(data.startDate, 'startDate'); const targetDate = parseDate(data.targetDate, 'targetDate'); if (startDate && targetDate && targetDate < startDate) throw new ValidationError('targetDate cannot be earlier than startDate');
+  try { return await prisma.$transaction(async (tx) => { const row = await tx.workspaceProject.create({ data: { tenantId: ctx.tenantId, clientId: data.clientId, projectCode: data.projectCode.toUpperCase(), name: data.name, description: data.description, projectType: data.projectType, deliveryModel: data.deliveryModel, status: data.status, priority: data.priority, startDate, targetDate, managerEmployeeId, createdByMembershipId: ctx.membershipId } }); await tx.workspaceProjectMember.create({ data: { tenantId: ctx.tenantId, projectId: row.id, employeeId: managerEmployeeId, addedByMembershipId: ctx.membershipId, note: 'Project manager' } }); await writeAuditEvent(tx, { tenantId: ctx.tenantId, module: 'workspaces', action: 'workspace.project.created', entityType: 'workspace_project', entityId: row.id, summary: `${row.name} was created`, actor: actor(ctx), afterData: row }); return row; }); } catch (error) { if ((error as { code?: string }).code === 'P2002') throw new ConflictError('Workspace project code already exists'); throw error; }
+};
+
+export const updateWorkspaceProject = async (id: string, input: unknown, ctx: TenantScopedSession) => { await getManagedProject(id, ctx, true); const data = projectInput.partial().parse(input); const before = await prisma.workspaceProject.findFirst({ where: { id, tenantId: ctx.tenantId } }); if (!before) throw new NotFoundError('Workspace project'); const startDate = data.startDate === undefined ? undefined : parseDate(data.startDate, 'startDate'); const targetDate = data.targetDate === undefined ? undefined : parseDate(data.targetDate, 'targetDate'); return prisma.$transaction(async (tx) => { const row = await tx.workspaceProject.update({ where: { id }, data: { ...data, ...(data.projectCode ? { projectCode: data.projectCode.toUpperCase() } : {}), startDate, targetDate, archivedAt: data.status === 'archived' ? new Date() : data.status ? null : undefined } }); await writeAuditEvent(tx, { tenantId: ctx.tenantId, module: 'workspaces', action: 'workspace.project.updated', entityType: 'workspace_project', entityId: id, summary: `${row.name} was updated`, actor: actor(ctx), beforeData: before, afterData: row }); return row; }); };
+
+export const addWorkspaceProjectMember = async (projectId: string, input: unknown, ctx: TenantScopedSession) => { const project = await getManagedProject(projectId, ctx, true); const data = memberInput.parse(input); const employee = await prisma.employee.findFirst({ where: { id: data.employeeId, tenantId: ctx.tenantId, employmentStatus: 'active' } }); if (!employee) throw new NotFoundError('Active employee'); return prisma.workspaceProjectMember.upsert({ where: { tenantId_projectId_employeeId: { tenantId: ctx.tenantId, projectId, employeeId: data.employeeId } }, create: { tenantId: ctx.tenantId, projectId, employeeId: data.employeeId, note: data.note, addedByMembershipId: ctx.membershipId }, update: { note: data.note, removedAt: null, removedByMembershipId: null, addedByMembershipId: ctx.membershipId } }); };
+export const updateWorkspaceProjectMember = async (projectId: string, memberId: string, input: unknown, ctx: TenantScopedSession) => { await getManagedProject(projectId, ctx, true); const data = memberInput.pick({ note: true }).parse(input); const member = await prisma.workspaceProjectMember.findFirst({ where: { id: memberId, projectId, tenantId: ctx.tenantId, removedAt: null } }); if (!member) throw new NotFoundError('Project member'); return prisma.workspaceProjectMember.update({ where: { id: memberId }, data }); };
+export const removeWorkspaceProjectMember = async (projectId: string, memberId: string, ctx: TenantScopedSession) => { const project = await getManagedProject(projectId, ctx, true); const member = await prisma.workspaceProjectMember.findFirst({ where: { id: memberId, projectId, tenantId: ctx.tenantId, removedAt: null } }); if (!member) throw new NotFoundError('Project member'); if (member.employeeId === project.managerEmployeeId) throw new ConflictError('Project manager cannot be removed'); return prisma.workspaceProjectMember.update({ where: { id: memberId }, data: { removedAt: new Date(), removedByMembershipId: ctx.membershipId } }); };
+
+
+const categoryInput = z.object({ name: z.string().trim().min(2).max(180), description: nullableText(5000), shareWithDirectReports: z.boolean().optional() });
+export const createWorkspaceProjectCategory = async (projectId: string, input: unknown, ctx: TenantScopedSession) => {
+  const project = await getManagedProject(projectId, ctx, true); const data = categoryInput.parse(input); const employee = await getEmployeeContext(ctx);
+  if (!employee) throw new ForbiddenError('A linked employee profile is required to create categories');
+  const duplicate = await prisma.workCategory.findFirst({ where: { tenantId: ctx.tenantId, workspaceProjectId: project.id, name: { equals: data.name, mode: 'insensitive' } } });
+  if (duplicate) throw new ConflictError('Category name already exists');
+  return prisma.workCategory.create({ data: { tenantId: ctx.tenantId, name: data.name, description: data.description ?? null, shareWithDirectReports: data.shareWithDirectReports ?? false, createdByMembershipId: ctx.membershipId, createdByEmployeeId: employee.id, workspaceProjectId: project.id } as never });
+};
+
+export const updateWorkspaceProjectCategory = async (projectId: string, categoryId: string, input: unknown, ctx: TenantScopedSession) => {
+  await getManagedProject(projectId, ctx, true); const data = categoryInput.partial().parse(input); const category = await prisma.workCategory.findFirst({ where: { id: categoryId, tenantId: ctx.tenantId, workspaceProjectId: projectId, archivedAt: null } }); if (!category) throw new NotFoundError('Project category'); return prisma.workCategory.update({ where: { id: categoryId }, data });
+};
+
+export const archiveWorkspaceProjectCategory = async (projectId: string, categoryId: string, ctx: TenantScopedSession) => {
+  await getManagedProject(projectId, ctx, true); const category = await prisma.workCategory.findFirst({ where: { id: categoryId, tenantId: ctx.tenantId, workspaceProjectId: projectId, archivedAt: null } }); if (!category) throw new NotFoundError('Project category'); return prisma.workCategory.update({ where: { id: categoryId }, data: { archivedAt: new Date(), status: 'archived' } });
+};

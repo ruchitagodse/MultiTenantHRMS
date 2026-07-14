@@ -6,6 +6,5 @@ import { getWorkManagementTeamData } from '@/modules/work-management';
 export default async function EssManagerTeamTasksPage() {
   const session = assertTenantSession(await getCurrentServerSession());
   const initialData = await getWorkManagementTeamData(session);
-
   return <ManagerTeamTasksWorkspace initialData={initialData} />;
 }

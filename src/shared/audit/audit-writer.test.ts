@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+
+/* eslint-disable @typescript-eslint/no-unsafe-assignment -- Vitest mocks are dynamically typed. */
 import {
   sanitizeAuditValue,
   writeAuditEvent,
@@ -78,7 +80,7 @@ describe('audit-writer', () => {
 
     expect(create).toHaveBeenCalledTimes(1);
 
-    const [query] = create.mock.calls[0] ?? [];
+    const query: unknown = create.mock.calls[0]?.[0];
     expect(query).toMatchObject({
       data: expect.objectContaining({
         tenantId: 'tenant-1',

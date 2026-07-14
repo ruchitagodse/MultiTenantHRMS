@@ -1481,7 +1481,7 @@ export const listEssEmployeePayslips = async (session: TenantScopedSession) => {
 export const getEssEmployeePayslipDetail = async (payslipId: string, session: TenantScopedSession) => {
   const employee = await getEssEmployee(session);
 
-  const [payrollPayslip, legacyPayslip] = await Promise.all([
+  const [payrollPayslip, legacyPayslip, tenant] = await Promise.all([
     prisma.payslip.findFirst({
       where: {
         id: payslipId,
@@ -1519,6 +1519,44 @@ export const getEssEmployeePayslipDetail = async (payslipId: string, session: Te
               }
             }
           }
+        },
+        employee: {
+          select: {
+            displayName: true,
+            employeeCode: true,
+            gender: true,
+            joinDate: true,
+            designation: true,
+            office: true,
+            department: {
+              select: {
+                name: true
+              }
+            },
+            jobTitleRecord: {
+              select: {
+                title: true
+              }
+            },
+            officeRecord: {
+              select: {
+                name: true
+              }
+            },
+            statutoryDetails: {
+              select: {
+                panNumber: true,
+                uanNumber: true,
+                epsAccountNumber: true
+              }
+            },
+            bankDetails: {
+              select: {
+                bankName: true,
+                bankAccountNumber: true
+              }
+            }
+          }
         }
       }
     }),
@@ -1528,6 +1566,21 @@ export const getEssEmployeePayslipDetail = async (payslipId: string, session: Te
         tenantId: session.tenantId,
         employeeId: employee.id,
         visibleToEmployee: true
+      }
+    }),
+    prisma.tenant.findUnique({
+      where: {
+        id: session.tenantId
+      },
+      select: {
+        name: true,
+        settings: {
+          select: {
+            legalCompanyName: true,
+            brandingName: true,
+            logoUrl: true
+          }
+        }
       }
     })
   ]);
@@ -1575,10 +1628,10 @@ export const getEssEmployeePayslipDetail = async (payslipId: string, session: Te
       notes?: string;
     } | null;
 
-      return {
-        id: payrollPayslip.id,
-        source: 'payroll' as const,
-        title: payrollPayslip.title,
+    return {
+      id: payrollPayslip.id,
+      source: 'payroll' as const,
+      title: payrollPayslip.title,
       fileName: payrollPayslip.fileName,
       payMonth: payrollPayslip.payrollPeriod.periodMonth,
       payYear: payrollPayslip.payrollPeriod.periodYear,
@@ -1603,6 +1656,29 @@ export const getEssEmployeePayslipDetail = async (payslipId: string, session: Te
         status: payrollPayslip.payrollRunEmployee.payrollRun.status,
         runType: payrollPayslip.payrollRunEmployee.payrollRun.runType,
         createdAt: payrollPayslip.payrollRunEmployee.payrollRun.createdAt.toISOString()
+      },
+      company: {
+        name:
+          tenant?.settings?.legalCompanyName ??
+          tenant?.settings?.brandingName ??
+          tenant?.name ??
+          'Company',
+        logoUrl: tenant?.settings?.logoUrl ?? null
+      },
+      employee: {
+        name: payrollPayslip.employee.displayName,
+        code: payrollPayslip.employee.employeeCode,
+        gender: payrollPayslip.employee.gender,
+        joinDate: payrollPayslip.employee.joinDate?.toISOString() ?? null,
+        designation:
+          payrollPayslip.employee.jobTitleRecord?.title ?? payrollPayslip.employee.designation,
+        department: payrollPayslip.employee.department?.name ?? null,
+        location: payrollPayslip.employee.officeRecord?.name ?? payrollPayslip.employee.office,
+        panNumber: payrollPayslip.employee.statutoryDetails?.panNumber ?? null,
+        uanNumber: payrollPayslip.employee.statutoryDetails?.uanNumber ?? null,
+        pfAccountNumber: payrollPayslip.employee.statutoryDetails?.epsAccountNumber ?? null,
+        bankName: payrollPayslip.employee.bankDetails?.bankName ?? null,
+        bankAccountNumber: payrollPayslip.employee.bankDetails?.bankAccountNumber ?? null
       },
       assignment: calculationSummary?.assignment ?? null,
       lines: calculationSummary?.lines ?? []
@@ -1629,6 +1705,15 @@ export const getEssEmployeePayslipDetail = async (payslipId: string, session: Te
       netPay: null,
       attendanceSummary: null,
       payrollRun: null,
+      company: {
+        name:
+          tenant?.settings?.legalCompanyName ??
+          tenant?.settings?.brandingName ??
+          tenant?.name ??
+          'Company',
+        logoUrl: tenant?.settings?.logoUrl ?? null
+      },
+      employee: null,
       assignment: null,
       lines: []
     };
