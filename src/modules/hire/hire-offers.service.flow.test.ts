@@ -20,7 +20,9 @@ const mocks = vi.hoisted(() => ({
   ensureHireTenantScope: vi.fn(),
   recordHireActivity: vi.fn(),
   writeHireAudit: vi.fn(),
-  createOnboardingCaseFromAcceptedOffer: vi.fn()
+  createOnboardingCaseFromAcceptedOffer: vi.fn(),
+  countActiveAcceptedHirePaths: vi.fn(),
+  syncHireRequisitionPositionsFilled: vi.fn()
 }));
 
 vi.mock('@/shared/db/prisma', () => ({
@@ -35,7 +37,9 @@ vi.mock('@/modules/hire/hire-authorization.service', () => ({
 vi.mock('@/modules/hire/hire-foundation.service', () => ({
   ensureHireTenantScope: mocks.ensureHireTenantScope,
   recordHireActivity: mocks.recordHireActivity,
-  writeHireAudit: mocks.writeHireAudit
+  writeHireAudit: mocks.writeHireAudit,
+  countActiveAcceptedHirePaths: mocks.countActiveAcceptedHirePaths,
+  syncHireRequisitionPositionsFilled: mocks.syncHireRequisitionPositionsFilled
 }));
 
 vi.mock('@/modules/hire/hire-onboarding.service', () => ({
@@ -88,6 +92,8 @@ describe('hireOffersService flow', () => {
       id: 'req_1',
       numberOfPositions: 1
     });
+    mocks.countActiveAcceptedHirePaths.mockResolvedValue(0);
+    mocks.syncHireRequisitionPositionsFilled.mockResolvedValue(undefined);
     mocks.prisma.hireOffer.update.mockResolvedValue({
       ...releasedOffer,
       status: 'accepted'
@@ -98,7 +104,7 @@ describe('hireOffersService flow', () => {
   });
 
   it('blocks offer acceptance when all requisition openings are already consumed by another accepted hire path', async () => {
-    mocks.prisma.hireCandidateRequisition.count.mockResolvedValue(1);
+    mocks.countActiveAcceptedHirePaths.mockResolvedValue(1);
 
     await expect(
       recordHireOfferResponse(
@@ -111,7 +117,7 @@ describe('hireOffersService flow', () => {
   });
 
   it('allows acceptance when the requisition still has available openings', async () => {
-    mocks.prisma.hireCandidateRequisition.count.mockResolvedValue(0);
+    mocks.countActiveAcceptedHirePaths.mockResolvedValue(0);
 
     await recordHireOfferResponse(
       'tenant_1',

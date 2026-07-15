@@ -206,7 +206,11 @@ type CompletionSnapshot = {
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
-  const response = await fetch(input, { ...init, credentials: 'include' });
+  const response = await fetch(input, {
+    cache: init?.cache ?? 'no-store',
+    ...init,
+    credentials: 'include'
+  });
   const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {

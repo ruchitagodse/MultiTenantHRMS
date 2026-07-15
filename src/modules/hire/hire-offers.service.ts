@@ -62,6 +62,12 @@ const offerResponseSchema = z.object({
 const toDecimalOrNull = (value: number | null | undefined) =>
   value === null || value === undefined ? null : new Prisma.Decimal(value);
 
+const resolveOfferAnnualCtc = (payload: z.infer<typeof offerInputSchema>) =>
+  payload.candidateAnnualCtcInr ??
+  (payload.candidateCompMonthlyInr !== null && payload.candidateCompMonthlyInr !== undefined
+    ? payload.candidateCompMonthlyInr * 12
+    : null);
+
 const ensureOfferAccess = async (tenantId: string, ctx: HireContext) => {
   ensureHireTenantScope(tenantId, ctx);
   assertHireCapability(await resolveHireCapabilities(ctx), 'canManageHireRecruitment');
@@ -236,7 +242,7 @@ const buildOfferData = (
   version,
   status: 'draft' as const,
   candidateCompMonthlyInr: toDecimalOrNull(payload.candidateCompMonthlyInr),
-  candidateAnnualCtcInr: toDecimalOrNull(payload.candidateAnnualCtcInr),
+  candidateAnnualCtcInr: toDecimalOrNull(resolveOfferAnnualCtc(payload)),
   clientBillingRateMonthlyInr: toDecimalOrNull(payload.clientBillingRateMonthlyInr),
   joiningDate: payload.joiningDate ?? null,
   expiryAt: addDefaultExpiry(payload.expiryAt),
@@ -504,5 +510,6 @@ export const recordHireOfferResponse = async (
 export const hireOfferUtils = {
   offerInputSchema,
   offerResponseSchema,
-  terminalOfferStatuses
+  terminalOfferStatuses,
+  resolveOfferAnnualCtc
 };

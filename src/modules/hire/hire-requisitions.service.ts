@@ -11,7 +11,8 @@ import {
 import {
   ensureHireTenantScope,
   recordHireActivity,
-  writeHireAudit
+  writeHireAudit,
+  countActiveAcceptedHirePaths
 } from '@/modules/hire/hire-foundation.service';
 import { prisma } from '@/shared/db/prisma';
 import { ConflictError, NotFoundError, ValidationError } from '@/shared/errors';
@@ -649,6 +650,23 @@ const attachRequisitionActivityEvents = async <
   }));
 };
 
+const withLivePositionsFilled = async <
+  T extends {
+    id: string;
+    tenantId: string;
+    numberOfPositions: number;
+    positionsFilled: number;
+  }
+>(
+  requisitions: T[]
+) =>
+  Promise.all(
+    requisitions.map(async (requisition) => ({
+      ...requisition,
+      positionsFilled: await countActiveAcceptedHirePaths(requisition.tenantId, requisition.id)
+    }))
+  );
+
 const findRequisitionOrThrow = async (tenantId: string, requisitionId: string) => {
   const requisition = await prisma.hireRequisition.findFirst({
     where: { id: requisitionId, tenantId },
@@ -659,7 +677,10 @@ const findRequisitionOrThrow = async (tenantId: string, requisitionId: string) =
     throw new NotFoundError('Hire requisition', requisitionId);
   }
 
-  const [requisitionWithEvents] = await attachRequisitionActivityEvents(tenantId, [requisition]);
+  const [requisitionWithEvents] = await attachRequisitionActivityEvents(
+    tenantId,
+    await withLivePositionsFilled([requisition])
+  );
 
   return requisitionWithEvents;
 };
@@ -725,7 +746,12 @@ export const listHireRequisitions = async (
     orderBy: { createdAt: 'desc' }
   });
 
-  return { requisitions: await attachRequisitionActivityEvents(tenantId, requisitions) };
+  return {
+    requisitions: await attachRequisitionActivityEvents(
+      tenantId,
+      await withLivePositionsFilled(requisitions)
+    )
+  };
 };
 
 export const listHireRequisitionReferenceData = async (tenantId: string, ctx: HireContext) => {

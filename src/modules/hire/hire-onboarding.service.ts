@@ -16,8 +16,13 @@ import {
   writeHireAudit
 } from '@/modules/hire/hire-foundation.service';
 import { createPlacementFromJoiningTx } from '@/modules/hire/hire-contracts.service';
+import {
+  raisePlacementFeeEvent,
+  recoverCommissionPlacementFeeEvent
+} from '@/modules/hire/hire-finance.service';
 import { prisma } from '@/shared/db/prisma';
 import { ConflictError, NotFoundError, ValidationError } from '@/shared/errors';
+import { logger } from '@/shared/logging/logger';
 
 type HireContext = TenantScopedSession | PlatformAdminSession;
 
@@ -1803,6 +1808,12 @@ export const recordHireJoining = async (
     throw new ConflictError('Withdrawn onboarding cases cannot be joined');
   }
 
+  await assertRequisitionHasSeatCapacityForOnboarding({
+    tenantId,
+    requisitionId: onboardingCase.candidateRequisition.requisition.id,
+    currentCandidateRequisitionId: onboardingCase.candidateRequisitionId
+  });
+
   const joiningDate = parseDateInput(payload.joiningDate, 'Joining date');
   const shouldTriggerPayroll = shouldTriggerPayrollForCategory(onboardingCase.employeeCategory);
   const placementFeeEventId =
@@ -1927,6 +1938,14 @@ export const recordHireJoining = async (
       }
     });
 
+    await tx.hireCandidateRequisition.update({
+      where: { id: onboardingCase.candidateRequisitionId },
+      data: {
+        status: 'joined',
+        onHoldDueToRequirement: false
+      }
+    });
+
     const placementOutcome = await createPlacementFromJoiningTx(tx, {
       tenantId,
       candidateRequisitionId: onboardingCase.candidateRequisitionId,
@@ -1959,8 +1978,58 @@ export const recordHireJoining = async (
       )
     });
 
+    await syncHireRequisitionPositionsFilled(
+      tenantId,
+      onboardingCase.candidateRequisition.requisition.id,
+      tx
+    );
+
     return { joining, onboardingCase: updatedCase, placementOutcome };
   });
+
+  const raisedPlacementFee =
+    onboardingCase.employeeCategory === 'commission_placement'
+      ? await (async () => {
+          try {
+            return await raisePlacementFeeEvent(
+              tenantId,
+              result.placementOutcome.placement.id,
+              ctx
+            );
+          } catch (error) {
+            logger.warn({
+              service: 'hire-onboarding',
+              message:
+                'Primary commission placement fee raise failed after joining; running automatic recovery',
+              tenantId,
+              onboardingCaseId,
+              placementId: result.placementOutcome.placement.id,
+              error: error instanceof Error ? error.message : 'Unknown fee raise error'
+            });
+
+            return recoverCommissionPlacementFeeEvent(
+              tenantId,
+              result.placementOutcome.placement.id
+            );
+          }
+        })()
+      : { feeEvent: null };
+
+  const effectivePlacementFeeEventId =
+    raisedPlacementFee.feeEvent?.id ?? placementFeeEventId;
+
+  if (
+    effectivePlacementFeeEventId &&
+    result.joining.placementFeeEventId !== effectivePlacementFeeEventId
+  ) {
+    await prisma.hireJoining.update({
+      where: { onboardingCaseId: onboardingCase.id },
+      data: {
+        placementFeeEventId: effectivePlacementFeeEventId
+      }
+    });
+    result.joining.placementFeeEventId = effectivePlacementFeeEventId;
+  }
 
   const metadata = {
     onboardingCaseId,
@@ -1968,7 +2037,7 @@ export const recordHireJoining = async (
     employeeId: result.joining.employeeId,
     joiningDate: joiningDate.toISOString(),
     payrollEnrollmentTriggered: shouldTriggerPayroll,
-    placementFeeEventId,
+    placementFeeEventId: effectivePlacementFeeEventId,
     replacementGuaranteeStartDate: replacementGuaranteeStartDate?.toISOString() ?? null,
     clientIssuedEmployeeId: payload.clientIssuedEmployeeId,
     clientIssuedEmail: payload.clientIssuedEmail,
@@ -2173,6 +2242,59 @@ export const recordHireNoShow = async (
           employeeStatus: 'inactive',
           employmentStatus: 'inactive',
           joinDate: null
+        }
+      });
+    }
+
+    await tx.hireCandidateRequisition.update({
+      where: { id: onboardingCase.candidateRequisitionId },
+      data: {
+        status: 'on_hold'
+      }
+    });
+
+    const placement = await tx.hirePlacement.findFirst({
+      where: {
+        tenantId,
+        offerId: onboardingCase.offerId
+      },
+      select: {
+        id: true
+      }
+    });
+
+    if (placement) {
+      await tx.hirePlacement.update({
+        where: { id: placement.id },
+        data: {
+          status: 'cancelled'
+        }
+      });
+
+      await tx.hireContract.updateMany({
+        where: {
+          tenantId,
+          placementId: placement.id,
+          status: {
+            in: ['active', 'extended', 'on_hold', 'conversion_in_progress']
+          }
+        },
+        data: {
+          status: 'terminated',
+          lastWorkingDay: eventDate
+        }
+      });
+    }
+
+    if (previousPlacementFeeEventId) {
+      await tx.hireFeeEvent.updateMany({
+        where: {
+          tenantId,
+          id: previousPlacementFeeEventId,
+          status: 'pending'
+        },
+        data: {
+          status: 'void'
         }
       });
     }

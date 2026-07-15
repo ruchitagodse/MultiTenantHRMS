@@ -18,7 +18,8 @@ const mocks = vi.hoisted(() => ({
   assertHireCapability: vi.fn(),
   ensureHireTenantScope: vi.fn(),
   recordHireActivity: vi.fn(),
-  writeHireAudit: vi.fn()
+  writeHireAudit: vi.fn(),
+  countActiveAcceptedHirePaths: vi.fn()
 }));
 
 vi.mock('@/shared/db/prisma', () => ({
@@ -33,7 +34,8 @@ vi.mock('@/modules/hire/hire-authorization.service', () => ({
 vi.mock('@/modules/hire/hire-foundation.service', () => ({
   ensureHireTenantScope: mocks.ensureHireTenantScope,
   recordHireActivity: mocks.recordHireActivity,
-  writeHireAudit: mocks.writeHireAudit
+  writeHireAudit: mocks.writeHireAudit,
+  countActiveAcceptedHirePaths: mocks.countActiveAcceptedHirePaths
 }));
 
 const { createOnboardingCaseFromAcceptedOffer } = await import('@/modules/hire/hire-onboarding.service');
@@ -79,10 +81,11 @@ describe('hireOnboardingService seat capacity', () => {
       id: 'req_1',
       numberOfPositions: 1
     });
+    mocks.countActiveAcceptedHirePaths.mockResolvedValue(0);
   });
 
   it('blocks onboarding case creation when another accepted hire path already consumes the only opening', async () => {
-    mocks.prisma.hireCandidateRequisition.count.mockResolvedValue(1);
+    mocks.countActiveAcceptedHirePaths.mockResolvedValue(1);
 
     await expect(
       createOnboardingCaseFromAcceptedOffer('tenant_1', 'offer_2', tenantContext)

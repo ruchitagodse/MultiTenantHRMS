@@ -40,6 +40,12 @@ const preferenceCategories = [
     label: 'Asset management',
     description: 'Asset allocations, replacements, and returns for employees.',
     emailSupported: true
+  },
+  {
+    category: 'hire',
+    label: 'Hire',
+    description: 'Recruitment, onboarding, contract, conversion, and finance workflow notifications.',
+    emailSupported: true
   }
 ] as const;
 
@@ -49,7 +55,8 @@ const preferenceCategorySchema = z.enum([
   preferenceCategories[2].category,
   preferenceCategories[3].category,
   preferenceCategories[4].category,
-  preferenceCategories[5].category
+  preferenceCategories[5].category,
+  preferenceCategories[6].category
 ]);
 type NotificationChannel = 'in_app' | 'email';
 const upsertNotificationPreferencesSchema = z.object({

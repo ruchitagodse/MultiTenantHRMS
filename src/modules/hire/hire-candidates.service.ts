@@ -11,7 +11,8 @@ import {
 import {
   ensureHireTenantScope,
   recordHireActivity,
-  writeHireAudit
+  writeHireAudit,
+  countActiveAcceptedHirePaths
 } from '@/modules/hire/hire-foundation.service';
 import { prisma } from '@/shared/db/prisma';
 import { ConflictError, NotFoundError, ValidationError } from '@/shared/errors';
@@ -202,6 +203,123 @@ const hireOfferInclude = {
   }
 } satisfies Prisma.HireOfferInclude;
 
+type CandidateLinkStatusCarrier = {
+  status: string;
+  screenings?: Array<{ outcome: string }>;
+  submissions?: Array<{ status: string }>;
+  interviewRounds?: Array<{ status: string }>;
+  selection?: { decision: string } | null;
+  offers?: Array<{ status: string }>;
+  onboardingCases?: Array<{ overallStatus: string }>;
+  placement?: { status: string } | null;
+};
+
+const resolveEffectiveCandidateRequisitionStatus = <T extends CandidateLinkStatusCarrier>(link: T) => {
+  if (link.placement?.status === 'active' || link.placement?.status === 'converted') {
+    return 'joined';
+  }
+
+  const onboardingStatus = link.onboardingCases?.[0]?.overallStatus ?? null;
+  if (onboardingStatus === 'joined' || onboardingStatus === 'completed') {
+    return 'joined';
+  }
+
+  if (onboardingStatus === 'withdrawn') {
+    return 'withdrawn';
+  }
+
+  const offerStatus = link.offers?.[0]?.status ?? null;
+  if (
+    offerStatus &&
+    ['draft', 'pending_approval', 'approved', 'released', 'accepted'].includes(offerStatus)
+  ) {
+    return 'offer';
+  }
+
+  if (offerStatus && ['declined', 'expired'].includes(offerStatus)) {
+    return 'rejected';
+  }
+
+  if (link.selection?.decision === 'approved') {
+    return 'offer';
+  }
+
+  if (link.selection?.decision === 'not_approved') {
+    return 'rejected';
+  }
+
+  if (link.selection?.decision === 'recommended') {
+    return 'selected';
+  }
+
+  const latestInterviewStatus = link.interviewRounds?.[0]?.status ?? null;
+  if (latestInterviewStatus === 'rejected') {
+    return 'rejected';
+  }
+
+  if (latestInterviewStatus === 'hold') {
+    return 'on_hold';
+  }
+
+  if (link.interviewRounds && link.interviewRounds.length > 0) {
+    return 'in_interview';
+  }
+
+  const latestSubmissionStatus = link.submissions?.[0]?.status ?? null;
+  if (latestSubmissionStatus === 'rejected') {
+    return 'rejected';
+  }
+
+  if (latestSubmissionStatus === 'hold') {
+    return 'on_hold';
+  }
+
+  if (latestSubmissionStatus === 'withdrawn') {
+    return 'withdrawn';
+  }
+
+  if (latestSubmissionStatus === 'shortlisted') {
+    return 'screening';
+  }
+
+  if (latestSubmissionStatus) {
+    return 'submitted_to_client';
+  }
+
+  const latestScreeningOutcome = link.screenings?.[0]?.outcome ?? null;
+  if (
+    latestScreeningOutcome &&
+    ['rejected', 'not_interested', 'not_reachable'].includes(latestScreeningOutcome)
+  ) {
+    return 'rejected';
+  }
+
+  if (latestScreeningOutcome === 'on_hold_requirement') {
+    return 'on_hold';
+  }
+
+  if (latestScreeningOutcome) {
+    return 'screening';
+  }
+
+  return link.status;
+};
+
+const withEffectiveCandidateLinkStatuses = <
+  T extends {
+    requisitionLinks: CandidateLinkStatusCarrier[];
+  }
+>(
+  candidates: T[]
+) =>
+  candidates.map((candidate) => ({
+    ...candidate,
+    requisitionLinks: candidate.requisitionLinks.map((link) => ({
+      ...link,
+      status: resolveEffectiveCandidateRequisitionStatus(link)
+    }))
+  }));
+
 const attachCandidateActivityEvents = async <
   T extends {
     id: string;
@@ -263,6 +381,38 @@ const attachCandidateActivityEvents = async <
   }));
 };
 
+const withLiveRequisitionPositionsFilled = async <
+  T extends {
+    requisitionLinks: Array<{
+      requisition: {
+        id: string;
+        tenantId: string;
+        numberOfPositions: number;
+        positionsFilled: number;
+      };
+    }>;
+  }
+>(
+  candidates: T[]
+) =>
+  Promise.all(
+    candidates.map(async (candidate) => ({
+      ...candidate,
+      requisitionLinks: await Promise.all(
+        candidate.requisitionLinks.map(async (link) => ({
+          ...link,
+          requisition: {
+            ...link.requisition,
+            positionsFilled: await countActiveAcceptedHirePaths(
+              link.requisition.tenantId,
+              link.requisition.id
+            )
+          }
+        }))
+      )
+    }))
+  );
+
 const findCandidateOrThrow = async (tenantId: string, candidateId: string) => {
   const candidate = await prisma.hireCandidate.findFirst({
     where: { id: candidateId, tenantId },
@@ -298,6 +448,7 @@ const findCandidateOrThrow = async (tenantId: string, candidateId: string) => {
           requisition: {
             select: {
               id: true,
+              tenantId: true,
               requisitionCode: true,
               positionTitle: true,
               hiringStream: true,
@@ -363,6 +514,20 @@ const findCandidateOrThrow = async (tenantId: string, candidateId: string) => {
             orderBy: { version: 'desc' },
             include: hireOfferInclude
           },
+          onboardingCases: {
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            select: {
+              id: true,
+              overallStatus: true
+            }
+          },
+          placement: {
+            select: {
+              id: true,
+              status: true
+            }
+          },
           submissions: {
             orderBy: { submittedAt: 'desc' },
             take: 1,
@@ -385,7 +550,10 @@ const findCandidateOrThrow = async (tenantId: string, candidateId: string) => {
     throw new NotFoundError('Hire candidate', candidateId);
   }
 
-  const [candidateWithEvents] = await attachCandidateActivityEvents(tenantId, [candidate]);
+  const [candidateWithEvents] = await attachCandidateActivityEvents(
+    tenantId,
+    withEffectiveCandidateLinkStatuses(await withLiveRequisitionPositionsFilled([candidate]))
+  );
 
   return candidateWithEvents;
 };
@@ -616,14 +784,11 @@ export const listHireCandidates = async (
           }
         : {}),
       ...(filters.skillId ? { skills: { some: { skillId: filters.skillId } } } : {}),
-      ...(filters.requisitionId || filters.status
+      ...(filters.requisitionId
         ? {
             requisitionLinks: {
               some: {
-                ...(filters.requisitionId ? { requisitionId: filters.requisitionId } : {}),
-                ...(filters.status
-                  ? { status: filters.status as HireCandidateRequisitionStatus }
-                  : {})
+                requisitionId: filters.requisitionId
               }
             }
           }
@@ -679,6 +844,7 @@ export const listHireCandidates = async (
               requisition: {
                 select: {
               id: true,
+              tenantId: true,
               requisitionCode: true,
               positionTitle: true,
               hiringStream: true,
@@ -744,6 +910,20 @@ export const listHireCandidates = async (
                 orderBy: { version: 'desc' },
                 include: hireOfferInclude
               },
+              onboardingCases: {
+                orderBy: { createdAt: 'desc' },
+                take: 1,
+                select: {
+                  id: true,
+                  overallStatus: true
+                }
+              },
+              placement: {
+                select: {
+                  id: true,
+                  status: true
+                }
+              },
               submissions: {
                 orderBy: { submittedAt: 'desc' },
                 take: 1,
@@ -763,7 +943,19 @@ export const listHireCandidates = async (
     }
   });
 
-  return { candidates: await attachCandidateActivityEvents(tenantId, candidates) };
+  const hydratedCandidates = withEffectiveCandidateLinkStatuses(
+    await withLiveRequisitionPositionsFilled(candidates)
+  );
+
+  return {
+    candidates: (await attachCandidateActivityEvents(tenantId, hydratedCandidates)).filter((candidate) =>
+      filters.status
+        ? candidate.requisitionLinks.some(
+            (link) => link.status === (filters.status as HireCandidateRequisitionStatus)
+          )
+        : true
+    )
+  };
 };
 
 export const getHireCandidate = async (

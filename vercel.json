@@ -1,0 +1,12 @@
+{
+  "crons": [
+    {
+      "path": "/api/internal/hire/notifications",
+      "schedule": "20 3 * * *"
+    },
+    {
+      "path": "/api/internal/hire/finance/notifications",
+      "schedule": "35 3 * * *"
+    }
+  ]
+}

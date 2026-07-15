@@ -169,7 +169,11 @@ type Contract = {
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
-  const response = await fetch(input, { ...init, credentials: 'include' });
+  const response = await fetch(input, {
+    cache: init?.cache ?? 'no-store',
+    ...init,
+    credentials: 'include'
+  });
   const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
@@ -335,12 +339,15 @@ export function HireContractsManager() {
     setConversionTransitionDate(value);
   };
 
+  const normalizedSearch = search.trim();
+
   const selectedContract = contracts.find((contract) => contract.id === selectedContractId) ?? null;
   const activeConversion = selectedContract?.conversionEvents?.[0] ?? null;
   const agencyAssets =
     selectedContract?.placement.onboardingCase?.assetAllocations.filter(
       (asset) => asset.providedBy === 'agency'
     ) ?? [];
+  const isOffboardingLocked = selectedContract?.offboarding?.status === 'completed';
 
   const loadData = async () => {
     setLoading(true);
@@ -383,8 +390,14 @@ export function HireContractsManager() {
   };
 
   useEffect(() => {
-    void loadData();
-  }, []);
+    const timeoutId = window.setTimeout(() => {
+      void loadData();
+    }, normalizedSearch ? 250 : 0);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
+  }, [normalizedSearch, status]);
 
   useEffect(() => {
     const loadOffboardingReasons = async () => {
@@ -1283,9 +1296,28 @@ export function HireContractsManager() {
                         </div>
                         <div className="rounded-2xl border border-rose-200 bg-white p-4">
                           <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-500">LWD</p>
-                          <p className="mt-2 text-sm font-semibold text-slate-900">
-                            {formatShortDate(selectedContract.offboarding.lastWorkingDay)}
-                          </p>
+                          <div className="mt-3 space-y-3">
+                            <input
+                              type="date"
+                              value={offboardingLastWorkingDay}
+                              onChange={(event) => setOffboardingLastWorkingDay(event.target.value)}
+                              disabled={isOffboardingLocked}
+                              className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300 disabled:cursor-not-allowed disabled:bg-slate-50"
+                            />
+                            <button
+                              type="button"
+                              disabled={actionLoading !== null || isOffboardingLocked || !offboardingLastWorkingDay}
+                              onClick={() =>
+                                void submitOffboardingUpdate({
+                                  lastWorkingDay: offboardingLastWorkingDay
+                                })
+                              }
+                              className="btn-secondary inline-flex items-center gap-2"
+                            >
+                              {actionLoading === 'offboarding-update' ? <InlineSpinner /> : null}
+                              Save offboarding LWD
+                            </button>
+                          </div>
                         </div>
                         <div className="rounded-2xl border border-rose-200 bg-white p-4">
                           <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-500">Settlement</p>
@@ -1327,7 +1359,7 @@ export function HireContractsManager() {
                               </label>
                               <button
                                 type="button"
-                                disabled={actionLoading !== null}
+                                disabled={actionLoading !== null || isOffboardingLocked}
                                 onClick={() =>
                                   void submitOffboardingUpdate({
                                     assetReturnChecklistRef: offboardingChecklistRef || null,
@@ -1348,7 +1380,11 @@ export function HireContractsManager() {
                           <div className="mt-3 space-y-3">
                             <button
                               type="button"
-                              disabled={actionLoading !== null || selectedContract.offboarding.accessDeprovisionComplete}
+                              disabled={
+                                actionLoading !== null ||
+                                selectedContract.offboarding.accessDeprovisionComplete ||
+                                isOffboardingLocked
+                              }
                               onClick={() =>
                                 void submitOffboardingUpdate({
                                   accessDeprovisionComplete: true
@@ -1388,7 +1424,7 @@ export function HireContractsManager() {
                             <div className="flex flex-wrap gap-3">
                               <button
                                 type="button"
-                                disabled={actionLoading !== null}
+                                disabled={actionLoading !== null || isOffboardingLocked}
                                 onClick={() =>
                                   void submitOffboardingUpdate({
                                     finalSettlementStatus: offboardingSettlementStatus,
@@ -1403,7 +1439,7 @@ export function HireContractsManager() {
                               {!selectedContract.offboarding.abscondingFlagSet ? (
                                 <button
                                   type="button"
-                                  disabled={actionLoading !== null}
+                                  disabled={actionLoading !== null || isOffboardingLocked}
                                   onClick={() =>
                                     void submitOffboardingUpdate({
                                       setAbscondingFlag: true
@@ -1436,7 +1472,7 @@ export function HireContractsManager() {
                           </label>
                           <button
                             type="button"
-                            disabled={actionLoading !== null}
+                            disabled={actionLoading !== null || isOffboardingLocked}
                             onClick={() => {
                               const resolvedLastWorkingDay = resolveOffboardingLastWorkingDayInput();
                               void submitOffboardingUpdate({
@@ -1452,7 +1488,7 @@ export function HireContractsManager() {
                           </button>
                           <button
                             type="button"
-                            disabled={actionLoading !== null}
+                            disabled={actionLoading !== null || isOffboardingLocked}
                             onClick={() => {
                               const resolvedLastWorkingDay = resolveOffboardingLastWorkingDayInput();
                               if (!resolvedLastWorkingDay && !selectedContract.offboarding?.lastWorkingDay) {

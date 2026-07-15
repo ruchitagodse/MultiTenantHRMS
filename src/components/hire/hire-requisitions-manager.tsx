@@ -322,8 +322,9 @@ const requisitionSeatSummary = (requisition: Pick<Requisition, 'numberOfPosition
   const openings = requisition.numberOfPositions;
   const filled = requisition.positionsFilled;
   const remaining = Math.max(openings - filled, 0);
+  const overfilledBy = Math.max(filled - openings, 0);
 
-  return { openings, filled, remaining };
+  return { openings, filled, remaining, overfilledBy, isOverfilled: overfilledBy > 0 };
 };
 const onboardingTrackLabel = (value: string | null | undefined) =>
   value === 'full' ? 'Full onboarding' : value === 'light' ? 'Light handoff' : 'Not started';
@@ -645,7 +646,12 @@ const getRequestErrorMessage = (body: unknown) => {
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
   headers.set('Content-Type', 'application/json');
-  const response = await fetch(input, { ...init, credentials: 'include', headers });
+  const response = await fetch(input, {
+    cache: init?.cache ?? 'no-store',
+    ...init,
+    credentials: 'include',
+    headers
+  });
   const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
@@ -697,6 +703,9 @@ export function HireRequisitionsManager() {
   const externalCount = requisitions.filter((req) => req.hiringStream === 'external').length;
   const submittedRequirementCount = requirements.filter((requirement) => requirement.status === 'submitted').length;
   const convertedRequirementCount = requirements.filter((requirement) => requirement.status === 'converted').length;
+  const overfilledCount = requisitions.filter(
+    (req) => requisitionSeatSummary(req).isOverfilled
+  ).length;
   const visibleRequirements = requirements.filter((requirement) =>
     showConvertedRequirements ? true : requirement.status !== 'converted'
   );
@@ -1057,6 +1066,12 @@ export function HireRequisitionsManager() {
         <StatCard label="Intake pending" value={submittedRequirementCount} hint="Department needs or client requirements awaiting action." tone="warning" />
       </div>
 
+      {overfilledCount > 0 ? (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">
+          {overfilledCount} requisition{overfilledCount === 1 ? '' : 's'} currently exceed configured openings. Review filled counts before continuing UAT or live operations.
+        </div>
+      ) : null}
+
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
 
@@ -1276,6 +1291,9 @@ export function HireRequisitionsManager() {
           ) : (
             visibleRequisitions.map((requisition) => (
               <div key={requisition.id} className="table-grid-row items-start lg:grid-cols-[minmax(0,1.35fr)_0.95fr_0.95fr_0.85fr_0.75fr]">
+                {(() => {
+                  const seatSummary = requisitionSeatSummary(requisition);
+                  return (
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-slate-900">
                     {requisition.requisitionCode} / {requisition.positionTitle}
@@ -1284,12 +1302,19 @@ export function HireRequisitionsManager() {
                     {requisition.client.name} ({requisition.client.code}) / {requisition.numberOfPositions} position{requisition.numberOfPositions === 1 ? '' : 's'}
                   </p>
                   <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                    Filled {requisition.positionsFilled} / Remaining {Math.max(requisition.numberOfPositions - requisition.positionsFilled, 0)}
+                    Filled {seatSummary.filled} / Remaining {seatSummary.remaining}
                   </p>
+                  {seatSummary.isOverfilled ? (
+                    <p className="mt-2 inline-flex rounded-full border border-red-200 bg-red-50 px-2 py-1 text-xs font-semibold text-red-700">
+                      Overfilled by {seatSummary.overfilledBy}
+                    </p>
+                  ) : null}
                   <p className="mt-1 text-xs text-[color:var(--text-muted)]">
                     Target {formatShortDate(requisition.targetJoiningDate)} / owner {actorLabel(requisition.accountOwner)}
                   </p>
                 </div>
+                  );
+                })()}
                 <div>
                   <p className="text-sm font-semibold text-slate-900">{requirementOriginLabel(requisition)}</p>
                   <p className="mt-1 text-xs text-[color:var(--text-muted)]">
@@ -1421,6 +1446,16 @@ export function HireRequisitionsManager() {
                         const seatSummary = requisitionSeatSummary(selectedViewRequisition);
                         return (
                           <>
+                            {seatSummary.isOverfilled ? (
+                              <div className="rounded-lg border border-red-200 bg-red-50 p-4 md:col-span-3">
+                                <p className="text-sm font-semibold text-red-800">
+                                  This requisition is overfilled by {seatSummary.overfilledBy} placement{seatSummary.overfilledBy === 1 ? '' : 's'} compared with configured openings.
+                                </p>
+                                <p className="mt-1 text-sm text-red-700">
+                                  Treat this as a reconciliation issue. New final-hire actions should stay blocked until capacity is corrected.
+                                </p>
+                              </div>
+                            ) : null}
                             <div className="rounded-lg border border-slate-200 bg-white p-4">
                               <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Openings</p>
                               <p className="mt-2 text-2xl font-semibold text-slate-900">{seatSummary.openings}</p>
@@ -1435,6 +1470,12 @@ export function HireRequisitionsManager() {
                                 {seatSummary.remaining}
                               </p>
                             </div>
+                            {seatSummary.isOverfilled ? (
+                              <div className="rounded-lg border border-red-200 bg-white p-4">
+                                <p className="text-xs font-semibold uppercase tracking-[0.24em] text-red-500">Overfilled by</p>
+                                <p className="mt-2 text-2xl font-semibold text-red-700">{seatSummary.overfilledBy}</p>
+                              </div>
+                            ) : null}
                           </>
                         );
                       })()}

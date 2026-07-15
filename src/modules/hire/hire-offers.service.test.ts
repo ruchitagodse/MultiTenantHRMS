@@ -18,6 +18,15 @@ describe('hireOfferUtils', () => {
     expect(payload.expiryAt).toBeInstanceOf(Date);
   });
 
+  it('derives annual CTC from monthly compensation when annual is omitted', () => {
+    const payload = hireOfferUtils.offerInputSchema.parse({
+      candidateCompMonthlyInr: '90000',
+      clientBillingRateMonthlyInr: '125000'
+    });
+
+    expect(hireOfferUtils.resolveOfferAnnualCtc(payload)).toBe(1080000);
+  });
+
   it('requires a valid accepted or declined response', () => {
     expect(hireOfferUtils.offerResponseSchema.parse({ response: 'accepted' }).response).toBe('accepted');
     expect(() => hireOfferUtils.offerResponseSchema.parse({ response: 'rejected' })).toThrow();

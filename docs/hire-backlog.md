@@ -567,6 +567,8 @@
 
 ## HIRE-24 · Payments + Credit Notes + Aging (M17)
 **SSOT:** `hire-finance` §3.3–3.4 · **Points:** 5
+**Status (reviewed 2026-07-14):** Operational
+**Operational note:** Implemented and live-verified end to end. Payments, credit notes, aging buckets, due-date alerts, +30-day overdue escalation, finance-role/tenant-admin gating, SoD on payment recording, UI notification visibility, and daily Vercel cron scheduling are in place. Scheduler path: `/api/internal/hire/finance/notifications` via `vercel.json`.
 **Description:** Records payments (partial supported), issues credit notes against original invoices, and surfaces aging with due/overdue alerts.
 **Acceptance Criteria:**
 1. Payments recorded (mode, date, amount, reference); partial supported.
@@ -593,6 +595,8 @@
 
 ## HIRE-25 · Notifications & SLA
 **SSOT:** `hire` §7 · **Points:** 5
+**Status (reviewed 2026-07-14):** Operational
+**Status note:** Hire notification preferences, optional email delivery, tenant-admin timing controls, and daily scheduler wiring are now operational. Requisition/interview/offer/joining/contract/conversion/finance reminders all run through the shared notifications stack with non-blocking delivery and configurable timing stored per tenant.
 **Description:** Wires hire events to the notifications module via a dedicated category, with admin-configurable SLA timers and reminder schedules, all non-blocking.
 **Acceptance Criteria:**
 1. Hire notification category registered in `notification-preferences`.
@@ -614,6 +618,8 @@
 
 ## HIRE-26 · Reports & Dashboards
 **SSOT:** `hire` §8 · **Points:** 8
+**Status (reviewed 2026-07-14):** Partial
+**Status note:** `/app/hire/reports` now covers funnel, time metrics, rejection/source analytics, contract book, finance breakdowns, requisition health, role-scoped visibility, and audited/rate-limited CSV exports. Remaining gap: the backlog asks for ESS personal/team report surfacing as well, and that dedicated ESS reporting surface is not built yet.
 **Description:** Tenant-scoped, role-gated hiring/contract/finance reporting — funnel, time metrics, rejection/source analytics, contract book, finance aging/revenue, requisition health — with sensitive exports audited/rate-limited.
 **Acceptance Criteria:**
 1. Pipeline funnel per req/client/recruiter with stage conversion %.

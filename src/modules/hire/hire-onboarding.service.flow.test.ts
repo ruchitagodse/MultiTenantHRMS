@@ -12,22 +12,40 @@ const mocks = vi.hoisted(() => {
       create: vi.fn(),
       update: vi.fn()
     },
+    hireOffer: {
+      update: vi.fn()
+    },
     hireOnboardingCase: {
       update: vi.fn()
     },
     hirePlacement: {
       findFirst: vi.fn(),
-      create: vi.fn()
+      create: vi.fn(),
+      update: vi.fn()
     },
     hireContract: {
       create: vi.fn(),
-      update: vi.fn()
+      update: vi.fn(),
+      updateMany: vi.fn()
     },
     hireContractTerm: {
       create: vi.fn()
     },
+    hireCandidateRequisition: {
+      update: vi.fn()
+    },
+    hireFeeEvent: {
+      updateMany: vi.fn()
+    },
+    hireRequisition: {
+      findFirst: vi.fn(),
+      update: vi.fn()
+    },
     hirePrejoining: {
       update: vi.fn()
+    },
+    hireActivityEvent: {
+      create: vi.fn()
     }
   };
 
@@ -35,6 +53,12 @@ const mocks = vi.hoisted(() => {
     tx,
     prisma: {
       $transaction: vi.fn(),
+      hireJoining: {
+        update: vi.fn()
+      },
+      hireRequisition: {
+        findFirst: vi.fn()
+      },
       hireOnboardingCase: {
         findFirst: vi.fn()
       }
@@ -43,7 +67,10 @@ const mocks = vi.hoisted(() => {
     assertHireCapability: vi.fn(),
     ensureHireTenantScope: vi.fn(),
     recordHireActivity: vi.fn(),
-    writeHireAudit: vi.fn()
+    writeHireAudit: vi.fn(),
+    countActiveAcceptedHirePaths: vi.fn(),
+    raisePlacementFeeEvent: vi.fn(),
+    recoverCommissionPlacementFeeEvent: vi.fn()
   };
 });
 
@@ -59,7 +86,14 @@ vi.mock('@/modules/hire/hire-authorization.service', () => ({
 vi.mock('@/modules/hire/hire-foundation.service', () => ({
   ensureHireTenantScope: mocks.ensureHireTenantScope,
   recordHireActivity: mocks.recordHireActivity,
-  writeHireAudit: mocks.writeHireAudit
+  writeHireAudit: mocks.writeHireAudit,
+  countActiveAcceptedHirePaths: mocks.countActiveAcceptedHirePaths,
+  syncHireRequisitionPositionsFilled: vi.fn()
+}));
+
+vi.mock('@/modules/hire/hire-finance.service', () => ({
+  raisePlacementFeeEvent: mocks.raisePlacementFeeEvent,
+  recoverCommissionPlacementFeeEvent: mocks.recoverCommissionPlacementFeeEvent
 }));
 
 const {
@@ -195,6 +229,23 @@ describe('hireOnboardingService flow', () => {
     mocks.prisma.$transaction.mockImplementation(async (callback: (tx: typeof mocks.tx) => unknown) =>
       callback(mocks.tx)
     );
+    mocks.prisma.hireRequisition.findFirst.mockResolvedValue({
+      id: 'req_1',
+      numberOfPositions: 1
+    });
+    mocks.prisma.hireJoining.update.mockResolvedValue({
+      id: 'joining_1',
+      employeeId: 'employee_1',
+      status: 'joined',
+      placementFeeEventId: 'placement-fee:case_1'
+    });
+    mocks.countActiveAcceptedHirePaths.mockResolvedValue(0);
+    mocks.raisePlacementFeeEvent.mockResolvedValue({ feeEvent: null, created: false });
+    mocks.recoverCommissionPlacementFeeEvent.mockResolvedValue({
+      feeEvent: null,
+      created: false,
+      recovered: false
+    });
     mocks.tx.employee.create.mockResolvedValue({ id: 'employee_1' });
     mocks.tx.employee.updateMany.mockResolvedValue({ count: 1 });
     mocks.tx.hireJoining.create.mockResolvedValue({
@@ -212,9 +263,17 @@ describe('hireOnboardingService flow', () => {
       employeeId: 'employee_1',
       overallStatus: 'joined'
     });
+    mocks.tx.hireOffer.update.mockResolvedValue({
+      id: 'offer_1',
+      joiningDate: new Date('2026-07-15T00:00:00.000Z')
+    });
     mocks.tx.hirePlacement.findFirst.mockResolvedValue(null);
     mocks.tx.hirePlacement.create.mockResolvedValue({
       id: 'placement_1'
+    });
+    mocks.tx.hirePlacement.update.mockResolvedValue({
+      id: 'placement_1',
+      status: 'cancelled'
     });
     mocks.tx.hireContract.create.mockResolvedValue({
       id: 'contract_1'
@@ -233,6 +292,19 @@ describe('hireOnboardingService flow', () => {
           version: 1
         }
       ]
+    });
+    mocks.tx.hireContract.updateMany.mockResolvedValue({ count: 1 });
+    mocks.tx.hireCandidateRequisition.update.mockResolvedValue({
+      id: 'candidate_req_1',
+      status: 'joined'
+    });
+    mocks.tx.hireFeeEvent.updateMany.mockResolvedValue({ count: 1 });
+    mocks.tx.hireRequisition.update.mockResolvedValue({
+      id: 'req_1',
+      positionsFilled: 1
+    });
+    mocks.tx.hireActivityEvent.create.mockResolvedValue({
+      id: 'event_1'
     });
     mocks.tx.hirePrejoining.update.mockResolvedValue({
       id: 'pre_1',
@@ -338,6 +410,87 @@ describe('hireOnboardingService flow', () => {
       })
     );
     expect(mocks.tx.hireContract.create).not.toHaveBeenCalled();
+  });
+
+  it('automatically recovers the commission placement fee event when the first raise attempt fails', async () => {
+    mocks.prisma.hireOnboardingCase.findFirst.mockResolvedValue(
+      buildOnboardingCase({
+        employeeCategory: 'commission_placement',
+        candidateRequisition: {
+          id: 'candidate_req_1',
+          candidate: {
+            id: 'candidate_1',
+            fullName: 'Ruchi Godse',
+            email: 'ruchi@example.com',
+            phone: '9000000011',
+            positionTitle: 'Frontend Developer',
+            currentCity: {
+              city: 'Chennai',
+              state: 'Tamil Nadu'
+            }
+          },
+          requisition: {
+            id: 'req_1',
+            requisitionCode: 'FLOW-COMM-REQ-001',
+            positionTitle: 'Frontend Developer Permanent',
+            payrollRelationship: 'client_payroll',
+            commercialModel: 'commission_placement',
+            derivedEmployeeCategory: 'commission_placement',
+            workModel: 'Hybrid',
+            budgetOrRateMonthlyInr: '80000',
+            replacementGuaranteeDays: 90,
+            overheadPercent: null,
+            conversionFeeEligible: false,
+            conversionWindowBasis: null,
+            conversionWindowDays: null,
+            conversionFeeBasis: null,
+            conversionFeeValue: null,
+            contractTerm: null,
+            client: {
+              id: 'client_1',
+              name: 'Flow Commission Client',
+              code: 'FLOW-COMM',
+              isInternalOrg: false
+            }
+          }
+        }
+      })
+    );
+    mocks.raisePlacementFeeEvent.mockRejectedValueOnce(new Error('Placement fee basis unavailable'));
+    mocks.recoverCommissionPlacementFeeEvent.mockResolvedValueOnce({
+      feeEvent: {
+        id: 'placement-fee:case_1'
+      },
+      created: true,
+      recovered: true
+    });
+
+    await recordHireJoining(
+      'tenant_1',
+      'case_1',
+      {
+        joiningDate: '2026-07-15',
+        ndaAccepted: false,
+        policyAcknowledgements: []
+      },
+      tenantContext
+    );
+
+    expect(mocks.raisePlacementFeeEvent).toHaveBeenCalledWith(
+      'tenant_1',
+      'placement_1',
+      tenantContext
+    );
+    expect(mocks.recoverCommissionPlacementFeeEvent).toHaveBeenCalledWith(
+      'tenant_1',
+      'placement_1'
+    );
+    expect(mocks.prisma.hireJoining.update).toHaveBeenCalledWith({
+      where: { onboardingCaseId: 'case_1' },
+      data: {
+        placementFeeEventId: 'placement-fee:case_1'
+      }
+    });
   });
 
   it('voids downstream joining effects on no-show and routes the case back to deferred', async () => {

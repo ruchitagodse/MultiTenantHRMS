@@ -3,6 +3,7 @@ import type {
   PlatformAdminSession,
   TenantScopedSession
 } from '@/modules/auth-session/types';
+import { dispatchHireActivityNotification } from '@/modules/hire/hire-notifications.service';
 import { prisma } from '@/shared/db/prisma';
 import { NotFoundError, ValidationError } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
@@ -118,7 +119,7 @@ export const recordHireActivity = async (
 ) => {
   ensureHireTenantScope(input.tenantId, ctx);
 
-  return prisma.hireActivityEvent.create({
+  const activity = await prisma.hireActivityEvent.create({
     data: {
       tenantId: input.tenantId,
       entityType: input.entityType,
@@ -128,6 +129,19 @@ export const recordHireActivity = async (
       metadata: input.metadata ?? {}
     }
   });
+
+  void dispatchHireActivityNotification({
+    id: activity.id,
+    tenantId: activity.tenantId,
+    entityType: activity.entityType,
+    entityId: activity.entityId,
+    actorMembershipId: activity.actorMembershipId,
+    eventType: activity.eventType,
+    metadata: activity.metadata,
+    createdAt: activity.createdAt
+  });
+
+  return activity;
 };
 
 export const writeHireAudit = async (
@@ -171,6 +185,8 @@ const ACTIVE_ACCEPTED_ONBOARDING_STATUSES = [
   'completed'
 ] as const;
 
+const ACTIVE_PLACEMENT_STATUSES = ['active', 'converted'] as const;
+
 export const countActiveAcceptedHirePaths = async (
   tenantId: string,
   requisitionId: string,
@@ -195,18 +211,32 @@ export const countActiveAcceptedHirePaths = async (
       },
       OR: [
         {
-          onboardingCases: {
-            none: {}
-          }
-        },
-        {
-          onboardingCases: {
-            some: {
-              overallStatus: {
-                in: [...ACTIVE_ACCEPTED_ONBOARDING_STATUSES]
+          placement: {
+            is: {
+              status: {
+                in: [...ACTIVE_PLACEMENT_STATUSES]
               }
             }
           }
+        },
+        {
+          placement: null,
+          OR: [
+            {
+              onboardingCases: {
+                none: {}
+              }
+            },
+            {
+              onboardingCases: {
+                some: {
+                  overallStatus: {
+                    in: [...ACTIVE_ACCEPTED_ONBOARDING_STATUSES]
+                  }
+                }
+              }
+            }
+          ]
         }
       ]
     }
@@ -249,6 +279,7 @@ export const getHireFoundationStatus = async (
 };
 
 export const hireFoundationUtils = {
+  ACTIVE_PLACEMENT_STATUSES,
   DEFAULT_CURRENCY,
   DEFAULT_TIMEZONE,
   assertValidTimezone,

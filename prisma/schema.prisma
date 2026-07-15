@@ -1072,6 +1072,8 @@ model Tenant {
   hireFeeTypes                         HireFeeType[]
   hireTaxConfigs                       HireTaxConfig[]
   hirePaymentModes                     HirePaymentMode[]
+  hirePayments                         HirePayment[]
+  hireCreditNotes                      HireCreditNote[]
 
   @@map("tenants")
 }
@@ -1114,6 +1116,7 @@ model TenantSettings {
   birthdayUpcomingDays              Int                    @default(30) @map("birthday_upcoming_days")
   birthdayInAppNotificationsEnabled Boolean                @default(false) @map("birthday_in_app_notifications_enabled")
   birthdayEmailGreetingsEnabled     Boolean                @default(false) @map("birthday_email_greetings_enabled")
+  hireNotificationSettings          Json?                  @map("hire_notification_settings")
   onboardingCompleted               Boolean                @default(false) @map("onboarding_completed")
   createdAt                         DateTime               @default(now()) @map("created_at")
   updatedAt                         DateTime               @updatedAt @map("updated_at")
@@ -1590,6 +1593,8 @@ model Membership {
   submittedPerformanceReviewStages EmployeePerformanceReviewStage[] @relation("PerformanceReviewStageSubmittedByMembership")
   createdHireInvoices             HireInvoice[] @relation("HireInvoiceCreatedByMembership")
   approvedHireInvoices            HireInvoice[] @relation("HireInvoiceApprovedByMembership")
+  recordedHirePayments            HirePayment[] @relation("HirePaymentRecordedByMembership")
+  createdHireCreditNotes          HireCreditNote[] @relation("HireCreditNoteCreatedByMembership")
 
   @@unique([tenantId, userId])
   @@index([tenantId])
@@ -1664,6 +1669,7 @@ model HireClient {
   contracts     HireContract[]
   feeEvents     HireFeeEvent[]
   invoices      HireInvoice[]
+  creditNotes   HireCreditNote[]
 
   @@unique([tenantId, code])
   @@unique([tenantId, internalOrgKey])
@@ -2392,6 +2398,8 @@ model HireInvoice {
   createdBy  Membership?   @relation("HireInvoiceCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: SetNull)
   approvedBy Membership?   @relation("HireInvoiceApprovedByMembership", fields: [approvedByMembershipId], references: [id], onDelete: SetNull)
   lines      HireInvoiceLine[]
+  payments   HirePayment[]
+  creditNotes HireCreditNote[]
 
   @@unique([tenantId, invoiceNumber])
   @@index([tenantId, status, dueDate])
@@ -2416,6 +2424,53 @@ model HireInvoiceLine {
   @@unique([tenantId, invoiceId, feeEventId])
   @@index([tenantId, feeEventId])
   @@map("hire_invoice_lines")
+}
+
+model HirePayment {
+  id                    String   @id @default(cuid())
+  tenantId              String   @map("tenant_id")
+  invoiceId             String   @map("invoice_id")
+  paymentModeId         String   @map("payment_mode_id")
+  amountInr             Decimal  @map("amount_inr") @db.Decimal(12, 2)
+  paymentDate           DateTime @map("payment_date")
+  reference             String?
+  tdsWithheldInr        Decimal  @default(0) @map("tds_withheld_inr") @db.Decimal(12, 2)
+  recordedByMembershipId String? @map("recorded_by_membership_id")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  tenant      Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invoice     HireInvoice     @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  paymentMode HirePaymentMode @relation(fields: [paymentModeId], references: [id], onDelete: Restrict)
+  recordedBy  Membership?     @relation("HirePaymentRecordedByMembership", fields: [recordedByMembershipId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, invoiceId, paymentDate])
+  @@index([tenantId, paymentModeId])
+  @@index([tenantId, recordedByMembershipId])
+  @@map("hire_payments")
+}
+
+model HireCreditNote {
+  id                    String            @id @default(cuid())
+  tenantId              String            @map("tenant_id")
+  clientId              String            @map("client_id")
+  originalInvoiceId     String            @map("original_invoice_id")
+  reason                String
+  amountInr             Decimal           @map("amount_inr") @db.Decimal(12, 2)
+  status                HireInvoiceStatus @default(credit_note_issued)
+  createdByMembershipId String?           @map("created_by_membership_id")
+  createdAt             DateTime          @default(now()) @map("created_at")
+  updatedAt             DateTime          @updatedAt @map("updated_at")
+
+  tenant         Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client         HireClient  @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  originalInvoice HireInvoice @relation(fields: [originalInvoiceId], references: [id], onDelete: Cascade)
+  createdBy      Membership? @relation("HireCreditNoteCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, clientId, status])
+  @@index([tenantId, originalInvoiceId])
+  @@index([tenantId, createdByMembershipId])
+  @@map("hire_credit_notes")
 }
 
 model HireOffboarding {
@@ -2887,6 +2942,7 @@ model HirePaymentMode {
   createdAt    DateTime         @default(now()) @map("created_at")
   updatedAt    DateTime         @updatedAt @map("updated_at")
   tenant       Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  payments     HirePayment[]
 
   @@unique([tenantId, mode])
   @@index([tenantId, status, mode])

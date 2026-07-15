@@ -340,6 +340,8 @@ const emptyOfferForm = {
   revisionReason: ''
 };
 
+type OfferAction = typeof emptyOfferForm.action;
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
@@ -356,7 +358,12 @@ const getRequestErrorMessage = (body: unknown) => {
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
   headers.set('Content-Type', 'application/json');
-  const response = await fetch(input, { ...init, credentials: 'include', headers });
+  const response = await fetch(input, {
+    cache: init?.cache ?? 'no-store',
+    ...init,
+    credentials: 'include',
+    headers
+  });
   const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
@@ -612,6 +619,99 @@ const applicationMetaLabel = (link: CandidateLink) =>
   ]
     .filter(Boolean)
     .join(' / ');
+
+const linkStatusAtLeast = (
+  link: CandidateLink | null | undefined,
+  statuses: string[]
+) => Boolean(link && statuses.includes(link.status));
+
+const screeningStageLabel = (link: CandidateLink | null | undefined) => {
+  const screening = link?.screenings[0];
+  if (screening) {
+    return humanize(screening.outcome);
+  }
+
+  if (
+    linkStatusAtLeast(link, [
+      'submitted_to_client',
+      'in_interview',
+      'selected',
+      'offer',
+      'joined',
+      'rejected',
+      'withdrawn'
+    ])
+  ) {
+    return 'done';
+  }
+
+  return 'pending';
+};
+
+const submissionStageLabel = (link: CandidateLink | null | undefined) => {
+  const submission = link?.submissions[0];
+  if (submission) {
+    return humanize(submission.status);
+  }
+
+  if (
+    linkStatusAtLeast(link, [
+      'in_interview',
+      'selected',
+      'offer',
+      'joined',
+      'rejected',
+      'withdrawn'
+    ])
+  ) {
+    return 'done';
+  }
+
+  return 'pending';
+};
+
+const interviewStageLabel = (link: CandidateLink | null | undefined) => {
+  const interview = link?.interviewRounds[0];
+  if (interview) {
+    return `R${interview.sequence}`;
+  }
+
+  if (linkStatusAtLeast(link, ['selected', 'offer', 'joined'])) {
+    return 'done';
+  }
+
+  return 'pending';
+};
+
+const selectionStageLabel = (link: CandidateLink | null | undefined) => {
+  if (link?.selection) {
+    return selectionDecisionLabel(link.selection.decision);
+  }
+
+  if (linkStatusAtLeast(link, ['offer', 'joined'])) {
+    return 'done';
+  }
+
+  return 'pending';
+};
+
+const offerStageLabel = (link: CandidateLink | null | undefined) => {
+  const offer = link?.offers[0];
+  if (offer) {
+    return offerStatusLabel(offer.status);
+  }
+
+  if (linkStatusAtLeast(link, ['joined'])) {
+    return 'done';
+  }
+
+  return 'pending';
+};
+
+const isStageComplete = (
+  label: string,
+  pendingValue: string
+) => label !== pendingValue;
 
 const latestApplication = (candidate: Candidate) => candidate.requisitionLinks[0] ?? null;
 
@@ -1622,7 +1722,7 @@ export function HireCandidatesManager() {
   const openOfferDrawer = (
     candidate: Candidate,
     link: CandidateLink,
-    action: typeof emptyOfferForm.action = link.offers[0] ? 'submit' : 'create'
+    action: OfferAction = link.offers[0] ? 'submit' : 'create'
   ) => {
     const latestOffer = link.offers?.[0];
     setSelectedCandidateId(candidate.id);
@@ -1650,6 +1750,128 @@ export function HireCandidatesManager() {
     setError(null);
     setFormErrors({});
     setDrawerMode('offer');
+  };
+
+  const runOfferAction = async (
+    input: typeof emptyOfferForm,
+    options?: {
+      onSuccess?: (message: string) => void;
+    }
+  ) => {
+    if (input.action === 'create') {
+      await requestJson('/api/v1/hire/candidate-requisitions/' + input.candidateRequisitionId + '/offers', {
+        method: 'POST',
+        body: JSON.stringify({
+          candidateCompMonthlyInr: input.candidateCompMonthlyInr || null,
+          candidateAnnualCtcInr: input.candidateAnnualCtcInr || null,
+          clientBillingRateMonthlyInr: input.clientBillingRateMonthlyInr || null,
+          joiningDate: input.joiningDate || null,
+          expiryAt: input.expiryAt || null,
+          releaseRemarks: input.remarks || null
+        })
+      });
+      options?.onSuccess?.('Offer draft created');
+      return;
+    }
+
+    if (input.action === 'revise') {
+      await requestJson('/api/v1/hire/offers/' + input.offerId + '/revise', {
+        method: 'POST',
+        body: JSON.stringify({
+          candidateCompMonthlyInr: input.candidateCompMonthlyInr || null,
+          candidateAnnualCtcInr: input.candidateAnnualCtcInr || null,
+          clientBillingRateMonthlyInr: input.clientBillingRateMonthlyInr || null,
+          joiningDate: input.joiningDate || null,
+          expiryAt: input.expiryAt || null,
+          releaseRemarks: input.remarks || null,
+          revisionReason: input.revisionReason
+        })
+      });
+      options?.onSuccess?.('Offer revised with a new version');
+      return;
+    }
+
+    if (input.action === 'accepted' || input.action === 'declined') {
+      await requestJson('/api/v1/hire/offers/' + input.offerId + '/response', {
+        method: 'POST',
+        body: JSON.stringify({
+          response: input.action,
+          responseRemarks: input.remarks || null
+        })
+      });
+      options?.onSuccess?.(input.action === 'accepted' ? 'Offer accepted' : 'Offer declined');
+      return;
+    }
+
+    const endpoint =
+      input.action === 'submit'
+        ? 'submit'
+        : input.action === 'approve'
+          ? 'approve'
+          : 'release';
+    await requestJson('/api/v1/hire/offers/' + input.offerId + '/' + endpoint, {
+      method: 'POST',
+      body: JSON.stringify({ remarks: input.remarks || null })
+    });
+    options?.onSuccess?.(
+      input.action === 'submit'
+        ? 'Offer submitted for approval'
+        : input.action === 'approve'
+          ? 'Offer approved'
+          : 'Offer released'
+    );
+  };
+
+  const triggerOfferShortcut = (candidate: Candidate, link: CandidateLink, action: OfferAction) => {
+    if (action === 'create' || action === 'revise' || action === 'declined') {
+      openOfferDrawer(candidate, link, action);
+      return;
+    }
+
+    const latestOffer = link.offers?.[0];
+    if (!latestOffer) {
+      openOfferDrawer(candidate, link, 'create');
+      return;
+    }
+
+    const offerPayload = {
+      ...emptyOfferForm,
+      offerId: latestOffer.id,
+      candidateRequisitionId: link.id,
+      action,
+      candidateCompMonthlyInr:
+        latestOffer.candidateCompMonthlyInr ??
+        link.selection?.recommendedCompMonthlyInr ??
+        '',
+      candidateAnnualCtcInr: latestOffer.candidateAnnualCtcInr ?? '',
+      clientBillingRateMonthlyInr:
+        latestOffer.clientBillingRateMonthlyInr ??
+        link.requisition.budgetOrRateMonthlyInr ??
+        '',
+      joiningDate: toDateInputValue(latestOffer.joiningDate ?? link.requisition.targetJoiningDate),
+      expiryAt: toDateInputValue(latestOffer.expiryAt),
+      remarks: '',
+      revisionReason: ''
+    };
+
+    setLoading(true);
+    setFormErrors({});
+    setError(null);
+    setStatusMessage(null);
+
+    startTransition(async () => {
+      try {
+        await runOfferAction(offerPayload, {
+          onSuccess: (message) => setStatusMessage(message)
+        });
+        setDrawerMode('view');
+        loadData(false);
+      } catch (offerError) {
+        setError(offerError instanceof Error ? offerError.message : 'Unable to update offer');
+      } finally {
+        setLoading(false);
+      }
+    });
   };
 
   const openPipelineDrawer = (candidate: Candidate, link: CandidateLink) => {
@@ -1967,61 +2189,9 @@ export function HireCandidatesManager() {
 
     startTransition(async () => {
       try {
-        if (offerForm.action === 'create') {
-          await requestJson('/api/v1/hire/candidate-requisitions/' + offerForm.candidateRequisitionId + '/offers', {
-            method: 'POST',
-            body: JSON.stringify({
-              candidateCompMonthlyInr: offerForm.candidateCompMonthlyInr || null,
-              candidateAnnualCtcInr: offerForm.candidateAnnualCtcInr || null,
-              clientBillingRateMonthlyInr: offerForm.clientBillingRateMonthlyInr || null,
-              joiningDate: offerForm.joiningDate || null,
-              expiryAt: offerForm.expiryAt || null,
-              releaseRemarks: offerForm.remarks || null
-            })
-          });
-          setStatusMessage('Offer draft created');
-        } else if (offerForm.action === 'revise') {
-          await requestJson('/api/v1/hire/offers/' + offerForm.offerId + '/revise', {
-            method: 'POST',
-            body: JSON.stringify({
-              candidateCompMonthlyInr: offerForm.candidateCompMonthlyInr || null,
-              candidateAnnualCtcInr: offerForm.candidateAnnualCtcInr || null,
-              clientBillingRateMonthlyInr: offerForm.clientBillingRateMonthlyInr || null,
-              joiningDate: offerForm.joiningDate || null,
-              expiryAt: offerForm.expiryAt || null,
-              releaseRemarks: offerForm.remarks || null,
-              revisionReason: offerForm.revisionReason
-            })
-          });
-          setStatusMessage('Offer revised with a new version');
-        } else if (offerForm.action === 'accepted' || offerForm.action === 'declined') {
-          await requestJson('/api/v1/hire/offers/' + offerForm.offerId + '/response', {
-            method: 'POST',
-            body: JSON.stringify({
-              response: offerForm.action,
-              responseRemarks: offerForm.remarks || null
-            })
-          });
-          setStatusMessage(offerForm.action === 'accepted' ? 'Offer accepted' : 'Offer declined');
-        } else {
-          const endpoint =
-            offerForm.action === 'submit'
-              ? 'submit'
-              : offerForm.action === 'approve'
-                ? 'approve'
-                : 'release';
-          await requestJson('/api/v1/hire/offers/' + offerForm.offerId + '/' + endpoint, {
-            method: 'POST',
-            body: JSON.stringify({ remarks: offerForm.remarks || null })
-          });
-          setStatusMessage(
-            offerForm.action === 'submit'
-              ? 'Offer submitted for approval'
-              : offerForm.action === 'approve'
-                ? 'Offer approved'
-                : 'Offer released'
-          );
-        }
+        await runOfferAction(offerForm, {
+          onSuccess: (message) => setStatusMessage(message)
+        });
         setDrawerMode('view');
         loadData(false);
       } catch (offerError) {
@@ -2481,10 +2651,11 @@ export function HireCandidatesManager() {
                 <div>
                   {latestApplication(candidate) ? (
                     ((link) => {
-                      const latestScreening = link.screenings[0];
-                      const latestSubmission = link.submissions[0];
-                      const latestInterview = link.interviewRounds[0];
-const latestOffer = (link.offers ?? [])[0];
+                      const screeningLabel = screeningStageLabel(link);
+                      const submissionLabel = submissionStageLabel(link);
+                      const interviewLabel = interviewStageLabel(link);
+                      const selectionLabel = selectionStageLabel(link);
+                      const offerLabel = offerStageLabel(link);
                       return (
                         <div className="space-y-3">
                           <div className="flex items-start justify-between gap-3">
@@ -2509,24 +2680,24 @@ const latestOffer = (link.offers ?? [])[0];
                           </div>
                           <div className="flex flex-wrap items-center gap-3 text-xs text-[color:var(--text-muted)]">
                             <span className="inline-flex items-center gap-1.5">
-                              <span className={stageDotClass(Boolean(latestScreening))} />
-                              Screen {latestScreening ? humanize(latestScreening.outcome) : 'pending'}
+                              <span className={stageDotClass(isStageComplete(screeningLabel, 'pending'))} />
+                              Screen {screeningLabel}
                             </span>
                             <span className="inline-flex items-center gap-1.5">
-                              <span className={stageDotClass(Boolean(latestSubmission))} />
-                              Submit {latestSubmission ? humanize(latestSubmission.status) : 'pending'}
+                              <span className={stageDotClass(isStageComplete(submissionLabel, 'pending'))} />
+                              Submit {submissionLabel}
                             </span>
                             <span className="inline-flex items-center gap-1.5">
-                              <span className={stageDotClass(Boolean(latestInterview))} />
-                              Interview {latestInterview ? `R${latestInterview.sequence}` : 'pending'}
+                              <span className={stageDotClass(isStageComplete(interviewLabel, 'pending'))} />
+                              Interview {interviewLabel}
                             </span>
                             <span className="inline-flex items-center gap-1.5">
-                              <span className={stageDotClass(Boolean(link.selection))} />
-                              Selection {link.selection ? selectionDecisionLabel(link.selection.decision) : 'pending'}
+                              <span className={stageDotClass(isStageComplete(selectionLabel, 'pending'))} />
+                              Selection {selectionLabel}
                             </span>
                             <span className="inline-flex items-center gap-1.5">
-                              <span className={stageDotClass(Boolean(latestOffer))} />
-                              Offer {latestOffer ? offerStatusLabel(latestOffer.status) : 'pending'}
+                              <span className={stageDotClass(isStageComplete(offerLabel, 'pending'))} />
+                              Offer {offerLabel}
                             </span>
                           </div>
                           <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -3294,23 +3465,23 @@ const latestOffer = (link.offers ?? [])[0];
                               ) : (
                                 <>
                                   {latestOffer.status === 'draft' ? (
-                                    <button type="button" onClick={() => selectedCandidate ? openOfferDrawer(selectedCandidate, link, 'submit') : undefined} className="btn-secondary">
+                                    <button type="button" onClick={() => selectedCandidate ? triggerOfferShortcut(selectedCandidate, link, 'submit') : undefined} className="btn-secondary">
                                       Submit approval
                                     </button>
                                   ) : null}
                                   {latestOffer.status === 'draft' || latestOffer.status === 'pending_approval' ? (
-                                    <button type="button" onClick={() => selectedCandidate ? openOfferDrawer(selectedCandidate, link, 'approve') : undefined} className="btn-secondary">
+                                    <button type="button" onClick={() => selectedCandidate ? triggerOfferShortcut(selectedCandidate, link, 'approve') : undefined} className="btn-secondary">
                                       Approve
                                     </button>
                                   ) : null}
                                   {latestOffer.status === 'approved' ? (
-                                    <button type="button" onClick={() => selectedCandidate ? openOfferDrawer(selectedCandidate, link, 'release') : undefined} className="btn-primary">
+                                    <button type="button" onClick={() => selectedCandidate ? triggerOfferShortcut(selectedCandidate, link, 'release') : undefined} className="btn-primary">
                                       Release
                                     </button>
                                   ) : null}
                                   {latestOffer.status === 'released' ? (
                                     <>
-                                      <button type="button" onClick={() => selectedCandidate ? openOfferDrawer(selectedCandidate, link, 'accepted') : undefined} className="btn-secondary">
+                                      <button type="button" onClick={() => selectedCandidate ? triggerOfferShortcut(selectedCandidate, link, 'accepted') : undefined} className="btn-secondary">
                                         Accept
                                       </button>
                                       <button type="button" onClick={() => selectedCandidate ? openOfferDrawer(selectedCandidate, link, 'declined') : undefined} className="btn-secondary">
@@ -3550,6 +3721,15 @@ const latestOffer = (link.offers ?? [])[0];
                 </FormSection>
 
                 <section className="rounded-lg border border-slate-200 bg-slate-50/70 p-4">
+                  {(() => {
+                    const screeningLabel = screeningStageLabel(selectedPipelineLink);
+                    const submissionLabel = submissionStageLabel(selectedPipelineLink);
+                    const interviewLabel = interviewStageLabel(selectedPipelineLink);
+                    const selectionLabel = selectionStageLabel(selectedPipelineLink);
+                    const offerLabel = offerStageLabel(selectedPipelineLink);
+
+                    return (
+                      <>
                   <div className="flex items-center justify-between gap-3">
                     <h3 className="text-sm font-semibold uppercase tracking-[0.14em] text-slate-500">
                       Workflow
@@ -3574,10 +3754,8 @@ const latestOffer = (link.offers ?? [])[0];
                           Fit, CTC, availability, notice period and outcome.
                         </span>
                       </span>
-                      <span className={pipelineChipClass(Boolean(selectedPipelineLink?.screenings[0]))}>
-                        {selectedPipelineLink?.screenings[0]
-                          ? humanize(selectedPipelineLink.screenings[0].outcome)
-                          : 'Not recorded'}
+                      <span className={pipelineChipClass(isStageComplete(screeningLabel, 'pending'))}>
+                        {screeningLabel === 'pending' ? 'Not recorded' : screeningLabel}
                       </span>
                     </button>
                     <button
@@ -3591,10 +3769,8 @@ const latestOffer = (link.offers ?? [])[0];
                           Submission status, portal reference, feedback and follow-up dates.
                         </span>
                       </span>
-                      <span className={pipelineChipClass(Boolean(selectedPipelineLink?.submissions[0]))}>
-                        {selectedPipelineLink?.submissions[0]
-                          ? humanize(selectedPipelineLink.submissions[0].status)
-                          : 'Not submitted'}
+                      <span className={pipelineChipClass(isStageComplete(submissionLabel, 'pending'))}>
+                        {submissionLabel === 'pending' ? 'Not submitted' : submissionLabel}
                       </span>
                     </button>
                     <button
@@ -3608,10 +3784,12 @@ const latestOffer = (link.offers ?? [])[0];
                           Internal or client round, schedule, mode and panel.
                         </span>
                       </span>
-                      <span className={pipelineChipClass(Boolean(selectedPipelineLink?.interviewRounds[0]))}>
-                        {selectedPipelineLink?.interviewRounds[0]
-                          ? `R${selectedPipelineLink.interviewRounds[0].sequence} ${humanize(selectedPipelineLink.interviewRounds[0].status)}`
-                          : 'Not scheduled'}
+                      <span className={pipelineChipClass(isStageComplete(interviewLabel, 'pending'))}>
+                        {interviewLabel === 'pending'
+                          ? 'Not scheduled'
+                          : selectedPipelineLink?.interviewRounds[0]
+                            ? `${interviewLabel} ${humanize(selectedPipelineLink.interviewRounds[0].status)}`
+                            : interviewLabel}
                       </span>
                     </button>
                     <button
@@ -3629,12 +3807,14 @@ const latestOffer = (link.offers ?? [])[0];
                             : 'Recommendation and final approval before moving into offer.'}
                         </span>
                       </span>
-                      <span className={pipelineChipClass(Boolean(selectedPipelineLink?.selection))}>
+                      <span className={pipelineChipClass(isStageComplete(selectionLabel, 'pending'))}>
                         {selectedPipelineLink?.selection
                           ? isExternalRequisition(selectedPipelineLink)
                             ? `${selectionDecisionLabel(selectedPipelineLink.selection.decision)} / ${selectionClientConfirmationLabel(selectedPipelineLink.selection.clientConfirmationStatus)}`
                             : selectionDecisionLabel(selectedPipelineLink.selection.decision)
-                          : 'Not recorded'}
+                          : selectionLabel === 'pending'
+                            ? 'Not recorded'
+                            : selectionLabel}
                       </span>
                     </button>
                     <button
@@ -3648,13 +3828,18 @@ const latestOffer = (link.offers ?? [])[0];
                           Versioned offer, approval, release, and candidate response.
                         </span>
                       </span>
-                      <span className={pipelineChipClass(Boolean(selectedPipelineLink?.offers[0]))}>
+                      <span className={pipelineChipClass(isStageComplete(offerLabel, 'pending'))}>
                         {selectedPipelineLink?.offers[0]
                           ? `V${selectedPipelineLink.offers[0].version} ${offerStatusLabel(selectedPipelineLink.offers[0].status)}`
-                          : 'No offer'}
+                          : offerLabel === 'pending'
+                            ? 'No offer'
+                            : offerLabel}
                       </span>
                     </button>
                   </div>
+                      </>
+                    );
+                  })()}
                 </section>
 
                 {selectedCandidate && selectedPipelineLink ? (

@@ -54,6 +54,7 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   headers.set('Content-Type', 'application/json');
 
   const response = await fetch(input, {
+    cache: init?.cache ?? 'no-store',
     ...init,
     credentials: 'include',
     headers

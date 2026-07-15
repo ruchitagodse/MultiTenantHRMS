@@ -11,7 +11,10 @@ import {
 import {
   ensureHireTenantScope
 } from '@/modules/hire/hire-foundation.service';
-import { raiseConversionFeeAndInvoice } from '@/modules/hire/hire-finance.service';
+import {
+  raiseConversionFeeAndInvoice,
+  raiseReplacementGuaranteeCredit
+} from '@/modules/hire/hire-finance.service';
 import {
   recordHireActivity,
   writeHireAudit
@@ -1526,6 +1529,11 @@ export const updateHireOffboarding = async (
   await ensureContractAccess(tenantId, ctx);
   const payload = updateOffboardingSchema.parse(input);
   const existing = await findOffboardingOrThrow(tenantId, offboardingId);
+
+  if (existing.status === 'completed') {
+    throw new ConflictError('Completed offboarding records are locked and cannot be changed');
+  }
+
   const clearance = hasOffboardingClearance(existing);
 
   const nextLastWorkingDay =
@@ -1703,6 +1711,10 @@ export const updateHireOffboarding = async (
     },
     ctx
   );
+
+  if (payload.complete && nextReplacementOutcome === 'replacement_due') {
+    await raiseReplacementGuaranteeCredit(tenantId, existing.placementId, ctx);
+  }
 
   if (existing.contractId) {
     return { contract: await rehydrateContract(tenantId, existing.contractId) };

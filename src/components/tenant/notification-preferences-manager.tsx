@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from 'react';
 import { PushNotificationEnabler } from '@/components/shared/push-notification-enabler';
-import { InfoCard, SectionCard, SplitPanel } from '@/components/ui/workspace-primitives';
+import { FormLabel, InfoCard, SectionCard, SplitPanel } from '@/components/ui/workspace-primitives';
 
 type Preference = {
   category: string;
@@ -19,7 +19,20 @@ type NotificationPreferencesResponse = {
 
 type NotificationPreferencesManagerProps = {
   initialPreferences?: NotificationPreferencesResponse['preferences'] | null;
+  initialHireSettings?: {
+    firstSubmissionSlaDays: number;
+    firstSubmissionEscalationDays: number;
+    offerExpiryReminderDays: number[];
+    joiningReminderDays: number[];
+    contractEndReminderDays: number[];
+    conversionWindowReminderDays: number[];
+    invoiceOverdueEscalationDays: number;
+  } | null;
 };
+
+type HireNotificationSettings = NonNullable<
+  NotificationPreferencesManagerProps['initialHireSettings']
+>;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
@@ -60,11 +73,17 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 };
 
 export function NotificationPreferencesManager({
-  initialPreferences
+  initialPreferences,
+  initialHireSettings
 }: NotificationPreferencesManagerProps) {
   const [preferences, setPreferences] = useState<Preference[]>(initialPreferences ?? []);
+  const [hireSettings, setHireSettings] = useState<HireNotificationSettings | null>(
+    initialHireSettings ?? null
+  );
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [hireStatusMessage, setHireStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [hireError, setHireError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   const loadPreferences = () => {
@@ -89,6 +108,32 @@ export function NotificationPreferencesManager({
     loadPreferences();
   }, [initialPreferences]);
 
+  const formatDays = (values: number[]) => values.join(', ');
+
+  const parseDays = (value: string) =>
+    value
+      .split(',')
+      .map((entry) => Number(entry.trim()))
+      .filter((entry) => Number.isFinite(entry) && entry > 0);
+
+  const updateReminderDays = (
+    key:
+      | 'offerExpiryReminderDays'
+      | 'joiningReminderDays'
+      | 'contractEndReminderDays'
+      | 'conversionWindowReminderDays',
+    value: string
+  ) => {
+    setHireSettings((current) =>
+      current
+        ? {
+            ...current,
+            [key]: parseDays(value)
+          }
+        : current
+    );
+  };
+
   const savePreferences = () => {
     startTransition(async () => {
       setError(null);
@@ -112,6 +157,32 @@ export function NotificationPreferencesManager({
         setStatusMessage('Notification preferences saved.');
       } catch (saveError) {
         setError(saveError instanceof Error ? saveError.message : 'Unable to save notification preferences');
+      }
+    });
+  };
+
+  const saveHireSettings = () => {
+    if (!hireSettings) {
+      return;
+    }
+
+    startTransition(async () => {
+      setHireError(null);
+      setHireStatusMessage(null);
+      try {
+        const response = await requestJson<{ settings: HireNotificationSettings }>(
+          '/api/tenant/settings/hire-notifications',
+          {
+            method: 'PUT',
+            body: JSON.stringify(hireSettings)
+          }
+        );
+        setHireSettings(response.settings);
+        setHireStatusMessage('Hire notification timing saved.');
+      } catch (saveError) {
+        setHireError(
+          saveError instanceof Error ? saveError.message : 'Unable to save hire notification timing'
+        );
       }
     });
   };
@@ -218,6 +289,133 @@ export function NotificationPreferencesManager({
             {statusMessage ? <p className="feedback-success mt-4">{statusMessage}</p> : null}
             {error ? <p className="feedback-error mt-4">{error}</p> : null}
           </SectionCard>
+
+          {hireSettings ? (
+            <SectionCard
+              title="Hire SLA & reminder timing"
+              description="Control the reminder cadence used by Hire requisition, offer, onboarding, contract, conversion, and finance notification jobs."
+              actions={
+                <button
+                  type="button"
+                  onClick={saveHireSettings}
+                  disabled={pending}
+                  className="btn-primary"
+                >
+                  {pending ? 'Saving...' : 'Save hire timing'}
+                </button>
+              }
+            >
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="space-y-2 text-sm text-slate-700">
+                  <FormLabel>First submission SLA days</FormLabel>
+                  <input
+                    type="number"
+                    min={1}
+                    max={60}
+                    value={hireSettings.firstSubmissionSlaDays}
+                    onChange={(event) =>
+                      setHireSettings((current) =>
+                        current
+                          ? {
+                              ...current,
+                              firstSubmissionSlaDays: Number(event.target.value || 0)
+                            }
+                          : current
+                      )
+                    }
+                    className="control-input"
+                  />
+                </label>
+                <label className="space-y-2 text-sm text-slate-700">
+                  <FormLabel>First submission escalation days</FormLabel>
+                  <input
+                    type="number"
+                    min={1}
+                    max={90}
+                    value={hireSettings.firstSubmissionEscalationDays}
+                    onChange={(event) =>
+                      setHireSettings((current) =>
+                        current
+                          ? {
+                              ...current,
+                              firstSubmissionEscalationDays: Number(event.target.value || 0)
+                            }
+                          : current
+                      )
+                    }
+                    className="control-input"
+                  />
+                </label>
+                <label className="space-y-2 text-sm text-slate-700">
+                  <FormLabel>Offer expiry reminder days</FormLabel>
+                  <input
+                    type="text"
+                    value={formatDays(hireSettings.offerExpiryReminderDays)}
+                    onChange={(event) => updateReminderDays('offerExpiryReminderDays', event.target.value)}
+                    className="control-input"
+                    placeholder="7, 3, 1"
+                  />
+                </label>
+                <label className="space-y-2 text-sm text-slate-700">
+                  <FormLabel>Joining reminder days</FormLabel>
+                  <input
+                    type="text"
+                    value={formatDays(hireSettings.joiningReminderDays)}
+                    onChange={(event) => updateReminderDays('joiningReminderDays', event.target.value)}
+                    className="control-input"
+                    placeholder="7, 3, 1"
+                  />
+                </label>
+                <label className="space-y-2 text-sm text-slate-700">
+                  <FormLabel>Contract end reminder days</FormLabel>
+                  <input
+                    type="text"
+                    value={formatDays(hireSettings.contractEndReminderDays)}
+                    onChange={(event) => updateReminderDays('contractEndReminderDays', event.target.value)}
+                    className="control-input"
+                    placeholder="45, 15"
+                  />
+                </label>
+                <label className="space-y-2 text-sm text-slate-700">
+                  <FormLabel>Conversion window reminder days</FormLabel>
+                  <input
+                    type="text"
+                    value={formatDays(hireSettings.conversionWindowReminderDays)}
+                    onChange={(event) =>
+                      updateReminderDays('conversionWindowReminderDays', event.target.value)
+                    }
+                    className="control-input"
+                    placeholder="30"
+                  />
+                </label>
+                <label className="space-y-2 text-sm text-slate-700 md:col-span-2">
+                  <FormLabel>Invoice overdue escalation days</FormLabel>
+                  <input
+                    type="number"
+                    min={1}
+                    max={120}
+                    value={hireSettings.invoiceOverdueEscalationDays}
+                    onChange={(event) =>
+                      setHireSettings((current) =>
+                        current
+                          ? {
+                              ...current,
+                              invoiceOverdueEscalationDays: Number(event.target.value || 0)
+                            }
+                          : current
+                      )
+                    }
+                    className="control-input md:max-w-sm"
+                  />
+                </label>
+              </div>
+              <p className="mt-3 text-xs text-[color:var(--text-muted)]">
+                Use comma-separated day offsets like <span className="font-semibold">7, 3, 1</span>.
+              </p>
+              {hireStatusMessage ? <p className="feedback-success mt-4">{hireStatusMessage}</p> : null}
+              {hireError ? <p className="feedback-error mt-4">{hireError}</p> : null}
+            </SectionCard>
+          ) : null}
         </div>
       }
       aside={
@@ -228,6 +426,7 @@ export function NotificationPreferencesManager({
             <li>Announcements are delivered in-app only in v1.</li>
             <li>Onboarding channel settings apply to onboarding lifecycle notification events.</li>
             <li>Asset management channel settings apply to allocation, replacement, and return events.</li>
+            <li>Hire timing controls affect future scheduled reminders, not historical notification records.</li>
             <li>These settings do not alter historical notification records.</li>
             <li>The bell inbox and delivery records remain owned by the notifications module.</li>
           </ul>

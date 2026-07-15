@@ -10,11 +10,16 @@ import {
   approveHireOffer,
   archiveHireClient,
   assessHireConversionFee,
+  approveHireInvoice,
+  backfillCommissionPlacementFees,
+  backfillReplacementGuaranteeCredits,
   createHireInvoiceFromFeeEvents,
+  dispatchHireInvoice,
   extendHireContract,
   generateHireConversionLetter,
   getHireContract,
   getHireInvoice,
+  getHireInvoiceAging,
   createHireCandidateSubmission,
   createHireCandidate,
   createHireAssetAllocation,
@@ -29,6 +34,7 @@ import {
   deferHireOnboardingCase,
   deactivateHireMasterValue,
   ensureInternalOrgClient,
+  exportHireReportsCsv,
   getHireClient,
   getHireCandidate,
   getHireFoundationStatus,
@@ -48,6 +54,7 @@ import {
   listHireOnboardingCases,
   listHireOnboardingDocuments,
   listHireOnboardingReferenceData,
+  listHireFinanceReferenceData,
   listHireInvoices,
   listHirePlacements,
   initiateHireOffboarding,
@@ -55,8 +62,11 @@ import {
   listHireRequirements,
   listHireRequisitionReferenceData,
   listHireRequisitions,
+  listHirePipelineReports,
   listRequisitionCandidates,
   initiateHireConversion,
+  issueHireCreditNote,
+  recordHirePayment,
   recordHireScreening,
   recordHireConversionTransition,
   recordHireOfferResponse,
@@ -66,6 +76,9 @@ import {
   recordHireContractLastWorkingDay,
   recordInterviewOutcome,
   rescheduleInterviewRound,
+  runHireBillingCycle,
+  runHireInvoiceDueAlerts,
+  runHireInvoiceOverdueEscalation,
   resolveHireCapabilities,
   resumeHireContract,
   releaseHireOffer,
@@ -252,6 +265,20 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       );
     }
 
+    if (path[0] === 'finance' && path[1] === 'reference-data' && path.length === 2) {
+      return NextResponse.json(await listHireFinanceReferenceData(tenantId, session));
+    }
+
+    if (path[0] === 'finance' && path[1] === 'aging' && path.length === 2) {
+      const url = new URL(request.url);
+
+      return NextResponse.json(
+        await getHireInvoiceAging(tenantId, session, {
+          clientId: url.searchParams.get('clientId') ?? undefined
+        })
+      );
+    }
+
     if (path[0] === 'invoices' && path.length === 1) {
       const url = new URL(request.url);
 
@@ -276,6 +303,56 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
           search: url.searchParams.get('search') ?? undefined
         })
       );
+    }
+
+    if (path[0] === 'reports' && path.length === 1) {
+      const url = new URL(request.url);
+
+      return NextResponse.json(
+        await listHirePipelineReports(tenantId, session, {
+          clientId: url.searchParams.get('clientId') ?? undefined,
+          requisitionId: url.searchParams.get('requisitionId') ?? undefined,
+          recruiterMembershipId: url.searchParams.get('recruiterMembershipId') ?? undefined,
+          hiringStream:
+            url.searchParams.get('hiringStream') === 'internal' ||
+            url.searchParams.get('hiringStream') === 'external'
+              ? (url.searchParams.get('hiringStream') as 'internal' | 'external')
+              : undefined
+        })
+      );
+    }
+
+    if (path[0] === 'reports' && path[1] === 'export' && path.length === 2) {
+      const url = new URL(request.url);
+      const result = await exportHireReportsCsv(
+        tenantId,
+        session,
+        {
+          clientId: url.searchParams.get('clientId') ?? undefined,
+          requisitionId: url.searchParams.get('requisitionId') ?? undefined,
+          recruiterMembershipId: url.searchParams.get('recruiterMembershipId') ?? undefined,
+          hiringStream:
+            url.searchParams.get('hiringStream') === 'internal' ||
+            url.searchParams.get('hiringStream') === 'external'
+              ? (url.searchParams.get('hiringStream') as 'internal' | 'external')
+              : undefined
+        },
+        (url.searchParams.get('section') as
+          | 'pipeline'
+          | 'contracts'
+          | 'finance_clients'
+          | 'finance_models'
+          | 'requisition_health'
+          | null) ?? 'pipeline'
+      );
+
+      return new NextResponse(result.csv, {
+        status: 200,
+        headers: {
+          'Content-Type': result.contentType,
+          'Content-Disposition': `attachment; filename=\"${result.fileName}\"`
+        }
+      });
     }
 
     if (path[0] === 'onboarding-cases' && path[1] && path[2] === 'documents' && path.length === 3) {
@@ -591,6 +668,22 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       });
     }
 
+    if (path[0] === 'invoices' && path[1] && path[2] === 'payments' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await recordHirePayment(tenantId, path[1], body, session), {
+        status: 201
+      });
+    }
+
+    if (path[0] === 'invoices' && path[1] && path[2] === 'credit-notes' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await issueHireCreditNote(tenantId, path[1], body, session), {
+        status: 201
+      });
+    }
+
     if (path[0] === 'onboarding-cases' && path[1] && path[2] === 'joining' && path.length === 3) {
       const body = await request.json().catch(() => ({}));
 
@@ -813,6 +906,50 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json(await createHireInvoiceFromFeeEvents(tenantId, body, session), {
         status: 201
       });
+    }
+
+    if (path[0] === 'finance' && path[1] === 'billing-cycle' && path.length === 2) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await runHireBillingCycle(tenantId, body, session), {
+        status: 201
+      });
+    }
+
+    if (path[0] === 'finance' && path[1] === 'backfill-commission-fees' && path.length === 2) {
+      return NextResponse.json(await backfillCommissionPlacementFees(tenantId, session), {
+        status: 201
+      });
+    }
+
+    if (path[0] === 'finance' && path[1] === 'backfill-replacement-credits' && path.length === 2) {
+      return NextResponse.json(await backfillReplacementGuaranteeCredits(tenantId, session), {
+        status: 201
+      });
+    }
+
+    if (path[0] === 'finance' && path[1] === 'alerts' && path[2] === 'due' && path.length === 3) {
+      return NextResponse.json(await runHireInvoiceDueAlerts(tenantId, session), {
+        status: 201
+      });
+    }
+
+    if (path[0] === 'finance' && path[1] === 'alerts' && path[2] === 'overdue-escalation' && path.length === 3) {
+      return NextResponse.json(await runHireInvoiceOverdueEscalation(tenantId, session), {
+        status: 201
+      });
+    }
+
+    if (path[0] === 'invoices' && path[1] && path[2] === 'approve' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await approveHireInvoice(tenantId, path[1], body, session));
+    }
+
+    if (path[0] === 'invoices' && path[1] && path[2] === 'dispatch' && path.length === 3) {
+      const body = await request.json().catch(() => ({}));
+
+      return NextResponse.json(await dispatchHireInvoice(tenantId, path[1], body, session));
     }
 
     if (path[0] === 'masters' && path[1] && path.length === 2) {
