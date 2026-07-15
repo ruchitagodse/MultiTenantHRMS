@@ -12,11 +12,10 @@
 # Error details
 
 ```
-Error: Set E2E_TENANT_EMAIL before running Playwright tests.
+Error: page.goto: net::ERR_CONNECTION_REFUSED at http://karuyaki.localhost:3000/
+Call log:
+  - navigating to "http://karuyaki.localhost:3000/", waiting until "load"
 
-expect(received).not.toBe(expected) // Object.is equality
-
-Expected: not ""
 ```
 
 # Test source
@@ -31,14 +30,14 @@ Expected: not ""
   7  |   expect(
   8  |     tenantEmail,
   9  |     'Set E2E_TENANT_EMAIL before running Playwright tests.'
-> 10 |   ).not.toBe('');
-     |         ^ Error: Set E2E_TENANT_EMAIL before running Playwright tests.
+  10 |   ).not.toBe('');
   11 |   expect(
   12 |     tenantPassword,
   13 |     'Set E2E_TENANT_PASSWORD before running Playwright tests.'
   14 |   ).not.toBe('');
   15 | 
-  16 |   await page.goto('/');
+> 16 |   await page.goto('/');
+     |              ^ Error: page.goto: net::ERR_CONNECTION_REFUSED at http://karuyaki.localhost:3000/
   17 | 
   18 |   await page.getByRole('textbox', { name: 'Work email' }).fill(tenantEmail);
   19 |   await page.getByRole('textbox', { name: 'Password' }).fill(tenantPassword);

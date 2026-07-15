@@ -26,6 +26,7 @@
     "employees:backfill-status": "node --env-file=.env scripts/backfill-employee-status.mjs",
     "employees:backfill-office-id": "node --env-file=.env scripts/backfill-employee-office-id.mjs",
     "employees:backfill-job-title-id": "node --env-file=.env scripts/backfill-employee-job-title-id.mjs",
+    "employees:backfill-personal-health": "node --env-file=.env scripts/backfill-employee-personal-health-details.mjs",
     "leave:backfill-request-leave-type-id": "node --env-file=.env scripts/backfill-leave-request-leave-type-id.mjs",
     "employee-documents:backfill-attachments": "node --env-file=.env scripts/backfill-employee-document-attachments.mjs",
     "holidays:backfill-type": "node --env-file=.env scripts/backfill-holiday-types.mjs",

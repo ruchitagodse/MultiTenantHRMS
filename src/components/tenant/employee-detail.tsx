@@ -912,6 +912,7 @@ const parseApiErrorResponse = async (response: Response): Promise<ApiErrorRespon
 const tabs = [
   { value: 'general', label: 'General' },
   { value: 'personal', label: 'Personal' },
+  { value: 'health', label: 'Health' },
   { value: 'employment', label: 'Employment' },
   { value: 'compliance', label: 'Compliance' },
   { value: 'banking', label: 'Banking' },
@@ -929,6 +930,7 @@ type EmployeeTab = (typeof tabs)[number]['value'];
 type EditControlledTab =
   | 'general'
   | 'personal'
+  | 'health'
   | 'employment'
   | 'compliance'
   | 'banking'
@@ -941,6 +943,7 @@ type EditControlledTab =
 const createInitialEditState = (): Record<EditControlledTab, boolean> => ({
   general: false,
   personal: false,
+  health: false,
   employment: false,
   compliance: false,
   banking: false,
@@ -1101,6 +1104,7 @@ export function EmployeeDetail({
       error: null
     },
     personal: { loaded: false, loading: false, error: null },
+    health: { loaded: false, loading: false, error: null },
     employment: { loaded: false, loading: false, error: null },
     compliance: { loaded: false, loading: false, error: null },
     banking: { loaded: false, loading: false, error: null },
@@ -1427,7 +1431,11 @@ export function EmployeeDetail({
           });
         } else {
           const querySuffix =
-            tab === 'employment' ? '?tab=employment&includeOptions=1' : `?tab=${tab}`;
+            tab === 'employment'
+              ? '?tab=employment&includeOptions=1'
+              : tab === 'health'
+                ? '?tab=personal'
+                : `?tab=${tab}`;
           const response = await requestJson<EmployeeTabDataResponse>(
             `/api/tenant/employees/${employeeId}${querySuffix}`
           );
@@ -1452,7 +1460,7 @@ export function EmployeeDetail({
             });
           }
 
-          if (tab === 'personal' && response.personal) {
+          if ((tab === 'personal' || tab === 'health') && response.personal) {
             setPersonalForm({
               professionalReferences: response.personal.professionalReferences.map(
                 normalizeProfessionalReferenceForm
@@ -2490,6 +2498,7 @@ export function EmployeeDetail({
 
       {!activeTabState.loading && activeTab === 'personal' ? (
         <PersonalTab
+          mode="personal"
           error={tabState.personal.error}
           form={personalForm}
           isEditing={editingTabs.personal}
@@ -2508,10 +2517,6 @@ export function EmployeeDetail({
               const spouseContactNumber = normalizeInternationalPhoneInput(
                 personalForm.spouseContactNumber
               );
-              const emergencyMedicalContactNumber = normalizeInternationalPhoneInput(
-                personalForm.emergencyMedicalContactNumber
-              );
-
               confirmAction({
                 title: 'Save personal information',
                 message: 'Save changes to Personal information?',
@@ -2533,6 +2538,44 @@ export function EmployeeDetail({
                     spouseDateOfBirth: personalForm.spouseDateOfBirth || null,
                     marriageAnniversaryDate: personalForm.marriageAnniversaryDate || null,
                     bloodGroup: personalForm.bloodGroup || null,
+                  },
+                  'Personal information updated.'
+                );
+                }
+              });
+            } catch (error) {
+              updateTabState('personal', {
+                error: error instanceof Error ? error.message : 'Unable to save personal info'
+              });
+            }
+          }}
+        />
+      ) : null}
+
+      {!activeTabState.loading && activeTab === 'health' ? (
+        <PersonalTab
+          mode="health"
+          error={tabState.health.error}
+          form={personalForm}
+          isEditing={editingTabs.health}
+          saving={savingSection === 'health'}
+          onChange={(patch) => { setPersonalForm((current) => ({ ...current, ...patch })); }}
+          onStartEdit={() => { startEditingTab('health'); }}
+          onCancelEdit={() => { void cancelEditingTab('health'); }}
+          onSave={() => {
+            const emergencyMedicalContactNumber = normalizeInternationalPhoneInput(
+              personalForm.emergencyMedicalContactNumber
+            );
+
+            confirmAction({
+              title: 'Save health information',
+              message: 'Save changes to Health details?',
+              confirmLabel: 'Save changes',
+              onConfirm: () => {
+                saveSection(
+                  'health',
+                  {
+                    bloodGroup: personalForm.bloodGroup || null,
                     medicalContactPersonName: personalForm.medicalContactPersonName || null,
                     emergencyMedicalContactNumber,
                     medicalConditions: personalForm.medicalConditions || null,
@@ -2552,15 +2595,10 @@ export function EmployeeDetail({
                     sleepTime: personalForm.sleepTime || null,
                     medicalNotes: personalForm.medicalNotes || null
                   },
-                  'Personal information updated.'
+                  'Health details updated.'
                 );
-                }
-              });
-            } catch (error) {
-              updateTabState('personal', {
-                error: error instanceof Error ? error.message : 'Unable to save personal info'
-              });
-            }
+              }
+            });
           }}
         />
       ) : null}
@@ -3459,6 +3497,7 @@ function GeneralTab({
 }
 
 type PersonalTabProps = {
+  mode: 'personal' | 'health';
   error: string | null;
   form: PersonalForm;
   isEditing: boolean;
@@ -3470,6 +3509,7 @@ type PersonalTabProps = {
 };
 
 function PersonalTab({
+  mode,
   error,
   form,
   isEditing,
@@ -3481,17 +3521,22 @@ function PersonalTab({
 }: PersonalTabProps) {
   return (
     <SectionCard
-      title="Personal and medical history"
-      description="Add family contacts and keep medical history in one place."
+      title={mode === 'health' ? 'Health details' : 'Personal details'}
+      description={
+        mode === 'health'
+          ? 'Keep medical, lifestyle, and emergency health information separate.'
+          : 'Add family contacts, marital details, and blood group.'
+      }
       actions={renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
     >
       {renderTabFeedback(error)}
       <div className="relative">
-        {renderSavingOverlay(saving, 'Saving personal information...')}
+        {renderSavingOverlay(saving, `Saving ${mode} information...`)}
         {renderReadOnlyOverlay(isEditing, saving)}
         <div className={getSectionInteractionClass(saving, isEditing)}>
           <fieldset disabled={!isEditing || saving} className="space-y-8">
           <div className="space-y-8">
+            {mode === 'personal' ? (
             <div>
               <p className="section-label">Parent info</p>
               <div className="mt-3 grid gap-6 md:grid-cols-2">
@@ -3559,7 +3604,9 @@ function PersonalTab({
                 </div>
               </div>
             </div>
+            ) : null}
 
+            {mode === 'personal' ? (
             <div>
               <p className="section-label">Marriage details</p>
               <div className="mt-3 grid gap-4 md:grid-cols-2">
@@ -3619,7 +3666,9 @@ function PersonalTab({
                 ) : null}
               </div>
             </div>
+            ) : null}
 
+            {mode === 'health' ? (
             <div>
               <p className="section-label">Medical history</p>
               <div className="mt-3 grid gap-4 md:grid-cols-2">
@@ -3810,6 +3859,7 @@ function PersonalTab({
                 </label>
               </div>
             </div>
+            ) : null}
           </div>
           </fieldset>
           {isEditing ? (
@@ -3820,7 +3870,7 @@ function PersonalTab({
                 disabled={saving}
                 className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {saving ? 'Saving...' : 'Save Personal Information'}
+                {saving ? 'Saving...' : `Save ${mode === 'health' ? 'Health' : 'Personal'} Information`}
               </button>
             </div>
           ) : null}

@@ -712,6 +712,8 @@ model Tenant {
   emailTemplates                         EmailTemplate[]
   employeeStatutoryDetails               EmployeeStatutoryDetails[]
   employeeBankDetails                    EmployeeBankDetails[]
+  employeePersonalDetails                EmployeePersonalDetails[]
+  employeeHealthDetails                  EmployeeHealthDetails[]
   employeeExitDetails                    EmployeeExitDetails[]
   employeeDocumentCategories             EmployeeDocumentCategory[]
   employeeDocuments                      EmployeeDocument[]
@@ -1426,6 +1428,8 @@ model Employee {
   leaveAccrualRuns                     LeaveAccrualRun[]
   statutoryDetails                     EmployeeStatutoryDetails?
   bankDetails                          EmployeeBankDetails?
+  personalDetails                      EmployeePersonalDetails?
+  healthDetails                        EmployeeHealthDetails?
   exitDetails                          EmployeeExitDetails?
   documents                            EmployeeDocument[]
   documentAttachments                  EmployeeDocumentAttachment[]
@@ -2424,6 +2428,82 @@ model EmployeeBankDetails {
 
   @@index([tenantId])
   @@map("employee_bank_details")
+}
+
+model EmployeePersonalDetails {
+  id                              String          @id @default(cuid())
+  tenantId                        String          @map("tenant_id")
+  employeeId                      String          @unique @map("employee_id")
+  dateOfBirth                     DateTime?       @map("date_of_birth")
+  gender                          EmployeeGender? @map("gender")
+  phone                           String?         @map("phone")
+  currentAddressStreetName        String?         @map("current_address_street_name")
+  currentAddressLandmark          String?         @map("current_address_landmark")
+  currentAddressCity              String?         @map("current_address_city")
+  currentAddressDistrict          String?         @map("current_address_district")
+  currentAddressState             String?         @map("current_address_state")
+  currentAddressPostalCode        String?         @map("current_address_postal_code")
+  currentAddressCountry           String?         @map("current_address_country")
+  commuteAddressStreetName        String?         @map("commute_address_street_name")
+  commuteAddressLandmark          String?         @map("commute_address_landmark")
+  commuteAddressCity              String?         @map("commute_address_city")
+  commuteAddressDistrict          String?         @map("commute_address_district")
+  commuteAddressState             String?         @map("commute_address_state")
+  commuteAddressPostalCode        String?         @map("commute_address_postal_code")
+  commuteAddressCountry           String?         @map("commute_address_country")
+  commuteAddressSameAsCurrent     Boolean         @default(true) @map("commute_address_same_as_current")
+  parentGuardianName              String?         @map("parent_guardian_name")
+  parentGuardianPhone             String?         @map("parent_guardian_phone")
+  parentGuardianDateOfBirth       DateTime?       @map("parent_guardian_date_of_birth")
+  secondParentGuardianName        String?         @map("second_parent_guardian_name")
+  secondParentGuardianPhone       String?         @map("second_parent_guardian_phone")
+  secondParentGuardianDateOfBirth DateTime?       @map("second_parent_guardian_date_of_birth")
+  maritalStatus                   String?         @map("marital_status")
+  spouseName                      String?         @map("spouse_name")
+  spouseContactNumber             String?         @map("spouse_contact_number")
+  spouseDateOfBirth               DateTime?       @map("spouse_date_of_birth")
+  marriageAnniversaryDate         DateTime?       @map("marriage_anniversary_date")
+  professionalReferences          Json?           @map("professional_references")
+  bloodGroup                      String?         @map("blood_group")
+  createdAt                       DateTime        @default(now()) @map("created_at")
+  updatedAt                       DateTime        @updatedAt @map("updated_at")
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("employee_personal_details")
+}
+
+model EmployeeHealthDetails {
+  id                              String   @id @default(cuid())
+  tenantId                        String   @map("tenant_id")
+  employeeId                      String   @unique @map("employee_id")
+  medicalContactPersonName        String?  @map("medical_contact_person_name")
+  emergencyMedicalContactNumber   String?  @map("emergency_medical_contact_number")
+  medicalConditions               String?  @map("medical_conditions")
+  allergies                       String?  @map("allergies")
+  currentMedicationsOrSupplements String?  @map("current_medications_or_supplements")
+  pastSurgeriesOrProcedures       String?  @map("past_surgeries_or_procedures")
+  mentalHealthHistory             String?  @map("mental_health_history")
+  immunizationStatus              String?  @map("immunization_status")
+  tobaccoUse                      String?  @map("tobacco_use")
+  tobaccoFrequencyType            String?  @map("tobacco_frequency_type")
+  alcoholUse                      String?  @map("alcohol_use")
+  alcoholFrequencyQuantity        String?  @map("alcohol_frequency_quantity")
+  exerciseFrequency               String?  @map("exercise_frequency")
+  exerciseRoutineDetails          String?  @map("exercise_routine_details")
+  wakeUpTime                      String?  @map("wake_up_time")
+  sleepTime                       String?  @map("sleep_time")
+  medicalNotes                    String?  @map("medical_notes")
+  createdAt                       DateTime @default(now()) @map("created_at")
+  updatedAt                       DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("employee_health_details")
 }
 
 model EmployeeExitDetails {
