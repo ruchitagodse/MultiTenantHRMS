@@ -814,55 +814,7 @@ const employeeDetailSelect = {
   actualConfirmationDate: true,
   oneYearCompletionDate: true,
   oneYearSalaryRevisionDate: true,
-  professionalReferences: true,
-  parentGuardianName: true,
-  parentGuardianPhone: true,
-  parentGuardianDateOfBirth: true,
-  secondParentGuardianName: true,
-  secondParentGuardianPhone: true,
-  secondParentGuardianDateOfBirth: true,
-  maritalStatus: true,
-  spouseName: true,
-  spouseContactNumber: true,
-  spouseDateOfBirth: true,
-  marriageAnniversaryDate: true,
-  bloodGroup: true,
-  medicalContactPersonName: true,
-  emergencyMedicalContactNumber: true,
-  medicalConditions: true,
-  allergies: true,
-  currentMedicationsOrSupplements: true,
-  pastSurgeriesOrProcedures: true,
-  mentalHealthHistory: true,
-  immunizationStatus: true,
-  tobaccoUse: true,
-  tobaccoFrequencyType: true,
-  alcoholUse: true,
-  alcoholFrequencyQuantity: true,
-  exerciseFrequency: true,
-  exerciseRoutineDetails: true,
-  wakeUpTime: true,
-  sleepTime: true,
-  medicalNotes: true,
-  phone: true,
-  dateOfBirth: true,
-  gender: true,
   timezone: true,
-  currentAddressStreetName: true,
-  currentAddressLandmark: true,
-  currentAddressCity: true,
-  currentAddressDistrict: true,
-  currentAddressState: true,
-  currentAddressPostalCode: true,
-  currentAddressCountry: true,
-  commuteAddressStreetName: true,
-  commuteAddressLandmark: true,
-  commuteAddressCity: true,
-  commuteAddressDistrict: true,
-  commuteAddressState: true,
-  commuteAddressPostalCode: true,
-  commuteAddressCountry: true,
-  commuteAddressSameAsCurrent: true,
   membership: {
     select: {
       id: true,
@@ -969,27 +921,8 @@ const employeeGeneralSelect = {
   displayName: true,
   profilePhotoUrl: true,
   email: true,
-  phone: true,
-  dateOfBirth: true,
   namePrefix: true,
-  gender: true,
   timezone: true,
-  currentAddressStreetName: true,
-  currentAddressLandmark: true,
-  currentAddressCity: true,
-  currentAddressDistrict: true,
-  currentAddressState: true,
-  currentAddressPostalCode: true,
-  currentAddressCountry: true,
-  commuteAddressStreetName: true,
-  commuteAddressLandmark: true,
-  commuteAddressCity: true,
-  commuteAddressDistrict: true,
-  commuteAddressState: true,
-  commuteAddressPostalCode: true,
-  commuteAddressCountry: true,
-  commuteAddressSameAsCurrent: true,
-  professionalReferences: true,
   firstName: true,
   lastName: true,
   personalDetails: true
@@ -999,36 +932,6 @@ const employeePersonalSelect = {
   id: true,
   displayName: true,
   profilePhotoUrl: true,
-  professionalReferences: true,
-  parentGuardianName: true,
-  parentGuardianPhone: true,
-  parentGuardianDateOfBirth: true,
-  secondParentGuardianName: true,
-  secondParentGuardianPhone: true,
-  secondParentGuardianDateOfBirth: true,
-  maritalStatus: true,
-  spouseName: true,
-  spouseContactNumber: true,
-  spouseDateOfBirth: true,
-  marriageAnniversaryDate: true,
-  bloodGroup: true,
-  medicalContactPersonName: true,
-  emergencyMedicalContactNumber: true,
-  medicalConditions: true,
-  allergies: true,
-  currentMedicationsOrSupplements: true,
-  pastSurgeriesOrProcedures: true,
-  mentalHealthHistory: true,
-  immunizationStatus: true,
-  tobaccoUse: true,
-  tobaccoFrequencyType: true,
-  alcoholUse: true,
-  alcoholFrequencyQuantity: true,
-  exerciseFrequency: true,
-  exerciseRoutineDetails: true,
-  wakeUpTime: true,
-  sleepTime: true,
-  medicalNotes: true,
   personalDetails: true,
   healthDetails: true
 } as const;
@@ -1286,39 +1189,36 @@ const formatEmployeeGeneral = (employee: EmployeeGeneralRecord) => {
   const personal = employee.personalDetails;
 
   return {
-    professionalReferences: parseProfessionalReferences(
-      personal?.professionalReferences ?? employee.professionalReferences
-    ),
+    professionalReferences: parseProfessionalReferences(personal?.professionalReferences),
     namePrefix: employee.namePrefix,
     firstName: employee.firstName,
     lastName: employee.lastName,
     displayName: employee.displayName,
     profilePhotoUrl: employee.profilePhotoUrl,
     workEmail: employee.email,
-    phone: personal?.phone ?? employee.phone,
-    dateOfBirth: formatDate(personal?.dateOfBirth ?? employee.dateOfBirth),
-    gender: personal?.gender ?? employee.gender,
+    phone: personal?.phone ?? null,
+    dateOfBirth: formatDate(personal?.dateOfBirth ?? null),
+    gender: personal?.gender ?? null,
     timezone: employee.timezone,
     currentAddress: formatAddressSection({
-      streetName: personal?.currentAddressStreetName ?? employee.currentAddressStreetName,
-      landmark: personal?.currentAddressLandmark ?? employee.currentAddressLandmark,
-      city: personal?.currentAddressCity ?? employee.currentAddressCity,
-      district: personal?.currentAddressDistrict ?? employee.currentAddressDistrict,
-      state: personal?.currentAddressState ?? employee.currentAddressState,
-      postalCode: personal?.currentAddressPostalCode ?? employee.currentAddressPostalCode,
-      country: personal?.currentAddressCountry ?? employee.currentAddressCountry
+      streetName: personal?.currentAddressStreetName ?? null,
+      landmark: personal?.currentAddressLandmark ?? null,
+      city: personal?.currentAddressCity ?? null,
+      district: personal?.currentAddressDistrict ?? null,
+      state: personal?.currentAddressState ?? null,
+      postalCode: personal?.currentAddressPostalCode ?? null,
+      country: personal?.currentAddressCountry ?? null
     }),
     commuteAddress: formatAddressSection({
-      streetName: personal?.commuteAddressStreetName ?? employee.commuteAddressStreetName,
-      landmark: personal?.commuteAddressLandmark ?? employee.commuteAddressLandmark,
-      city: personal?.commuteAddressCity ?? employee.commuteAddressCity,
-      district: personal?.commuteAddressDistrict ?? employee.commuteAddressDistrict,
-      state: personal?.commuteAddressState ?? employee.commuteAddressState,
-      postalCode: personal?.commuteAddressPostalCode ?? employee.commuteAddressPostalCode,
-      country: personal?.commuteAddressCountry ?? employee.commuteAddressCountry
+      streetName: personal?.commuteAddressStreetName ?? null,
+      landmark: personal?.commuteAddressLandmark ?? null,
+      city: personal?.commuteAddressCity ?? null,
+      district: personal?.commuteAddressDistrict ?? null,
+      state: personal?.commuteAddressState ?? null,
+      postalCode: personal?.commuteAddressPostalCode ?? null,
+      country: personal?.commuteAddressCountry ?? null
     }),
-    commuteSameAsCurrent:
-      personal?.commuteAddressSameAsCurrent ?? employee.commuteAddressSameAsCurrent
+    commuteSameAsCurrent: personal?.commuteAddressSameAsCurrent ?? true
   };
 };
 
@@ -1327,51 +1227,38 @@ const formatEmployeePersonal = (employee: EmployeePersonalRecord) => {
   const health = employee.healthDetails;
 
   return {
-    professionalReferences: parseProfessionalReferences(
-      personal?.professionalReferences ?? employee.professionalReferences
-    ),
-    parentGuardianName: personal?.parentGuardianName ?? employee.parentGuardianName,
-    parentGuardianPhone: personal?.parentGuardianPhone ?? employee.parentGuardianPhone,
-    parentGuardianDateOfBirth: formatDate(
-      personal?.parentGuardianDateOfBirth ?? employee.parentGuardianDateOfBirth
-    ),
-    secondParentGuardianName:
-      personal?.secondParentGuardianName ?? employee.secondParentGuardianName,
-    secondParentGuardianPhone:
-      personal?.secondParentGuardianPhone ?? employee.secondParentGuardianPhone,
+    professionalReferences: parseProfessionalReferences(personal?.professionalReferences),
+    parentGuardianName: personal?.parentGuardianName ?? null,
+    parentGuardianPhone: personal?.parentGuardianPhone ?? null,
+    parentGuardianDateOfBirth: formatDate(personal?.parentGuardianDateOfBirth ?? null),
+    secondParentGuardianName: personal?.secondParentGuardianName ?? null,
+    secondParentGuardianPhone: personal?.secondParentGuardianPhone ?? null,
     secondParentGuardianDateOfBirth: formatDate(
-      personal?.secondParentGuardianDateOfBirth ?? employee.secondParentGuardianDateOfBirth
+      personal?.secondParentGuardianDateOfBirth ?? null
     ),
-    maritalStatus: personal?.maritalStatus ?? employee.maritalStatus,
-    spouseName: personal?.spouseName ?? employee.spouseName,
-    spouseContactNumber: personal?.spouseContactNumber ?? employee.spouseContactNumber,
-    spouseDateOfBirth: formatDate(personal?.spouseDateOfBirth ?? employee.spouseDateOfBirth),
-    marriageAnniversaryDate: formatDate(
-      personal?.marriageAnniversaryDate ?? employee.marriageAnniversaryDate
-    ),
-    bloodGroup: personal?.bloodGroup ?? employee.bloodGroup,
-    medicalContactPersonName:
-      health?.medicalContactPersonName ?? employee.medicalContactPersonName,
-    emergencyMedicalContactNumber:
-      health?.emergencyMedicalContactNumber ?? employee.emergencyMedicalContactNumber,
-    medicalConditions: health?.medicalConditions ?? employee.medicalConditions,
-    allergies: health?.allergies ?? employee.allergies,
-    currentMedicationsOrSupplements:
-      health?.currentMedicationsOrSupplements ?? employee.currentMedicationsOrSupplements,
-    pastSurgeriesOrProcedures:
-      health?.pastSurgeriesOrProcedures ?? employee.pastSurgeriesOrProcedures,
-    mentalHealthHistory: health?.mentalHealthHistory ?? employee.mentalHealthHistory,
-    immunizationStatus: health?.immunizationStatus ?? employee.immunizationStatus,
-    tobaccoUse: health?.tobaccoUse ?? employee.tobaccoUse,
-    tobaccoFrequencyType: health?.tobaccoFrequencyType ?? employee.tobaccoFrequencyType,
-    alcoholUse: health?.alcoholUse ?? employee.alcoholUse,
-    alcoholFrequencyQuantity:
-      health?.alcoholFrequencyQuantity ?? employee.alcoholFrequencyQuantity,
-    exerciseFrequency: health?.exerciseFrequency ?? employee.exerciseFrequency,
-    exerciseRoutineDetails: health?.exerciseRoutineDetails ?? employee.exerciseRoutineDetails,
-    wakeUpTime: health?.wakeUpTime ?? employee.wakeUpTime,
-    sleepTime: health?.sleepTime ?? employee.sleepTime,
-    medicalNotes: health?.medicalNotes ?? employee.medicalNotes
+    maritalStatus: personal?.maritalStatus ?? null,
+    spouseName: personal?.spouseName ?? null,
+    spouseContactNumber: personal?.spouseContactNumber ?? null,
+    spouseDateOfBirth: formatDate(personal?.spouseDateOfBirth ?? null),
+    marriageAnniversaryDate: formatDate(personal?.marriageAnniversaryDate ?? null),
+    bloodGroup: personal?.bloodGroup ?? null,
+    medicalContactPersonName: health?.medicalContactPersonName ?? null,
+    emergencyMedicalContactNumber: health?.emergencyMedicalContactNumber ?? null,
+    medicalConditions: health?.medicalConditions ?? null,
+    allergies: health?.allergies ?? null,
+    currentMedicationsOrSupplements: health?.currentMedicationsOrSupplements ?? null,
+    pastSurgeriesOrProcedures: health?.pastSurgeriesOrProcedures ?? null,
+    mentalHealthHistory: health?.mentalHealthHistory ?? null,
+    immunizationStatus: health?.immunizationStatus ?? null,
+    tobaccoUse: health?.tobaccoUse ?? null,
+    tobaccoFrequencyType: health?.tobaccoFrequencyType ?? null,
+    alcoholUse: health?.alcoholUse ?? null,
+    alcoholFrequencyQuantity: health?.alcoholFrequencyQuantity ?? null,
+    exerciseFrequency: health?.exerciseFrequency ?? null,
+    exerciseRoutineDetails: health?.exerciseRoutineDetails ?? null,
+    wakeUpTime: health?.wakeUpTime ?? null,
+    sleepTime: health?.sleepTime ?? null,
+    medicalNotes: health?.medicalNotes ?? null
   };
 };
 
@@ -1687,10 +1574,10 @@ const formatEmployeeDetail = async (
 
   return {
     ...summary,
-    phone: employee.personalDetails?.phone ?? employee.phone,
+    phone: employee.personalDetails?.phone ?? null,
     timezone: employee.timezone,
-    dateOfBirth: formatDate(employee.personalDetails?.dateOfBirth ?? employee.dateOfBirth),
-    gender: employee.personalDetails?.gender ?? employee.gender,
+    dateOfBirth: formatDate(employee.personalDetails?.dateOfBirth ?? null),
+    gender: employee.personalDetails?.gender ?? null,
     employmentStatus: employee.employmentStatus,
     employmentType: employee.employmentType,
     employmentStatusLabel: toSentenceCase(employee.employmentStatus),
@@ -2852,58 +2739,11 @@ export const updateEmployee = async (
     parsedInput.employeeId,
     parsedInput.tenantId
   );
-  const existingPersonal = existingEmployee.personalDetails ?? {
-    dateOfBirth: existingEmployee.dateOfBirth,
-    gender: existingEmployee.gender,
-    phone: existingEmployee.phone,
-    currentAddressStreetName: existingEmployee.currentAddressStreetName,
-    currentAddressLandmark: existingEmployee.currentAddressLandmark,
-    currentAddressCity: existingEmployee.currentAddressCity,
-    currentAddressDistrict: existingEmployee.currentAddressDistrict,
-    currentAddressState: existingEmployee.currentAddressState,
-    currentAddressPostalCode: existingEmployee.currentAddressPostalCode,
-    currentAddressCountry: existingEmployee.currentAddressCountry,
-    commuteAddressStreetName: existingEmployee.commuteAddressStreetName,
-    commuteAddressLandmark: existingEmployee.commuteAddressLandmark,
-    commuteAddressCity: existingEmployee.commuteAddressCity,
-    commuteAddressDistrict: existingEmployee.commuteAddressDistrict,
-    commuteAddressState: existingEmployee.commuteAddressState,
-    commuteAddressPostalCode: existingEmployee.commuteAddressPostalCode,
-    commuteAddressCountry: existingEmployee.commuteAddressCountry,
-    commuteAddressSameAsCurrent: existingEmployee.commuteAddressSameAsCurrent,
-    professionalReferences: existingEmployee.professionalReferences,
-    parentGuardianName: existingEmployee.parentGuardianName,
-    parentGuardianPhone: existingEmployee.parentGuardianPhone,
-    parentGuardianDateOfBirth: existingEmployee.parentGuardianDateOfBirth,
-    secondParentGuardianName: existingEmployee.secondParentGuardianName,
-    secondParentGuardianPhone: existingEmployee.secondParentGuardianPhone,
-    secondParentGuardianDateOfBirth: existingEmployee.secondParentGuardianDateOfBirth,
-    maritalStatus: existingEmployee.maritalStatus,
-    spouseName: existingEmployee.spouseName,
-    spouseContactNumber: existingEmployee.spouseContactNumber,
-    spouseDateOfBirth: existingEmployee.spouseDateOfBirth,
-    marriageAnniversaryDate: existingEmployee.marriageAnniversaryDate,
-    bloodGroup: existingEmployee.bloodGroup
-  };
-  const existingHealth = existingEmployee.healthDetails ?? {
-    medicalContactPersonName: existingEmployee.medicalContactPersonName,
-    emergencyMedicalContactNumber: existingEmployee.emergencyMedicalContactNumber,
-    medicalConditions: existingEmployee.medicalConditions,
-    allergies: existingEmployee.allergies,
-    currentMedicationsOrSupplements: existingEmployee.currentMedicationsOrSupplements,
-    pastSurgeriesOrProcedures: existingEmployee.pastSurgeriesOrProcedures,
-    mentalHealthHistory: existingEmployee.mentalHealthHistory,
-    immunizationStatus: existingEmployee.immunizationStatus,
-    tobaccoUse: existingEmployee.tobaccoUse,
-    tobaccoFrequencyType: existingEmployee.tobaccoFrequencyType,
-    alcoholUse: existingEmployee.alcoholUse,
-    alcoholFrequencyQuantity: existingEmployee.alcoholFrequencyQuantity,
-    exerciseFrequency: existingEmployee.exerciseFrequency,
-    exerciseRoutineDetails: existingEmployee.exerciseRoutineDetails,
-    wakeUpTime: existingEmployee.wakeUpTime,
-    sleepTime: existingEmployee.sleepTime,
-    medicalNotes: existingEmployee.medicalNotes
-  };
+  if (!existingEmployee.personalDetails || !existingEmployee.healthDetails) {
+    throw new ValidationError('Employee personal and health details must be migrated before update');
+  }
+  const existingPersonal = existingEmployee.personalDetails;
+  const existingHealth = existingEmployee.healthDetails;
 
   const nextFirstName =
     parsedInput.firstName === undefined

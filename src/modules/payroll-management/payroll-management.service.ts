@@ -66,6 +66,52 @@ type PayrollResolvedMonthScheduleContext = {
   holidayLookupKey: string;
 };
 
+const employeePayslipProfileSelect = Prisma.validator<Prisma.EmployeeSelect>()({
+  id: true,
+  displayName: true,
+  employeeCode: true,
+  joinDate: true,
+  designation: true,
+  office: true,
+  department: {
+    select: {
+      name: true
+    }
+  },
+  jobTitleRecord: {
+    select: {
+      title: true
+    }
+  },
+  officeRecord: {
+    select: {
+      name: true
+    }
+  },
+  statutoryDetails: {
+    select: {
+      panNumber: true,
+      uanNumber: true,
+      epsAccountNumber: true
+    }
+  },
+  personalDetails: {
+    select: {
+      gender: true
+    }
+  },
+  bankDetails: {
+    select: {
+      bankName: true,
+      bankAccountNumber: true
+    }
+  }
+});
+
+type EmployeePayslipProfileRecord = Prisma.EmployeeGetPayload<{
+  select: typeof employeePayslipProfileSelect;
+}>;
+
 const ensureTenantAdmin = (session: TenantScopedSession) => {
   if (session.role !== 'tenant_admin') {
     throw new ForbiddenError('Tenant admin session required');
@@ -1637,48 +1683,12 @@ export const listEmployeeSalaryAssignments = async (
 ) => {
   ensureTenantScope(tenantId, session);
 
-  const employee = await prisma.employee.findFirst({
+  const employee: EmployeePayslipProfileRecord | null = await prisma.employee.findFirst({
     where: {
       id: employeeId,
       tenantId
     },
-    select: {
-      id: true,
-      displayName: true,
-      employeeCode: true,
-      gender: true,
-      joinDate: true,
-      designation: true,
-      office: true,
-      department: {
-        select: {
-          name: true
-        }
-      },
-      jobTitleRecord: {
-        select: {
-          title: true
-        }
-      },
-      officeRecord: {
-        select: {
-          name: true
-        }
-      },
-      statutoryDetails: {
-        select: {
-          panNumber: true,
-          uanNumber: true,
-          epsAccountNumber: true
-        }
-      },
-      bankDetails: {
-        select: {
-          bankName: true,
-          bankAccountNumber: true
-        }
-      }
-    }
+    select: employeePayslipProfileSelect
   });
 
   if (!employee) {
@@ -1796,7 +1806,7 @@ export const listEmployeeSalaryAssignments = async (
       companyLogoUrl: tenantSettings?.logoUrl ?? null,
       employeeName: employee.displayName,
       employeeCode: employee.employeeCode,
-      gender: employee.gender,
+      gender: employee.personalDetails?.gender ?? null,
       joinDate: employee.joinDate?.toISOString() ?? null,
       designation: employee.jobTitleRecord?.title ?? employee.designation,
       department: employee.department?.name ?? null,

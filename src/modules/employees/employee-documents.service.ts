@@ -8,6 +8,47 @@ import { logger } from '@/shared/logging/logger';
 const toNumber = (value: Prisma.Decimal | number | null | undefined) =>
   value == null ? 0 : value instanceof Prisma.Decimal ? value.toNumber() : value;
 
+const payslipProfileEmployeeSelect = Prisma.validator<Prisma.EmployeeSelect>()({
+  displayName: true,
+  employeeCode: true,
+  joinDate: true,
+  designation: true,
+  office: true,
+  department: {
+    select: {
+      name: true
+    }
+  },
+  jobTitleRecord: {
+    select: {
+      title: true
+    }
+  },
+  officeRecord: {
+    select: {
+      name: true
+    }
+  },
+  statutoryDetails: {
+    select: {
+      panNumber: true,
+      uanNumber: true,
+      epsAccountNumber: true
+    }
+  },
+  personalDetails: {
+    select: {
+      gender: true
+    }
+  },
+  bankDetails: {
+    select: {
+      bankName: true,
+      bankAccountNumber: true
+    }
+  }
+});
+
 const parseAttendanceSummaryDetails = (
   value: unknown
 ): {
@@ -1521,42 +1562,7 @@ export const getEssEmployeePayslipDetail = async (payslipId: string, session: Te
           }
         },
         employee: {
-          select: {
-            displayName: true,
-            employeeCode: true,
-            gender: true,
-            joinDate: true,
-            designation: true,
-            office: true,
-            department: {
-              select: {
-                name: true
-              }
-            },
-            jobTitleRecord: {
-              select: {
-                title: true
-              }
-            },
-            officeRecord: {
-              select: {
-                name: true
-              }
-            },
-            statutoryDetails: {
-              select: {
-                panNumber: true,
-                uanNumber: true,
-                epsAccountNumber: true
-              }
-            },
-            bankDetails: {
-              select: {
-                bankName: true,
-                bankAccountNumber: true
-              }
-            }
-          }
+          select: payslipProfileEmployeeSelect
         }
       }
     }),
@@ -1668,7 +1674,7 @@ export const getEssEmployeePayslipDetail = async (payslipId: string, session: Te
       employee: {
         name: payrollPayslip.employee.displayName,
         code: payrollPayslip.employee.employeeCode,
-        gender: payrollPayslip.employee.gender,
+        gender: payrollPayslip.employee.personalDetails?.gender ?? null,
         joinDate: payrollPayslip.employee.joinDate?.toISOString() ?? null,
         designation:
           payrollPayslip.employee.jobTitleRecord?.title ?? payrollPayslip.employee.designation,

@@ -276,7 +276,8 @@ const getEssEmployeeRecord = async (session: TenantScopedSession) => {
         select: {
           id: true
         }
-      }
+      },
+      personalDetails: true
     }
   });
 
@@ -551,28 +552,30 @@ export const getEssProfileData = async (
       firstName: employee.firstName,
       lastName: employee.lastName,
       email: employee.email,
-      phone: employee.phone,
+      phone: employee.personalDetails?.phone ?? null,
       currentAddress: formatAddressParts({
-        streetName: employee.currentAddressStreetName,
-        landmark: employee.currentAddressLandmark,
-        city: employee.currentAddressCity,
-        district: employee.currentAddressDistrict,
-        state: employee.currentAddressState,
-        postalCode: employee.currentAddressPostalCode,
-        country: employee.currentAddressCountry
+        streetName: employee.personalDetails?.currentAddressStreetName ?? null,
+        landmark: employee.personalDetails?.currentAddressLandmark ?? null,
+        city: employee.personalDetails?.currentAddressCity ?? null,
+        district: employee.personalDetails?.currentAddressDistrict ?? null,
+        state: employee.personalDetails?.currentAddressState ?? null,
+        postalCode: employee.personalDetails?.currentAddressPostalCode ?? null,
+        country: employee.personalDetails?.currentAddressCountry ?? null
       }),
       commuteAddress: formatAddressParts({
-        streetName: employee.commuteAddressStreetName,
-        landmark: employee.commuteAddressLandmark,
-        city: employee.commuteAddressCity,
-        district: employee.commuteAddressDistrict,
-        state: employee.commuteAddressState,
-        postalCode: employee.commuteAddressPostalCode,
-        country: employee.commuteAddressCountry
+        streetName: employee.personalDetails?.commuteAddressStreetName ?? null,
+        landmark: employee.personalDetails?.commuteAddressLandmark ?? null,
+        city: employee.personalDetails?.commuteAddressCity ?? null,
+        district: employee.personalDetails?.commuteAddressDistrict ?? null,
+        state: employee.personalDetails?.commuteAddressState ?? null,
+        postalCode: employee.personalDetails?.commuteAddressPostalCode ?? null,
+        country: employee.personalDetails?.commuteAddressCountry ?? null
       }),
-      commuteSameAsCurrent: employee.commuteAddressSameAsCurrent,
-      dateOfBirth: formatDate(employee.dateOfBirth),
-      gender: employee.gender ? toSentenceCase(employee.gender) : null,
+      commuteSameAsCurrent: employee.personalDetails?.commuteAddressSameAsCurrent ?? true,
+      dateOfBirth: formatDate(employee.personalDetails?.dateOfBirth ?? null),
+      gender: employee.personalDetails?.gender
+        ? toSentenceCase(employee.personalDetails.gender)
+        : null,
       timezone: employee.timezone,
       designation: employee.designation,
       departmentName: employee.department?.name ?? null,

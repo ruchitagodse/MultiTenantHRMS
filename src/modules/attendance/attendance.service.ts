@@ -3710,6 +3710,11 @@ export const getTenantAttendanceWorkspaceData = async (
           id: true,
           name: true
         }
+      },
+      personalDetails: {
+        select: {
+          phone: true
+        }
       }
     },
     orderBy: {
@@ -4092,7 +4097,7 @@ export const getTenantAttendanceWorkspaceData = async (
         employeeCode: employee.employeeCode,
         displayName: employee.displayName,
         email: employee.email,
-        phone: employee.phone,
+        phone: employee.personalDetails?.phone ?? null,
         designation: employee.designation,
         departmentName: employee.department?.name ?? null,
         office: employee.office,
