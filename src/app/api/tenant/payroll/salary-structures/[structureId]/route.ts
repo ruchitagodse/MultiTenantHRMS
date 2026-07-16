@@ -15,6 +15,7 @@ type SalaryStructureComponentBody = {
 type UpdateSalaryStructureBody = {
   name?: string;
   description?: string | null;
+  prorationMethod?: 'calendar_days' | 'working_days' | 'fixed_30_days';
   isActive?: boolean;
   components?: SalaryStructureComponentBody[];
 };
@@ -42,6 +43,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         structureId,
         name: body.name,
         description: body.description,
+        prorationMethod: body.prorationMethod,
         isActive: body.isActive,
         components: body.components?.map((component, index) => ({
           salaryComponentId: component.salaryComponentId ?? '',

@@ -62,6 +62,10 @@ type UpdateWorkScheduleBody = {
   fullDayMinimumMinutes?: number;
   halfDayMinimumMinutes?: number;
   scheduleType?: 'duration_based' | 'clock_based';
+  lateMarkEnabled?: boolean;
+  lateMarkGraceMinutes?: number | null;
+  allowedLateMarksPerMonth?: number | null;
+  lateMarkPenaltyMode?: 'lop' | 'lop_half_day' | null;
   isDefault?: boolean;
   days?: WorkScheduleDayBody[];
   occurrenceRules?: WorkScheduleOccurrenceRuleBody[];
@@ -169,6 +173,10 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
               fullDayMinimumMinutes: body.fullDayMinimumMinutes,
               halfDayMinimumMinutes: body.halfDayMinimumMinutes,
               scheduleType: body.scheduleType,
+              lateMarkEnabled: body.lateMarkEnabled,
+              lateMarkGraceMinutes: body.lateMarkGraceMinutes,
+              allowedLateMarksPerMonth: body.allowedLateMarksPerMonth,
+              lateMarkPenaltyMode: body.lateMarkPenaltyMode,
               isDefault: body.isDefault,
               days,
               occurrenceRules

@@ -39,6 +39,10 @@ const buildTestWorkSchedule = (): FormattedWorkSchedule =>
     fullDayMinimumMinutes: 420,
     halfDayMinimumMinutes: 240,
     scheduleType: 'clock_based',
+    lateMarkEnabled: true,
+    lateMarkGraceMinutes: 15,
+    allowedLateMarksPerMonth: 3,
+    lateMarkPenaltyMode: 'lop',
     isDefault: true,
     status: 'active',
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -95,6 +99,7 @@ describe('payrollManagementUtils.calculateFrozenAttendanceSummary', () => {
       halfDayDays: 0,
       paidLeaveDays: 0,
       holidayDays: 0,
+      lateMarkCount: 2,
       periodLabel: 'June 2026'
     });
 
@@ -102,9 +107,38 @@ describe('payrollManagementUtils.calculateFrozenAttendanceSummary', () => {
     expect(summary.lopDays).toBe(14);
     expect(summary.payableDays).toBe(16);
     expect(summary.halfDayDays).toBe(0);
-    expect(summary.notes).toContain('treated as LOP');
+    expect(summary.lateMarkCount).toBe(2);
+    expect(summary.notes).toContain('frozen before payroll calculation');
     expect(summary.monthDays).toBe(30);
     expect(summary.offDays).toBe(4);
+  });
+
+  it('freezes calendar and working day proration fields', () => {
+    const summary = payrollManagementUtils.calculateFrozenAttendanceSummary({
+      employeeId: 'emp-1',
+      employeeName: 'Khizar Shaikh',
+      employeeCode: 'EMP001',
+      monthDays: 31,
+      workingDays: 26,
+      offDays: 5,
+      joiningAdjustmentDays: 2,
+      exitAdjustmentDays: 1,
+      presentDays: 20,
+      halfDayDays: 1,
+      paidLeaveDays: 2,
+      holidayDays: 3,
+      lateMarkCount: 0,
+      periodLabel: 'July 2026'
+    });
+
+    expect(summary.calendarDays).toBe(31);
+    expect(summary.scheduledWorkingDays).toBe(29);
+    expect(summary.workingDayPayableDays).toBe(23);
+    expect(summary.workingDayLopDays).toBe(3);
+    expect(summary.calendarDayPayableDays).toBe(25);
+    expect(summary.calendarDayLopDays).toBe(6);
+    expect(summary.joiningAdjustmentDays).toBe(2);
+    expect(summary.exitAdjustmentDays).toBe(1);
   });
 });
 
@@ -121,6 +155,7 @@ describe('payrollManagementUtils.calculateFrozenAttendanceSummary half-day handl
       halfDayDays: 4.5,
       paidLeaveDays: 0,
       holidayDays: 0,
+      lateMarkCount: 1,
       periodLabel: 'June 2026'
     });
 
@@ -128,6 +163,39 @@ describe('payrollManagementUtils.calculateFrozenAttendanceSummary half-day handl
     expect(summary.halfDayDays).toBe(4.5);
     expect(summary.absentDays).toBe(9.5);
     expect(summary.payableDays).toBe(20.5);
+  });
+});
+
+describe('payrollManagementUtils.alignFrozenAttendanceSummaryWithAttendanceReport', () => {
+  it('keeps the frozen payroll summary aligned with the live attendance report totals', () => {
+    const frozenSummary = payrollManagementUtils.calculateFrozenAttendanceSummary({
+      employeeId: 'emp-ruchita',
+      employeeName: 'Ruchita Godse',
+      employeeCode: 'KSPL000004',
+      monthDays: 30,
+      workingDays: 24,
+      offDays: 6,
+      presentDays: 17,
+      halfDayDays: 2,
+      paidLeaveDays: 0,
+      holidayDays: 0,
+      lateMarkCount: 5,
+      periodLabel: 'June 2026'
+    });
+
+    const alignedSummary = payrollManagementUtils.alignFrozenAttendanceSummaryWithAttendanceReport(
+      frozenSummary,
+      {
+        presentAdjustedLeaves: 19.5,
+        lop: 4.5
+      }
+    );
+
+    expect(alignedSummary.payableDays).toBe(19.5);
+    expect(alignedSummary.lopDays).toBe(4.5);
+    expect(alignedSummary.workingDayPayableDays).toBe(19.5);
+    expect(alignedSummary.workingDayLopDays).toBe(4.5);
+    expect(alignedSummary.absentDays).toBe(4.5);
   });
 });
 
@@ -144,6 +212,7 @@ describe('payrollManagementUtils.calculateFrozenAttendanceSummary holiday handli
       halfDayDays: 2,
       paidLeaveDays: 1,
       holidayDays: 5,
+      lateMarkCount: 3,
       periodLabel: 'June 2026'
     });
 
@@ -151,6 +220,45 @@ describe('payrollManagementUtils.calculateFrozenAttendanceSummary holiday handli
     expect(summary.absentDays).toBe(7);
     expect(summary.lopDays).toBe(7);
     expect(summary.payableDays).toBe(13);
+  });
+});
+
+describe('payrollManagementUtils.calculateLossOfPayDeductionBase', () => {
+  it('uses only flagged fixed or formula earning components for LOP deduction base', () => {
+    const deductionBase = payrollManagementUtils.calculateLossOfPayDeductionBase([
+      {
+        componentType: 'earning',
+        calculationMode: 'fixed',
+        creditedAmount: 10000,
+        prorateForLossOfPay: true
+      },
+      {
+        componentType: 'earning',
+        calculationMode: 'formula',
+        creditedAmount: 2500,
+        prorateForLossOfPay: true
+      },
+      {
+        componentType: 'earning',
+        calculationMode: 'fixed',
+        creditedAmount: 4000,
+        prorateForLossOfPay: false
+      },
+      {
+        componentType: 'earning',
+        calculationMode: 'input_based',
+        creditedAmount: 3000,
+        prorateForLossOfPay: true
+      },
+      {
+        componentType: 'deduction',
+        calculationMode: 'fixed',
+        creditedAmount: 1200,
+        prorateForLossOfPay: true
+      }
+    ]);
+
+    expect(deductionBase).toBe(12500);
   });
 });
 
@@ -224,6 +332,131 @@ describe('payrollManagementUtils.getPayrollAttendanceDayValue', () => {
         new Date('2026-04-20T23:59:59.999Z')
       )
     ).toBe(0.5);
+  });
+
+  it('treats break-credit-qualified attendance as a full payroll day', () => {
+    const workSchedule = buildTestWorkSchedule();
+    workSchedule.days[0].breaks = [
+      {
+        id: 'break-lunch',
+        name: 'Lunch',
+        startTime: '13:00',
+        endTime: '13:30',
+        durationMinutes: 30,
+        durationLabel: '0h 30m',
+        sortOrder: 0,
+        autoApplyOnLogout: true
+      }
+    ];
+
+    const scheduleResolution = {
+      source: 'tenant' as const,
+      sourceLabel: 'Tenant default schedule',
+      assignmentId: null,
+      effectiveFrom: '2026-01-01T00:00:00.000Z',
+      effectiveTo: null,
+      workSchedule
+    };
+    const scheduleDay = attendanceUtils.getScheduleDaySnapshot(scheduleResolution, '2026-04-20');
+    const record: PayrollAttendanceDayRecord = {
+      businessDateKey: '2026-04-20',
+      timezone: 'Asia/Calcutta',
+      isHoliday: false,
+      sessions: [
+        {
+          loginAt: new Date('2026-04-20T03:30:00.000Z'),
+          logoutAt: new Date('2026-04-20T10:45:00.000Z'),
+          breaks: [
+            {
+              breakStartAt: new Date('2026-04-20T07:30:00.000Z'),
+              breakEndAt: new Date('2026-04-20T08:15:00.000Z')
+            }
+          ]
+        }
+      ]
+    };
+
+    expect(
+      payrollManagementUtils.getPayrollAttendanceDayValue(
+        record,
+        { resolution: scheduleResolution, scheduleDay },
+        new Date('2026-04-20T23:59:59.999Z')
+      )
+    ).toBe(1);
+  });
+});
+
+describe('payrollManagementUtils.calculatePayrollComponentProration', () => {
+  const attendanceSummary = {
+    employeeId: 'emp-4',
+    employeeName: 'Ayaan Khan',
+    employeeCode: 'EMP004',
+    monthDays: 31,
+    calendarDays: 31,
+    scheduledWorkingDays: 25,
+    workingDays: 24,
+    offDays: 6,
+    weeklyOffDays: 6,
+    holidayDays: 1,
+    payableDays: 20,
+    lopDays: 4,
+    workingDayPayableDays: 20,
+    workingDayLopDays: 4,
+    calendarDayPayableDays: 26,
+    calendarDayLopDays: 5,
+    joiningAdjustmentDays: 0,
+    exitAdjustmentDays: 0,
+    halfDayDays: 1,
+    paidLeaveDays: 3,
+    presentDays: 18,
+    absentDays: 4,
+    lateMarkCount: 0,
+    notes: 'Frozen'
+  };
+
+  it('uses calendar days for calendar proration', () => {
+    const result = payrollManagementUtils.calculatePayrollComponentProration({
+      monthlyAmount: 31000,
+      componentType: 'earning',
+      isProratable: true,
+      prorationMethod: 'calendar_days',
+      attendanceSummary
+    });
+
+    expect(result.divisor).toBe(31);
+    expect(result.lopDays).toBe(5);
+    expect(result.lopDeduction).toBe(5000);
+    expect(result.creditedAmount).toBe(26000);
+  });
+
+  it('uses scheduled working days for working-day proration', () => {
+    const result = payrollManagementUtils.calculatePayrollComponentProration({
+      monthlyAmount: 25000,
+      componentType: 'earning',
+      isProratable: true,
+      prorationMethod: 'working_days',
+      attendanceSummary
+    });
+
+    expect(result.divisor).toBe(25);
+    expect(result.lopDays).toBe(4);
+    expect(result.lopDeduction).toBe(4000);
+    expect(result.creditedAmount).toBe(21000);
+  });
+
+  it('uses a fixed divisor of 30 with calendar-style LOP counting for fixed-30 proration', () => {
+    const result = payrollManagementUtils.calculatePayrollComponentProration({
+      monthlyAmount: 30000,
+      componentType: 'earning',
+      isProratable: true,
+      prorationMethod: 'fixed_30_days',
+      attendanceSummary
+    });
+
+    expect(result.divisor).toBe(30);
+    expect(result.lopDays).toBe(5);
+    expect(result.lopDeduction).toBe(5000);
+    expect(result.creditedAmount).toBe(25000);
   });
 });
 

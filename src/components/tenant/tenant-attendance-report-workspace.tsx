@@ -63,6 +63,18 @@ const getStatusClassName = (code: string, frozen = false) => {
     return 'bg-slate-100 text-slate-500';
   }
 
+  if (code.startsWith('HD/')) {
+    return 'bg-transparent text-slate-700';
+  }
+
+  if (code.includes('HLOP')) {
+    return 'bg-orange-50 text-orange-700';
+  }
+
+  if (code === 'LOP' || code === 'A' || code.includes('/LOP')) {
+    return 'bg-rose-50 text-rose-700';
+  }
+
   switch (code) {
     case 'P':
       return 'bg-emerald-50 text-emerald-700';
@@ -72,9 +84,6 @@ const getStatusClassName = (code: string, frozen = false) => {
       return 'bg-sky-50 text-sky-700';
     case 'HD':
       return 'bg-amber-50 text-amber-700';
-    case 'LOP':
-    case 'A':
-      return 'bg-rose-50 text-rose-700';
     case 'WO':
     case 'NH':
       return 'bg-indigo-50 text-indigo-700';
@@ -83,12 +92,52 @@ const getStatusClassName = (code: string, frozen = false) => {
   }
 };
 
-const getCellHref = (employeeId: string, dateKey: string, code: string) => {
+const getCombinedLeaveBackground = (code: string) =>
+  code === 'LOP' || code === 'HLOP'
+    ? 'linear-gradient(135deg, #fffbeb 0%, #fffbeb 50%, #fff1f2 50%, #fff1f2 100%)'
+    : 'linear-gradient(135deg, #fffbeb 0%, #fffbeb 50%, #f0f9ff 50%, #f0f9ff 100%)';
+
+const renderAttendanceCode = (code: string) => {
+  if (!code.startsWith('HD/')) {
+    return code;
+  }
+
+  const leaveCode = code.split('/')[1] ?? 'LEAVE';
+
+  return (
+    <span
+      className="absolute inset-0 block h-full w-full overflow-hidden text-xs font-bold"
+      style={{ background: getCombinedLeaveBackground(leaveCode) }}
+      aria-label={code}
+    >
+      <span className="absolute left-2 top-1 text-amber-700">HD</span>
+      <span
+        className={`absolute bottom-1 right-2  ${
+          leaveCode === 'LOP' || leaveCode === 'HLOP' ? 'text-rose-700' : 'text-sky-700'
+        }`}
+      >
+        {leaveCode}
+      </span>
+    </span>
+  );
+};
+
+const getCellHref = (
+  employeeId: string,
+  dateKey: string,
+  code: string,
+  isLateMarkPenalty: boolean
+) => {
   if (!code || code === 'WO' || code === 'NH') {
     return null;
   }
 
-  if (code === 'PL' || code === 'SL' || code === 'CL' || code === 'LOP') {
+  if (
+    code.includes('PL') ||
+    code.includes('SL') ||
+    code.includes('CL') ||
+    ((code === 'LOP' || code === 'HLOP') && !isLateMarkPenalty)
+  ) {
     return `/app/employees/${employeeId}?tab=leave`;
   }
 
@@ -284,11 +333,13 @@ export function TenantAttendanceReportWorkspace({
         ...data.days.map((day) => day.weekday),
         'Working days',
         'Present + adjusted leaves',
-        'LOP'
+        'LOP',
+        'Late marks'
       ],
       [
         'Employee Name',
         ...data.days.map((day) => day.dayNumber),
+        '',
         '',
         '',
         ''
@@ -299,7 +350,8 @@ export function TenantAttendanceReportWorkspace({
           ...row.cells.map((cell) => getCellValue(cell, option.key)),
           option.key === 'attendance' ? row.summary.workingDays : '',
           option.key === 'attendance' ? formatNumber(row.summary.presentAdjustedLeaves) : '',
-          option.key === 'attendance' ? row.summary.lop : ''
+          option.key === 'attendance' ? row.summary.lop : '',
+          option.key === 'attendance' ? row.summary.lateMarkCount : ''
         ])
       ),
       [''],
@@ -411,13 +463,13 @@ export function TenantAttendanceReportWorkspace({
             <StatCard
               label="Present + leaves"
               value={formatNumber(totals.presentAdjustedLeaves)}
-              hint="P and PL count as 1. HD counts as 0.5."
+              hint="Present attendance plus approved paid leave days. HD counts as 0.5."
               tone="success"
             />
             <StatCard
               label="LOP"
               value={totals.lop}
-              hint="Visible loss-of-pay leave cells."
+              hint="Working days minus payable attendance and approved paid leave."
               tone="warning"
             />
           </div>
@@ -517,7 +569,7 @@ export function TenantAttendanceReportWorkspace({
 
             <div className="mt-4 flex flex-wrap gap-2 text-xs text-[color:var(--text-muted)]">
               <span className="status-pill-warning">
-                Login warning after {data.warningRules.lateLoginGraceMinutes} min from {data.warningRules.defaultStartTime}
+                {data.warningRules.lateMarkPolicyLabel}
               </span>
               <span className="status-pill-warning">
                 Break warning above {data.warningRules.breakWarningMinutes} min
@@ -548,6 +600,9 @@ export function TenantAttendanceReportWorkspace({
                     <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-white px-4 py-2 text-center text-xs font-semibold text-slate-900">
                       LOP
                     </th>
+                    <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-white px-4 py-2 text-center text-xs font-semibold text-slate-900">
+                      Late marks
+                    </th>
                   </tr>
                   <tr>
                     <th className="sticky left-0 top-[2.375rem] z-40 border-b border-r border-[color:var(--border)] bg-white px-4 py-3 text-left font-semibold text-slate-900">
@@ -564,13 +619,14 @@ export function TenantAttendanceReportWorkspace({
                     <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
                     <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
                     <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
+                    <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
                   </tr>
                 </thead>
                 <tbody>
                   {liveVisibleRows.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={data.days.length + 4}
+                        colSpan={data.days.length + 5}
                         className="px-4 py-8 text-center text-[color:var(--text-muted)]"
                       >
                         No employees match the selected filters.
@@ -610,12 +666,15 @@ export function TenantAttendanceReportWorkspace({
                             <td
                               key={`${row.employeeId}-${option.key}-${cell.dateKey}`}
                               className={[
-                                'h-11 min-w-14 border-b border-r border-[color:var(--border-soft)] px-2 text-center text-xs font-semibold',
+                                'h-11 min-w-14 border-b border-r border-[color:var(--border-soft)] text-center text-xs font-semibold',
+                                cell.code.startsWith('HD/')
+                                  ? 'relative overflow-hidden p-0'
+                                  : 'px-2',
                                 getDetailCellClassName(cell, option.key, false)
                               ].join(' ')}
                               title={
                                 option.key === 'login' && cell.isLateLogin
-                                  ? `Late by ${String(cell.loginLateMinutes ?? 0)} minutes. Scheduled start ${cell.scheduleStartTime ?? '--'}.`
+                                  ? `${cell.isLateMarkPenalty ? 'Late mark limit crossed. ' : ''}Late by ${String(cell.loginLateMinutes ?? 0)} minutes. Grace ${String(cell.lateMarkGraceMinutes ?? 0)} minutes from scheduled start ${cell.scheduleStartTime ?? '--'}${cell.lateMarkSequenceNumber ? `. Late count ${String(cell.lateMarkSequenceNumber)}${cell.allowedLateMarksPerMonth ? ` of ${String(cell.allowedLateMarksPerMonth)}` : ''}.` : '.'}`
                                   : option.key === 'break' && cell.isLongBreak
                                     ? `Break exceeded ${String(data.warningRules.breakWarningMinutes)} minutes.`
                                     : undefined
@@ -623,24 +682,37 @@ export function TenantAttendanceReportWorkspace({
                             >
                               {option.key === 'attendance' ? (
                                 (() => {
-                                  const href = getCellHref(row.employeeId, cell.dateKey, cell.code);
+                                  const href = getCellHref(
+                                    row.employeeId,
+                                    cell.dateKey,
+                                    cell.code,
+                                    cell.isLateMarkPenalty
+                                  );
 
                                   return href ? (
                                     <a
                                       href={href}
                                       target="_blank"
                                       rel="noreferrer"
-                                      className="inline-flex h-8 min-w-8 items-center justify-center rounded-lg text-inherit no-underline transition hover:bg-white/80 hover:shadow-sm"
+                                      className={[
+                                        cell.code.startsWith('HD/')
+                                          ? 'absolute inset-0 block text-inherit no-underline'
+                                          : 'inline-flex h-8 min-w-8 items-center justify-center rounded-lg text-inherit no-underline transition hover:bg-white/80 hover:shadow-sm'
+                                      ].join(' ')}
                                       title={
-                                        cell.code === 'PL' || cell.code === 'LOP'
+                                        cell.code.includes('PL') ||
+                                        cell.code.includes('SL') ||
+                                        cell.code.includes('CL') ||
+                                        ((cell.code === 'LOP' || cell.code === 'HLOP') &&
+                                          !cell.isLateMarkPenalty)
                                           ? 'Open employee leave details'
                                           : 'Open employee attendance detail'
                                       }
                                     >
-                                      {cell.code}
+                                      {renderAttendanceCode(cell.code)}
                                     </a>
                                   ) : (
-                                    cell.code
+                                    renderAttendanceCode(cell.code)
                                   );
                                 })()
                               ) : (
@@ -658,6 +730,9 @@ export function TenantAttendanceReportWorkspace({
                           </td>
                           <td className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
                             {option.key === 'attendance' ? row.summary.lop : ''}
+                          </td>
+                          <td className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
+                            {option.key === 'attendance' ? row.summary.lateMarkCount : ''}
                           </td>
                         </tr>
                       ));
@@ -703,6 +778,7 @@ export function TenantAttendanceReportWorkspace({
                     <th className="px-4 py-3 font-semibold">Absent</th>
                     <th className="px-4 py-3 font-semibold">Holiday</th>
                     <th className="px-4 py-3 font-semibold">Payable</th>
+                    <th className="px-4 py-3 font-semibold">Late marks</th>
                     {/* <th className="px-4 py-3 font-semibold">Freeze note</th> */}
                   </tr>
                 </thead>
@@ -757,6 +833,9 @@ export function TenantAttendanceReportWorkspace({
                           </td>
                           <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center font-semibold text-emerald-700">
                             {row.summary.payableDays}
+                          </td>
+                          <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center text-slate-700">
+                            {row.summary.lateMarkCount}
                           </td>
                           {/* <td className="border-b border-[color:var(--border-soft)] px-4 py-3 text-sm text-[color:var(--text-muted)]">
                             {row.summary.notes}

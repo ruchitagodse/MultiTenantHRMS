@@ -1975,6 +1975,15 @@ export const submitLeaveRequest = async (
       segments: accountingPlan.segments
     });
 
+    if (shouldApproveNow) {
+      await markLeaveRequestAccountingConsumed(tx, {
+        tenantId: parsedInput.tenantId,
+        employeeId: employee.id,
+        requestId: createdRequest.id,
+        reason: 'Tenant admin created leave as approved'
+      });
+    }
+
     return createdRequest;
     },
     {
