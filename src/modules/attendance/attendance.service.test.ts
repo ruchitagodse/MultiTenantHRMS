@@ -28,6 +28,11 @@ const createResolution = (input: {
   effectiveFrom: string;
   effectiveTo?: string | null;
   timezone?: string;
+  scheduleType?: 'duration_based' | 'clock_based';
+  lateMarkEnabled?: boolean;
+  lateMarkGraceMinutes?: number | null;
+  allowedLateMarksPerMonth?: number | null;
+  lateMarkPenaltyMode?: 'lop' | 'lop_half_day' | null;
   saturdayRules?: Array<{ occurrenceNumber: number; enabled: boolean }>;
   mondayOverride?: {
     fullDayMinimumMinutes: number;
@@ -51,7 +56,11 @@ const createResolution = (input: {
     fullDayMinimumLabel: '7h 00m',
     halfDayMinimumMinutes: 240,
     halfDayMinimumLabel: '4h 00m',
-    scheduleType: 'duration_based' as const,
+    scheduleType: input.scheduleType ?? 'duration_based',
+    lateMarkEnabled: input.lateMarkEnabled ?? false,
+    lateMarkGraceMinutes: input.lateMarkGraceMinutes ?? null,
+    allowedLateMarksPerMonth: input.allowedLateMarksPerMonth ?? null,
+    lateMarkPenaltyMode: input.lateMarkPenaltyMode ?? null,
     isDefault: input.source === 'tenant',
     status: 'active' as const,
     activeDayCount: 5,
@@ -260,6 +269,10 @@ describe('attendanceUtils', () => {
           halfDayMinimumMinutes: 240,
           halfDayMinimumLabel: '4h 00m',
           scheduleType: 'duration_based',
+          lateMarkEnabled: false,
+          lateMarkGraceMinutes: null,
+          allowedLateMarksPerMonth: null,
+          lateMarkPenaltyMode: null,
           isDefault: true,
           status: 'active',
           activeDayCount: 6,
@@ -699,24 +712,68 @@ describe('attendanceUtils', () => {
     expect(
       attendanceUtils.classifyAttendanceDayResult({
         totalWorkedMinutes: 420,
-        scheduleDay,
-        workSchedule: resolution.workSchedule
+        totalBreakMinutes: 0,
+        scheduleDay
       }).dayResult
     ).toBe('full_day');
     expect(
       attendanceUtils.classifyAttendanceDayResult({
         totalWorkedMinutes: 240,
-        scheduleDay,
-        workSchedule: resolution.workSchedule
+        totalBreakMinutes: 0,
+        scheduleDay
       }).dayResult
     ).toBe('half_day');
     expect(
       attendanceUtils.classifyAttendanceDayResult({
         totalWorkedMinutes: 120,
-        scheduleDay,
-        workSchedule: resolution.workSchedule
+        totalBreakMinutes: 0,
+        scheduleDay
       }).dayResult
     ).toBe('short_day');
+  });
+
+  it('credits recorded break minutes up to the configured schedule break allowance', () => {
+    const resolution = createResolution({
+      effectiveFrom: '2026-01-01T00:00:00.000Z'
+    });
+    const monday = resolution.workSchedule.days[0] as typeof resolution.workSchedule.days[0] & {
+      breaks: Array<{
+        id: string;
+        name: string;
+        startTime: string;
+        endTime: string;
+        durationMinutes: number;
+        durationLabel: string;
+        sortOrder: number;
+      }>;
+    };
+    monday.breaks = [
+      {
+        id: 'break-lunch',
+        name: 'Lunch',
+        startTime: '13:00',
+        endTime: '13:30',
+        durationMinutes: 30,
+        durationLabel: '0h 30m',
+        sortOrder: 0
+      }
+    ];
+    const scheduleDay = attendanceUtils.getScheduleDaySnapshot(resolution, '2026-04-20');
+
+    expect(
+      attendanceUtils.getCreditedAttendanceMinutes({
+        totalWorkedMinutes: 390,
+        totalBreakMinutes: 45,
+        scheduleDay
+      })
+    ).toBe(420);
+    expect(
+      attendanceUtils.classifyAttendanceDayResult({
+        totalWorkedMinutes: 390,
+        totalBreakMinutes: 45,
+        scheduleDay
+      }).dayResult
+    ).toBe('full_day');
   });
 
   it('uses weekday threshold overrides exactly when they are configured', () => {
@@ -732,15 +789,15 @@ describe('attendanceUtils', () => {
     expect(
       attendanceUtils.classifyAttendanceDayResult({
         totalWorkedMinutes: 300,
-        scheduleDay,
-        workSchedule: resolution.workSchedule
+        totalBreakMinutes: 0,
+        scheduleDay
       }).dayResult
     ).toBe('full_day');
     expect(
       attendanceUtils.classifyAttendanceDayResult({
         totalWorkedMinutes: 150,
-        scheduleDay,
-        workSchedule: resolution.workSchedule
+        totalBreakMinutes: 0,
+        scheduleDay
       }).dayResult
     ).toBe('half_day');
   });
@@ -846,5 +903,76 @@ describe('attendanceUtils', () => {
     );
 
     expect(holidayLookup.get('2026-04-14')?.id).toBe('department-holiday');
+  });
+
+  it('resolves late mark policy only for enabled clock-based schedule days', () => {
+    const resolution = createResolution({
+      effectiveFrom: '2026-01-01T00:00:00.000Z',
+      scheduleType: 'clock_based',
+      lateMarkEnabled: true,
+      lateMarkGraceMinutes: 15,
+      allowedLateMarksPerMonth: 3,
+      lateMarkPenaltyMode: 'lop'
+    });
+    const monday = resolution.workSchedule.days[0] as unknown as {
+      startTime: string | null;
+      endTime: string | null;
+    };
+    monday.startTime = '09:00';
+    monday.endTime = '18:00';
+
+    const scheduleDay = attendanceUtils.getScheduleDaySnapshot(resolution, '2026-04-20');
+
+    expect(
+      attendanceUtils.resolveAttendanceReportLateMarkPolicy({
+        resolution,
+        scheduleDay
+      })
+    ).toEqual({
+      enabled: true,
+      graceMinutes: 15,
+      allowedLateMarksPerMonth: 3,
+      penaltyMode: 'lop'
+    });
+  });
+
+  it('marks the next late sequence after the limit as a penalty day', () => {
+    expect(
+      attendanceUtils.isLateMarkPenaltySequence({
+        sequenceNumber: 3,
+        allowedLateMarksPerMonth: 3,
+        penaltyMode: 'lop'
+      })
+    ).toBe(true);
+
+    expect(
+      attendanceUtils.isLateMarkPenaltySequence({
+        sequenceNumber: 4,
+        allowedLateMarksPerMonth: 3,
+        penaltyMode: 'lop'
+      })
+    ).toBe(false);
+
+    expect(
+      attendanceUtils.isLateMarkPenaltySequence({
+        sequenceNumber: 6,
+        allowedLateMarksPerMonth: 3,
+        penaltyMode: 'lop_half_day'
+      })
+    ).toBe(true);
+  });
+
+  it('restricts late-mark eligibility to full-day attendance only', () => {
+    expect(attendanceUtils.isAttendanceStatusEligibleForLateMark('full_day')).toBe(true);
+    expect(attendanceUtils.isAttendanceStatusEligibleForLateMark('half_day')).toBe(false);
+    expect(attendanceUtils.isAttendanceStatusEligibleForLateMark('short_day')).toBe(false);
+    expect(attendanceUtils.isAttendanceStatusEligibleForLateMark('logged_in')).toBe(false);
+  });
+
+  it('combines half-day attendance with approved leave without changing the attendance value', () => {
+    expect(attendanceUtils.combineAttendanceAndLeaveDisplayCode('HD', 'CL')).toBe('HD/CL');
+    expect(attendanceUtils.combineAttendanceAndLeaveDisplayCode('HD', 'PL')).toBe('HD/PL');
+    expect(attendanceUtils.getAttendanceReportAttendancePayableValue('HD/CL')).toBe(0.5);
+    expect(attendanceUtils.getAttendanceReportAttendancePayableValue('P/CL')).toBe(0);
   });
 });

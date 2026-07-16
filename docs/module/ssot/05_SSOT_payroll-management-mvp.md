@@ -14,6 +14,7 @@ It owns:
 - employee salary assignment
 - monthly payroll input snapshotting
 - payroll calculation for fixed earnings, variable inputs, LOP impact, and core deductions
+- salary-component-level proration divisor configuration
 - payslip generation and payroll result storage
 
 It does not own:
@@ -43,6 +44,7 @@ Tenant/admin behavior:
 - tenant admin or payroll operator can assign salary structures to employees
 - payroll run can calculate payroll from fixed salary + monthly inputs
 - payroll run can consume payable-days / LOP summary instead of raw attendance sessions
+- each proratable salary component can use Calendar Days, Working Days, or Fixed 30 Days as its divisor method
 - payroll can be reviewed before finalization
 - finalized payroll remains locked unless an explicit rerun/unlock flow is introduced later
 
@@ -88,6 +90,7 @@ Minimum `salary_components` fields:
 - `calculation_mode` (`fixed`, `formula`, `input_based`)
 - `is_taxable`
 - `is_proratable`
+- `proration_method` (`calendar_days`, `working_days`, `fixed_30_days`); required when `is_proratable = true`, otherwise ignored
 - `is_active`
 - `created_at`
 - `updated_at`
@@ -306,6 +309,51 @@ Recommended route direction in MVP:
 - payroll calculations must remain reproducible from stored run inputs
 - MVP should support configurable component-based salary structure, not hardcoded fixed Indian salary headings only
 - proration for payable days / LOP must be based on frozen payroll input summary, not mutable live attendance
+- proration method is owned by the salary component, not by the payroll period or salary structure
+- non-proratable components are credited at their calculated amount and do not receive LOP proration
+- a component's proration method must be snapshotted into the payroll run result so later component-master edits cannot change a draft or finalized result
+
+### 5A. Salary-component proration methods
+
+For each earning component with `is_proratable = true`, payroll calculates the LOP reduction using the component's configured method:
+
+`component LOP reduction = component proration base × (component LOP days ÷ component divisor)`
+
+The component proration base is the component's credited/calculated monthly amount before LOP reduction. The `is_proratable` rule applies uniformly to fixed, formula, and input-based earning components. For input-based components, payroll must use the actual frozen credited value for the period; an input-based component marked `is_proratable = true` must not be excluded merely because its calculation mode is `input_based`.
+
+Supported methods:
+
+- `calendar_days`: divisor is the number of calendar days in the payroll period month, including weekly offs and holidays: 28, 29, 30, or 31. `component LOP days` must use the frozen calendar-day LOP count defined by the tenant's attendance/payroll policy.
+- `working_days`: divisor is the frozen scheduled payable working-day count for the employee and period, after applicable weekly offs and holidays. `component LOP days` uses the corresponding frozen working-day LOP count. This is the current implementation behavior.
+- `fixed_30_days`: divisor is always 30. `component LOP days` uses the frozen payroll LOP-day count selected by the tenant policy; the denominator never changes with the month length.
+
+The payroll input snapshot must retain, at minimum:
+
+- calendar-day count for the period
+- scheduled working-day count after holidays and weekly offs
+- calendar-day payable/LOP counts where Calendar Days is enabled
+- working-day payable/LOP counts where Working Days is enabled
+- the policy and component method used to select the numerator and denominator
+
+When a tenant has not configured a method for an existing proratable component, migration must assign `working_days` to preserve current results. New components should default to `working_days`, while the UI must make the method visible and editable.
+
+### 5B. Configuration and calculation plan
+
+Implementation sequence:
+
+1. Add a `proration_method` enum/field to `salary_components`, with validation that the value is one of Calendar Days, Working Days, or Fixed 30 Days.
+2. Add the method to salary-component create/update APIs, settings UI, component list/detail views, audit payloads, and permission checks.
+3. Extend the frozen attendance/payroll summary to calculate and persist the basis-specific day metrics required by the enabled methods. Do not recalculate these from live attendance during payroll run calculation.
+4. Replace the single global `payableDays / workingDays` ratio with per-component proration resolution. Each component line must carry its method, divisor, numerator, base amount, and resulting LOP reduction.
+5. Snapshot the resolved proration metadata in `payroll_run_employees.calculation_summary_json` and expose it in payroll review and payslip calculation detail.
+6. Backfill existing components to `working_days`, verify historical/draft runs, and prevent finalized results from being recalculated silently.
+
+Explicit policy decisions required before implementation:
+
+- whether Calendar Days LOP includes only scheduled absence dates or can include weekly offs/holidays through joining, exit, or leave rules
+- whether Fixed 30 Days uses working-day LOP or the tenant's calendar-day LOP numerator
+- how partial-month joining, last-working-date, unpaid leave, paid leave, and holidays contribute to each basis-specific numerator
+- rounding precision and whether rounding occurs per component or only on the final payroll total
 
 ## 6. Failure Cases
 - duplicate payroll period for same tenant + month + year -> conflict
@@ -332,6 +380,11 @@ Audit events required for:
 - employee salary assignment resolves by effective date
 - payroll input capture stores variable inputs correctly
 - payroll run calculates fixed + variable + LOP-adjusted results correctly
+- each proration method calculates the expected divisor for 28/29/30/31-day months
+- fixed, formula, and input-based components marked `is_proratable` are included in the LOP base using their actual credited values
+- proratable and non-proratable components in the same salary structure calculate independently
+- component methods remain reproducible after salary-component configuration changes
+- calendar-day, working-day, paid-leave, holiday, joining, and exit edge cases are covered
 - finalized payroll remains locked
 - ESS employee can view only own payslips
 - cross-tenant payroll access is rejected
@@ -342,6 +395,7 @@ This MVP SSOT is the implementation source of truth for the first production pay
 ## 10. Implementation Notes
 - build payroll around frozen monthly input summaries, not around live recalculation from raw operational records
 - keep salary components configurable from day one
+- keep proration method configuration at salary-component level; do not introduce a single tenant-wide divisor that overrides component settings in MVP
 - use effective-dated salary assignments so historical payroll remains reproducible
 - treat India statutory support in MVP as architecture-ready but intentionally limited
 - use the continuation document `05_SSOT_payroll-management-continuation.md` for features beyond MVP

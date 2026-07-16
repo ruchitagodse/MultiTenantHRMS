@@ -26,6 +26,7 @@ type FrozenAttendanceSummary = {
   presentDays: number;
   absentDays: number;
   holidayDays: number;
+  lateMarkCount: number;
   notes: string;
 };
 
@@ -704,6 +705,7 @@ export function PayrollPeriodDetailWorkspace({
         presentDays: parsed.presentDays ?? 0,
         absentDays: parsed.absentDays ?? 0,
         holidayDays: parsed.holidayDays ?? 0,
+        lateMarkCount: parsed.lateMarkCount ?? 0,
         notes: parsed.notes ?? ''
       };
     } catch {
@@ -735,6 +737,7 @@ export function PayrollPeriodDetailWorkspace({
   const canRecalculateAttendance =
     attendanceSummaryPrepared &&
     (data.period.status === 'open' || data.period.status === 'attendance_frozen');
+  const isRecalculatingAttendance = pending && pendingAction === null && canRecalculateAttendance;
 
   const normalizedInputSearch = inputSearch.trim().toLowerCase();
   const manualInputRows = manualInputs
@@ -1190,7 +1193,7 @@ export function PayrollPeriodDetailWorkspace({
                       setPendingAction('recalculate-attendance');
                     }}
                   >
-                    Recalculate attendance
+                    {isRecalculatingAttendance ? 'Recalculating attendance...' : 'Recalculate attendance'}
                   </button>
                 ) : null}
                 {showStageTwoRestore ? (
@@ -2070,12 +2073,12 @@ export function PayrollPeriodDetailWorkspace({
         </>
       ) : null}
 
-              {attendanceSummaryPrepared && (workspaceStage === 'attendance' || workspaceStage === 'adjustments') ? (
+              {attendanceSummaryPrepared ? (
         <SectionCard
           label="Payroll snapshot"
           title="Frozen attendance summary"
           description={
-            workspaceStage === 'adjustments'
+            workspaceStage === 'adjustments' || workspaceStage === 'preview'
               ? 'This frozen attendance snapshot is loaded from payroll because attendance has already been finalized.'
               : 'Attendance, leave, holidays, and payable days are snapshot when attendance is frozen.'
           }
@@ -2090,7 +2093,7 @@ export function PayrollPeriodDetailWorkspace({
                     setPendingAction('recalculate-attendance');
                   }}
                 >
-                  Recalculate attendance
+                  {isRecalculatingAttendance ? 'Recalculating attendance...' : 'Recalculate attendance'}
                 </button>
               ) : null}
               <button
@@ -2187,6 +2190,9 @@ export function PayrollPeriodDetailWorkspace({
                       <th className="px-4 py-3 font-semibold">
                         Payable
                       </th>
+                      <th className="px-4 py-3 font-semibold">
+                        Late marks
+                      </th>
                       {/* <th className="px-4 py-3 font-semibold">
                         Freeze note
                       </th> */}
@@ -2253,6 +2259,9 @@ export function PayrollPeriodDetailWorkspace({
                             </td>
                             <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center font-semibold text-emerald-700">
                               {summary.payableDays}
+                            </td>
+                            <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center text-slate-700">
+                              {summary.lateMarkCount}
                             </td>
                             {/* <td className="border-b border-[color:var(--border-soft)] px-4 py-3 text-sm text-[color:var(--text-muted)]">
                               {summary.notes}

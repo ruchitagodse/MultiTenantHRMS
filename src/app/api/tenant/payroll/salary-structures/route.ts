@@ -18,6 +18,7 @@ type SalaryStructureComponentBody = {
 type CreateSalaryStructureBody = {
   name?: string;
   description?: string | null;
+  prorationMethod?: 'calendar_days' | 'working_days' | 'fixed_30_days';
   isActive?: boolean;
   components?: SalaryStructureComponentBody[];
 };
@@ -53,6 +54,7 @@ export async function POST(request: NextRequest) {
         tenantId: tenant.tenantId,
         name: body.name ?? '',
         description: body.description ?? null,
+        prorationMethod: body.prorationMethod ?? 'working_days',
         isActive: body.isActive ?? true,
         components: (body.components ?? []).map((component, index) => ({
           salaryComponentId: component.salaryComponentId ?? '',

@@ -59,6 +59,10 @@ type CreateWorkScheduleBody = {
   fullDayMinimumMinutes?: number;
   halfDayMinimumMinutes?: number;
   scheduleType?: 'duration_based' | 'clock_based';
+  lateMarkEnabled?: boolean;
+  lateMarkGraceMinutes?: number | null;
+  allowedLateMarksPerMonth?: number | null;
+  lateMarkPenaltyMode?: 'lop' | 'lop_half_day' | null;
   isDefault?: boolean;
   days?: WorkScheduleDayBody[];
   occurrenceRules?: WorkScheduleOccurrenceRuleBody[];
@@ -154,6 +158,10 @@ export async function POST(request: NextRequest) {
         fullDayMinimumMinutes: body.fullDayMinimumMinutes,
         halfDayMinimumMinutes: body.halfDayMinimumMinutes,
         scheduleType: body.scheduleType ?? 'duration_based',
+        lateMarkEnabled: body.lateMarkEnabled,
+        lateMarkGraceMinutes: body.lateMarkGraceMinutes,
+        allowedLateMarksPerMonth: body.allowedLateMarksPerMonth,
+        lateMarkPenaltyMode: body.lateMarkPenaltyMode,
         isDefault: body.isDefault ?? false,
         days,
         occurrenceRules

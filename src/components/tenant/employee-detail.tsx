@@ -5813,8 +5813,10 @@ function PayrollTab({
           };
         })
     : [];
+  const getSignedSelectedStructurePreviewAmount = (row: (typeof selectedStructurePreviewRows)[number]) =>
+    row.component.salaryComponent.componentType === 'deduction' ? -row.previewAmount : row.previewAmount;
   const selectedStructurePreviewTotal = selectedStructurePreviewRows.reduce(
-    (total, row) => total + row.previewAmount,
+    (total, row) => total + getSignedSelectedStructurePreviewAmount(row),
     0
   );
   const selectedStructurePreviewDifference = previewSalaryAmount - selectedStructurePreviewTotal;

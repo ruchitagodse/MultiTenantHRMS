@@ -23,6 +23,7 @@ type SalaryStructure = {
   id: string;
   name: string;
   description: string | null;
+  prorationMethod: 'calendar_days' | 'working_days' | 'fixed_30_days';
   isActive: boolean;
   components: SalaryStructureComponent[];
 };
@@ -76,6 +77,18 @@ const DEFAULT_STRUCTURE_FILTERS: StructureFilters = {
 
 const toSortOrderLabel = (sortOrder: number) => String(sortOrder + 1);
 
+const formatProrationMethodLabel = (method: SalaryStructure['prorationMethod']) => {
+  if (method === 'calendar_days') {
+    return 'Calendar days';
+  }
+
+  if (method === 'fixed_30_days') {
+    return 'Fixed 30 days';
+  }
+
+  return 'Working days';
+};
+
 export function PayrollStructuresManager({
   initialStructures,
   initialComponents
@@ -87,6 +100,7 @@ export function PayrollStructuresManager({
   const [salaryComponents, setSalaryComponents] = useState<SalaryComponent[]>(initialComponents ?? []);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [prorationMethod, setProrationMethod] = useState<SalaryStructure['prorationMethod']>('working_days');
   const [isActive, setIsActive] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -181,6 +195,7 @@ export function PayrollStructuresManager({
   const resetForm = () => {
     setName('');
     setDescription('');
+    setProrationMethod('working_days');
     setIsActive(true);
     setEditingId(null);
     setDrawerOpen(false);
@@ -196,6 +211,7 @@ export function PayrollStructuresManager({
     setEditingId(null);
     setName('');
     setDescription('');
+    setProrationMethod('working_days');
     setIsActive(true);
     setComponentForm(baseComponentForm);
     setCalculatedValueDrafts({});
@@ -210,6 +226,7 @@ export function PayrollStructuresManager({
     setEditingId(structure.id);
     setName(structure.name);
     setDescription(structure.description ?? '');
+    setProrationMethod(structure.prorationMethod);
     setIsActive(structure.isActive);
     const nextForm = { ...baseComponentForm };
     structure.components.forEach((component) => {
@@ -242,6 +259,11 @@ export function PayrollStructuresManager({
     }
 
     return previewSalaryAmount > 0 ? previewSalaryAmount * (configuredValue / 100) : 0;
+  };
+
+  const getSignedPreviewAmount = (component: SalaryComponent, row: StructureLineForm) => {
+    const previewAmount = getPreviewAmount(row);
+    return component.componentType === 'deduction' ? -previewAmount : previewAmount;
   };
 
   const updateCalculatedValue = (componentId: string, nextValue: string) => {
@@ -345,6 +367,7 @@ export function PayrollStructuresManager({
             body: JSON.stringify({
               name,
               description: description || null,
+              prorationMethod,
               isActive,
               components
             })
@@ -527,9 +550,8 @@ export function PayrollStructuresManager({
   };
 
   const selectedPreviewTotal = Number(
-    Object.values(usableComponentForm)
-      .filter((component) => component.selected)
-      .reduce((total, component) => total + getPreviewAmount(component), 0)
+    selectedComponentRows
+      .reduce((total, { component, row }) => total + getSignedPreviewAmount(component, row), 0)
       .toFixed(2)
   );
   const previewDifference =
@@ -676,6 +698,7 @@ export function PayrollStructuresManager({
                 <span className={structure.isActive ? 'status-pill-success' : 'status-pill-neutral'}>
                   {structure.isActive ? 'Active' : 'Inactive'}
                 </span>
+                <span className="status-pill-neutral">{formatProrationMethodLabel(structure.prorationMethod)}</span>
                 <button
                   type="button"
                   className="btn-secondary"
@@ -769,6 +792,20 @@ export function PayrollStructuresManager({
                     }}
                     className="control-input"
                   />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Proration method
+                  <select
+                    value={prorationMethod}
+                    onChange={(event) => {
+                      setProrationMethod(event.target.value as SalaryStructure['prorationMethod']);
+                    }}
+                    className="control-input"
+                  >
+                    <option value="working_days">Working days</option>
+                    <option value="calendar_days">Calendar days</option>
+                    <option value="fixed_30_days">Fixed 30 days</option>
+                  </select>
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Preview salary

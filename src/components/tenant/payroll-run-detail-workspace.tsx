@@ -26,15 +26,25 @@ type PayrollRunDetail = {
       employeeName?: string;
       employeeCode?: string | null;
       monthDays?: number;
+      calendarDays?: number;
+      scheduledWorkingDays?: number;
       workingDays?: number;
       offDays?: number;
+      weeklyOffDays?: number;
       payableDays?: number;
       lopDays?: number;
+      workingDayPayableDays?: number;
+      workingDayLopDays?: number;
+      calendarDayPayableDays?: number;
+      calendarDayLopDays?: number;
+      joiningAdjustmentDays?: number;
+      exitAdjustmentDays?: number;
       halfDayDays?: number;
       paidLeaveDays?: number;
       presentDays?: number;
       absentDays?: number;
       holidayDays?: number;
+      lateMarkCount?: number;
       notes?: string;
     } | null;
     calculationSummary: {
@@ -52,6 +62,11 @@ type PayrollRunDetail = {
         componentCode: string;
         componentType: 'earning' | 'deduction';
         calculationMode: 'fixed' | 'formula' | 'input_based';
+        prorationMethod?: 'calendar_days' | 'working_days' | 'fixed_30_days';
+        monthlyAmount?: number;
+        lopDays?: number;
+        divisor?: number;
+        lopDeduction?: number;
         plannedAmount: number;
         creditedAmount: number;
         amount: number;
@@ -460,6 +475,7 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
                 <th className="px-4 py-3 font-semibold"><button type="button" onClick={() => { toggleSort('status'); }}>Status</button></th>
                 <th className="px-4 py-3 font-semibold"><button type="button" onClick={() => { toggleSort('presentDays'); }}>Present</button></th>
                 <th className="px-4 py-3 font-semibold"><button type="button" onClick={() => { toggleSort('lopDays'); }}>LOP</button></th>
+                <th className="px-4 py-3 font-semibold">Late marks</th>
                 <th className="px-4 py-3 font-semibold"><button type="button" onClick={() => { toggleSort('earningsTotal'); }}>Earnings</button></th>
                 <th className="px-4 py-3 font-semibold"><button type="button" onClick={() => { toggleSort('deductionsTotal'); }}>Deductions</button></th>
                 <th className="px-4 py-3 font-semibold"><button type="button" onClick={() => { toggleSort('netPay'); }}>Net pay</button></th>
@@ -499,6 +515,7 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
                           {employee.attendanceSummary?.lopDays ?? '-'}
                         </span>
                       </td>
+                      <td className="px-4 py-4 text-[color:var(--text-muted)]">{employee.attendanceSummary?.lateMarkCount ?? '-'}</td>
                       <td className="px-4 py-4 text-[color:var(--text-muted)]">{employee.earningsTotal.toFixed(2)}</td>
                       <td className="px-4 py-4 text-[color:var(--text-muted)]">{employee.deductionsTotal.toFixed(2)}</td>
                       <td className="px-4 py-4 font-semibold text-emerald-700">{employee.netPay.toFixed(2)}</td>
@@ -534,53 +551,76 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
                             const attendanceSummary = employee.attendanceSummary;
                             const calculationLines: PayrollCalculationLine[] =
                               employee.calculationSummary?.lines ?? [];
-                            const attendanceSensitiveEarningsTotal = calculationLines
-                              .filter(
-                                (line) =>
-                                  line.componentType === 'earning' &&
-                                  line.calculationMode !== 'input_based'
-                              )
-                              .reduce((total, line) => total + Math.max(0, line.creditedAmount), 0);
+                            const scheduledWorkingDays =
+                              attendanceSummary?.scheduledWorkingDays ?? attendanceSummary?.workingDays ?? 0;
                             const workingDays = attendanceSummary?.workingDays ?? 0;
-                            const payableDays = attendanceSummary?.payableDays ?? 0;
-                            const payRatio = workingDays > 0 ? payableDays / workingDays : null;
+                            const payableDays =
+                              attendanceSummary?.workingDayPayableDays ?? attendanceSummary?.payableDays ?? 0;
+                            const lopDays = attendanceSummary?.workingDayLopDays ?? attendanceSummary?.lopDays ?? 0;
+                            const calendarDays = attendanceSummary?.calendarDays ?? attendanceSummary?.monthDays ?? 0;
+                            const calendarPayableDays =
+                              attendanceSummary?.calendarDayPayableDays ??
+                              Math.max(0, calendarDays - (attendanceSummary?.calendarDayLopDays ?? lopDays));
+                            const calendarLopDays =
+                              attendanceSummary?.calendarDayLopDays ??
+                              Math.max(0, calendarDays - calendarPayableDays);
+
+                            const formatProrationMethod = (
+                              method: NonNullable<PayrollCalculationLine['prorationMethod']>
+                            ) => {
+                              if (method === 'calendar_days') {
+                                return 'Calendar days';
+                              }
+
+                              if (method === 'fixed_30_days') {
+                                return 'Fixed 30 days';
+                              }
+
+                              return 'Working days';
+                            };
 
                             const getLineBasisText = (line: PayrollCalculationLine) => {
-                              if (line.componentCode === 'LOP') {
-                                if (payRatio == null || workingDays <= 0) {
-                                  return 'LOP formula not available because working days are not available.';
-                                }
-
-                                return `LOP formula: ${formatMoney(attendanceSensitiveEarningsTotal)} x (1 - ${formatMoney(
-                                  payableDays
-                                )} / ${formatMoney(workingDays)}) = ${formatMoney(line.creditedAmount)}`;
+                              if (line.componentType === 'earning' && (line.divisor ?? 0) > 0) {
+                                return [
+                                  `Monthly amount: ${formatMoney(line.monthlyAmount ?? line.plannedAmount)}`,
+                                  `Proration method: ${formatProrationMethod(line.prorationMethod ?? 'working_days')}`,
+                                  `LOP days: ${formatMoney(line.lopDays ?? 0)}`,
+                                  `Divisor: ${formatMoney(line.divisor ?? 0)}`,
+                                  `LOP deduction: ${formatMoney(line.lopDeduction ?? 0)}`,
+                                  `Final credited amount: ${formatMoney(line.creditedAmount)}`
+                                ].join(' | ');
                               }
 
                               if (line.calculationMode === 'fixed') {
-                                return `Fixed amount used before calculation: ${formatMoney(line.plannedAmount)}`;
+                                return `Fixed amount used before calculation: ${formatMoney(
+                                  line.monthlyAmount ?? line.plannedAmount
+                                )}`;
                               }
 
                               if (line.calculationMode === 'input_based') {
-                                return `Input value used before calculation: ${formatMoney(line.creditedAmount)}`;
+                                return `Input value used before calculation: ${formatMoney(
+                                  line.monthlyAmount ?? line.creditedAmount
+                                )}`;
                               }
 
-                              return `Formula-derived amount based on the salary structure: ${formatMoney(line.plannedAmount)}`;
+                              return `Formula-derived amount based on the salary structure: ${formatMoney(
+                                line.monthlyAmount ?? line.plannedAmount
+                              )}`;
                             };
 
                             const getLineMethodLabel = (line: PayrollCalculationLine) => {
-                              if (line.componentCode === 'LOP') {
-                                return 'Payroll formula';
+                              const baseLabel =
+                                line.calculationMode === 'fixed'
+                                  ? 'Fixed'
+                                  : line.calculationMode === 'input_based'
+                                    ? 'Input based'
+                                    : 'Formula';
+
+                              if (line.componentType === 'earning' && (line.divisor ?? 0) > 0) {
+                                return `${baseLabel} / ${formatProrationMethod(line.prorationMethod ?? 'working_days')}`;
                               }
 
-                              if (line.calculationMode === 'fixed') {
-                                return 'Fixed';
-                              }
-
-                              if (line.calculationMode === 'input_based') {
-                                return 'Input based';
-                              }
-
-                              return 'Formula';
+                              return baseLabel;
                             };
 
                             return (
@@ -616,17 +656,24 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
 
                             {employee.attendanceSummary ? (
                               <div className="grid gap-3 text-sm text-[color:var(--text-muted)] md:grid-cols-4">
-                                <p>Month days: {employee.attendanceSummary.monthDays ?? '-'}</p>
-                                <p>Working days: {employee.attendanceSummary.workingDays ?? '-'}</p>
-                                <p>Off days: {employee.attendanceSummary.offDays ?? '-'}</p>
+                                <p>Calendar days: {employee.attendanceSummary.calendarDays ?? employee.attendanceSummary.monthDays ?? '-'}</p>
+                                <p>Scheduled working days: {employee.attendanceSummary.scheduledWorkingDays ?? employee.attendanceSummary.workingDays ?? '-'}</p>
+                                <p>Working days (effective): {employee.attendanceSummary.workingDays ?? '-'}</p>
+                                <p>Weekly off days: {employee.attendanceSummary.weeklyOffDays ?? employee.attendanceSummary.offDays ?? '-'}</p>
                                 <p>Present days (full-day only): {employee.attendanceSummary.presentDays ?? '-'}</p>
                                 <p>Half day days: {employee.attendanceSummary.halfDayDays ?? '-'}</p>
                                 <p>Paid leave: {employee.attendanceSummary.paidLeaveDays ?? '-'}</p>
-                                <p className={(employee.attendanceSummary.lopDays ?? 0) >= 0.5 ? 'font-semibold text-rose-700' : ''}>
-                                  LOP days: {employee.attendanceSummary.lopDays ?? '-'}
+                                <p className={(employee.attendanceSummary.workingDayLopDays ?? employee.attendanceSummary.lopDays ?? 0) >= 0.5 ? 'font-semibold text-rose-700' : ''}>
+                                  Working-day LOP: {employee.attendanceSummary.workingDayLopDays ?? employee.attendanceSummary.lopDays ?? '-'}
                                 </p>
+                                <p>Working-day payable: {employee.attendanceSummary.workingDayPayableDays ?? employee.attendanceSummary.payableDays ?? '-'}</p>
+                                <p>Calendar-day payable: {employee.attendanceSummary.calendarDayPayableDays ?? '-'}</p>
+                                <p>Calendar-day LOP: {employee.attendanceSummary.calendarDayLopDays ?? '-'}</p>
+                                <p>Late marks: {employee.attendanceSummary.lateMarkCount ?? '-'}</p>
                                 <p>Absent days: {employee.attendanceSummary.absentDays ?? '-'}</p>
                                 <p>Holiday days: {employee.attendanceSummary.holidayDays ?? '-'}</p>
+                                <p>Join adjustment: {employee.attendanceSummary.joiningAdjustmentDays ?? 0}</p>
+                                <p>Exit adjustment: {employee.attendanceSummary.exitAdjustmentDays ?? 0}</p>
                               </div>
                             ) : null}
 
@@ -650,107 +697,100 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
                                     </thead>
                                     <tbody>
                                       {employee.calculationSummary.lines.map((line) => (
-                                        <tr
-                                          key={`${line.componentCode}-${line.componentId ?? 'custom'}`}
-                                          className="border-t border-[color:var(--border)]"
-                                        >
-                                          <td className="px-4 py-4">
-                                            <div className="flex flex-col">
-                                              <span className="font-medium text-slate-900">{line.componentName}</span>
-                                              <span className="text-xs text-[color:var(--text-muted)]">
-                                                This is the label used in the payroll calculation.
-                                              </span>
-                                            </div>
-                                          </td>
-                                          <td className="px-4 py-4 text-[color:var(--text-muted)]">{line.componentCode}</td>
-                                          <td className="px-4 py-4">
-                                            <span
-                                              className={line.componentType === 'earning' ? 'status-pill-success' : 'status-pill-neutral'}
+                                        (() => {
+                                          const isProratedEarning =
+                                            line.componentType === 'earning' && (line.divisor ?? 0) > 0;
+
+                                          return (
+                                            <tr
+                                              key={`${line.componentCode}-${line.componentId ?? 'custom'}`}
+                                              className="border-t border-[color:var(--border)]"
                                             >
-                                              {line.componentType}
-                                            </span>
-                                          </td>
-                                          <td className="px-4 py-4 text-[color:var(--text-muted)]">{getLineMethodLabel(line)}</td>
-                                          <td className="px-4 py-4 text-[color:var(--text-muted)]">
-                                            <div className="flex flex-col gap-1">
-                                              <span>{getLineBasisText(line)}</span>
-                                              <span className="text-xs">
-                                                Value used before calculation:{' '}
-                                                {formatMoney(
-                                                  line.componentCode === 'LOP'
-                                                    ? attendanceSensitiveEarningsTotal
-                                                      : line.calculationMode === 'input_based'
-                                                        ? line.creditedAmount
-                                                        : line.plannedAmount
-                                                )}
-                                              </span>
-                                              {line.componentType === 'deduction' ? (
-                                                <button
-                                                  type="button"
-                                                  className="mt-1 w-fit text-left text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--brand)]"
-                                                  onClick={() => {
-                                                    const attendanceSummary = employee.attendanceSummary;
-                                                    const workingDays = attendanceSummary?.workingDays ?? 0;
-                                                    const presentDays = attendanceSummary?.presentDays ?? 0;
-                                                    const halfDayDays = attendanceSummary?.halfDayDays ?? 0;
-                                                    const paidLeaveDays = attendanceSummary?.paidLeaveDays ?? 0;
-                                                    const absentDays = attendanceSummary?.absentDays ?? 0;
-                                                    const payableDays = attendanceSummary?.payableDays ?? 0;
-                                                    const attendanceSensitiveEarningsTotal = (employee.calculationSummary?.lines ?? [])
-                                                      .filter(
-                                                        (currentLine) =>
-                                                          currentLine.componentType === 'earning' &&
-                                                          currentLine.calculationMode !== 'input_based'
-                                                      )
-                                                      .reduce((total, currentLine) => total + Math.max(0, currentLine.creditedAmount), 0);
+                                              <td className="px-4 py-4">
+                                                <div className="flex flex-col">
+                                                  <span className="font-medium text-slate-900">{line.componentName}</span>
+                                                  <span className="text-xs text-[color:var(--text-muted)]">
+                                                    This is the label used in the payroll calculation.
+                                                  </span>
+                                                </div>
+                                              </td>
+                                              <td className="px-4 py-4 text-[color:var(--text-muted)]">{line.componentCode}</td>
+                                              <td className="px-4 py-4">
+                                                <span
+                                                  className={line.componentType === 'earning' ? 'status-pill-success' : 'status-pill-neutral'}
+                                                >
+                                                  {line.componentType}
+                                                </span>
+                                              </td>
+                                              <td className="px-4 py-4 text-[color:var(--text-muted)]">{getLineMethodLabel(line)}</td>
+                                              <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                                                <div className="flex flex-col gap-1">
+                                                  <span>{getLineBasisText(line)}</span>
+                                                  <span className="text-xs">
+                                                    Value used before calculation:{' '}
+                                                    {formatMoney(
+                                                      line.monthlyAmount ??
+                                                        (line.calculationMode === 'input_based'
+                                                          ? line.creditedAmount
+                                                          : line.plannedAmount)
+                                                    )}
+                                                  </span>
+                                                  {line.componentType === 'earning' || line.componentType === 'deduction' ? (
+                                                    <button
+                                                      type="button"
+                                                      className="mt-1 w-fit text-left text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--brand)]"
+                                                      onClick={() => {
+                                                        const monthlyAmount = line.monthlyAmount ?? line.plannedAmount;
+                                                        const formula = isProratedEarning
+                                                          ? 'LOP deduction = Monthly amount x (LOP days / divisor); final credited amount = Monthly amount - LOP deduction'
+                                                          : line.componentType === 'deduction'
+                                                            ? line.calculationMode === 'fixed'
+                                                              ? 'Deduction value = Fixed deduction amount'
+                                                              : line.calculationMode === 'input_based'
+                                                                ? 'Deduction value = Entered input amount'
+                                                                : 'Deduction value = Formula-derived deduction amount'
+                                                            : line.calculationMode === 'input_based'
+                                                              ? 'Credited amount = Entered input value'
+                                                              : line.calculationMode === 'fixed'
+                                                                ? 'Credited amount = Fixed monthly amount'
+                                                                : 'Credited amount = Formula-derived monthly amount';
 
-                                                    const formula =
-                                                      line.componentCode === 'LOP'
-                                                        ? 'LOP days = Working days - Present days - (Half day days x 0.5) - Paid leave days'
-                                                        : line.calculationMode === 'fixed'
-                                                          ? 'Deduction value = Fixed deduction amount'
-                                                          : line.calculationMode === 'input_based'
-                                                            ? 'Deduction value = Entered input amount'
-                                                            : 'Deduction value = Formula-derived deduction amount';
-
-                                                    const details =
-                                                      line.componentCode === 'LOP'
+                                                    const details = isProratedEarning
+                                                      ? [
+                                                          { label: 'Monthly amount', value: formatMoney(monthlyAmount) },
+                                                          {
+                                                            label: 'Proration method',
+                                                            value: formatProrationMethod(line.prorationMethod ?? 'working_days')
+                                                          },
+                                                          { label: 'LOP days', value: formatMoney(line.lopDays ?? 0) },
+                                                          { label: 'Divisor', value: formatMoney(line.divisor ?? 0) },
+                                                          { label: 'LOP deduction', value: formatMoney(line.lopDeduction ?? 0) },
+                                                          { label: 'Final credited amount', value: formatMoney(line.creditedAmount) }
+                                                        ]
+                                                      : line.componentType === 'deduction'
                                                         ? [
-                                                            { label: 'Working days', value: formatMoney(workingDays) },
                                                             {
-                                                              label: 'Present days (full-day only)',
-                                                              value: formatMoney(presentDays)
-                                                            },
-                                                            { label: 'Half day days (0.5 each)', value: formatMoney(halfDayDays) },
-                                                            { label: 'Paid leave days', value: formatMoney(paidLeaveDays) },
-                                                            { label: 'Absent days / LOP days', value: formatMoney(absentDays) },
-                                                            { label: 'Payable days', value: formatMoney(payableDays) },
-                                                            {
-                                                              label: 'Attendance-sensitive earnings',
-                                                              value: formatMoney(attendanceSensitiveEarningsTotal)
+                                                              label: 'Value used before calculation',
+                                                              value: formatMoney(monthlyAmount)
                                                             },
                                                             { label: 'Deduction amount', value: formatMoney(line.creditedAmount) }
                                                           ]
                                                         : [
                                                             {
                                                               label: 'Value used before calculation',
-                                                              value: formatMoney(
-                                                                line.calculationMode === 'input_based'
-                                                                  ? line.creditedAmount
-                                                                  : line.plannedAmount
-                                                              )
+                                                              value: formatMoney(monthlyAmount)
                                                             },
-                                                            { label: 'Deduction amount', value: formatMoney(line.creditedAmount) }
+                                                            { label: 'Final credited amount', value: formatMoney(line.creditedAmount) }
                                                           ];
 
-                                                    const example =
-                                                      line.componentCode === 'LOP'
-                                                        ? `Example: ${formatMoney(
-                                                            attendanceSensitiveEarningsTotal
-                                                          )} x (1 - ${formatMoney(payableDays)} / ${formatMoney(
-                                                            workingDays
-                                                          )}) = ${formatMoney(line.creditedAmount)}`
-                                                        : line.calculationMode === 'fixed'
+                                                    const example = isProratedEarning
+                                                      ? `Example: ${formatMoney(monthlyAmount)} x (${formatMoney(
+                                                          line.lopDays ?? 0
+                                                        )} / ${formatMoney(line.divisor ?? 0)}) = ${formatMoney(
+                                                          line.lopDeduction ?? 0
+                                                        )}; credited amount = ${formatMoney(line.creditedAmount)}`
+                                                      : line.componentType === 'deduction'
+                                                        ? line.calculationMode === 'fixed'
                                                           ? `Example: a fixed deduction amount of ${formatMoney(
                                                               line.creditedAmount
                                                             )} stays the same.`
@@ -760,29 +800,52 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
                                                               )} is used directly.`
                                                             : `Example: the salary structure formula resolves to ${formatMoney(
                                                                 line.creditedAmount
-                                                              )}.`;
+                                                              )}.`
+                                                        : line.calculationMode === 'fixed'
+                                                          ? `Example: the fixed monthly amount of ${formatMoney(
+                                                              monthlyAmount
+                                                            )} is credited in full.`
+                                                          : line.calculationMode === 'input_based'
+                                                            ? `Example: the entered input value of ${formatMoney(
+                                                                monthlyAmount
+                                                              )} is credited in full.`
+                                                            : `Example: the formula-derived monthly amount of ${formatMoney(
+                                                                monthlyAmount
+                                                              )} is credited in full.`;
 
-                                                    setDeductionFormulaModal({
-                                                      title: `${line.componentName} deduction formula`,
-                                                      formula,
-                                                      details,
-                                                      example
-                                                    });
-                                                  }}
-                                                >
-                                                  View deduction formula
-                                                </button>
-                                              ) : null}
-                                            </div>
-                                          </td>
-                                          <td className="px-4 py-4 text-[color:var(--text-muted)]">{formatMoney(line.plannedAmount)}</td>
-                                          <td className="px-4 py-4 font-semibold text-slate-900">
-                                            <div className="flex flex-col">
-                                              <span>{formatMoney(line.creditedAmount)}</span>
-                                              <span className="text-xs text-[color:var(--text-muted)]">Actual value</span>
-                                            </div>
-                                          </td>
-                                        </tr>
+                                                        setDeductionFormulaModal({
+                                                          title: isProratedEarning
+                                                            ? `${line.componentName} proration formula`
+                                                            : line.componentType === 'deduction'
+                                                              ? `${line.componentName} deduction formula`
+                                                              : `${line.componentName} calculation formula`,
+                                                          formula,
+                                                          details,
+                                                          example
+                                                        });
+                                                      }}
+                                                    >
+                                                      {isProratedEarning
+                                                        ? 'View proration formula'
+                                                        : line.componentType === 'deduction'
+                                                          ? 'View deduction formula'
+                                                          : 'View calculation formula'}
+                                                    </button>
+                                                  ) : null}
+                                                </div>
+                                              </td>
+                                              <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                                                {formatMoney(line.monthlyAmount ?? line.plannedAmount)}
+                                              </td>
+                                              <td className="px-4 py-4 font-semibold text-slate-900">
+                                                <div className="flex flex-col">
+                                                  <span>{formatMoney(line.creditedAmount)}</span>
+                                                  <span className="text-xs text-[color:var(--text-muted)]">Actual value</span>
+                                                </div>
+                                              </td>
+                                            </tr>
+                                          );
+                                        })()
                                       ))}
                                     </tbody>
                                   </table>
@@ -853,13 +916,13 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
               <div className="rounded-2xl border border-[color:var(--border)] bg-white px-4 py-4 text-sm text-[color:var(--text-muted)]">
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">Formula</p>
                 <p className="mt-1 font-semibold text-slate-900">
-                  LOP deduction = Attendance-sensitive earnings x (LOP days / Working days)
+                  Component LOP deduction = Monthly amount x (LOP days / component divisor)
                 </p>
                 <p className="mt-4 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
-                  How LOP days are formed
+                  How frozen attendance feeds proration
                 </p>
                 <p className="mt-1 font-semibold text-slate-900">
-                  LOP days = Working days - Present days - (Half day days x 0.5) - Paid leave days
+                  Working-day LOP days = Scheduled working days - Present days - (Half day days x 0.5) - Paid leave days
                 </p>
               </div>
               <div className="grid gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-4 text-sm text-[color:var(--text-muted)] md:grid-cols-2">
@@ -877,30 +940,28 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
                 </div>
                 <div className="space-y-1">
                   <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
-                    LOP days
+                    Calendar-day LOP
                   </p>
-                  <p className="font-semibold text-slate-900">Unpaid absence used for deduction logic.</p>
+                  <p className="font-semibold text-slate-900">Working-day LOP plus join and exit adjustments.</p>
                 </div>
                 <div className="space-y-1">
                   <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
                     Example
                   </p>
-                  <p className="font-semibold text-slate-900">
-                    24 working days, 18 present, 1 half day, 0 paid leave = 5.5 LOP days.
-                  </p>
+                  <p className="font-semibold text-slate-900">24 working days, 18 present, 1 half day, 0 paid leave = 5.5 working-day LOP.</p>
                 </div>
               </div>
               <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-700">Worked example</p>
                 <p className="mt-1">
-                  If attendance-sensitive earnings are 75,000 and LOP days are 5.5 out of 24 working days, then:
+                  If monthly amount is 75,000, LOP days are 5.5, and the divisor is 24, then:
                 </p>
                 <p className="mt-2 font-semibold">
                   75,000 x (5.5 / 24) = 17,187.50
                 </p>
               </div>
               <p className="text-sm text-[color:var(--text-muted)]">
-                Tip: open <span className="font-semibold text-slate-900">View deduction formula</span> on a deduction row
+                Tip: open <span className="font-semibold text-slate-900">View proration formula</span> on an earning row
                 to inspect the exact labels and values before payroll is finalized.
               </p>
             </div>

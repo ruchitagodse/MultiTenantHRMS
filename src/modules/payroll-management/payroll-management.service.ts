@@ -10,13 +10,47 @@ import {
   ValidationError
 } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
-import { attendanceUtils } from '@/modules/attendance';
+import { attendanceUtils, getTenantMonthlyAttendanceReportData } from '@/modules/attendance';
 import { formatWorkSchedule } from '@/modules/work-schedules';
 
 const decimal = (value: number | string | Prisma.Decimal) => new Prisma.Decimal(value);
 const zero = () => decimal(0);
 const toNumber = (value: Prisma.Decimal | number | null | undefined) =>
   value == null ? 0 : value instanceof Prisma.Decimal ? value.toNumber() : value;
+
+type SalaryProrationMethod = 'calendar_days' | 'working_days' | 'fixed_30_days';
+
+type FrozenAttendanceSummary = {
+  employeeId: string;
+  employeeName: string;
+  employeeCode: string | null;
+  monthDays: number;
+  calendarDays: number;
+  scheduledWorkingDays: number;
+  workingDays: number;
+  offDays: number;
+  weeklyOffDays: number;
+  holidayDays: number;
+  payableDays: number;
+  lopDays: number;
+  workingDayPayableDays: number;
+  workingDayLopDays: number;
+  calendarDayPayableDays: number;
+  calendarDayLopDays: number;
+  joiningAdjustmentDays: number;
+  exitAdjustmentDays: number;
+  halfDayDays: number;
+  paidLeaveDays: number;
+  presentDays: number;
+  absentDays: number;
+  lateMarkCount: number;
+  notes: string;
+};
+
+type AttendanceReportSummaryOverride = {
+  presentAdjustedLeaves: number;
+  lop: number;
+};
 
 const addUtcDays = (date: Date, days: number) => {
   const next = new Date(date);
@@ -154,6 +188,7 @@ const createSalaryStructureSchema = z.object({
   tenantId: z.string().min(1),
   name: z.string().trim().min(2).max(120),
   description: z.string().trim().max(240).optional().nullable(),
+  prorationMethod: z.enum(['calendar_days', 'working_days', 'fixed_30_days']).default('working_days'),
   isActive: z.boolean().default(true),
   components: z.array(salaryStructureComponentInputSchema).default([])
 });
@@ -261,6 +296,7 @@ const formatSalaryStructure = (structure: {
   tenantId: string;
   name: string;
   description: string | null;
+  prorationMethod: SalaryProrationMethod;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -286,6 +322,7 @@ const formatSalaryStructure = (structure: {
   tenantId: structure.tenantId,
   name: structure.name,
   description: structure.description,
+  prorationMethod: structure.prorationMethod,
   isActive: structure.isActive,
   createdAt: structure.createdAt.toISOString(),
   updatedAt: structure.updatedAt.toISOString(),
@@ -315,6 +352,7 @@ const formatAssignment = (assignment: {
     id: string;
     name: string;
     description: string | null;
+    prorationMethod: SalaryProrationMethod;
     isActive: boolean;
     createdAt: Date;
     updatedAt: Date;
@@ -467,17 +505,28 @@ const parseFrozenAttendanceSummaryNotes = (notes: string | null) => {
       offDays?: number;
       payableDays: number;
       lopDays: number;
+      calendarDays?: number;
+      scheduledWorkingDays?: number;
+      workingDayPayableDays?: number;
+      workingDayLopDays?: number;
+      calendarDayPayableDays?: number;
+      calendarDayLopDays?: number;
+      weeklyOffDays?: number;
+      joiningAdjustmentDays?: number;
+      exitAdjustmentDays?: number;
       halfDayDays: number;
       paidLeaveDays: number;
       presentDays: number;
       absentDays: number;
       holidayDays: number;
+      lateMarkCount?: number;
       notes: string;
     };
 
     return {
       ...parsed,
-      halfDayDays: parsed.halfDayDays
+      halfDayDays: parsed.halfDayDays,
+      lateMarkCount: parsed.lateMarkCount ?? 0
     };
   } catch {
     return null;
@@ -859,37 +908,165 @@ const calculateFrozenAttendanceSummary = (input: {
   monthDays: number;
   workingDays: number;
   offDays: number;
+  joiningAdjustmentDays?: number;
+  exitAdjustmentDays?: number;
   presentDays: number;
   halfDayDays: number;
   paidLeaveDays: number;
   holidayDays: number;
+  lateMarkCount: number;
   periodLabel: string;
-}) => {
+}): FrozenAttendanceSummary => {
   const roundedPresentDays = Number(input.presentDays.toFixed(2));
   const roundedHalfDayDays = Number(input.halfDayDays.toFixed(2));
   const roundedPaidLeaveDays = Number(input.paidLeaveDays.toFixed(2));
-  const absentDays = Math.max(
+  const roundedHolidayDays = Number(input.holidayDays.toFixed(2));
+  const roundedJoiningAdjustmentDays = Number((input.joiningAdjustmentDays ?? 0).toFixed(2));
+  const roundedExitAdjustmentDays = Number((input.exitAdjustmentDays ?? 0).toFixed(2));
+  const workingDayPayableDays = Math.max(
     0,
-    Number((input.workingDays - roundedPresentDays - roundedHalfDayDays - roundedPaidLeaveDays).toFixed(2))
+    Number(
+      Math.min(
+        input.workingDays,
+        roundedPresentDays + roundedHalfDayDays + roundedPaidLeaveDays
+      ).toFixed(2)
+    )
   );
-  const lopDays = absentDays;
-  const payableDays = Math.max(0, Number((input.workingDays - lopDays).toFixed(2)));
+  const workingDayLopDays = Math.max(0, Number((input.workingDays - workingDayPayableDays).toFixed(2)));
+  const scheduledWorkingDays = Math.max(0, Number((input.workingDays + roundedHolidayDays).toFixed(2)));
+  const calendarDayLopDays = Math.max(
+    0,
+    Number((workingDayLopDays + roundedJoiningAdjustmentDays + roundedExitAdjustmentDays).toFixed(2))
+  );
+  const calendarDayPayableDays = Math.max(0, Number((input.monthDays - calendarDayLopDays).toFixed(2)));
+  const absentDays = workingDayLopDays;
+  const payableDays = workingDayPayableDays;
 
   return {
     employeeId: input.employeeId,
     employeeName: input.employeeName,
     employeeCode: input.employeeCode,
     monthDays: input.monthDays,
+    calendarDays: input.monthDays,
+    scheduledWorkingDays,
     workingDays: input.workingDays,
     offDays: input.offDays,
+    weeklyOffDays: input.offDays,
+    holidayDays: roundedHolidayDays,
     payableDays,
-    lopDays,
+    lopDays: workingDayLopDays,
+    workingDayPayableDays,
+    workingDayLopDays,
+    calendarDayPayableDays,
+    calendarDayLopDays,
+    joiningAdjustmentDays: roundedJoiningAdjustmentDays,
+    exitAdjustmentDays: roundedExitAdjustmentDays,
     halfDayDays: roundedHalfDayDays,
     paidLeaveDays: roundedPaidLeaveDays,
     presentDays: roundedPresentDays,
     absentDays,
-    holidayDays: input.holidayDays,
-    notes: `Frozen from attendance, approved leave, holidays, and resolved work schedule off-days for ${input.periodLabel}. Half-day and short-day attendance are weighted at 0.5, matching the attendance report. Unpaid absences are treated as LOP for payroll.`
+    lateMarkCount: input.lateMarkCount,
+    notes: `Frozen from attendance, approved leave, holidays, and resolved work schedule off-days for ${input.periodLabel}. Half-day and short-day attendance are weighted at 0.5, matching the attendance report. Unpaid absences, join-date adjustments, and exit-date adjustments are frozen before payroll calculation.`
+  };
+};
+
+const alignFrozenAttendanceSummaryWithAttendanceReport = (
+  summary: FrozenAttendanceSummary,
+  reportSummary: AttendanceReportSummaryOverride | null | undefined
+) => {
+  if (!reportSummary) {
+    return summary;
+  }
+
+  const workingDayPayableDays = Number(reportSummary.presentAdjustedLeaves.toFixed(2));
+  const workingDayLopDays = Math.max(0, Number(reportSummary.lop.toFixed(2)));
+  const calendarDayLopDays = Math.max(
+    0,
+    Number((workingDayLopDays + summary.joiningAdjustmentDays + summary.exitAdjustmentDays).toFixed(2))
+  );
+
+  return {
+    ...summary,
+    payableDays: workingDayPayableDays,
+    lopDays: workingDayLopDays,
+    workingDayPayableDays,
+    workingDayLopDays,
+    calendarDayPayableDays: Math.max(0, Number((summary.monthDays - calendarDayLopDays).toFixed(2))),
+    calendarDayLopDays,
+    absentDays: workingDayLopDays
+  };
+};
+
+const calculateLossOfPayDeductionBase = (
+  lines: Array<{
+    componentType: 'earning' | 'deduction';
+    calculationMode: 'fixed' | 'formula' | 'input_based';
+    creditedAmount: number;
+    prorateForLossOfPay: boolean;
+  }>
+) =>
+  Number(
+    lines
+      .filter(
+        (line) =>
+          line.componentType === 'earning' &&
+          line.calculationMode !== 'input_based' &&
+          line.prorateForLossOfPay
+      )
+      .reduce((total, line) => total + Math.max(0, line.creditedAmount), 0)
+      .toFixed(2)
+  );
+
+type PayrollComponentProrationResult = {
+  prorationMethod: SalaryProrationMethod;
+  monthlyAmount: number;
+  lopDays: number;
+  divisor: number;
+  lopDeduction: number;
+  creditedAmount: number;
+};
+
+const calculatePayrollComponentProration = (input: {
+  monthlyAmount: number;
+  componentType: 'earning' | 'deduction';
+  isProratable: boolean;
+  prorationMethod: SalaryProrationMethod;
+  attendanceSummary: FrozenAttendanceSummary;
+}): PayrollComponentProrationResult => {
+  const monthlyAmount = Number(input.monthlyAmount.toFixed(2));
+
+  if (!input.isProratable || input.componentType !== 'earning') {
+    return {
+      prorationMethod: input.prorationMethod,
+      monthlyAmount,
+      lopDays: 0,
+      divisor: 0,
+      lopDeduction: 0,
+      creditedAmount: monthlyAmount
+    };
+  }
+
+  const lopDays =
+    input.prorationMethod === 'working_days'
+      ? input.attendanceSummary.workingDayLopDays
+      : input.attendanceSummary.calendarDayLopDays;
+  const divisor =
+    input.prorationMethod === 'calendar_days'
+      ? input.attendanceSummary.calendarDays
+      : input.prorationMethod === 'working_days'
+        ? input.attendanceSummary.scheduledWorkingDays
+        : 30;
+  const lopDeduction =
+    divisor > 0 ? Number((monthlyAmount * (lopDays / divisor)).toFixed(2)) : 0;
+  const creditedAmount = Number(Math.max(0, monthlyAmount - lopDeduction).toFixed(2));
+
+  return {
+    prorationMethod: input.prorationMethod,
+    monthlyAmount,
+    lopDays: Number(lopDays.toFixed(2)),
+    divisor,
+    lopDeduction,
+    creditedAmount
   };
 };
 
@@ -917,32 +1094,43 @@ const getPayrollAttendanceDayBreakdown = (
   },
   referenceNow: Date
 ) => {
+  const attendanceState = attendanceUtils.buildAttendanceState(
+    day as unknown as Parameters<typeof attendanceUtils.buildAttendanceState>[0],
+    referenceNow
+  );
   const classification = attendanceUtils.classifyAttendanceDayResult({
-    totalWorkedMinutes: attendanceUtils.buildAttendanceState(
-      day as unknown as Parameters<typeof attendanceUtils.buildAttendanceState>[0],
-      referenceNow
-    ).totalWorkedMinutes,
+    totalWorkedMinutes: attendanceState.totalWorkedMinutes,
+    totalBreakMinutes: attendanceState.totalBreakMinutes,
     scheduleDay: scheduleContext.scheduleDay
   });
 
   if (classification.dayResult === 'full_day') {
     return {
       presentDays: 1,
-      halfDayDays: 0
+      halfDayDays: 0,
+      dayResult: classification.dayResult
     };
   }
 
   if (classification.dayResult === 'half_day' || classification.dayResult === 'short_day') {
     return {
       presentDays: 0,
-      halfDayDays: 0.5
+      halfDayDays: 0.5,
+      dayResult: classification.dayResult
     };
   }
 
   return {
     presentDays: 0,
-    halfDayDays: 0
+    halfDayDays: 0,
+    dayResult: classification.dayResult
   };
+};
+
+type PayrollAttendanceBreakdown = {
+  presentDays: number;
+  halfDayDays: number;
+  lateMarkCount: number;
 };
 
 const getPayrollAttendanceDayValue = (
@@ -957,6 +1145,18 @@ const getPayrollAttendanceDayValue = (
 ) => {
   const breakdown = getPayrollAttendanceDayBreakdown(day, scheduleContext, referenceNow);
   return breakdown.presentDays + breakdown.halfDayDays;
+};
+
+const getPayrollAttendanceFirstLoginAt = (day: PayrollAttendanceDayRecord) => {
+  let firstLoginAt: Date | null = null;
+
+  for (const session of day.sessions) {
+    if (!firstLoginAt || session.loginAt < firstLoginAt) {
+      firstLoginAt = session.loginAt;
+    }
+  }
+
+  return firstLoginAt;
 };
 
 const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) => {
@@ -985,7 +1185,12 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
       employeeCode: true,
       departmentId: true,
       joinDate: true,
-      office: true
+      office: true,
+      exitDetails: {
+        select: {
+          lastWorkingDay: true
+        }
+      }
     },
     orderBy: {
       displayName: 'asc'
@@ -1128,6 +1333,23 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
   return activeEmployees.map((employee) => {
     const employeeStartDate =
       employee.joinDate && employee.joinDate > period.startDate ? employee.joinDate : period.startDate;
+    const employeeEndDate =
+      employee.exitDetails?.lastWorkingDay && employee.exitDetails.lastWorkingDay < period.endDate
+        ? employee.exitDetails.lastWorkingDay
+        : period.endDate;
+    const joiningAdjustmentDays =
+      employee.joinDate && employee.joinDate > period.startDate
+        ? getDayOverlapCount(period.startDate, addUtcDays(employee.joinDate, -1), period.startDate, period.endDate)
+        : 0;
+    const exitAdjustmentDays =
+      employee.exitDetails?.lastWorkingDay && employee.exitDetails.lastWorkingDay < period.endDate
+        ? getDayOverlapCount(
+            addUtcDays(employee.exitDetails.lastWorkingDay, 1),
+            period.endDate,
+            period.startDate,
+            period.endDate
+          )
+        : 0;
     const tenantHolidayKeys = holidayKeySetByDepartment.tenant ?? new Set<string>();
     const departmentHolidayKeys =
       employee.departmentId ? holidayKeySetByDepartment[employee.departmentId] ?? new Set<string>() : new Set<string>();
@@ -1145,7 +1367,7 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
     if (scheduleContextMap) {
       for (
         let cursor = employeeStartDate;
-        cursor <= period.endDate;
+        cursor <= employeeEndDate;
         cursor = addUtcDays(cursor, 1)
       ) {
         const businessDateKey = getPayrollBusinessDateKey(cursor);
@@ -1159,7 +1381,7 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
     } else {
       for (
         let cursor = employeeStartDate;
-        cursor <= period.endDate;
+        cursor <= employeeEndDate;
         cursor = addUtcDays(cursor, 1)
       ) {
         workingDateKeys.add(getPayrollBusinessDateKey(cursor));
@@ -1172,8 +1394,11 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
     );
     const workingDays = Math.max(0, effectiveWorkingDateKeys.size);
     const offDays = offDayKeys.size;
-    const attendanceBreakdown = scheduleContextMap
-      ? employeeAttendanceDays.reduce(
+    const sortedEmployeeAttendanceDays = [...employeeAttendanceDays].sort((left, right) =>
+      left.businessDateKey.localeCompare(right.businessDateKey)
+    );
+    const attendanceBreakdown: PayrollAttendanceBreakdown = scheduleContextMap
+      ? sortedEmployeeAttendanceDays.reduce<PayrollAttendanceBreakdown>(
           (total, day) => {
             if (!effectiveWorkingDateKeys.has(day.businessDateKey)) {
               return total;
@@ -1183,7 +1408,8 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
             if (!scheduleContext) {
               return {
                 presentDays: total.presentDays + 1,
-                halfDayDays: total.halfDayDays
+                halfDayDays: total.halfDayDays,
+                lateMarkCount: total.lateMarkCount
               };
             }
 
@@ -1194,22 +1420,77 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
                 : new Date(`${day.businessDateKey}T23:59:59.999Z`);
 
             const breakdown = getPayrollAttendanceDayBreakdown(day, scheduleContext, referenceNow);
+            const lateMarkPolicy = attendanceUtils.resolveAttendanceReportLateMarkPolicy({
+              resolution:
+                scheduleContext.resolution as Parameters<
+                  typeof attendanceUtils.resolveAttendanceReportLateMarkPolicy
+                >[0]['resolution'],
+              scheduleDay: scheduleContext.scheduleDay
+            });
+            const firstLoginAt = getPayrollAttendanceFirstLoginAt(day);
+            const loginLateMinutes =
+              firstLoginAt && scheduleContext.scheduleDay.startTime
+                ? Math.max(
+                    0,
+                    Math.round(
+                      (firstLoginAt.getTime() -
+                        attendanceUtils.localDateTimeToUtc(
+                          day.businessDateKey,
+                          scheduleContext.scheduleDay.startTime,
+                          day.timezone
+                        ).getTime()) /
+                        60_000
+                    )
+                  )
+                : null;
+            const isLateMark =
+              lateMarkPolicy.enabled &&
+              attendanceUtils.isAttendanceStatusEligibleForLateMark(
+                breakdown.dayResult === 'full_day' ? 'full_day' : 'attendance_not_marked'
+              ) &&
+              !day.sessions.some((session) => session.logoutAt === null) &&
+              (loginLateMinutes ?? 0) > (lateMarkPolicy.graceMinutes ?? 0);
+            const nextLateMarkCount = isLateMark ? total.lateMarkCount + 1 : total.lateMarkCount;
+            const isLateMarkPenalty = isLateMark
+              ? attendanceUtils.isLateMarkPenaltySequence({
+                  sequenceNumber: nextLateMarkCount,
+                  allowedLateMarksPerMonth: lateMarkPolicy.allowedLateMarksPerMonth,
+                  penaltyMode: lateMarkPolicy.penaltyMode
+                })
+              : false;
+            const adjustedBreakdown = isLateMarkPenalty
+              ? lateMarkPolicy.penaltyMode === 'lop_half_day'
+                ? {
+                    presentDays: 0,
+                    halfDayDays: 0.5,
+                    lateMarkCount: nextLateMarkCount
+                  }
+                : {
+                    presentDays: 0,
+                    halfDayDays: 0,
+                    lateMarkCount: nextLateMarkCount
+                  }
+              : breakdown;
             return {
-              presentDays: total.presentDays + breakdown.presentDays,
-              halfDayDays: total.halfDayDays + breakdown.halfDayDays
+              presentDays: total.presentDays + adjustedBreakdown.presentDays,
+              halfDayDays: total.halfDayDays + adjustedBreakdown.halfDayDays,
+              lateMarkCount: nextLateMarkCount
             };
           },
           {
             presentDays: 0,
-            halfDayDays: 0
+            halfDayDays: 0,
+            lateMarkCount: 0
           }
         )
       : {
           presentDays: Array.from(attendanceKeys).filter((dateKey) => effectiveWorkingDateKeys.has(dateKey)).length,
-          halfDayDays: 0
+          halfDayDays: 0,
+          lateMarkCount: 0
         };
     const presentDays = Number(attendanceBreakdown.presentDays.toFixed(2));
     const halfDayDays = Number(attendanceBreakdown.halfDayDays.toFixed(2));
+    const lateMarkCount = attendanceBreakdown.lateMarkCount;
 
     let paidLeaveDays = 0;
 
@@ -1238,10 +1519,13 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
       monthDays,
       workingDays,
       offDays,
+      joiningAdjustmentDays,
+      exitAdjustmentDays,
       presentDays,
       halfDayDays,
       paidLeaveDays,
       holidayDays,
+      lateMarkCount,
       periodLabel: period.periodLabel
     });
   });
@@ -1363,6 +1647,13 @@ export const createSalaryComponent = async (
     }
   });
 
+  logAuditEvent('salary component created', {
+    tenantId: parsed.tenantId,
+    membershipId: session.membershipId,
+    componentId: component.id,
+    componentCode: component.code
+  });
+
   return formatSalaryComponent(component);
 };
 
@@ -1405,6 +1696,13 @@ export const updateSalaryComponent = async (
       isProratable: parsed.isProratable,
       isActive: parsed.isActive
     }
+  });
+
+  logAuditEvent('salary component updated', {
+    tenantId: parsed.tenantId,
+    membershipId: session.membershipId,
+    componentId: component.id,
+    componentCode: component.code
   });
 
   return formatSalaryComponent(component);
@@ -1516,6 +1814,7 @@ export const createSalaryStructure = async (
       tenantId: parsed.tenantId,
       name: parsed.name.trim(),
       description: parsed.description?.trim() || null,
+      prorationMethod: parsed.prorationMethod,
       isActive: parsed.isActive,
       components: {
         create: parsed.components.map((component) => ({
@@ -1586,6 +1885,7 @@ export const updateSalaryStructure = async (
       data: {
         name: parsed.name?.trim(),
         description: parsed.description === undefined ? undefined : parsed.description?.trim() || null,
+        prorationMethod: parsed.prorationMethod,
         isActive: parsed.isActive
       }
     });
@@ -2636,7 +2936,8 @@ export const getPayrollPeriodDetail = async (periodId: string, session: TenantSc
               ...summary,
               monthDays,
               offDays: summary.offDays ?? offDays ?? 0,
-              halfDayDays: summary.halfDayDays
+              halfDayDays: summary.halfDayDays,
+              lateMarkCount: summary.lateMarkCount
             }
           : null
       };
@@ -2798,7 +3099,20 @@ export const preparePayrollAttendanceSummary = async (periodId: string, session:
   ensureTenantScope(period.tenantId, session);
   ensurePeriodMutable(period.status);
 
-  const summaries = await getFrozenAttendanceSummary(periodId, session.tenantId);
+  const monthKey = `${String(period.periodYear).padStart(4, '0')}-${String(period.periodMonth).padStart(2, '0')}`;
+  const attendanceReport = await getTenantMonthlyAttendanceReportData(session, {
+    month: monthKey
+  });
+  const attendanceReportSummaryByEmployeeId = new Map(
+    attendanceReport.rows.map((row) => [row.employeeId, row.summary])
+  );
+
+  const summaries = (await getFrozenAttendanceSummary(periodId, session.tenantId)).map((summary) =>
+    alignFrozenAttendanceSummaryWithAttendanceReport(
+      summary,
+      attendanceReportSummaryByEmployeeId.get(summary.employeeId) ?? null
+    )
+  );
 
   await prisma.$transaction(async (tx) => {
     await tx.payrollInput.deleteMany({
@@ -3010,17 +3324,7 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
   const summariesByEmployee = new Map(
     frozenSummaries.map((input) => [
       input.employeeId,
-      JSON.parse(input.notes ?? '{}') as {
-        payableDays: number;
-        workingDays: number;
-        lopDays: number;
-        presentDays: number;
-        halfDayDays: number;
-        paidLeaveDays: number;
-        absentDays: number;
-        holidayDays: number;
-        notes: string;
-      }
+      JSON.parse(input.notes ?? '{}') as FrozenAttendanceSummary
     ])
   );
 
@@ -3098,7 +3402,6 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
         });
       }
 
-      const ratio = summary.workingDays > 0 ? summary.payableDays / summary.workingDays : 1;
       const employeeVariableInputs = variableInputs.filter((input) => input.employeeId === employee.id);
       const inputTotals = employeeVariableInputs.reduce<Record<string, number>>((acc, input) => {
         const key = normalizeCode(input.inputType);
@@ -3115,25 +3418,38 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
         componentCode: string;
         componentType: 'earning' | 'deduction';
         calculationMode: 'fixed' | 'formula' | 'input_based';
+        prorationMethod: SalaryProrationMethod;
         plannedAmount: number;
+        monthlyAmount: number;
+        lopDays: number;
+        divisor: number;
+        lopDeduction: number;
         creditedAmount: number;
         amount: number;
+        prorateForLossOfPay: boolean;
       }> = assignment.salaryStructure.components.map((structureComponent) => {
         const component = structureComponent.salaryComponent;
+        const structureProrationMethod = assignment.salaryStructure.prorationMethod;
         const plannedAmount =
           structureComponent.valueMode === 'percent'
             ? assignment.monthlyGross.toNumber() * (structureComponent.amountOrPercent.toNumber() / 100)
             : structureComponent.amountOrPercent.toNumber();
-        let creditedAmount = plannedAmount;
+        let monthlyAmount = plannedAmount;
 
         if (component.calculationMode === 'input_based' && component.inputBehavior === 'employee_recurring') {
-          creditedAmount = recurringInputTotals.get(component.id) ?? 0;
+          monthlyAmount = recurringInputTotals.get(component.id) ?? 0;
         } else if (component.calculationMode === 'input_based' && component.inputBehavior === 'per_payroll') {
-          creditedAmount = inputTotals[normalizeCode(component.code)] ?? 0;
+          monthlyAmount = inputTotals[normalizeCode(component.code)] ?? 0;
         }
 
         const roundedPlannedAmount = Number(plannedAmount.toFixed(2));
-        creditedAmount = Number(creditedAmount.toFixed(2));
+        const proratedAmount = calculatePayrollComponentProration({
+          monthlyAmount,
+          componentType: component.componentType,
+          isProratable: component.isProratable,
+          prorationMethod: structureProrationMethod,
+          attendanceSummary: summary
+        });
 
         return {
           componentId: component.id,
@@ -3141,29 +3457,17 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
           componentCode: component.code,
           componentType: component.componentType,
           calculationMode: component.calculationMode,
+          prorateForLossOfPay: component.isProratable,
+          prorationMethod: structureProrationMethod,
+          monthlyAmount: proratedAmount.monthlyAmount,
+          lopDays: proratedAmount.lopDays,
+          divisor: proratedAmount.divisor,
+          lopDeduction: proratedAmount.lopDeduction,
           plannedAmount: roundedPlannedAmount,
-          creditedAmount,
-          amount: creditedAmount
+          creditedAmount: proratedAmount.creditedAmount,
+          amount: proratedAmount.creditedAmount
         };
       });
-
-      const attendanceSensitiveEarningsTotal = Number(
-        lines
-          .filter(
-            (line) =>
-              line.componentType === 'earning' &&
-              line.calculationMode !== 'input_based'
-          )
-          .reduce((total, line) => total + Math.max(0, line.creditedAmount), 0)
-          .toFixed(2)
-      );
-      const lossOfPayDeduction = Number(
-        (
-          ratio < 1 && attendanceSensitiveEarningsTotal > 0
-            ? attendanceSensitiveEarningsTotal * (1 - ratio)
-            : 0
-        ).toFixed(2)
-      );
 
       Object.entries(inputTotals).forEach(([key, value]) => {
         const alreadyCovered = lines.some((line) => normalizeCode(line.componentCode) === key);
@@ -3178,24 +3482,17 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
           componentCode: key,
           componentType: value < 0 ? 'deduction' : 'earning',
           calculationMode: 'input_based',
+          prorationMethod: assignment.salaryStructure.prorationMethod,
+          monthlyAmount: Number(value.toFixed(2)),
+          lopDays: 0,
+          divisor: 0,
+          lopDeduction: 0,
+          prorateForLossOfPay: false,
           plannedAmount: 0,
           creditedAmount: Number(value.toFixed(2)),
           amount: Number(value.toFixed(2))
         });
       });
-
-      if (lossOfPayDeduction > 0) {
-        lines.push({
-          componentId: null,
-          componentName: 'Loss of Pay',
-          componentCode: 'LOP',
-          componentType: 'deduction',
-          calculationMode: 'formula',
-          plannedAmount: 0,
-          creditedAmount: lossOfPayDeduction,
-          amount: lossOfPayDeduction
-        });
-      }
 
       const earningsTotal = Number(
         lines
@@ -3318,24 +3615,10 @@ export const getPayrollRunDetail = async (runId: string, session: TenantScopedSe
               ...parsedAttendanceSummary,
               monthDays,
               offDays: parsedAttendanceSummary.offDays ?? offDays ?? 0,
-              halfDayDays: parsedAttendanceSummary.halfDayDays
+              halfDayDays: parsedAttendanceSummary.halfDayDays,
+              lateMarkCount: parsedAttendanceSummary.lateMarkCount
             }
-          : (item.attendanceSummaryJson as {
-              employeeId?: string;
-              employeeName?: string;
-              employeeCode?: string | null;
-              monthDays?: number;
-              workingDays?: number;
-              offDays?: number;
-              payableDays?: number;
-              lopDays?: number;
-              paidLeaveDays?: number;
-              presentDays?: number;
-              halfDayDays?: number;
-              absentDays?: number;
-              holidayDays?: number;
-              notes?: string;
-            }),
+          : (item.attendanceSummaryJson as Partial<FrozenAttendanceSummary>),
         calculationSummary: item.calculationSummaryJson as {
           reason?: string;
           assignment?: {
@@ -3351,7 +3634,13 @@ export const getPayrollRunDetail = async (runId: string, session: TenantScopedSe
             componentCode: string;
             componentType: 'earning' | 'deduction';
             calculationMode: 'fixed' | 'formula' | 'input_based';
+            prorateForLossOfPay?: boolean;
             plannedAmount: number;
+            monthlyAmount?: number;
+            prorationMethod?: SalaryProrationMethod;
+            lopDays?: number;
+            divisor?: number;
+            lopDeduction?: number;
             creditedAmount: number;
             amount: number;
           }>;
@@ -3622,6 +3911,9 @@ export const payrollManagementUtils = {
   getMonthDateRange,
   getDayOverlapCount,
   calculateFrozenAttendanceSummary,
+  alignFrozenAttendanceSummaryWithAttendanceReport,
+  calculateLossOfPayDeductionBase,
+  calculatePayrollComponentProration,
   getPayrollScheduleDaySnapshot,
   getPayrollAttendanceDayValue
 };

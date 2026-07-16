@@ -28,6 +28,9 @@ type CorrectionSnapshot = NonNullable<CorrectionRequestDetail['requestedSnapshot
 
 type OverviewStatus =
   | 'present'
+  | 'late_mark'
+  | 'lop'
+  | 'half_lop'
   | 'missed'
   | 'today'
   | 'future'
@@ -168,6 +171,12 @@ const getStatusLabel = (status: OverviewStatus) => {
   switch (status) {
     case 'present':
       return 'Present';
+    case 'late_mark':
+      return 'Late mark';
+    case 'lop':
+      return 'LOP';
+    case 'half_lop':
+      return 'Half-day LOP';
     case 'missed':
       return 'Missed';
     case 'today':
@@ -193,6 +202,12 @@ const getDayPalette = (status: OverviewStatus) => {
       return 'border-emerald-500 bg-emerald-500 text-white shadow-[0_10px_30px_rgba(16,185,129,0.22)]';
     case 'holiday_present':
       return 'border-cyan-300 bg-cyan-50 text-cyan-900';
+    case 'late_mark':
+      return 'border-orange-300 bg-orange-50 text-orange-900';
+    case 'lop':
+      return 'border-red-300 bg-red-50 text-red-900';
+    case 'half_lop':
+      return 'border-rose-300 bg-rose-50 text-rose-900';
     case 'on_leave':
       return 'border-violet-300 bg-violet-50 text-violet-900';
     case 'holiday':
@@ -324,6 +339,18 @@ function AttendanceCalendarGrid({
         <span className="inline-flex items-center gap-2">
           <i className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
           Present
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <i className="h-2.5 w-2.5 rounded-full bg-orange-400" />
+          Late mark
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <i className="h-2.5 w-2.5 rounded-full bg-red-400" />
+          LOP
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <i className="h-2.5 w-2.5 rounded-full bg-rose-400" />
+          Half-day LOP
         </span>
         <span className="inline-flex items-center gap-2">
           <i className="h-2.5 w-2.5 rounded-full bg-rose-400" />
@@ -1433,12 +1460,18 @@ export function EssAttendanceMonthSection({
       const status: OverviewStatus =
         calendarDay?.hasApprovedLeave && !hasSessions
           ? 'on_leave'
-          : key > todayKey
+        : key > todayKey
             ? 'future'
             : calendarDay?.isHoliday
               ? hasSessions
                 ? 'holiday_present'
                 : 'holiday'
+              : hasSessions && calendarDay?.isLateMarkPenalty
+                ? calendarDay.lateMarkPenaltyMode === 'lop_half_day'
+                  ? 'half_lop'
+                  : 'lop'
+                : hasSessions && calendarDay?.isLateMark
+                  ? 'late_mark'
               : hasSessions
                 ? key === todayKey
                   ? 'today'
@@ -1447,12 +1480,12 @@ export function EssAttendanceMonthSection({
                   ? 'off_day'
                   : 'missed';
 
-      if (status === 'present' || status === 'today') {
+      if (status === 'present' || status === 'today' || status === 'late_mark') {
         presentCount += 1;
         trackedWorkdays += 1;
       }
 
-      if (status === 'missed') {
+      if (status === 'missed' || status === 'lop' || status === 'half_lop') {
         missedCount += 1;
         trackedWorkdays += 1;
       }
@@ -1499,6 +1532,9 @@ export function EssAttendanceMonthSection({
         : null;
     const fallbackPreferred =
       attendanceOverview.days.find((day) => day.status === 'today') ??
+      attendanceOverview.days.find((day) => day.status === 'late_mark') ??
+      attendanceOverview.days.find((day) => day.status === 'lop') ??
+      attendanceOverview.days.find((day) => day.status === 'half_lop') ??
       attendanceOverview.days.find((day) => day.status === 'present') ??
       attendanceOverview.days.find((day) => day.status === 'missed') ??
       null;

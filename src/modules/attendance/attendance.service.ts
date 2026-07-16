@@ -55,6 +55,10 @@ type AttendanceResolutionSnapshot = {
     halfDayMinimumMinutes: number;
     halfDayMinimumLabel: string;
     scheduleType: 'duration_based' | 'clock_based';
+    lateMarkEnabled: boolean;
+    lateMarkGraceMinutes: number | null;
+    allowedLateMarksPerMonth: number | null;
+    lateMarkPenaltyMode: 'lop' | 'lop_half_day' | null;
     isDefault: boolean;
     status: 'active' | 'archived';
     activeDayCount: number;
@@ -224,6 +228,13 @@ type TenantAttendanceLiveActivityKey =
   | 'holiday'
   | 'off_day'
   | 'missed';
+
+type AttendanceReportLateMarkPolicy = {
+  enabled: boolean;
+  graceMinutes: number | null;
+  allowedLateMarksPerMonth: number | null;
+  penaltyMode: 'lop' | 'lop_half_day' | null;
+};
 
 type AttendanceHolidaySnapshot = {
   id: string;
@@ -567,10 +578,70 @@ const formatMinutesAsHours = (minutes: number) => {
   return `${String(hours)}h ${remainder.toString().padStart(2, '0')}m`;
 };
 
+const isAttendanceStatusEligibleForLateMark = (state: TenantAttendanceStatusKey) =>
+  state === 'full_day';
+
+const resolveAttendanceReportLateMarkPolicy = (input: {
+  resolution: AttendanceResolutionSnapshot | null;
+  scheduleDay: ReturnType<typeof getScheduleDaySnapshot> | null;
+}): AttendanceReportLateMarkPolicy => {
+  const { resolution, scheduleDay } = input;
+
+  if (
+    !resolution ||
+    !scheduleDay ||
+    resolution.workSchedule.scheduleType !== 'clock_based' ||
+    !scheduleDay.enabled ||
+    !scheduleDay.startTime ||
+    !resolution.workSchedule.lateMarkEnabled
+  ) {
+    return {
+      enabled: false,
+      graceMinutes: null,
+      allowedLateMarksPerMonth: null,
+      penaltyMode: null
+    };
+  }
+
+  return {
+    enabled: true,
+    graceMinutes: resolution.workSchedule.lateMarkGraceMinutes ?? 0,
+    allowedLateMarksPerMonth: resolution.workSchedule.allowedLateMarksPerMonth ?? null,
+    penaltyMode: resolution.workSchedule.lateMarkPenaltyMode ?? null
+  };
+};
+
+const isLateMarkPenaltySequence = (input: {
+  sequenceNumber: number | null;
+  allowedLateMarksPerMonth: number | null;
+  penaltyMode: 'lop' | 'lop_half_day' | null;
+}) =>
+  input.penaltyMode !== null &&
+  input.allowedLateMarksPerMonth !== null &&
+  input.sequenceNumber !== null &&
+  input.allowedLateMarksPerMonth > 0 &&
+  input.sequenceNumber % input.allowedLateMarksPerMonth === 0;
+
+const getConfiguredBreakAllowanceMinutes = (scheduleDay: AttendanceContext['scheduleDay']) =>
+  scheduleDay.breaks.reduce(
+    (sum, scheduledBreak) => sum + Math.max(0, scheduledBreak.durationMinutes),
+    0
+  );
+
+const getCreditedAttendanceMinutes = ({
+  totalWorkedMinutes,
+  totalBreakMinutes,
+  scheduleDay
+}: {
+  totalWorkedMinutes: number;
+  totalBreakMinutes: number;
+  scheduleDay: AttendanceContext['scheduleDay'];
+}) =>
+  totalWorkedMinutes +
+  Math.min(totalBreakMinutes, getConfiguredBreakAllowanceMinutes(scheduleDay));
+
 const BREAK_EXCEEDED_REMINDER_MINUTES = 60;
 const CHECKOUT_REMINDER_GRACE_MINUTES = 30;
-const ATTENDANCE_REPORT_DEFAULT_START_TIME = '09:00';
-const ATTENDANCE_REPORT_LATE_LOGIN_GRACE_MINUTES = 30;
 const ATTENDANCE_REPORT_BREAK_WARNING_MINUTES = 60;
 const INTERNAL_SCHEDULER_CONTEXT: PlatformAdminSession = {
   scope: 'platform',
@@ -1344,9 +1415,11 @@ const buildAttendanceState = (
 
 const classifyAttendanceDayResult = ({
   totalWorkedMinutes,
+  totalBreakMinutes,
   scheduleDay
 }: {
   totalWorkedMinutes: number;
+  totalBreakMinutes: number;
   scheduleDay: AttendanceContext['scheduleDay'];
 }): {
   dayResult: AttendanceDayResult;
@@ -1361,8 +1434,13 @@ const classifyAttendanceDayResult = ({
     fullDayMinimumMinutes - 1,
     scheduleDay.resolvedHalfDayMinimumMinutes
   );
+  const creditedAttendanceMinutes = getCreditedAttendanceMinutes({
+    totalWorkedMinutes,
+    totalBreakMinutes,
+    scheduleDay
+  });
 
-  if (totalWorkedMinutes >= fullDayMinimumMinutes) {
+  if (creditedAttendanceMinutes >= fullDayMinimumMinutes) {
     return {
       dayResult: 'full_day',
       dayResultLabel: 'Full day',
@@ -1373,7 +1451,7 @@ const classifyAttendanceDayResult = ({
     };
   }
 
-  if (totalWorkedMinutes >= halfDayMinimumMinutes) {
+  if (creditedAttendanceMinutes >= halfDayMinimumMinutes) {
     return {
       dayResult: 'half_day',
       dayResultLabel: 'Half day',
@@ -1384,7 +1462,7 @@ const classifyAttendanceDayResult = ({
     };
   }
 
-  if (totalWorkedMinutes > 0) {
+  if (creditedAttendanceMinutes > 0) {
     return {
       dayResult: 'short_day',
       dayResultLabel: 'Short day',
@@ -1416,6 +1494,7 @@ const formatAttendanceDay = (
   const state = buildAttendanceState(day, referenceNow);
   const classification = classifyAttendanceDayResult({
     totalWorkedMinutes: state.totalWorkedMinutes,
+    totalBreakMinutes: state.totalBreakMinutes,
     scheduleDay
   });
   const sessions =
@@ -1527,6 +1606,10 @@ const buildAttendanceResolutionSnapshotFromDay = (
     halfDayMinimumMinutes: 0,
     halfDayMinimumLabel: '0h 00m',
     scheduleType: 'duration_based',
+    lateMarkEnabled: false,
+    lateMarkGraceMinutes: null,
+    allowedLateMarksPerMonth: null,
+    lateMarkPenaltyMode: null,
     isDefault: false,
     status: 'active',
     activeDayCount: 0,
@@ -2271,7 +2354,14 @@ const getTodayAttendanceForEmployee = async (
   });
 
   return attachCorrectionRequestsToAttendanceDay(
-    formatAttendanceDay(day, context.resolution, context.holiday, context.scheduleDay, now),
+    formatAttendanceDay(
+      day,
+      context.resolution,
+      context.holiday,
+      context.scheduleDay,
+      now,
+      context.businessDateKey
+    ),
     correctionRequests.map((request) =>
       formatCorrectionRequestSummary({
         ...request,
@@ -2561,6 +2651,88 @@ const formatMonthData = async (
     }
   );
   const leaveByBusinessDateKey = new Map<string, { leaveType: string }>();
+  const attendancePenaltyByDateKey = new Map<
+    string,
+    {
+      isLateMark: boolean;
+      isLateMarkPenalty: boolean;
+      lateMarkPenaltyMode: 'lop' | 'lop_half_day' | null;
+    }
+  >();
+
+  const attendanceDaysInSequence = [...attendanceDays].sort((left, right) =>
+    left.businessDateKey.localeCompare(right.businessDateKey)
+  );
+  let monthlyLateMarkCount = 0;
+
+  for (const day of attendanceDaysInSequence) {
+    const scheduleContext = scheduleContextByDateKey.get(day.businessDateKey);
+
+    if (!scheduleContext) {
+      throw new ValidationError('Schedule context could not be resolved for attendance penalties');
+    }
+
+    const dayState = buildAttendanceState(
+      day,
+      day.businessDateKey === currentBusinessDateKey ? referenceNow : toBusinessDateEnd(day.businessDateKey)
+    );
+    const classification = classifyAttendanceDayResult({
+      totalWorkedMinutes: dayState.totalWorkedMinutes,
+      totalBreakMinutes: dayState.totalBreakMinutes,
+      scheduleDay: scheduleContext.scheduleDay
+    });
+    const firstLoginAt =
+      day.sessions.reduce<Date | null>(
+        (earliest, sessionRecord) =>
+          !earliest || sessionRecord.loginAt < earliest ? sessionRecord.loginAt : earliest,
+        null
+      ) ?? null;
+    const loginLateMinutes =
+      firstLoginAt && scheduleContext.scheduleDay.startTime
+        ? Math.max(
+            0,
+            Math.round(
+              (firstLoginAt.getTime() -
+                localDateTimeToUtc(
+                  day.businessDateKey,
+                  scheduleContext.scheduleDay.startTime,
+                  day.timezone
+                ).getTime()) /
+                60_000
+            )
+          )
+        : null;
+    const lateMarkPolicy = resolveAttendanceReportLateMarkPolicy({
+      resolution: scheduleContext.resolution,
+      scheduleDay: scheduleContext.scheduleDay
+    });
+    const hasActiveSession = day.sessions.some((sessionRecord) => sessionRecord.logoutAt === null);
+    const isLateMark =
+      lateMarkPolicy.enabled &&
+      isAttendanceStatusEligibleForLateMark(
+        classification.dayResult === 'full_day' ? 'full_day' : 'attendance_not_marked'
+      ) &&
+      !hasActiveSession &&
+      (loginLateMinutes ?? 0) > (lateMarkPolicy.graceMinutes ?? 0);
+    const lateMarkSequenceNumber = isLateMark ? monthlyLateMarkCount + 1 : null;
+    const isLateMarkPenalty = isLateMark
+      ? isLateMarkPenaltySequence({
+          sequenceNumber: lateMarkSequenceNumber,
+          allowedLateMarksPerMonth: lateMarkPolicy.allowedLateMarksPerMonth,
+          penaltyMode: lateMarkPolicy.penaltyMode
+        })
+      : false;
+
+    if (isLateMark && lateMarkSequenceNumber !== null) {
+      monthlyLateMarkCount = lateMarkSequenceNumber;
+    }
+
+    attendancePenaltyByDateKey.set(day.businessDateKey, {
+      isLateMark,
+      isLateMarkPenalty,
+      lateMarkPenaltyMode: lateMarkPolicy.penaltyMode
+    });
+  }
 
   await measureAsync(
     'attendance.ess.month.leaveMap',
@@ -2593,6 +2765,9 @@ const formatMonthData = async (
     hasApprovedLeave: boolean;
     leaveType: string | null;
     isWorkingDay: boolean;
+    isLateMark: boolean;
+    isLateMarkPenalty: boolean;
+    lateMarkPenaltyMode: 'lop' | 'lop_half_day' | null;
     scheduleDay: {
       weekday: string;
       label: string;
@@ -2622,6 +2797,11 @@ const formatMonthData = async (
 
           const holiday = holidayByDateKey.get(scheduleContext.holidayLookupKey) ?? null;
           const { scheduleDay } = scheduleContext;
+          const penaltyState = attendancePenaltyByDateKey.get(businessDateKey) ?? {
+            isLateMark: false,
+            isLateMarkPenalty: false,
+            lateMarkPenaltyMode: null
+          };
 
           calendarDays.push({
             businessDateKey,
@@ -2630,6 +2810,9 @@ const formatMonthData = async (
             hasApprovedLeave: leaveByBusinessDateKey.has(businessDateKey),
             leaveType: leaveByBusinessDateKey.get(businessDateKey)?.leaveType ?? null,
             isWorkingDay: scheduleDay.enabled,
+            isLateMark: penaltyState.isLateMark,
+            isLateMarkPenalty: penaltyState.isLateMarkPenalty,
+            lateMarkPenaltyMode: penaltyState.lateMarkPenaltyMode,
             scheduleDay: {
               weekday: scheduleDay.weekday,
               label: scheduleDay.label,
@@ -3911,6 +4094,11 @@ export const getTenantAttendanceWorkspaceData = async (
     totalBreakLabel: string;
     totalBreakMinutes: number;
     loginLateMinutes: number | null;
+    lateMarkEnabled: boolean;
+    lateMarkGraceMinutes: number | null;
+    allowedLateMarksPerMonth: number | null;
+    lateMarkPenaltyMode: 'lop' | 'lop_half_day' | null;
+    isLateMark: boolean;
     liveActivity: {
       state: TenantAttendanceLiveActivityKey;
       label: string;
@@ -3957,6 +4145,7 @@ export const getTenantAttendanceWorkspaceData = async (
         dayState && scheduleContext
           ? classifyAttendanceDayResult({
               totalWorkedMinutes: dayState.totalWorkedMinutes,
+              totalBreakMinutes: dayState.totalBreakMinutes,
               scheduleDay: scheduleContext.scheduleDay
             }).dayResult
           : null;
@@ -3996,9 +4185,11 @@ export const getTenantAttendanceWorkspaceData = async (
       }
       const totalWorkedMinutes = dayState?.totalWorkedMinutes ?? 0;
       const totalBreakMinutes = dayState?.totalBreakMinutes ?? 0;
-      const scheduleStartTime =
-        scheduleContext?.scheduleDay.startTime ??
-        (scheduleContext?.scheduleDay.enabled ? ATTENDANCE_REPORT_DEFAULT_START_TIME : null);
+      const scheduleStartTime = scheduleContext?.scheduleDay.startTime ?? null;
+      const lateMarkPolicy = resolveAttendanceReportLateMarkPolicy({
+        resolution: scheduleContext?.resolution ?? null,
+        scheduleDay: scheduleContext?.scheduleDay ?? null
+      });
       const loginLateMinutes =
         firstLoginAt && scheduleStartTime
           ? Math.max(
@@ -4010,6 +4201,11 @@ export const getTenantAttendanceWorkspaceData = async (
               )
             )
           : null;
+      const isLateMark =
+        lateMarkPolicy.enabled &&
+        isAttendanceStatusEligibleForLateMark(status.state) &&
+        !hasActiveSession &&
+        (loginLateMinutes ?? 0) > (lateMarkPolicy.graceMinutes ?? 0);
       const liveActivity = (() => {
         if (dayState?.state === 'on_break' && activeBreak) {
           return {
@@ -4125,6 +4321,11 @@ export const getTenantAttendanceWorkspaceData = async (
         totalBreakLabel: formatMinutesAsHours(totalBreakMinutes),
         totalBreakMinutes,
         loginLateMinutes,
+        lateMarkEnabled: lateMarkPolicy.enabled,
+        lateMarkGraceMinutes: lateMarkPolicy.graceMinutes,
+        allowedLateMarksPerMonth: lateMarkPolicy.allowedLateMarksPerMonth,
+        lateMarkPenaltyMode: lateMarkPolicy.penaltyMode,
+        isLateMark,
         liveActivity,
         active: hasActiveSession
       });
@@ -4272,16 +4473,74 @@ const mapAttendanceStateToReportCode = (
   return '';
 };
 
-const getAttendanceReportPresentAdjustedValue = (code: string) => {
-  if (code === 'P' || code === 'PL' || code === 'SL' || code === 'CL') {
+const mapAttendanceLeaveTypeToReportCode = (leaveType: string) => {
+  const leaveDetail = leaveType.toLowerCase();
+
+  if (
+    leaveDetail.includes('lop') ||
+    leaveDetail.includes('loss of pay') ||
+    leaveDetail.includes('unpaid')
+  ) {
+    return 'LOP';
+  }
+
+  if (leaveDetail.includes('sick') || /\bsl\b/i.test(leaveType)) {
+    return 'SL';
+  }
+
+  if (leaveDetail.includes('casual') || /\bcl\b/i.test(leaveType)) {
+    return 'CL';
+  }
+
+  return 'PL';
+};
+
+const resolveAttendanceLeaveDisplayCode = (input: {
+  leaveType: string;
+  paidFraction: number;
+  lopFraction: number;
+}) => {
+  if (input.lopFraction <= 0) {
+    return mapAttendanceLeaveTypeToReportCode(input.leaveType);
+  }
+
+  if (input.paidFraction <= 0) {
+    return input.lopFraction >= 1 ? 'LOP' : 'HLOP';
+  }
+
+  return `${mapAttendanceLeaveTypeToReportCode(input.leaveType)}/HLOP`;
+};
+
+const getAttendanceReportAttendancePayableValue = (code: string) => {
+  if (code === 'P') {
     return 1;
   }
 
-  if (code === 'HD') {
+  if (code === 'HD' || code.startsWith('HD/')) {
     return 0.5;
   }
 
   return 0;
+};
+
+const combineAttendanceAndLeaveDisplayCode = (attendanceCode: string, leaveCode?: string) => {
+  if (attendanceCode === 'HD' && leaveCode) {
+    return `HD/${leaveCode}`;
+  }
+
+  return attendanceCode;
+};
+
+const getDateOverlapCount = (rangeStart: Date, rangeEnd: Date, periodStart: Date, periodEnd: Date) => {
+  const start = rangeStart > periodStart ? rangeStart : periodStart;
+  const end = rangeEnd < periodEnd ? rangeEnd : periodEnd;
+
+  if (start > end) {
+    return 0;
+  }
+
+  const diffMs = end.getTime() - start.getTime();
+  return Math.floor(diffMs / 86_400_000) + 1;
 };
 
 type AttendanceReportFrozenSummary = {
@@ -4299,6 +4558,7 @@ type AttendanceReportFrozenSummary = {
   presentAdjustedLeaves: number;
   absentDays: number;
   holidayDays: number;
+  lateMarkCount: number;
   notes: string;
 };
 
@@ -4318,6 +4578,7 @@ type AttendanceReportPayrollFreezeRow = AttendanceReportFrozenSummary & {
     presentDays: number;
     absentDays: number;
     holidayDays: number;
+    lateMarkCount: number;
     notes: string;
   };
 };
@@ -4423,6 +4684,7 @@ const getPayrollFrozenAttendanceForMonth = async (input: {
         presentAdjustedLeaves: Number((summary.presentDays + summary.paidLeaveDays).toFixed(1)),
         absentDays: summary.absentDays,
         holidayDays: summary.holidayDays,
+        lateMarkCount: summary.lateMarkCount,
         notes: summary.notes,
         summary: {
           monthDays: summary.monthDays,
@@ -4437,6 +4699,7 @@ const getPayrollFrozenAttendanceForMonth = async (input: {
           presentDays: summary.presentDays,
           absentDays: summary.absentDays,
           holidayDays: summary.holidayDays,
+          lateMarkCount: summary.lateMarkCount,
           notes: summary.notes
         }
       };
@@ -4524,11 +4787,163 @@ export const getTenantMonthlyAttendanceReportData = async (
       }>())
       .values()
   ).sort((left, right) => left.displayName.localeCompare(right.displayName));
+  const employeeIds = employees.map((employee) => employee.employeeId);
+  const approvedLeaveRequests = await prisma.leaveRequest.findMany({
+    where: {
+      tenantId: session.tenantId,
+      employeeId: {
+        in: employeeIds
+      },
+      status: 'approved',
+      startDate: {
+        lte: monthEnd
+      },
+      endDate: {
+        gte: monthStart
+      }
+    },
+    select: {
+      employeeId: true,
+      leaveType: true,
+      halfDayPlacement: true,
+      startDate: true,
+      endDate: true,
+      allocations: {
+        select: {
+          paidDays: true,
+          lopDays: true
+        }
+      }
+    }
+  });
+  const paidLeaveAllocations = await prisma.leaveRequestAllocation.findMany({
+    where: {
+      tenantId: session.tenantId,
+      employeeId: {
+        in: employeeIds
+      },
+      startDate: {
+        lte: monthEnd
+      },
+      endDate: {
+        gte: monthStart
+      },
+      request: {
+        status: 'approved'
+      }
+    },
+    select: {
+      employeeId: true,
+      startDate: true,
+      endDate: true,
+      totalDays: true,
+      paidDays: true
+    }
+  });
+  const paidLeaveDaysByEmployee = paidLeaveAllocations.reduce<Map<string, number>>((acc, allocation) => {
+    const overlapDays = getDateOverlapCount(
+      allocation.startDate,
+      allocation.endDate,
+      monthStart,
+      monthEnd
+    );
+
+    if (overlapDays <= 0) {
+      return acc;
+    }
+
+    const totalDays = Math.max(1, Number(allocation.totalDays));
+    const nextValue = (acc.get(allocation.employeeId) ?? 0) + Number(allocation.paidDays) * (overlapDays / totalDays);
+    acc.set(allocation.employeeId, nextValue);
+    return acc;
+  }, new Map<string, number>());
+  const approvedLeaveDisplayByEmployeeAndDate = new Map<string, { code: string; leaveType: string }>();
+
+  for (const leaveRequest of approvedLeaveRequests) {
+    const clampedStart = leaveRequest.startDate < monthStart ? monthStart : leaveRequest.startDate;
+    const clampedEnd = leaveRequest.endDate > monthEnd ? monthEnd : leaveRequest.endDate;
+    const requestStartKey = leaveRequest.startDate.toISOString().slice(0, 10);
+    const requestEndKey = leaveRequest.endDate.toISOString().slice(0, 10);
+    const leaveDateKeys = buildBusinessDateKeysInRange(clampedStart, clampedEnd).filter((businessDateKey) => {
+      const report = reportByEmployeeAndDate.get(`${leaveRequest.employeeId}:${businessDateKey}`);
+      return report?.attendanceState === 'on_leave' || report?.attendanceState === 'half_day';
+    });
+
+    if (leaveDateKeys.length === 0) {
+      continue;
+    }
+
+    const leaveDayFractions = leaveDateKeys.map((businessDateKey) => ({
+      businessDateKey,
+      fraction:
+        leaveRequest.halfDayPlacement === 'start' && businessDateKey === requestStartKey
+          ? 0.5
+          : leaveRequest.halfDayPlacement === 'end' && businessDateKey === requestEndKey
+            ? 0.5
+            : 1
+    }));
+
+    let remainingPaidDays = Number(
+      leaveRequest.allocations.reduce((total, allocation) => total + Number(allocation.paidDays), 0).toFixed(2)
+    );
+    let remainingLopDays = Number(
+      leaveRequest.allocations.reduce((total, allocation) => total + Number(allocation.lopDays), 0).toFixed(2)
+    );
+
+    for (const leaveDay of leaveDayFractions) {
+      const mapKey = `${leaveRequest.employeeId}:${leaveDay.businessDateKey}`;
+      if (approvedLeaveDisplayByEmployeeAndDate.has(mapKey)) {
+        continue;
+      }
+
+      const paidFraction = Math.min(remainingPaidDays, leaveDay.fraction);
+      remainingPaidDays = Number(Math.max(0, remainingPaidDays - paidFraction).toFixed(2));
+      const lopFraction = Math.min(
+        remainingLopDays,
+        Number(Math.max(0, leaveDay.fraction - paidFraction).toFixed(2))
+      );
+      remainingLopDays = Number(Math.max(0, remainingLopDays - lopFraction).toFixed(2));
+
+      approvedLeaveDisplayByEmployeeAndDate.set(mapKey, {
+        leaveType: leaveRequest.leaveType,
+        code: resolveAttendanceLeaveDisplayCode({
+          leaveType: leaveRequest.leaveType,
+          paidFraction,
+          lopFraction
+        })
+      });
+    }
+  }
 
   const rows = employees.map((employee) => {
+    let lateMarkCount = 0;
     const cells = dateKeys.map((dateKey) => {
       const report = reportByEmployeeAndDate.get(`${employee.employeeId}:${dateKey}`);
-      const code = report ? mapAttendanceStateToReportCode(report) : '';
+      const lateMarkSequenceNumber = report?.isLateMark ? lateMarkCount + 1 : null;
+      const isLateMarkPenalty =
+        report?.isLateMark
+          ? isLateMarkPenaltySequence({
+              sequenceNumber: lateMarkSequenceNumber,
+              allowedLateMarksPerMonth: report.allowedLateMarksPerMonth,
+              penaltyMode: report.lateMarkPenaltyMode
+            })
+          : false;
+      if (report?.isLateMark) {
+        lateMarkCount = lateMarkSequenceNumber ?? lateMarkCount;
+      }
+      const attendanceCode = report ? mapAttendanceStateToReportCode(report) : '';
+      const approvedLeaveCode = approvedLeaveDisplayByEmployeeAndDate.get(
+        `${employee.employeeId}:${dateKey}`
+      )?.code;
+      const code = report
+        ? isLateMarkPenalty
+          ? report.lateMarkPenaltyMode === 'lop_half_day'
+            ? 'HLOP'
+            : 'LOP'
+          : report.attendanceState === 'on_leave'
+            ? approvedLeaveCode ?? attendanceCode
+            : combineAttendanceAndLeaveDisplayCode(attendanceCode, approvedLeaveCode)
+        : '';
 
       return {
         dateKey,
@@ -4540,18 +4955,23 @@ export const getTenantMonthlyAttendanceReportData = async (
         breakMinutes: report?.totalBreakMinutes ?? 0,
         scheduleStartTime: report?.scheduleStartTime ?? null,
         loginLateMinutes: report?.loginLateMinutes ?? null,
-        isLateLogin:
-          (report?.loginLateMinutes ?? 0) > ATTENDANCE_REPORT_LATE_LOGIN_GRACE_MINUTES,
+        lateMarkGraceMinutes: report?.lateMarkGraceMinutes ?? null,
+        allowedLateMarksPerMonth: report?.allowedLateMarksPerMonth ?? null,
+        lateMarkSequenceNumber,
+        isLateLogin: report?.isLateMark ?? false,
+        isLateMarkPenalty,
         isLongBreak:
           (report?.totalBreakMinutes ?? 0) > ATTENDANCE_REPORT_BREAK_WARNING_MINUTES
       };
     });
     const workingDays = cells.filter((cell) => cell.code !== 'WO' && cell.code !== 'NH').length;
-    const presentAdjustedLeaves = cells.reduce(
-      (total, cell) => total + getAttendanceReportPresentAdjustedValue(cell.code),
+    const attendancePayableDays = cells.reduce(
+      (total, cell) => total + getAttendanceReportAttendancePayableValue(cell.code),
       0
     );
-    const lop = cells.filter((cell) => cell.code === 'LOP').length;
+    const paidLeaveDays = Number((paidLeaveDaysByEmployee.get(employee.employeeId) ?? 0).toFixed(2));
+    const presentAdjustedLeaves = Number((attendancePayableDays + paidLeaveDays).toFixed(2));
+    const lop = Math.max(0, Number((workingDays - presentAdjustedLeaves).toFixed(2)));
 
     return {
       ...employee,
@@ -4559,7 +4979,8 @@ export const getTenantMonthlyAttendanceReportData = async (
       summary: {
         workingDays,
         presentAdjustedLeaves,
-        lop
+        lop,
+        lateMarkCount
       }
     };
   });
@@ -4614,6 +5035,11 @@ export const getTenantMonthlyAttendanceReportData = async (
         explanation: 'Approved leave marked as loss of pay or unpaid.'
       },
       {
+        code: 'HLOP',
+        meaning: 'Half-day LOP',
+        explanation: 'Half-day loss of pay, including late-mark penalties configured as half-day LOP.'
+      },
+      {
         code: 'WO',
         meaning: 'Weekly off',
         explanation: 'Configured off day in the employee work schedule.'
@@ -4625,8 +5051,8 @@ export const getTenantMonthlyAttendanceReportData = async (
       }
     ],
     warningRules: {
-      defaultStartTime: ATTENDANCE_REPORT_DEFAULT_START_TIME,
-      lateLoginGraceMinutes: ATTENDANCE_REPORT_LATE_LOGIN_GRACE_MINUTES,
+      lateMarkPolicyLabel:
+        'Late warning uses each employee work schedule grace minutes. The configured count itself is penalized, then every next matching cycle.',
       breakWarningMinutes: ATTENDANCE_REPORT_BREAK_WARNING_MINUTES
     },
     payrollFreeze
@@ -6160,7 +6586,11 @@ export const attendanceUtils = {
   getWeekdayFromBusinessDateKey,
   getOccurrenceNumberInMonth,
   getMonthQueryBounds,
+  localDateTimeToUtc,
   getScheduleDaySnapshot,
+  isAttendanceStatusEligibleForLateMark,
+  resolveAttendanceReportLateMarkPolicy,
+  isLateMarkPenaltySequence,
   buildHolidayLookupMap,
   resolveScheduleResolutionForDate,
   calculateBreakMinutes,
@@ -6168,5 +6598,9 @@ export const attendanceUtils = {
   getAutoLogoutScheduledBreaks,
   buildAttendanceState,
   classifyAttendanceDayResult,
-  formatMinutesAsHours
+  formatMinutesAsHours,
+  getConfiguredBreakAllowanceMinutes,
+  getCreditedAttendanceMinutes,
+  combineAttendanceAndLeaveDisplayCode,
+  getAttendanceReportAttendancePayableValue
 };

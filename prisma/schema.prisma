@@ -71,6 +71,11 @@ enum WorkScheduleType {
   clock_based
 }
 
+enum WorkScheduleLateMarkPenaltyMode {
+  lop
+  lop_half_day
+}
+
 enum WorkScheduleAssigneeType {
   employee
   department
@@ -290,6 +295,12 @@ enum SalaryCalculationMode {
   fixed
   formula
   input_based
+}
+
+enum SalaryProrationMethod {
+  calendar_days
+  working_days
+  fixed_30_days
 }
 
 enum SalaryInputBehavior {
@@ -2640,13 +2651,14 @@ model SalaryComponent {
 }
 
 model SalaryStructure {
-  id          String   @id @default(cuid())
-  tenantId    String   @map("tenant_id")
-  name        String
-  description String?  @map("description")
-  isActive    Boolean  @default(true) @map("is_active")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id              String                @id @default(cuid())
+  tenantId        String                @map("tenant_id")
+  name            String
+  description     String?               @map("description")
+  prorationMethod SalaryProrationMethod @default(working_days) @map("proration_method")
+  isActive        Boolean               @default(true) @map("is_active")
+  createdAt       DateTime              @default(now()) @map("created_at")
+  updatedAt       DateTime              @updatedAt @map("updated_at")
 
   tenant      Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   components  SalaryStructureComponent[]
@@ -3718,6 +3730,10 @@ model WorkSchedule {
   fullDayMinimumMinutes      Int                @default(420) @map("full_day_minimum_minutes")
   halfDayMinimumMinutes      Int                @default(240) @map("half_day_minimum_minutes")
   scheduleType               WorkScheduleType   @map("schedule_type")
+  lateMarkEnabled            Boolean            @default(false) @map("late_mark_enabled")
+  lateMarkGraceMinutes       Int?               @map("late_mark_grace_minutes")
+  allowedLateMarksPerMonth   Int?               @map("allowed_late_marks_per_month")
+  lateMarkPenaltyMode        WorkScheduleLateMarkPenaltyMode? @map("late_mark_penalty_mode")
   isDefault                  Boolean            @default(false) @map("is_default")
   status                     WorkScheduleStatus @default(active)
   createdAt                  DateTime           @default(now()) @map("created_at")

@@ -5,6 +5,11 @@ export type GeneratedPayslipLine = {
   componentName: string;
   componentCode: string;
   componentType: 'earning' | 'deduction';
+  prorationMethod?: 'calendar_days' | 'working_days' | 'fixed_30_days';
+  monthlyAmount?: number;
+  lopDays?: number;
+  divisor?: number;
+  lopDeduction?: number;
   plannedAmount: number;
   creditedAmount: number;
 };
@@ -37,8 +42,15 @@ type GeneratedPayslipDocumentProps = {
   netPay: number;
   attendance: {
     monthDays?: number;
+    calendarDays?: number;
+    scheduledWorkingDays?: number;
+    workingDays?: number;
     payableDays?: number;
     lopDays?: number;
+    workingDayPayableDays?: number;
+    workingDayLopDays?: number;
+    calendarDayPayableDays?: number;
+    calendarDayLopDays?: number;
     notes?: string;
   } | null;
 };
@@ -110,7 +122,7 @@ export function GeneratedPayslipDocument({
 }: GeneratedPayslipDocumentProps) {
   const earnings = lines.filter((line) => line.componentType === 'earning');
   const deductions = lines.filter((line) => line.componentType === 'deduction');
-  const plannedEarnings = earnings.reduce((sum, line) => sum + Math.max(0, line.plannedAmount), 0);
+  const plannedEarnings = earnings.reduce((sum, line) => sum + Math.max(0, line.monthlyAmount ?? line.plannedAmount), 0);
   const rowCount = Math.max(earnings.length, deductions.length, 1);
   const gender = profile.gender
     ? profile.gender.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
@@ -156,9 +168,15 @@ export function GeneratedPayslipDocument({
           <div>
             <DetailCell label="Bank Name" value={profile.bankName} />
             <DetailCell label="Bank A/C No" value={profile.bankAccountNumber} />
-            <DetailCell label="Month Days" value={attendance?.monthDays} />
-            <DetailCell label="Payable Days" value={attendance?.payableDays} />
-            <DetailCell label="LOP Days" value={attendance?.lopDays} />
+            <DetailCell label="Calendar Days" value={attendance?.calendarDays ?? attendance?.monthDays} />
+            <DetailCell
+              label="Working-day Payable"
+              value={attendance?.workingDayPayableDays ?? attendance?.payableDays}
+            />
+            <DetailCell
+              label="Working-day LOP"
+              value={attendance?.workingDayLopDays ?? attendance?.lopDays}
+            />
           </div>
         </section>
 
@@ -171,13 +189,17 @@ export function GeneratedPayslipDocument({
           {Array.from({ length: rowCount }, (_, index) => {
             const earning = earnings.at(index);
             const deduction = deductions.at(index);
+            const earningMonthlyAmount = earning?.monthlyAmount ?? earning?.plannedAmount ?? 0;
+            const earningLopDeduction = earning?.lopDeduction ?? 0;
+            const earningCurrentMonth = earning?.creditedAmount ?? '';
+            const earningTotal = earning?.creditedAmount ?? '';
             return (
               <div key={index} className="grid min-h-7 grid-cols-[1.15fr_0.7fr_0.7fr_0.65fr_0.75fr_1.05fr_0.75fr] border-b border-slate-700">
                 <span className="border-r border-slate-700 px-2 py-1">{earning?.componentName ?? ''}</span>
-                <span className="border-r border-slate-700 px-2 py-1 text-right">{earning ? formatAmount(earning.plannedAmount) : ''}</span>
-                <span className="border-r border-slate-700 px-2 py-1 text-right">{earning ? formatAmount(earning.creditedAmount) : ''}</span>
-                <span className="border-r border-slate-700 px-2 py-1 text-right">{earning ? '0.00' : ''}</span>
-                <span className="border-r border-slate-700 px-2 py-1 text-right">{earning ? formatAmount(earning.creditedAmount) : ''}</span>
+                <span className="border-r border-slate-700 px-2 py-1 text-right">{earning ? formatAmount(earningMonthlyAmount) : ''}</span>
+                <span className="border-r border-slate-700 px-2 py-1 text-right">{earning ? formatAmount(Number(earningCurrentMonth)) : ''}</span>
+                <span className="border-r border-slate-700 px-2 py-1 text-right">{earning ? formatAmount(earningLopDeduction) : ''}</span>
+                <span className="border-r border-slate-700 px-2 py-1 text-right">{earning ? formatAmount(Number(earningTotal)) : ''}</span>
                 <span className="border-r border-slate-700 px-2 py-1">{deduction?.componentName ?? ''}</span>
                 <span className="px-2 py-1 text-right">{deduction ? formatAmount(Math.abs(deduction.creditedAmount)) : ''}</span>
               </div>
