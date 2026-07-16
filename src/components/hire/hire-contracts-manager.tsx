@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
+import { formatDisplayDate, formatDisplayDateTime } from '@/shared/config/date-display';
 
 type Actor = { id: string; user: { displayName: string | null; email: string } } | null;
 
@@ -299,6 +301,13 @@ type ContractAction =
   | null;
 
 export function HireContractsManager() {
+  const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
+
+  const formatShortDate = (value: string | null | undefined) => {
+    if (!value) return '-';
+    return formatDisplayDate(value, '-', tenantDateTimeSettings);
+  };
+
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [offboardingReasons, setOffboardingReasons] = useState<MasterValue[]>([]);
   const [search, setSearch] = useState('');

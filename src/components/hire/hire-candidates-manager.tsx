@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from 'react';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
+import { formatDisplayDate, formatDisplayDateTime } from '@/shared/config/date-display';
 
 type City = { id: string; city: string; state: string };
 type NoticePeriod = { id: string; label: string; approxDays: number | null };
@@ -129,6 +131,10 @@ type CandidateLink = {
     locationFit: string | null;
     shiftFit: string | null;
     reason: HireReason | null;
+    confirmedCtcMonthlyInr: string | null;
+    confirmedNoticePeriodId: string | null;
+    confirmedAvailabilityDate: string | null;
+    remarks: string | null;
   }>;
   interviewRounds: Array<{
     id: string;
@@ -1309,6 +1315,23 @@ const stageDotClass = (isDone: boolean) =>
   isDone ? 'h-2 w-2 rounded-full bg-emerald-500' : 'h-2 w-2 rounded-full bg-slate-300';
 
 export function HireCandidatesManager() {
+  const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
+
+  const formatShortDate = (value: string | null | undefined) => {
+    if (!value) return null;
+    return formatDisplayDate(value, '-', tenantDateTimeSettings);
+  };
+
+  const formatDate = (value: string | null | undefined) => {
+    if (!value) return '-';
+    return formatDisplayDate(value, '-', tenantDateTimeSettings);
+  };
+
+  const formatDateTime = (value: string | null | undefined) => {
+    if (!value) return '-';
+    return formatDisplayDateTime(value, '-', tenantDateTimeSettings);
+  };
+
   type FormErrors = Record<string, string>;
   const [referenceData, setReferenceData] = useState<ReferenceData>({
     cities: [],
@@ -1598,10 +1621,33 @@ export function HireCandidatesManager() {
   const openScreeningDrawer = (candidate: Candidate, link: CandidateLink) => {
     setSelectedCandidateId(candidate.id);
     setSelectedPipelineLinkId(link.id);
-    setScreeningForm({
-      ...emptyScreeningForm,
-      candidateRequisitionId: link.id
-    });
+    
+    const latestScreening = link.screenings[0];
+    if (latestScreening) {
+      setScreeningForm({
+        candidateRequisitionId: link.id,
+        score: String(latestScreening.score),
+        confirmedCtcMonthlyInr: latestScreening.confirmedCtcMonthlyInr ?? '',
+        confirmedNoticePeriodId: latestScreening.confirmedNoticePeriodId ?? '',
+        confirmedAvailabilityDate: latestScreening.confirmedAvailabilityDate
+          ? latestScreening.confirmedAvailabilityDate.slice(0, 10)
+          : '',
+        skillFit: latestScreening.skillFit ?? 'unknown',
+        locationFit: latestScreening.locationFit ?? 'unknown',
+        shiftFit: latestScreening.shiftFit ?? 'unknown',
+        outcome: latestScreening.outcome,
+        reasonId: latestScreening.reason?.id ?? '',
+        remarks: latestScreening.remarks ?? ''
+      });
+    } else {
+      setScreeningForm({
+        ...emptyScreeningForm,
+        candidateRequisitionId: link.id,
+        confirmedCtcMonthlyInr: candidate.expectedCtcMonthlyInr ?? '',
+        confirmedNoticePeriodId: candidate.noticePeriod?.id ?? ''
+      });
+    }
+    
     setStatusMessage(null);
     setError(null);
     setDrawerMode('screening');
@@ -2550,12 +2596,12 @@ export function HireCandidatesManager() {
           )}
         </div>
 
-        {statusMessage ? (
+        {statusMessage && !drawerMode ? (
           <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">
             {statusMessage}
           </div>
         ) : null}
-        {error ? (
+        {error && !drawerMode ? (
           <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">
             {error}
           </div>
@@ -2775,6 +2821,17 @@ export function HireCandidatesManager() {
                   : 'Close'}
               </button>
             </div>
+
+            {statusMessage ? (
+              <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">
+                {statusMessage}
+              </div>
+            ) : null}
+            {error ? (
+              <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">
+                {error}
+              </div>
+            ) : null}
 
             {drawerMode === 'candidate' ? (
               <div className="mt-6 space-y-5">
@@ -4128,36 +4185,43 @@ export function HireCandidatesManager() {
                     <input
                       type="checkbox"
                       checked={submissionForm.externalPortalSubmitted}
-                      onChange={(event) =>
+                      onChange={(event) => {
+                        const isChecked = event.target.checked;
                         setSubmissionForm({
                           ...submissionForm,
-                          externalPortalSubmitted: event.target.checked
-                        })
-                      }
+                          externalPortalSubmitted: isChecked,
+                          externalPortalReference: isChecked ? submissionForm.externalPortalReference : '',
+                          externalPortalSubmittedAt: isChecked ? submissionForm.externalPortalSubmittedAt : ''
+                        });
+                      }}
                     />
                     <span className="text-sm font-semibold text-slate-800">Submitted through external portal</span>
                   </label>
-                  <label>
-                    <FormLabel>Portal reference</FormLabel>
-                    <input
-                      value={submissionForm.externalPortalReference}
-                      onChange={(event) =>
-                        setSubmissionForm({ ...submissionForm, externalPortalReference: event.target.value })
-                      }
-                      className={fieldClass}
-                    />
-                  </label>
-                  <label>
-                    <FormLabel>Portal submitted date</FormLabel>
-                    <input
-                      type="date"
-                      value={submissionForm.externalPortalSubmittedAt}
-                      onChange={(event) =>
-                        setSubmissionForm({ ...submissionForm, externalPortalSubmittedAt: event.target.value })
-                      }
-                      className={fieldClass}
-                    />
-                  </label>
+                  {submissionForm.externalPortalSubmitted ? (
+                    <>
+                      <label>
+                        <FormLabel>Portal reference</FormLabel>
+                        <input
+                          value={submissionForm.externalPortalReference}
+                          onChange={(event) =>
+                            setSubmissionForm({ ...submissionForm, externalPortalReference: event.target.value })
+                          }
+                          className={fieldClass}
+                        />
+                      </label>
+                      <label>
+                        <FormLabel>Portal submitted date</FormLabel>
+                        <input
+                          type="date"
+                          value={submissionForm.externalPortalSubmittedAt}
+                          onChange={(event) =>
+                            setSubmissionForm({ ...submissionForm, externalPortalSubmittedAt: event.target.value })
+                          }
+                          className={fieldClass}
+                        />
+                      </label>
+                    </>
+                  ) : null}
                 </FormSection>
 
                 <FormSection title="Follow-up SLA">
@@ -4630,7 +4694,13 @@ export function HireCandidatesManager() {
                     <FormLabel>Status</FormLabel>
                     <select
                       value={interviewOutcomeForm.status}
-                      onChange={(event) => setInterviewOutcomeForm({ ...interviewOutcomeForm, status: event.target.value })}
+                      onChange={(event) =>
+                        setInterviewOutcomeForm({
+                          ...interviewOutcomeForm,
+                          status: event.target.value,
+                          outcomeReasonId: ''
+                        })
+                      }
                       className={fieldClass}
                     >
                       <option value="in_progress">In progress</option>
@@ -4640,19 +4710,21 @@ export function HireCandidatesManager() {
                       <option value="no_show">No show</option>
                     </select>
                   </label>
-                  <label>
-                    <FormLabel>{interviewOutcomeForm.status === 'rejected' ? 'Rejection reason' : interviewOutcomeForm.status === 'hold' ? 'Hold reason' : 'Reason'}</FormLabel>
-                    <select
-                      value={interviewOutcomeForm.outcomeReasonId}
-                      onChange={(event) => setInterviewOutcomeForm({ ...interviewOutcomeForm, outcomeReasonId: event.target.value })}
-                      className={fieldClass}
-                    >
-                      <option value="">Not set</option>
-                      {(interviewOutcomeForm.status === 'rejected' ? referenceData.rejectionReasons : interviewOutcomeForm.status === 'hold' ? referenceData.holdReasons : []).map((reason) => (
-                        <option key={reason.id} value={reason.id}>{reason.value}</option>
-                      ))}
-                    </select>
-                  </label>
+                  {interviewOutcomeForm.status === 'rejected' || interviewOutcomeForm.status === 'hold' ? (
+                    <label>
+                      <FormLabel required>{interviewOutcomeForm.status === 'rejected' ? 'Rejection reason' : 'Hold reason'}</FormLabel>
+                      <select
+                        value={interviewOutcomeForm.outcomeReasonId}
+                        onChange={(event) => setInterviewOutcomeForm({ ...interviewOutcomeForm, outcomeReasonId: event.target.value })}
+                        className={fieldClass}
+                      >
+                        <option value="">Not set</option>
+                        {(interviewOutcomeForm.status === 'rejected' ? referenceData.rejectionReasons : referenceData.holdReasons).map((reason) => (
+                          <option key={reason.id} value={reason.id}>{reason.value}</option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
                   <label>
                     <FormLabel>Rating</FormLabel>
                     <input
@@ -4798,7 +4870,16 @@ export function HireCandidatesManager() {
                     <FormLabel>Mode</FormLabel>
                     <select
                       value={interviewRescheduleForm.modeId}
-                      onChange={(event) => setInterviewRescheduleForm({ ...interviewRescheduleForm, modeId: event.target.value })}
+                      onChange={(event) => {
+                        const nextModeId = event.target.value;
+                        const selectedMode = referenceData.interviewModes.find((m) => m.id === nextModeId);
+                        const isTele = selectedMode ? /tele/i.test(selectedMode.mode) || /phone/i.test(selectedMode.mode) : false;
+                        setInterviewRescheduleForm({
+                          ...interviewRescheduleForm,
+                          modeId: nextModeId,
+                          modeLinkOrVenue: isTele ? '' : interviewRescheduleForm.modeLinkOrVenue
+                        });
+                      }}
                       className={fieldClass}
                     >
                       <option value="">Keep / not set</option>
@@ -4807,14 +4888,21 @@ export function HireCandidatesManager() {
                       ))}
                     </select>
                   </label>
-                  <label className="md:col-span-2">
-                    <FormLabel>Link or venue</FormLabel>
-                    <input
-                      value={interviewRescheduleForm.modeLinkOrVenue}
-                      onChange={(event) => setInterviewRescheduleForm({ ...interviewRescheduleForm, modeLinkOrVenue: event.target.value })}
-                      className={fieldClass}
-                    />
-                  </label>
+                  {(() => {
+                    const selectedMode = referenceData.interviewModes.find((m) => m.id === interviewRescheduleForm.modeId);
+                    const isTelephone = selectedMode ? /tele/i.test(selectedMode.mode) || /phone/i.test(selectedMode.mode) : false;
+                    if (isTelephone) return null;
+                    return (
+                      <label className="md:col-span-2">
+                        <FormLabel>Link or venue</FormLabel>
+                        <input
+                          value={interviewRescheduleForm.modeLinkOrVenue}
+                          onChange={(event) => setInterviewRescheduleForm({ ...interviewRescheduleForm, modeLinkOrVenue: event.target.value })}
+                          className={fieldClass}
+                        />
+                      </label>
+                    );
+                  })()}
                   <label className="md:col-span-2">
                     <FormLabel>Reason</FormLabel>
                     <textarea
@@ -4919,7 +5007,16 @@ export function HireCandidatesManager() {
                     <FormLabel>Mode</FormLabel>
                     <select
                       value={interviewForm.modeId}
-                      onChange={(event) => setInterviewForm({ ...interviewForm, modeId: event.target.value })}
+                      onChange={(event) => {
+                        const nextModeId = event.target.value;
+                        const selectedMode = referenceData.interviewModes.find((m) => m.id === nextModeId);
+                        const isTele = selectedMode ? /tele/i.test(selectedMode.mode) || /phone/i.test(selectedMode.mode) : false;
+                        setInterviewForm({
+                          ...interviewForm,
+                          modeId: nextModeId,
+                          modeLinkOrVenue: isTele ? '' : interviewForm.modeLinkOrVenue
+                        });
+                      }}
                       className={fieldClass}
                     >
                       <option value="">Not set</option>
@@ -4930,14 +5027,21 @@ export function HireCandidatesManager() {
                       ))}
                     </select>
                   </label>
-                  <label className="md:col-span-2">
-                    <FormLabel>Link or venue</FormLabel>
-                    <input
-                      value={interviewForm.modeLinkOrVenue}
-                      onChange={(event) => setInterviewForm({ ...interviewForm, modeLinkOrVenue: event.target.value })}
-                      className={fieldClass}
-                    />
-                  </label>
+                  {(() => {
+                    const selectedMode = referenceData.interviewModes.find((m) => m.id === interviewForm.modeId);
+                    const isTelephone = selectedMode ? /tele/i.test(selectedMode.mode) || /phone/i.test(selectedMode.mode) : false;
+                    if (isTelephone) return null;
+                    return (
+                      <label className="md:col-span-2">
+                        <FormLabel>Link or venue</FormLabel>
+                        <input
+                          value={interviewForm.modeLinkOrVenue}
+                          onChange={(event) => setInterviewForm({ ...interviewForm, modeLinkOrVenue: event.target.value })}
+                          className={fieldClass}
+                        />
+                      </label>
+                    );
+                  })()}
                 </FormSection>
 
                 <FormSection title={interviewForm.conductor === 'client' ? 'Client panel' : 'Internal panel'}>

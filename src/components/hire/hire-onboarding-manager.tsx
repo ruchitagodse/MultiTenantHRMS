@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { FormLabel, InfoCard, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
+import { formatDisplayDate, formatDisplayDateTime } from '@/shared/config/date-display';
 
 type Actor = { id: string; user: { displayName: string | null; email: string } } | null;
 
@@ -717,6 +719,15 @@ const emptyDocumentRejectForm = {
 };
 
 export function HireOnboardingManager() {
+  const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
+
+  const formatDate = (value: string | null | undefined, includeTime = false) => {
+    if (!value) return '-';
+    return includeTime
+      ? formatDisplayDateTime(value, '-', tenantDateTimeSettings)
+      : formatDisplayDate(value, '-', tenantDateTimeSettings);
+  };
+
   const [cases, setCases] = useState<OnboardingCase[]>([]);
   const [withdrawalReasons, setWithdrawalReasons] = useState<HireReason[]>([]);
   const [assetAccessTypes, setAssetAccessTypes] = useState<AssetAccessType[]>([]);
@@ -2132,14 +2143,14 @@ export function HireOnboardingManager() {
                           />
                         </label>
                         <label className="text-sm text-[color:var(--text-muted)]">
-                          <FormLabel>Client-issued email</FormLabel>
+                          <FormLabel required>Client-issued email</FormLabel>
                           <input
                             type="email"
                             value={joiningForm.clientIssuedEmail}
                             onChange={(event) =>
                               updateJoiningFormValue('clientIssuedEmail', event.target.value)
                             }
-                            placeholder="Client-issued email if any"
+                            placeholder="Example: employee@client.com"
                             className={fieldClass}
                           />
                         </label>
@@ -2180,7 +2191,7 @@ export function HireOnboardingManager() {
                         <button
                           type="button"
                           onClick={saveJoining}
-                          disabled={actionLoading !== null || !joiningForm.joiningDate}
+                          disabled={actionLoading !== null || !joiningForm.joiningDate || !joiningForm.clientIssuedEmail}
                           className="btn-primary inline-flex items-center gap-2"
                         >
                           {actionLoading === 'joining' ? <InlineSpinner /> : null}

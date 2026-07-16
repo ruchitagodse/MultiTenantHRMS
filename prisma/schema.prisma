@@ -1780,6 +1780,7 @@ model HireRequirement {
   createdByMembershipId  String?               @map("created_by_membership_id")
   reviewedByMembershipId String?               @map("reviewed_by_membership_id")
   reviewedAt             DateTime?             @map("reviewed_at")
+  clientReference        String?               @map("client_reference")
   requisitionId          String?               @unique @map("requisition_id")
   createdAt              DateTime              @default(now()) @map("created_at")
   updatedAt              DateTime              @updatedAt @map("updated_at")
@@ -1865,6 +1866,7 @@ model HireRequisition {
   holdReason                 String?                 @map("hold_reason")
   closedAt                   DateTime?               @map("closed_at")
   cancelledAt                DateTime?               @map("cancelled_at")
+  clientReference            String?                 @map("client_reference")
   createdAt                  DateTime                @default(now()) @map("created_at")
   updatedAt                  DateTime                @updatedAt @map("updated_at")
 
@@ -2390,6 +2392,7 @@ model HireInvoice {
   createdByMembershipId  String?           @map("created_by_membership_id")
   approvedByMembershipId String?           @map("approved_by_membership_id")
   dispatchedAt           DateTime?         @map("dispatched_at")
+  pdfRef                 String?           @map("pdf_ref")
   createdAt              DateTime          @default(now()) @map("created_at")
   updatedAt              DateTime          @updatedAt @map("updated_at")
 

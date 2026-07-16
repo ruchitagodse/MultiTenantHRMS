@@ -26,6 +26,7 @@ const requirementInputSchema = z.object({
   title: requiredString(180),
   clientId: nullableString(64),
   departmentId: nullableString(64),
+  clientReference: nullableString(120),
   approvalChain: z.array(requiredString(80)).optional().default([]),
   requestPayload: z.record(z.unknown()).default({})
 });
@@ -119,6 +120,7 @@ const toRequisitionInput = (requirement: Awaited<ReturnType<typeof findRequireme
     hiringStream: requirement.kind === 'internal_department_need' ? 'internal' : 'external',
     clientId: requirement.clientId,
     departmentId: requirement.departmentId,
+    clientReference: requirement.clientReference,
     positionTitle: (requirement.requestPayload as Record<string, unknown>).positionTitle ?? requirement.title
   };
 };
@@ -160,6 +162,7 @@ export const createHireRequirement = async (
       title: payload.title,
       clientId: payload.clientId,
       departmentId: payload.departmentId,
+      clientReference: payload.clientReference,
       requestPayload: asJsonObject(payload.requestPayload),
       createdByMembershipId: ctx.scope === 'tenant' ? ctx.membershipId : null,
       approvals: {

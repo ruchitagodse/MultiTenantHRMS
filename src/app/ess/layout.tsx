@@ -36,6 +36,7 @@ export default async function EssLayout({ children }: EssLayoutProps) {
   let settings: Awaited<ReturnType<typeof getTenantSettings>>;
   let canAccessProjects = false;
   let canAccessHire = false;
+  let hireCaps: any = null;
   let themeStyle: CSSProperties;
 
   try {
@@ -58,6 +59,7 @@ export default async function EssLayout({ children }: EssLayoutProps) {
     attendance = resolvedAttendance;
     canAccessProjects = projects.canCreateProject || projects.projects.length > 0;
     canAccessHire = hireCapabilities.canAccessHireOperations;
+    hireCaps = hireCapabilities;
     themeStyle = buildTenantThemeVariables(branding) as CSSProperties;
     settings = resolvedSettings;
   } catch (error) {
@@ -81,7 +83,17 @@ export default async function EssLayout({ children }: EssLayoutProps) {
           tenantId: tenantSession.tenantId,
           membershipId: tenantSession.membershipId,
           canAccessProjects,
-          canAccessHire
+          canAccessHire,
+          hireCapabilities: hireCaps
+            ? {
+                canManageHireClients: hireCaps.canManageHireClients,
+                canManageHireRecruitment: hireCaps.canManageHireRecruitment,
+                canManageHireOnboarding: hireCaps.canManageHireOnboarding,
+                canManageHireContracts: hireCaps.canManageHireContracts,
+                canRunHireFinance: hireCaps.canRunHireFinance,
+                canAccessHireOperations: hireCaps.canAccessHireOperations
+              }
+            : undefined
         }}
         initialAttendance={attendance}
         initialDateTimeSettings={{

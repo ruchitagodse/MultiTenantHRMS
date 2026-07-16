@@ -320,6 +320,7 @@ describe('hireOnboardingService flow', () => {
       'case_1',
       {
         joiningDate: '2026-07-15',
+        clientIssuedEmail: 'contractor@company.com',
         ndaAccepted: true,
         policyAcknowledgements: ['IT Policy']
       },
@@ -395,6 +396,7 @@ describe('hireOnboardingService flow', () => {
       'case_1',
       {
         joiningDate: '2026-07-15',
+        clientIssuedEmail: 'placement@company.com',
         ndaAccepted: false,
         policyAcknowledgements: []
       },
@@ -470,6 +472,7 @@ describe('hireOnboardingService flow', () => {
       'case_1',
       {
         joiningDate: '2026-07-15',
+        clientIssuedEmail: 'commission@company.com',
         ndaAccepted: false,
         policyAcknowledgements: []
       },

@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
+import { formatDisplayDate, formatDisplayDateTime } from '@/shared/config/date-display';
 
 type Option = { id: string; name: string };
 type LocationOption = { id: string; label: string };
@@ -132,6 +134,7 @@ type Requisition = {
   holdReason: string | null;
   closedAt: string | null;
   cancelledAt: string | null;
+  clientReference: string | null;
   createdAt: string;
   updatedAt: string;
   payrollRelationship: string;
@@ -223,7 +226,8 @@ const emptyForm = {
   clientLocationId: '',
   departmentId: '',
   contractTerm: '',
-  accountOwnerMembershipId: ''
+  accountOwnerMembershipId: '',
+  clientReference: ''
 };
 
 const emptyRound = (): RoundRow => ({
@@ -669,6 +673,18 @@ const InlineSpinner = () => (
 );
 
 export function HireRequisitionsManager() {
+  const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
+
+  const formatShortDate = (value: string | null | undefined) => {
+    if (!value) return '-';
+    return formatDisplayDate(value, '-', tenantDateTimeSettings);
+  };
+
+  const formatDateTime = (value: string | null | undefined) => {
+    if (!value) return '-';
+    return formatDisplayDateTime(value, '-', tenantDateTimeSettings);
+  };
+
   const [referenceData, setReferenceData] = useState<ReferenceData>({
     clients: [],
     skills: [],
@@ -731,6 +747,7 @@ export function HireRequisitionsManager() {
         requisition.positionTitle,
         requisition.client.name,
         requisition.client.code,
+        requisition.clientReference ?? '',
         requisition.roleFamily?.roleFamily ?? '',
         requisition.sourceRequirement?.title ?? '',
         requisition.sourceRequirement?.id ?? '',
@@ -740,7 +757,10 @@ export function HireRequisitionsManager() {
 
       return (
         (!search || haystack.includes(search)) &&
-        (!requirementId || (requisition.sourceRequirement?.id ?? '').toLowerCase().includes(requirementId)) &&
+        (!requirementId || 
+          (requisition.sourceRequirement?.id ?? '').toLowerCase().includes(requirementId) ||
+          (requisition.clientReference ?? '').toLowerCase().includes(requirementId)
+        ) &&
         (!filters.hiringStream || requisition.hiringStream === filters.hiringStream) &&
         (!filters.jobType || jobTypeLabel(requisition) === filters.jobType) &&
         (!filters.payrollRelationship || requisition.payrollRelationship === filters.payrollRelationship) &&
@@ -836,7 +856,8 @@ export function HireRequisitionsManager() {
       clientLocationId: requisition.clientLocation?.id ?? '',
       departmentId: requisition.departmentId ?? '',
       contractTerm: requisition.contractTerm ?? '',
-      accountOwnerMembershipId: requisition.accountOwner?.id ?? ''
+      accountOwnerMembershipId: requisition.accountOwner?.id ?? '',
+      clientReference: requisition.clientReference ?? ''
     });
     setSkillIds(requisition.skills.map((entry) => entry.skill.id));
     setSpocContactIds(requisition.spocContactIds ?? []);
@@ -917,6 +938,7 @@ export function HireRequisitionsManager() {
               clientLocationId: form.clientLocationId || null,
               contractTerm: form.contractTerm || null,
               accountOwnerMembershipId: form.accountOwnerMembershipId || null,
+              clientReference: form.clientReference || null,
               spocContactIds,
               skillIds,
               roundPlan: roundRows
@@ -951,6 +973,7 @@ export function HireRequisitionsManager() {
     kind: form.hiringStream === 'internal' ? 'internal_department_need' : 'external_client_requirement',
     clientId: form.clientId || null,
     departmentId: form.departmentId || null,
+    clientReference: form.clientReference || null,
     approvalChain: form.hiringStream === 'internal' ? ['HR', 'Finance', 'Manager'] : [],
     requestPayload: {
       ...form,
@@ -1317,6 +1340,9 @@ export function HireRequisitionsManager() {
                 })()}
                 <div>
                   <p className="text-sm font-semibold text-slate-900">{requirementOriginLabel(requisition)}</p>
+                  {requisition.clientReference ? (
+                    <p className="mt-1 text-xs font-semibold text-slate-700">Client Ref: {requisition.clientReference}</p>
+                  ) : null}
                   <p className="mt-1 text-xs text-[color:var(--text-muted)]">
                     {requisition.sourceRequirement
                       ? requisition.sourceRequirement.kind === 'internal_department_need'
@@ -1485,6 +1511,9 @@ export function HireRequisitionsManager() {
                     <p className="section-label">Identity</p>
                     <dl className="mt-3 space-y-2 text-sm">
                       <div className="flex justify-between gap-4"><dt className="text-slate-500">Requirement ID</dt><dd className="font-semibold text-slate-900">{selectedViewRequisition.sourceRequirement?.id ?? 'Direct requisition'}</dd></div>
+                      {selectedViewRequisition.clientReference ? (
+                        <div className="flex justify-between gap-4"><dt className="text-slate-500">Client Reference</dt><dd className="font-semibold text-slate-900">{selectedViewRequisition.clientReference}</dd></div>
+                      ) : null}
                       <div className="flex justify-between gap-4"><dt className="text-slate-500">Job type</dt><dd className="font-semibold text-slate-900">{jobTypeLabel(selectedViewRequisition)}</dd></div>
                       <div className="flex justify-between gap-4"><dt className="text-slate-500">Status</dt><dd className="font-semibold text-slate-900">{statusLabel(selectedViewRequisition.status)}</dd></div>
                       <div className="flex justify-between gap-4"><dt className="text-slate-500">Owner</dt><dd className="font-semibold text-slate-900">{actorLabel(selectedViewRequisition.accountOwner)}</dd></div>
@@ -1857,6 +1886,12 @@ export function HireRequisitionsManager() {
                       Billing GSTIN
                       <input value={form.billingGstin} onChange={(event) => setForm({ ...form, billingGstin: event.target.value })} className="control-input" placeholder="GSTIN used for this requisition" />
                     </label>
+                    {form.hiringStream === 'external' ? (
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        Client Reference
+                        <input value={form.clientReference} onChange={(event) => setForm({ ...form, clientReference: event.target.value })} className="control-input" placeholder="Client requirement reference code" />
+                      </label>
+                    ) : null}
                     {commercialRules.showReplacement ? (
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         Replacement guarantee days

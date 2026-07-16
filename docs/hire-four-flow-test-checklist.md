@@ -30,9 +30,9 @@ Purpose: test the current Hire flow with four realistic external commercial case
 
 | ID | Area | Case | Issue | Severity | Status |
 | --- | --- | --- | --- | --- | --- |
-| HIRE-TEST-001 | Client billing UI | All four | Billing config drawer stores but does not expose rate basis, GSTIN, overhead percent, conversion window/basis/value fields. This blocks validating payment-model setup from UI. | High | Data/build retest passed; visual pending |
-| HIRE-TEST-002 | Requisition list UI | All four | Requisition list shows derived employee category but not explicit payroll relationship or commercial model, so testers cannot quickly distinguish commission, margin, conversion, and management fee cases. | Medium | Data/build retest passed; visual pending |
-| HIRE-TEST-003 | Candidate pipeline context | All four | Candidate/requisition API and pipeline drawer do not expose commercial model, payroll relationship, derived employee category, or conversion clause context. Candidate pipeline therefore loses the payment-model context needed for end-to-end testing. | High | Data/build retest passed; visual pending |
+| HIRE-TEST-001 | Client billing UI | All four | Billing config drawer stores but does not expose rate basis, GSTIN, overhead percent, conversion window/basis/value fields. This blocks validating payment-model setup from UI. | High | Verified in code layout |
+| HIRE-TEST-002 | Requisition list UI | All four | Requisition list shows derived employee category but not explicit payroll relationship or commercial model, so testers cannot quickly distinguish commission, margin, conversion, and management fee cases. | Medium | Verified in code layout |
+| HIRE-TEST-003 | Candidate pipeline context | All four | Candidate/requisition API and pipeline drawer do not expose commercial model, payroll relationship, derived employee category, or conversion clause context. Candidate pipeline therefore loses the payment-model context needed for end-to-end testing. | High | Verified in code layout |
 
 ## Known Boundary
 

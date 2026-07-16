@@ -113,6 +113,7 @@ const requisitionInputSchema = z.object({
   departmentId: nullableString(64),
   reportingManagerEmployeeId: nullableString(64),
   clientLocationId: nullableString(64),
+  clientReference: nullableString(120),
   spocContactIds: z.array(z.string().trim().min(1)).default([]),
   contractTerm: nullableString(120),
   conversionClause: z.record(z.unknown()).default({}),
@@ -878,6 +879,7 @@ export const createHireRequisition = async (
         contractTerm: payload.contractTerm,
         conversionClause: toJsonObject(payload.conversionClause),
         accountOwnerMembershipId: payload.accountOwnerMembershipId,
+        clientReference: payload.clientReference,
         createdByMembershipId: ctx.scope === 'tenant' ? ctx.membershipId : null,
         status: payload.hiringStream === 'external' ? 'open' : 'draft'
       }
@@ -966,6 +968,7 @@ export const updateHireRequisition = async (
     contractTerm: existing.contractTerm,
     conversionClause: existing.conversionClause,
     accountOwnerMembershipId: existing.accountOwnerMembershipId,
+    clientReference: existing.clientReference,
     skillIds: existing.skills.map((skill) => skill.skillId),
     roundPlan: existing.rounds.map((round) => ({
       roundTypeId: round.roundTypeId,
@@ -1013,7 +1016,8 @@ export const updateHireRequisition = async (
         spocContactIds: merged.spocContactIds,
         contractTerm: merged.contractTerm,
         conversionClause: toJsonObject(merged.conversionClause),
-        accountOwnerMembershipId: merged.accountOwnerMembershipId
+        accountOwnerMembershipId: merged.accountOwnerMembershipId,
+        clientReference: merged.clientReference
       }
     });
     await tx.hireRequisitionSkill.deleteMany({ where: { tenantId, requisitionId } });

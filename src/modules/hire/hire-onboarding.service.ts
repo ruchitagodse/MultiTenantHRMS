@@ -112,7 +112,7 @@ const joiningInputSchema = z.object({
   ndaAccepted: z.boolean().default(false),
   policyAcknowledgements: z.array(z.string().trim().min(1).max(120)).default([]),
   clientIssuedEmployeeId: nullableString(120),
-  clientIssuedEmail: nullableString(160),
+  clientIssuedEmail: z.string().trim().email('Invalid email format').max(160),
   remarks: nullableString(500)
 });
 

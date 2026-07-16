@@ -822,6 +822,7 @@ const createInvoiceFromFeeEventsTx = async (
       balanceInr: totalInr,
       status: 'draft',
       createdByMembershipId: ctx.scope === 'tenant' ? ctx.membershipId : null,
+      pdfRef: `tenants/${tenantId}/hire/invoices/${invoiceNumber}.pdf`,
       lines: {
         create: feeEvents.map((event) => ({
           tenantId,
@@ -2177,7 +2178,8 @@ export const createHireInvoiceFromFeeEvents = async (
       eventType: 'hire_invoice_created',
       metadata: {
         invoiceNumber: invoice.invoiceNumber,
-        feeEventIds: payload.feeEventIds
+        feeEventIds: payload.feeEventIds,
+        pdfRef: invoice.pdfRef
       }
     },
     ctx
@@ -2191,7 +2193,8 @@ export const createHireInvoiceFromFeeEvents = async (
       entityId: invoice.id,
       after: {
         invoiceNumber: invoice.invoiceNumber,
-        feeEventIds: payload.feeEventIds
+        feeEventIds: payload.feeEventIds,
+        pdfRef: invoice.pdfRef
       }
     },
     ctx

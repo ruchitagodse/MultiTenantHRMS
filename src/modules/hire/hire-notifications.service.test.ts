@@ -21,6 +21,12 @@ const mocks = vi.hoisted(() => ({
       findFirst: vi.fn(),
       findMany: vi.fn()
     },
+    hireCandidateSubmission: {
+      findFirst: vi.fn()
+    },
+    hireSelection: {
+      findFirst: vi.fn()
+    },
     hireCandidate: {
       findFirst: vi.fn()
     },
@@ -101,6 +107,8 @@ describe('hire notifications', () => {
     mocks.prisma.tenant.findMany.mockResolvedValue([{ id: 'tenant_1' }]);
     mocks.prisma.hireRequirement.findFirst.mockResolvedValue(null);
     mocks.prisma.hireCandidate.findFirst.mockResolvedValue(null);
+    mocks.prisma.hireCandidateSubmission.findFirst.mockResolvedValue(null);
+    mocks.prisma.hireSelection.findFirst.mockResolvedValue(null);
     mocks.prisma.hireCandidateRequisition.findFirst.mockResolvedValue(null);
     mocks.prisma.hireInterviewRound.findFirst.mockResolvedValue(null);
     mocks.prisma.hireInterviewRound.findMany.mockResolvedValue([]);

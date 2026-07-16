@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
+import { formatDisplayDate, formatDisplayDateTime } from '@/shared/config/date-display';
 
 type Placement = {
   id: string;
@@ -101,6 +103,13 @@ const formatShortDate = (value: string | null | undefined) => {
 };
 
 export function HirePlacementsManager() {
+  const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
+
+  const formatShortDate = (value: string | null | undefined) => {
+    if (!value) return '-';
+    return formatDisplayDate(value, '-', tenantDateTimeSettings);
+  };
+
   const [placements, setPlacements] = useState<Placement[]>([]);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');

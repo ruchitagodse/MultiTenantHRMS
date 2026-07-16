@@ -602,7 +602,20 @@ const assertNoRecentDuplicate = async (
   }
 
   if (!payload.allowDuplicate || !payload.duplicateOverrideJustification?.trim()) {
-    throw new ConflictError('Duplicate candidate requires override justification', {
+    const firstDuplicate = duplicates[0];
+    const emailMatch = payload.email && firstDuplicate.email?.toLowerCase() === payload.email.toLowerCase();
+    const phoneMatch = payload.phone && firstDuplicate.phone === payload.phone;
+
+    let reason = 'contact details already exist';
+    if (emailMatch && phoneMatch) {
+      reason = `email (${firstDuplicate.email}) and phone number (${firstDuplicate.phone}) already exist under candidate ${firstDuplicate.fullName}`;
+    } else if (emailMatch) {
+      reason = `email (${firstDuplicate.email}) already exists under candidate ${firstDuplicate.fullName}`;
+    } else if (phoneMatch) {
+      reason = `phone number (${firstDuplicate.phone}) already exists under candidate ${firstDuplicate.fullName}`;
+    }
+
+    throw new ConflictError(`Duplicate candidate: ${reason}. Please justify override to proceed.`, {
       duplicates
     });
   }

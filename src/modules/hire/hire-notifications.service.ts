@@ -426,14 +426,14 @@ const getRoleRecipientsForEvent = (eventType: string) => {
     eventType.startsWith('hire_selection_') ||
     eventType.startsWith('hire_offer_')
   ) {
-    return ['recruiter', 'ta_lead', 'hiring_manager', 'account_manager', 'hr_manager', 'management'];
+    return ['recruiter'];
   }
 
   if (
     eventType.startsWith('hire_onboarding_') ||
     eventType.startsWith('hire_joining_')
   ) {
-    return ['hr_manager', 'account_manager', 'management'];
+    return ['hr_manager'];
   }
 
   if (
@@ -441,7 +441,7 @@ const getRoleRecipientsForEvent = (eventType: string) => {
     eventType.startsWith('hire_conversion_') ||
     eventType.startsWith('hire_offboarding_')
   ) {
-    return ['account_manager', 'hr_manager', 'finance', 'management'];
+    return ['finance'];
   }
 
   return [];
@@ -471,11 +471,157 @@ const HIRE_ACTIVITY_EMAIL_EVENT_TYPES = new Set([
 const shouldSendHireActivityEmail = (eventType: string) =>
   HIRE_ACTIVITY_EMAIL_EVENT_TYPES.has(eventType);
 
-const buildActivityNotification = async (activity: HireActivityRow) => {
+export const buildActivityNotification = async (activity: HireActivityRow) => {
   const metadata = asRecord(activity.metadata);
-
   const notificationType = `hire.${activity.eventType.replace(/^hire_/, '')}`;
-  switch (activity.eventType) {
+
+  let details = '';
+
+  try {
+    if (activity.entityType === 'hire_requisition') {
+      const req = await prisma.hireRequisition.findFirst({
+        where: { id: activity.entityId, tenantId: activity.tenantId },
+        include: { client: true }
+      });
+      if (req) {
+        details = `\n\n--- Requisition Details ---\nRequisition Code: ${req.requisitionCode}\nPosition Title: ${req.positionTitle}\nClient: ${req.client.name}\nPayroll: ${req.payrollRelationship.replaceAll('_', ' ')}\nPositions: ${req.numberOfPositions}\nTarget Joining: ${req.targetJoiningDate ? getBusinessDate(req.targetJoiningDate) : 'Not specified'}`;
+      }
+    } else if (activity.entityType === 'hire_candidate_submission' && (prisma as any).hireCandidateSubmission) {
+      const sub = await (prisma as any).hireCandidateSubmission.findFirst({
+        where: { id: activity.entityId, tenantId: activity.tenantId },
+        include: {
+          candidateRequisition: {
+            include: {
+              candidate: true,
+              requisition: { include: { client: true } }
+            }
+          }
+        }
+      });
+      if (sub?.candidateRequisition) {
+        const { candidate, requisition } = sub.candidateRequisition;
+        details = `\n\n--- Candidate Submission Details ---\nCandidate Name: ${candidate.fullName}\nPosition: ${requisition.positionTitle} (${requisition.requisitionCode})\nClient: ${requisition.client.name}\nStatus: ${sub.status}\nRemarks: ${sub.remarks || 'None'}`;
+      }
+    } else if (activity.entityType === 'hire_interview_round') {
+      const round = await prisma.hireInterviewRound.findFirst({
+        where: { id: activity.entityId, tenantId: activity.tenantId },
+        include: {
+          candidateRequisition: {
+            include: {
+              candidate: true,
+              requisition: { include: { client: true } }
+            }
+          }
+        }
+      });
+      if (round?.candidateRequisition) {
+        const { candidate, requisition } = round.candidateRequisition;
+        details = `\n\n--- Interview Details ---\nCandidate Name: ${candidate.fullName}\nPosition: ${requisition.positionTitle} (${requisition.requisitionCode})\nClient: ${requisition.client.name}\nRound Name: ${round.roundType} (Seq ${round.sequence})\nConductor: ${round.conductor}\nStatus: ${round.status}`;
+      }
+    } else if (activity.entityType === 'hire_selection' && (prisma as any).hireSelection) {
+      const sel = await (prisma as any).hireSelection.findFirst({
+        where: { id: activity.entityId, tenantId: activity.tenantId },
+        include: {
+          candidateRequisition: {
+            include: {
+              candidate: true,
+              requisition: { include: { client: true } }
+            }
+          }
+        }
+      });
+      if (sel?.candidateRequisition) {
+        const { candidate, requisition } = sel.candidateRequisition;
+        details = `\n\n--- Selection Details ---\nCandidate Name: ${candidate.fullName}\nPosition: ${requisition.positionTitle} (${requisition.requisitionCode})\nClient: ${requisition.client.name}\nDecision: ${sel.decision.replaceAll('_', ' ')}\nRemarks: ${sel.remarks || 'None'}`;
+      }
+    } else if (activity.entityType === 'hire_offer') {
+      const offer = await prisma.hireOffer.findFirst({
+        where: { id: activity.entityId, tenantId: activity.tenantId },
+        include: {
+          candidateRequisition: {
+            include: {
+              candidate: true,
+              requisition: { include: { client: true } }
+            }
+          }
+        }
+      });
+      if (offer?.candidateRequisition) {
+        const { candidate, requisition } = offer.candidateRequisition;
+        details = `\n\n--- Offer Details ---\nCandidate Name: ${candidate.fullName}\nPosition: ${requisition.positionTitle} (${requisition.requisitionCode})\nClient: ${requisition.client.name}\nOffer Version: v${offer.version}\nCompensation: INR ${Number(offer.compensationMonthlyInr).toLocaleString()}/month\nTarget Joining: ${offer.joiningDate ? getBusinessDate(offer.joiningDate) : 'N/A'}\nOffer Status: ${offer.status}`;
+      }
+    } else if (activity.entityType === 'hire_onboarding_case') {
+      const ob = await prisma.hireOnboardingCase.findFirst({
+        where: { id: activity.entityId, tenantId: activity.tenantId },
+        include: {
+          candidateRequisition: {
+            include: {
+              candidate: true,
+              requisition: { include: { client: true } }
+            }
+          }
+        }
+      });
+      if (ob?.candidateRequisition) {
+        const { candidate, requisition } = ob.candidateRequisition;
+        details = `\n\n--- Onboarding Details ---\nCandidate Name: ${candidate.fullName}\nPosition: ${requisition.positionTitle} (${requisition.requisitionCode})\nClient: ${requisition.client.name}\nTrack: ${ob.track.toUpperCase()}\nConfirmed Joining: ${ob.confirmedJoiningDate ? getBusinessDate(ob.confirmedJoiningDate) : 'Not confirmed'}\nCase Status: ${ob.status}`;
+      }
+    } else if (activity.entityType === 'hire_contract') {
+      const contract = await prisma.hireContract.findFirst({
+        where: { id: activity.entityId, tenantId: activity.tenantId },
+        include: {
+          client: true,
+          employee: { select: { displayName: true } }
+        }
+      });
+      if (contract) {
+        details = `\n\n--- Contract Details ---\nContractor Name: ${contract.employee?.displayName || 'N/A'}\nClient: ${contract.client.name}\nBilling Rate: INR ${Number(contract.clientBillingRateMonthlyInr).toLocaleString()}/month\nCandidate Cost: INR ${Number(contract.candidateCostMonthlyInr).toLocaleString()}/month\nContract Status: ${contract.status}`;
+      }
+    } else if (activity.entityType === 'hire_conversion') {
+      const conv = await prisma.hireConversionEvent.findFirst({
+        where: { id: activity.entityId, tenantId: activity.tenantId },
+        include: {
+          contract: {
+            include: {
+              client: true,
+              employee: { select: { displayName: true } }
+            }
+          }
+        }
+      });
+      if (conv?.contract) {
+        const contract = conv.contract;
+        details = `\n\n--- Conversion Details ---\nContractor Name: ${contract.employee?.displayName || 'N/A'}\nClient: ${contract.client.name}\nWithin Window: ${conv.withinWindow ? 'Yes' : 'No'}\nAssessed Fee: INR ${Number(conv.feeValueComputedInr || 0).toLocaleString()}\nTransition Date: ${conv.transitionDate ? getBusinessDate(conv.transitionDate) : 'N/A'}\nConversion Status: ${conv.status}`;
+      }
+    } else if (activity.entityType === 'hire_offboarding') {
+      const off = await prisma.hireOffboarding.findFirst({
+        where: { id: activity.entityId, tenantId: activity.tenantId },
+        include: {
+          offboardingReason: true,
+          placement: {
+            include: {
+              client: true,
+              employee: { select: { displayName: true } }
+            }
+          }
+        }
+      });
+      if (off?.placement) {
+        details = `\n\n--- Offboarding Details ---\nEmployee Name: ${off.placement.employee?.displayName || 'N/A'}\nClient: ${off.placement.client.name}\nReason: ${off.offboardingReason.name}\nLast Working Day: ${off.lastWorkingDay ? getBusinessDate(off.lastWorkingDay) : 'N/A'}\nOffboarding Status: ${off.status}`;
+      }
+    }
+  } catch (error) {
+    logger.warn({
+      service: 'hire-notifications',
+      message: 'Failed to retrieve detailed entity data for notification',
+      entityType: activity.entityType,
+      entityId: activity.entityId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+
+  const result = await (async () => {
+    switch (activity.eventType) {
     case 'hire_department_need_approved':
       return {
         notificationType,
@@ -669,6 +815,13 @@ const buildActivityNotification = async (activity: HireActivityRow) => {
     default:
       return null;
   }
+  })();
+
+  if (result && details) {
+    result.message = `${result.message}${details}`;
+  }
+
+  return result;
 };
 
 const sendHireNotificationIfMissing = async (input: {
@@ -722,16 +875,14 @@ const sendHireNotificationIfMissing = async (input: {
 };
 
 const resolveActivityRecipients = async (activity: HireActivityRow) => {
-  const [entityRecipients, roleRecipients, tenantAdmins] = await Promise.all([
+  const [entityRecipients, roleRecipients] = await Promise.all([
     loadEntityMembershipIds(activity.tenantId, activity.entityType, activity.entityId),
-    listModuleRoleMembershipIds(activity.tenantId, getRoleRecipientsForEvent(activity.eventType)),
-    listTenantAdminMembershipIds(activity.tenantId)
+    listModuleRoleMembershipIds(activity.tenantId, getRoleRecipientsForEvent(activity.eventType))
   ]);
 
   return uniqueValues([
     ...entityRecipients,
-    ...roleRecipients,
-    ...tenantAdmins
+    ...roleRecipients
   ]).filter((membershipId) => membershipId !== activity.actorMembershipId);
 };
 

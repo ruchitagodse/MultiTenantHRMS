@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
+import { formatDisplayDate, formatDisplayDateTime } from '@/shared/config/date-display';
 
 type FeeEvent = {
   id: string;
@@ -45,6 +47,12 @@ type Invoice = {
   invoiceDate: string;
   dueDate: string;
   subtotalInr: string;
+  gstSplitKind: string;
+  cgstInr: string;
+  sgstInr: string;
+  igstInr: string;
+  tdsSection?: string | null;
+  tdsAmountInr: string;
   totalInr: string;
   balanceInr: string;
   status: string;
@@ -225,6 +233,377 @@ const InlineSpinner = () => (
 );
 
 export function HireFinanceManager() {
+  const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
+
+  const formatShortDate = (value: string | null | undefined) => {
+    if (!value) return '-';
+    return formatDisplayDate(value, '-', tenantDateTimeSettings);
+  };
+
+  const [tenantSettings, setTenantSettings] = useState<{
+    brandingName?: string;
+    logoUrl?: string | null;
+    panNumber?: string | null;
+    gstNumber?: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    fetch('/api/tenant/settings', { credentials: 'include' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.settings) {
+          setTenantSettings(data.settings);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handlePrintInvoice = (invoice: Invoice) => {
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      alert('Popup blocker prevented opening the invoice print view. Please allow popups for this site.');
+      return;
+    }
+
+    const linesHtml = invoice.lines.map((line, idx) => `
+      <tr style="border-bottom: 1px solid #e2e8f0;">
+        <td style="padding: 12px; text-align: left; font-size: 14px; color: #475569;">${idx + 1}</td>
+        <td style="padding: 12px; text-align: left; font-size: 14px; color: #1e293b; font-weight: 500;">${line.description}</td>
+        <td style="padding: 12px; text-align: right; font-size: 14px; color: #1e293b; font-weight: 600;">${formatMoney(line.amountInr)}</td>
+      </tr>
+    `).join('');
+
+    const subtotal = Number(invoice.subtotalInr);
+    const cgst = Number(invoice.cgstInr);
+    const sgst = Number(invoice.sgstInr);
+    const igst = Number(invoice.igstInr);
+    const tds = Number(invoice.tdsAmountInr);
+    const total = Number(invoice.totalInr);
+    const balance = Number(invoice.balanceInr);
+
+    let taxRows = '';
+    if (cgst > 0) {
+      taxRows += `
+        <tr>
+          <td colspan="2" style="padding: 8px 12px; text-align: right; color: #64748b; font-size: 13px;">CGST:</td>
+          <td style="padding: 8px 12px; text-align: right; font-weight: 600; color: #1e293b; font-size: 13px;">${formatMoney(invoice.cgstInr)}</td>
+        </tr>
+      `;
+    }
+    if (sgst > 0) {
+      taxRows += `
+        <tr>
+          <td colspan="2" style="padding: 8px 12px; text-align: right; color: #64748b; font-size: 13px;">SGST:</td>
+          <td style="padding: 8px 12px; text-align: right; font-weight: 600; color: #1e293b; font-size: 13px;">${formatMoney(invoice.sgstInr)}</td>
+        </tr>
+      `;
+    }
+    if (igst > 0) {
+      taxRows += `
+        <tr>
+          <td colspan="2" style="padding: 8px 12px; text-align: right; color: #64748b; font-size: 13px;">IGST:</td>
+          <td style="padding: 8px 12px; text-align: right; font-weight: 600; color: #1e293b; font-size: 13px;">${formatMoney(invoice.igstInr)}</td>
+        </tr>
+      `;
+    }
+
+    const tdsRow = tds > 0 ? `
+      <tr>
+        <td colspan="2" style="padding: 8px 12px; text-align: right; color: #64748b; font-size: 13px;">TDS Withheld ${invoice.tdsSection ? `(${invoice.tdsSection})` : ''}:</td>
+        <td style="padding: 8px 12px; text-align: right; font-weight: 600; color: #ef4444; font-size: 13px;">-${formatMoney(invoice.tdsAmountInr)}</td>
+      </tr>
+    ` : '';
+
+    const companyName = tenantSettings?.brandingName || 'SaasHRMS Solutions';
+    const logoHtml = tenantSettings?.logoUrl 
+      ? `<img src="${tenantSettings.logoUrl}" alt="${companyName}" style="max-height: 50px; max-width: 180px; object-fit: contain; margin-bottom: 8px;" />`
+      : `<div style="font-size: 24px; font-weight: 800; color: #ef4444; letter-spacing: -0.025em;">${companyName}</div>`;
+
+    const companyGstHtml = tenantSettings?.gstNumber ? `<div><strong>GSTIN:</strong> ${tenantSettings.gstNumber}</div>` : '';
+    const companyPanHtml = tenantSettings?.panNumber ? `<div><strong>PAN:</strong> ${tenantSettings.panNumber}</div>` : '';
+
+    const htmlContent = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>Invoice ${invoice.invoiceNumber}</title>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <style>
+          body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            color: #334155;
+            line-height: 1.5;
+            padding: 40px;
+            margin: 0;
+            background-color: #ffffff;
+          }
+          .invoice-box {
+            max-width: 800px;
+            margin: auto;
+            border: 1px solid #e2e8f0;
+            border-radius: 16px;
+            padding: 40px;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -2px rgba(0,0,0,0.05);
+            position: relative;
+          }
+          .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            border-bottom: 2px solid #f1f5f9;
+            padding-bottom: 24px;
+            margin-bottom: 24px;
+          }
+          .company-details {
+            font-size: 13px;
+            color: #64748b;
+            margin-top: 6px;
+            line-height: 1.6;
+          }
+          .invoice-title {
+            font-size: 28px;
+            font-weight: 800;
+            color: #0f172a;
+            text-align: right;
+            margin: 0;
+            letter-spacing: -0.025em;
+          }
+          .meta-info {
+            text-align: right;
+            margin-top: 12px;
+            font-size: 14px;
+            color: #475569;
+            line-height: 1.6;
+          }
+          .details-grid {
+            display: grid;
+            grid-template-columns: 1.2fr 0.8fr;
+            gap: 24px;
+            margin-bottom: 32px;
+          }
+          .details-card {
+            background-color: #f8fafc;
+            border-radius: 12px;
+            padding: 20px;
+            border: 1px solid #f1f5f9;
+          }
+          .details-title {
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: #64748b;
+            letter-spacing: 0.05em;
+            margin-bottom: 8px;
+          }
+          .details-content {
+            font-size: 14px;
+            color: #1e293b;
+            font-weight: 500;
+          }
+          table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 32px;
+          }
+          th {
+            background-color: #f1f5f9;
+            color: #475569;
+            font-weight: 600;
+            font-size: 13px;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            padding: 12px;
+            text-align: left;
+            border-bottom: 2px solid #e2e8f0;
+          }
+          .total-box {
+            display: flex;
+            justify-content: flex-end;
+          }
+          .total-table {
+            width: auto;
+            min-width: 320px;
+            margin-bottom: 0;
+          }
+          .grand-total {
+            font-size: 18px;
+            font-weight: 800;
+            color: #0f172a;
+            border-top: 2px solid #e2e8f0;
+            padding-top: 12px;
+          }
+          .bank-details {
+            margin-top: 40px;
+            border-top: 1px dashed #e2e8f0;
+            padding-top: 24px;
+          }
+          .bank-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+            font-size: 13px;
+            color: #475569;
+            margin-top: 8px;
+          }
+          .footer {
+            margin-top: 48px;
+            text-align: center;
+            font-size: 12px;
+            color: #94a3b8;
+            border-top: 1px solid #f1f5f9;
+            padding-top: 16px;
+          }
+          @media print {
+            body {
+              padding: 0;
+            }
+            .invoice-box {
+              border: none;
+              box-shadow: none;
+              padding: 0;
+            }
+            .no-print {
+              display: none;
+            }
+          }
+          .btn-print {
+            background-color: #ef4444;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 8px;
+            font-weight: 600;
+            cursor: pointer;
+            font-size: 14px;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+          }
+          .btn-print:hover {
+            background-color: #dc2626;
+          }
+          .print-header {
+            display: flex;
+            justify-content: flex-end;
+            margin-bottom: 16px;
+          }
+        </style>
+      </head>
+      <body>
+        <div class="print-header no-print">
+          <button class="btn-print" onclick="window.print()">
+            Print / Save as PDF
+          </button>
+        </div>
+        <div class="invoice-box">
+          <div class="header">
+            <div>
+              ${logoHtml}
+              <div class="company-details">
+                <strong>${companyName}</strong><br>
+                ${companyGstHtml}
+                ${companyPanHtml}
+              </div>
+            </div>
+            <div>
+              <h1 class="invoice-title">TAX INVOICE</h1>
+              <div class="meta-info">
+                <strong>Invoice Number:</strong> ${invoice.invoiceNumber}<br>
+                <strong>Invoice Date:</strong> ${formatShortDate(invoice.invoiceDate)}<br>
+                <strong>Due Date:</strong> ${formatShortDate(invoice.dueDate)}
+              </div>
+            </div>
+          </div>
+
+          <div class="details-grid">
+            <div class="details-card">
+              <div class="details-title">Billed To</div>
+              <div class="details-content" style="font-size: 16px; font-weight: 700; color: #0f172a; margin-bottom: 4px;">
+                ${invoice.client.name}
+              </div>
+              <div class="details-content" style="color: #475569; line-height: 1.6;">
+                <strong>Client Code:</strong> ${invoice.client.code}<br>
+                <strong>Currency:</strong> INR
+              </div>
+            </div>
+            <div class="details-card">
+              <div class="details-title">Payment Summary</div>
+              <div class="details-content" style="font-size: 15px; font-weight: 700; color: #1e293b; margin-bottom: 8px;">
+                Status: <span style="text-transform: capitalize; color: ${invoice.status === 'paid' ? '#10b981' : '#f59e0b'};">${invoice.status}</span>
+              </div>
+              <div class="details-content" style="color: #475569; line-height: 1.5; font-size: 13px;">
+                <strong>Total Amount:</strong> ${formatMoney(invoice.totalInr)}<br>
+                <strong>Balance Due:</strong> <span style="font-weight: 700; color: #0f172a;">${formatMoney(invoice.balanceInr)}</span>
+              </div>
+            </div>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 50px;">#</th>
+                <th>Item Description</th>
+                <th style="text-align: right; width: 160px;">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${linesHtml}
+            </tbody>
+          </table>
+
+          <div class="total-box">
+            <table class="total-table">
+              <tbody>
+                <tr>
+                  <td colspan="2" style="padding: 8px 12px; text-align: right; color: #64748b; font-size: 13px;">Subtotal:</td>
+                  <td style="padding: 8px 12px; text-align: right; font-weight: 600; color: #1e293b; font-size: 13px;">${formatMoney(invoice.subtotalInr)}</td>
+                </tr>
+                ${taxRows}
+                ${tdsRow}
+                <tr>
+                  <td colspan="2" style="padding: 12px; text-align: right; font-weight: bold; color: #0f172a;" class="grand-total">Total Invoice Amount:</td>
+                  <td style="padding: 12px; text-align: right; font-weight: 800; color: #0f172a;" class="grand-total">${formatMoney(invoice.totalInr)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="bank-details">
+            <div class="details-title">Payment Instructions</div>
+            <div class="bank-grid">
+              <div>
+                <strong>Beneficiary Bank:</strong> HDFC Bank Ltd<br>
+                <strong>Account Name:</strong> ${companyName}<br>
+                <strong>Account Number:</strong> 50200088192011
+              </div>
+              <div>
+                <strong>IFSC Code:</strong> HDFC0000123<br>
+                <strong>Branch Address:</strong> Bandra West, Mumbai, MH<br>
+                <strong>Payment Terms:</strong> Net 7 Days
+              </div>
+            </div>
+          </div>
+
+          <div class="footer">
+            Thank you for partnering with us. This is a system-generated invoice document and does not require a physical signature.
+          </div>
+        </div>
+        <script>
+          window.onload = function() {
+            window.print();
+          }
+        </script>
+      </body>
+      </html>
+    `;
+
+    printWindow.document.open();
+    printWindow.document.write(htmlContent);
+    printWindow.document.close();
+  };
+
   const [feeEvents, setFeeEvents] = useState<FeeEvent[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [paymentModes, setPaymentModes] = useState<PaymentMode[]>([]);
@@ -253,6 +632,7 @@ export function HireFinanceManager() {
     type: 'payment' | 'credit';
     invoiceId: string;
   } | null>(null);
+  const [generatingInvoiceEventId, setGeneratingInvoiceEventId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadFinance = async () => {
@@ -377,6 +757,28 @@ export function HireFinanceManager() {
       );
     } finally {
       setRunningOverdueEscalation(false);
+    }
+  };
+
+  const handleGenerateInvoice = async (feeEventId: string) => {
+    setGeneratingInvoiceEventId(feeEventId);
+    setError(null);
+
+    try {
+      await requestJson('/api/v1/hire/invoices', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          feeEventIds: [feeEventId]
+        })
+      });
+      await loadFinance();
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : 'Unable to generate invoice');
+    } finally {
+      setGeneratingInvoiceEventId(null);
     }
   };
 
@@ -722,15 +1124,16 @@ export function HireFinanceManager() {
           <div className="px-5 py-8 text-sm text-[color:var(--text-muted)]">No hire fee events yet.</div>
         ) : (
           <div className="table-grid">
-            <div className="table-grid-header lg:grid-cols-[1.1fr_1fr_0.8fr_0.8fr_0.7fr]">
+            <div className="table-grid-header lg:grid-cols-[1.1fr_1fr_0.8fr_0.8fr_0.6fr_0.8fr]">
               <span>Candidate</span>
               <span>Event</span>
               <span>Client</span>
               <span>Amount</span>
               <span>Status</span>
+              <span>Action</span>
             </div>
             {feeEvents.map((event) => (
-              <div key={event.id} className="table-grid-row lg:grid-cols-[1.1fr_1fr_0.8fr_0.8fr_0.7fr]">
+              <div key={event.id} className="table-grid-row gap-4 lg:grid-cols-[1.1fr_1fr_0.8fr_0.8fr_0.6fr_0.8fr]">
                 <div>
                   <p className="text-sm font-semibold text-slate-900">
                     {event.placement.candidateRequisition.candidate.fullName}
@@ -757,6 +1160,19 @@ export function HireFinanceManager() {
                   <span className={event.status === 'invoiced' ? 'status-pill-success' : 'status-pill-warning'}>
                     {statusLabel(event.status)}
                   </span>
+                </div>
+                <div>
+                  {event.status === 'pending' ? (
+                    <button
+                      type="button"
+                      onClick={() => handleGenerateInvoice(event.id)}
+                      disabled={generatingInvoiceEventId !== null}
+                      className="btn-secondary !px-3 !py-2 text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      {generatingInvoiceEventId === event.id ? <InlineSpinner /> : null}
+                      {generatingInvoiceEventId === event.id ? 'Generating...' : 'Generate invoice'}
+                    </button>
+                  ) : null}
                 </div>
               </div>
             ))}
@@ -818,6 +1234,16 @@ export function HireFinanceManager() {
                 </div>
                 <div className="space-y-3">
                   <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handlePrintInvoice(invoice)}
+                      className="btn-secondary !px-3 !py-2 inline-flex items-center gap-1.5"
+                    >
+                      <svg className="h-4 w-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                      </svg>
+                      Download PDF
+                    </button>
                   {invoice.status === 'draft' ? (
                     <button
                       type="button"
