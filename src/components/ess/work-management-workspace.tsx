@@ -62,7 +62,12 @@ type TaskSummary = {
     displayName: string;
     email: string;
   };
+  workLogEntries: Array<{
+    logDate: string;
+    minutesSpent: number;
+  }>;
   totalTimeLoggedMinutes: number;
+  workedTodayMinutes: number;
   permissions: {
     canEdit: boolean;
     canArchive: boolean;
@@ -99,6 +104,10 @@ type TaskDetail = TaskSummary & {
     };
     createdAt: string;
     updatedAt: string;
+    permissions: {
+      canEdit: boolean;
+      canDelete: boolean;
+    };
   }>;
   activity: Array<{
     id: string;
@@ -278,6 +287,19 @@ function Modal({
   variant = 'drawer',
   showHeaderClose = true
 }: ModalProps) {
+  useEffect(() => {
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      window.removeEventListener('keydown', handleEscape);
+    };
+  }, [onClose]);
+
   if (variant === 'popup') {
     return (
       <>
@@ -287,11 +309,11 @@ function Modal({
           aria-label={`Close ${title}`}
           onClick={onClose}
         />
-        <div className="fixed inset-0 z-50 flex items-center justify-center px-4 py-6">
+        <div className="fixed inset-0 z-[80] flex items-center justify-center px-4 py-6">
           <div
             className={
               panelClassName ??
-              'w-full max-w-lg rounded-[1.5rem] border border-[color:var(--border)] bg-white p-6 shadow-2xl'
+              'relative z-[81] w-full max-w-lg rounded-[1.5rem] border border-[color:var(--border)] bg-white p-6 shadow-2xl'
             }
             role="dialog"
             aria-modal="true"
@@ -359,6 +381,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const [categoryFilter, setCategoryFilter] = useState('');
   const [projectFilter, setProjectFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [workDate, setWorkDate] = useState('');
+  const [workDateInput, setWorkDateInput] = useState('');
   const [dueFrom, setDueFrom] = useState('');
   const [dueTo, setDueTo] = useState('');
   const [dueFromInput, setDueFromInput] = useState('');
@@ -373,6 +397,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
   const [editingCategory, setEditingCategory] = useState<CategorySummary | null>(null);
   const [editingTask, setEditingTask] = useState<TaskSummary | null>(null);
+  const [editingTimeLogId, setEditingTimeLogId] = useState<string | null>(null);
 
   const [categoryForm, setCategoryForm] = useState({
     name: '',
@@ -548,6 +573,15 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         return false;
       }
 
+      if (workDate) {
+        const workedOnSelectedDate = task.workLogEntries.some(
+          (entry) => entry.logDate.slice(0, 10) === workDate
+        );
+        if (!workedOnSelectedDate) {
+          return false;
+        }
+      }
+
       if (dueFrom || dueTo) {
         const dueDateKey = task.dueDate ? task.dueDate.slice(0, 10) : null;
         if (!dueDateKey) {
@@ -563,7 +597,24 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
       return true;
     });
-  }, [activeTasks, categoryFilter, dueFrom, dueTo, projectFilter, search, statusFilter]);
+  }, [activeTasks, categoryFilter, dueFrom, dueTo, projectFilter, search, statusFilter, workDate]);
+
+  const workedMinutesForSelectedDate = (task: TaskSummary) =>
+    task.workLogEntries.reduce(
+      (total, entry) =>
+        workDate && entry.logDate.slice(0, 10) === workDate ? total + entry.minutesSpent : total,
+      0
+    );
+
+  const workedOnDateLabel = (task: TaskSummary) => {
+    const matchingEntries = workDate
+      ? task.workLogEntries.filter((entry) => entry.logDate.slice(0, 10) === workDate)
+      : task.workLogEntries;
+    const latestEntry = matchingEntries
+      .slice()
+      .sort((left, right) => right.logDate.localeCompare(left.logDate))[0];
+    return latestEntry ? formatDate(latestEntry.logDate) : 'No work date';
+  };
 
   const filteredCategories = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -805,13 +856,17 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     }
   };
 
-  const openTimeLogModal = (task: TaskSummary) => {
+  const openTimeLogModal = (
+    task: TaskSummary,
+    timeLog?: TaskDetail['timeLogs'][number]
+  ) => {
     setEditingTask(task);
     setTimeLogForm({
-      logDate: new Date().toISOString().slice(0, 10),
-      minutesSpent: '60',
-      notes: ''
+      logDate: timeLog?.logDate.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
+      minutesSpent: String(timeLog?.minutesSpent ?? 60),
+      notes: timeLog?.notes ?? ''
     });
+    setEditingTimeLogId(timeLog?.id ?? null);
     clearSurfaceFeedback('timeLog');
     setTimeLogModalOpen(true);
   };
@@ -824,8 +879,12 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     setPending(true);
     clearSurfaceFeedback('timeLog');
     try {
-      await requestJson(`/api/ess/work-management/tasks/${editingTask.id}/time-logs`, {
-        method: 'POST',
+      await requestJson(
+        editingTimeLogId
+          ? `/api/ess/work-management/tasks/${editingTask.id}/time-logs/${editingTimeLogId}`
+          : `/api/ess/work-management/tasks/${editingTask.id}/time-logs`,
+        {
+        method: editingTimeLogId ? 'PATCH' : 'POST',
         body: JSON.stringify({
           logDate: timeLogForm.logDate,
           minutesSpent: Number(timeLogForm.minutesSpent),
@@ -834,14 +893,45 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       });
       await loadWorkspace();
       await loadTaskDetail(editingTask.id);
-      setSurfaceSuccess('timeLog', 'Time logged.', () => {
+      setSurfaceSuccess('timeLog', editingTimeLogId ? 'Time log updated.' : 'Time logged.', () => {
         setTimeLogModalOpen(false);
         setEditingTask(null);
+        setEditingTimeLogId(null);
       });
     } catch (submitError) {
       setSurfaceError(
         'timeLog',
-        submitError instanceof Error ? submitError.message : 'Unable to log time'
+        submitError instanceof Error
+          ? submitError.message
+          : editingTimeLogId
+            ? 'Unable to update time log'
+            : 'Unable to log time'
+      );
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const deleteTimeLog = async (taskId: string, timeLogId: string) => {
+    if (!window.confirm('Delete this work log entry?')) {
+      return;
+    }
+
+    setPending(true);
+    clearSurfaceFeedback('timeLog');
+    try {
+      await requestJson(`/api/ess/work-management/tasks/${taskId}/time-logs/${timeLogId}`, {
+        method: 'DELETE'
+      });
+      await loadWorkspace();
+      await loadTaskDetail(taskId);
+      setSurfaceSuccess('timeLog', 'Time log removed.', () => {
+        setEditingTimeLogId(null);
+      });
+    } catch (submitError) {
+      setSurfaceError(
+        'timeLog',
+        submitError instanceof Error ? submitError.message : 'Unable to delete time log'
       );
     } finally {
       setPending(false);
@@ -1118,6 +1208,10 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               </select>
             </label>
             <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+              Work date
+              <TenantDateFilterInput label="Work date" displayValue={workDateInput} isoValue={workDate} settings={dateDisplaySettings} dateHint={dateHint} disabled={isCategoryView || isReviewView} onChange={(displayValue, isoValue) => { setWorkDateInput(displayValue); setWorkDate(isoValue); }} />
+            </label>
+            <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
               Due from
               <TenantDateFilterInput label="Due from" displayValue={dueFromInput} isoValue={dueFrom} settings={dateDisplaySettings} dateHint={dateHint} disabled={isCategoryView || isReviewView} onChange={(displayValue, isoValue) => { setDueFromInput(displayValue); setDueFrom(isoValue); }} />
             </label>
@@ -1226,6 +1320,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                       <th className="px-5 py-3 font-semibold">Status</th>
                       <th className="px-5 py-3 font-semibold">Priority</th>
                       <th className="px-5 py-3 font-semibold">Time logged</th>
+                      <th className="px-5 py-3 font-semibold">Worked on date</th>
                       <th className="px-5 py-3 text-right font-semibold">Actions</th>
                     </tr>
                   </thead>
@@ -1250,6 +1345,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                           <span className={priorityTone(task.priority)}>{labelize(task.priority)}</span>
                         </td>
                         <td className="whitespace-nowrap px-5 py-4">{formatMinutes(task.totalTimeLoggedMinutes)}</td>
+                        <td className="whitespace-nowrap px-5 py-4">
+                          {workedOnDateLabel(task)}
+                        </td>
                         <td className="px-5 py-4 text-right">
                           <div className="flex flex-wrap justify-end gap-2">
                           <button
@@ -1604,6 +1702,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
           onClose={() => {
             setTimeLogModalOpen(false);
             setEditingTask(null);
+            setEditingTimeLogId(null);
           }}
         >
           <div className="space-y-4">
@@ -1665,13 +1764,14 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 onClick={() => {
                   setTimeLogModalOpen(false);
                   setEditingTask(null);
+                  setEditingTimeLogId(null);
                 }}
                 disabled={pending}
               >
                 Close
               </button>
               <button type="button" className="btn-primary" onClick={() => { void submitTimeLog(); }} disabled={pending}>
-                {pending ? 'Saving...' : 'Log Time'}
+                {pending ? 'Saving...' : editingTimeLogId ? 'Save Changes' : 'Log Time'}
               </button>
             </div>
           </div>
@@ -1760,6 +1860,12 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   {formatMinutes(taskDetail.totalTimeLoggedMinutes)}
                 </p>
               </div>
+              <div className="rounded-2xl bg-slate-50 p-4">
+                <p className="section-label">Worked On Date</p>
+                <p className="mt-2 text-base font-semibold text-slate-900">
+                  {workedOnDateLabel(taskDetail)}
+                </p>
+              </div>
             </div>
 
             <div>
@@ -1823,10 +1929,40 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   taskDetail.timeLogs.map((entry) => (
                     <article key={entry.id} className="rounded-2xl border bg-white p-4">
                       <div className="flex items-center justify-between gap-3">
-                        <p className="font-semibold text-slate-900">{formatMinutes(entry.minutesSpent)}</p>
-                        <p className="text-xs text-[color:var(--text-muted)]">
-                          {formatDateTimeValue(entry.logDate, dateDisplaySettings)}
-                        </p>
+                        <div>
+                          <p className="font-semibold text-slate-900">{formatMinutes(entry.minutesSpent)}</p>
+                          <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                            {formatDateTimeValue(entry.logDate, dateDisplaySettings)}
+                          </p>
+                        </div>
+                        {entry.permissions?.canEdit || entry.permissions?.canDelete ? (
+                          <div className="flex flex-wrap gap-2">
+                            {entry.permissions?.canEdit ? (
+                              <button
+                                type="button"
+                                className="btn-secondary !px-3 !py-2"
+                                onClick={() => {
+                                  openTimeLogModal(taskDetail, entry);
+                                }}
+                                disabled={pending}
+                              >
+                                Edit
+                              </button>
+                            ) : null}
+                            {entry.permissions?.canDelete ? (
+                              <button
+                                type="button"
+                                className="btn-secondary !px-3 !py-2"
+                                onClick={() => {
+                                  void deleteTimeLog(taskDetail.id, entry.id);
+                                }}
+                                disabled={pending}
+                              >
+                                Delete
+                              </button>
+                            ) : null}
+                          </div>
+                        ) : null}
                       </div>
                       <p className="mt-2 text-sm text-[color:var(--text-muted)]">
                         {entry.notes || 'No notes'}
