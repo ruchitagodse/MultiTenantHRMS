@@ -269,6 +269,120 @@ const healthPillClass = (status: ReportsResponse['requisitionHealth']['rows'][nu
   return 'status-pill-neutral';
 };
 
+function FunnelFlow({ funnel }: { funnel: FunnelSummary }) {
+  const stages = [
+    { label: 'Sourced', count: funnel.sourced, color: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+    { label: 'Screened', count: funnel.screened, color: 'bg-blue-50 text-blue-700 border-blue-200' },
+    { label: 'Submitted', count: funnel.submitted, color: 'bg-cyan-50 text-cyan-700 border-cyan-200' },
+    { label: 'Interview', count: funnel.interviewing, color: 'bg-sky-50 text-sky-700 border-sky-200' },
+    { label: 'Selected', count: funnel.selected, color: 'bg-teal-50 text-teal-700 border-teal-200' },
+    { label: 'Offered', count: funnel.offered, color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+    { label: 'Joined', count: funnel.joined, color: 'bg-green-50 text-green-700 border-green-200' }
+  ];
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 py-1">
+      {stages.map((stage, idx) => (
+        <div key={stage.label} className="flex items-center">
+          <div
+            className={`inline-flex flex-col items-center justify-center rounded-xl border px-2 py-1 text-center transition-all duration-200 hover:scale-105 hover:shadow-sm ${stage.color} min-w-[72px]`}
+          >
+            <span className="text-[9px] uppercase tracking-wider font-semibold opacity-70">{stage.label}</span>
+            <span className="text-sm font-bold mt-0.5">{stage.count}</span>
+          </div>
+          {idx < stages.length - 1 && (
+            <span className="text-slate-300 font-bold px-1 select-none">→</span>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ConversionBars({ conversion }: { conversion: GroupRow['conversionFromSourcedPercent'] }) {
+  const steps = [
+    { label: 'Screen', val: conversion.screened },
+    { label: 'Submit', val: conversion.submitted },
+    { label: 'Offer', val: conversion.offered },
+    { label: 'Join', val: conversion.joined }
+  ];
+
+  return (
+    <div className="space-y-2 py-1 min-w-[110px]">
+      {steps.map((step) => {
+        const percentVal = step.val !== null ? step.val : 0;
+        const colorClass =
+          percentVal >= 75
+            ? 'bg-emerald-500'
+            : percentVal >= 40
+              ? 'bg-blue-500'
+              : percentVal >= 15
+                ? 'bg-amber-500'
+                : 'bg-rose-500';
+
+        return (
+          <div key={step.label} className="space-y-0.5">
+            <div className="flex justify-between text-[10px] font-semibold text-slate-600">
+              <span>{step.label}</span>
+              <span>{step.val !== null ? `${String(step.val)}%` : '-'}</span>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${colorClass}`}
+                style={{ width: `${String(percentVal)}%` }}
+              />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function TimeMetricsView({ metrics }: { metrics: TimeMetrics }) {
+  const slaMet = metrics.submissionSlaMetPercent !== null ? metrics.submissionSlaMetPercent : 0;
+  const slaColor =
+    slaMet >= 80
+      ? 'bg-green-50 text-green-700 border-green-200'
+      : slaMet >= 50
+        ? 'bg-amber-50 text-amber-700 border-amber-200'
+        : 'bg-rose-50 text-rose-700 border-rose-200';
+
+  return (
+    <div className="space-y-2 py-1 min-w-[120px]">
+      <div className="grid grid-cols-2 gap-1 text-[10px]">
+        <div className="rounded bg-slate-50 border border-slate-100 p-1 text-center">
+          <span className="block text-[8px] uppercase tracking-wider font-semibold text-slate-500">Screen</span>
+          <span className="font-bold text-slate-800">{formatMetric(metrics.avgDaysToScreen)}</span>
+        </div>
+        <div className="rounded bg-slate-50 border border-slate-100 p-1 text-center">
+          <span className="block text-[8px] uppercase tracking-wider font-semibold text-slate-500">Submit</span>
+          <span className="font-bold text-slate-800">{formatMetric(metrics.avgDaysToSubmit)}</span>
+        </div>
+        <div className="rounded bg-slate-50 border border-slate-100 p-1 text-center">
+          <span className="block text-[8px] uppercase tracking-wider font-semibold text-slate-500">Offer</span>
+          <span className="font-bold text-slate-800">{formatMetric(metrics.avgDaysToOffer)}</span>
+        </div>
+        <div className="rounded bg-slate-50 border border-slate-100 p-1 text-center">
+          <span className="block text-[8px] uppercase tracking-wider font-semibold text-slate-500">Join</span>
+          <span className="font-bold text-slate-800">{formatMetric(metrics.avgDaysToJoin)}</span>
+        </div>
+      </div>
+      {metrics.submissionSlaMeasuredCount > 0 ? (
+        <div className={`rounded-xl border p-1.5 text-center ${slaColor}`}>
+          <div className="flex items-center justify-between text-[10px] font-bold">
+            <span>SLA Met</span>
+            <span>{metrics.submissionSlaMetPercent !== null ? `${String(metrics.submissionSlaMetPercent)}%` : '-'}</span>
+          </div>
+          <p className="mt-0.5 text-[9px] opacity-85">
+            {metrics.submissionSlaMetCount} of {metrics.submissionSlaMeasuredCount} met
+          </p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function GroupTable({
   title,
   description,
@@ -281,59 +395,47 @@ function GroupTable({
   return (
     <SectionCard title={title} description={description}>
       <div className="table-shell overflow-x-auto">
-        <div className="table-grid-header lg:grid-cols-[minmax(0,1.45fr)_0.85fr_1.45fr_1.1fr_1fr]">
+        <div className="table-grid-header lg:grid-cols-[minmax(0,1.5fr)_0.7fr_3fr_1.1fr_1.2fr] !py-2 text-xs">
           <span>Scope</span>
           <span>Volume</span>
           <span>Funnel</span>
           <span>Conversion</span>
           <span>Time metrics</span>
         </div>
-        {rows.length === 0 ? (
-          <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
-            No report rows match the current filters.
-          </div>
-        ) : (
-          rows.map((row) => (
-            <div
-              key={row.id}
-              className="table-grid-row items-start lg:grid-cols-[minmax(0,1.45fr)_0.85fr_1.45fr_1.1fr_1fr]"
-            >
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-slate-900">{row.label}</p>
-                <p className="mt-1 text-sm text-[color:var(--text-muted)]">{row.secondary}</p>
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-slate-900">{row.candidatesCount} candidates</p>
-                <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                  {row.requisitionsCount} requisition{row.requisitionsCount === 1 ? '' : 's'}
-                </p>
-              </div>
-              <div className="space-y-1 text-xs text-[color:var(--text-muted)]">
-                <p>Sourced {row.funnel.sourced} · Screened {row.funnel.screened}</p>
-                <p>Submitted {row.funnel.submitted} · Interview {row.funnel.interviewing}</p>
-                <p>Selected {row.funnel.selected} · Offered {row.funnel.offered}</p>
-                <p>Accepted {row.funnel.accepted} · Joined {row.funnel.joined}</p>
-              </div>
-              <div className="space-y-1 text-xs text-[color:var(--text-muted)]">
-                <p>Screen {formatPercent(row.conversionFromSourcedPercent.screened)}</p>
-                <p>Submit {formatPercent(row.conversionFromSourcedPercent.submitted)}</p>
-                <p>Offer {formatPercent(row.conversionFromSourcedPercent.offered)}</p>
-                <p>Join {formatPercent(row.conversionFromSourcedPercent.joined)}</p>
-              </div>
-              <div className="space-y-1 text-xs text-[color:var(--text-muted)]">
-                <p>Screen {formatMetric(row.metrics.avgDaysToScreen)}</p>
-                <p>Submit {formatMetric(row.metrics.avgDaysToSubmit)}</p>
-                <p>Offer {formatMetric(row.metrics.avgDaysToOffer)}</p>
-                <p>Join {formatMetric(row.metrics.avgDaysToJoin)}</p>
-                <p>
-                  SLA met {row.metrics.submissionSlaMetCount}/{row.metrics.submissionSlaMeasuredCount}
-                  {' · '}
-                  {formatPercent(row.metrics.submissionSlaMetPercent)}
-                </p>
-              </div>
+        <div className="max-h-[220px] overflow-y-auto divide-y divide-slate-100">
+          {rows.length === 0 ? (
+            <div className="px-5 py-6 text-sm text-[color:var(--text-muted)]">
+              No report rows match the current filters.
             </div>
-          ))
-        )}
+          ) : (
+            rows.map((row) => (
+              <div
+                key={row.id}
+                className="table-grid-row items-center lg:grid-cols-[minmax(0,1.5fr)_0.7fr_3fr_1.1fr_1.2fr] !py-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="font-semibold text-slate-900">{row.label}</p>
+                  <p className="mt-0.5 text-[color:var(--text-muted)]">{row.secondary}</p>
+                </div>
+                <div>
+                  <p className="font-semibold text-slate-900">{row.candidatesCount} candidates</p>
+                  <p className="mt-0.5 text-[color:var(--text-muted)]">
+                    {row.requisitionsCount} requisition{row.requisitionsCount === 1 ? '' : 's'}
+                  </p>
+                </div>
+                <div>
+                  <FunnelFlow funnel={row.funnel} />
+                </div>
+                <div>
+                  <ConversionBars conversion={row.conversionFromSourcedPercent} />
+                </div>
+                <div>
+                  <TimeMetricsView metrics={row.metrics} />
+                </div>
+              </div>
+            ))
+          )}
+        </div>
       </div>
     </SectionCard>
   );
@@ -345,6 +447,7 @@ export function HireReportsManager() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [exportingSection, setExportingSection] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<string | null>(null);
 
   const loadReports = async (nextFilters: ReportFilters) => {
     setLoading(true);
@@ -371,6 +474,20 @@ export function HireReportsManager() {
   useEffect(() => {
     void loadReports(filters);
   }, []);
+
+  useEffect(() => {
+    if (data) {
+      if (data.access.visibleSections.pipeline && !activeTab) {
+        setActiveTab('pipeline');
+      } else if (data.access.visibleSections.contracts && !activeTab) {
+        setActiveTab('contracts');
+      } else if (data.access.visibleSections.finance && !activeTab) {
+        setActiveTab('finance');
+      } else if (data.access.visibleSections.requisitionHealth && !activeTab) {
+        setActiveTab('health');
+      }
+    }
+  }, [data]);
 
   const summaryCards = useMemo(() => {
     if (!data) {
@@ -463,38 +580,32 @@ export function HireReportsManager() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {data ? (
-        <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700">
-          <span className="font-semibold text-slate-900">Report scope:</span> {data.access.scopeLabel}
+        <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
+          <div>
+            <span className="font-semibold text-slate-900">Report scope:</span> {data.access.scopeLabel}
+          </div>
           {data.access.canExportSensitive ? (
-            <span className="ml-3 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+            <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">
               Export enabled
             </span>
           ) : (
-            <span className="ml-3 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 font-semibold text-slate-600">
               Scoped view only
             </span>
           )}
         </div>
       ) : null}
 
-      {summaryCards.length > 0 ? (
-        <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          {summaryCards.map((card) => (
-            <StatCard key={card.label} label={card.label} value={card.value} hint={card.hint} tone={card.tone} />
-          ))}
-        </section>
-      ) : null}
-
       <SectionCard
-        label="Reports"
-        title="Pipeline & time metrics"
-        description="Track funnel movement and execution speed by requisition, client, and recruiter using the live Hire pipeline."
+        label="Filters"
+        title="Pipeline & filters"
+        description="Configure client, requisition, and recruiter scoping."
         actions={
-          <div className="flex flex-wrap gap-3">
-            <button type="button" onClick={applyFilters} className="btn-primary" disabled={loading}>
-              {loading ? 'Loading...' : 'Apply filters'}
+          <div className="flex gap-2">
+            <button type="button" onClick={applyFilters} className="btn-primary !px-3 !py-1 text-xs" disabled={loading}>
+              {loading ? 'Loading...' : 'Apply'}
             </button>
             <button
               type="button"
@@ -502,7 +613,7 @@ export function HireReportsManager() {
                 setFilters(emptyFilters);
                 void loadReports(emptyFilters);
               }}
-              className="btn-secondary"
+              className="btn-secondary !px-3 !py-1 text-xs"
               disabled={loading}
             >
               Reset
@@ -510,13 +621,13 @@ export function HireReportsManager() {
           </div>
         }
       >
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <label className="space-y-2 text-sm text-slate-700">
+        <div className="grid gap-3 grid-cols-2 xl:grid-cols-4">
+          <label className="space-y-1 text-xs text-slate-700">
             <FormLabel>Client</FormLabel>
             <select
               value={filters.clientId}
               onChange={(event) => setFilters((current) => ({ ...current, clientId: event.target.value }))}
-              className="control-input"
+              className="control-input !py-1 text-xs"
             >
               <option value="">All clients</option>
               {data?.filters.options.clients.map((client) => (
@@ -526,12 +637,12 @@ export function HireReportsManager() {
               ))}
             </select>
           </label>
-          <label className="space-y-2 text-sm text-slate-700">
+          <label className="space-y-1 text-xs text-slate-700">
             <FormLabel>Requisition</FormLabel>
             <select
               value={filters.requisitionId}
               onChange={(event) => setFilters((current) => ({ ...current, requisitionId: event.target.value }))}
-              className="control-input"
+              className="control-input !py-1 text-xs"
             >
               <option value="">All requisitions</option>
               {data?.filters.options.requisitions.map((requisition) => (
@@ -541,14 +652,14 @@ export function HireReportsManager() {
               ))}
             </select>
           </label>
-          <label className="space-y-2 text-sm text-slate-700">
+          <label className="space-y-1 text-xs text-slate-700">
             <FormLabel>Recruiter</FormLabel>
             <select
               value={filters.recruiterMembershipId}
               onChange={(event) =>
                 setFilters((current) => ({ ...current, recruiterMembershipId: event.target.value }))
               }
-              className="control-input"
+              className="control-input !py-1 text-xs"
             >
               <option value="">All recruiters</option>
               {data?.filters.options.recruiters.map((recruiter) => (
@@ -558,7 +669,7 @@ export function HireReportsManager() {
               ))}
             </select>
           </label>
-          <label className="space-y-2 text-sm text-slate-700">
+          <label className="space-y-1 text-xs text-slate-700">
             <FormLabel>Hiring stream</FormLabel>
             <select
               value={filters.hiringStream}
@@ -568,7 +679,7 @@ export function HireReportsManager() {
                   hiringStream: event.target.value as ReportFilters['hiringStream']
                 }))
               }
-              className="control-input"
+              className="control-input !py-1 text-xs"
             >
               <option value="">All streams</option>
               <option value="internal">Internal</option>
@@ -578,426 +689,525 @@ export function HireReportsManager() {
         </div>
 
         {error ? (
-          <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <div className="mt-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs text-rose-700">
             {error}
           </div>
         ) : null}
+      </SectionCard>
 
-        {data ? (
-          <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Funnel total</p>
-              <p className="mt-3 text-lg font-semibold text-slate-900">
+      {/* Tabs Selector */}
+      {data ? (
+        <div className="flex border-b border-slate-200 gap-2 overflow-x-auto whitespace-nowrap scrollbar-none text-xs">
+          {data.access.visibleSections.pipeline && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('pipeline')}
+              className={`px-3 py-1.5 font-semibold border-b-2 transition-all duration-200 ${
+                activeTab === 'pipeline'
+                  ? 'border-[color:var(--primary)] text-[color:var(--primary)] font-bold'
+                  : 'border-transparent text-slate-500 hover:text-slate-700'
+              }`}
+            >
+              Recruitment Funnel
+            </button>
+          )}
+          {data.access.visibleSections.contracts && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('contracts')}
+              className={`px-3 py-1.5 font-semibold border-b-2 transition-all duration-200 ${
+                activeTab === 'contracts'
+                  ? 'border-[color:var(--primary)] text-[color:var(--primary)] font-bold'
+                  : 'border-transparent text-slate-500 hover:text-slate-700'
+              }`}
+            >
+              Contracts Book
+            </button>
+          )}
+          {data.access.visibleSections.finance && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('finance')}
+              className={`px-3 py-1.5 font-semibold border-b-2 transition-all duration-200 ${
+                activeTab === 'finance'
+                  ? 'border-[color:var(--primary)] text-[color:var(--primary)] font-bold'
+                  : 'border-transparent text-slate-500 hover:text-slate-700'
+              }`}
+            >
+              Finance Operations
+            </button>
+          )}
+          {data.access.visibleSections.requisitionHealth && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('health')}
+              className={`px-3 py-1.5 font-semibold border-b-2 transition-all duration-200 ${
+                activeTab === 'health'
+                  ? 'border-[color:var(--primary)] text-[color:var(--primary)] font-bold'
+                  : 'border-transparent text-slate-500 hover:text-slate-700'
+              }`}
+            >
+              Requisition Health
+            </button>
+          )}
+        </div>
+      ) : null}
+
+      {/* Tab Contents */}
+      {data && activeTab === 'pipeline' && data.access.visibleSections.pipeline && (
+        <div className="space-y-4">
+          {/* Funnel KPI Cards */}
+          {summaryCards.length > 0 ? (
+            <section className="grid gap-3 grid-cols-2 xl:grid-cols-5">
+              {summaryCards.map((card) => (
+                <StatCard key={card.label} label={card.label} value={card.value} hint={card.hint} tone={card.tone} />
+              ))}
+            </section>
+          ) : null}
+
+          {/* Funnel overview totals */}
+          <div className="grid gap-3 grid-cols-2 xl:grid-cols-5 text-xs">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-slate-700">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Funnel total</p>
+              <p className="mt-1 text-sm font-semibold text-slate-900 text-ellipsis overflow-hidden">
                 {data.summary.funnel.sourced} sourced / {data.summary.funnel.joined} joined
               </p>
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Avg screen</p>
-              <p className="mt-3 text-lg font-semibold text-slate-900">{formatMetric(data.summary.metrics.avgDaysToScreen)}</p>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-slate-700">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Avg screen</p>
+              <p className="mt-1 text-sm font-semibold text-slate-900">{formatMetric(data.summary.metrics.avgDaysToScreen)}</p>
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Avg submit</p>
-              <p className="mt-3 text-lg font-semibold text-slate-900">{formatMetric(data.summary.metrics.avgDaysToSubmit)}</p>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-slate-700">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Avg submit</p>
+              <p className="mt-1 text-sm font-semibold text-slate-900">{formatMetric(data.summary.metrics.avgDaysToSubmit)}</p>
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Avg offer</p>
-              <p className="mt-3 text-lg font-semibold text-slate-900">{formatMetric(data.summary.metrics.avgDaysToOffer)}</p>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-slate-700">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Avg offer</p>
+              <p className="mt-1 text-sm font-semibold text-slate-900">{formatMetric(data.summary.metrics.avgDaysToOffer)}</p>
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Avg join</p>
-              <p className="mt-3 text-lg font-semibold text-slate-900">{formatMetric(data.summary.metrics.avgDaysToJoin)}</p>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-slate-700">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Avg join</p>
+              <p className="mt-1 text-sm font-semibold text-slate-900">{formatMetric(data.summary.metrics.avgDaysToJoin)}</p>
             </div>
           </div>
-        ) : null}
-      </SectionCard>
 
-      {data?.access.visibleSections.pipeline ? (
-        <>
-          <GroupTable
-            title="By requisition"
-            description="Where each requisition stands from sourcing through joining."
-            rows={data?.groups.byRequisition ?? []}
-          />
-          <GroupTable
-            title="By client"
-            description="How delivery is moving across client accounts."
-            rows={data?.groups.byClient ?? []}
-          />
-          <GroupTable
-            title="By recruiter"
-            description="Current pipeline ownership and execution speed by recruiter."
-            rows={data?.groups.byRecruiter ?? []}
-          />
-        </>
-      ) : null}
+          {/* Group tables side-by-side grid */}
+          <div className="grid gap-4 xl:grid-cols-2">
+            <GroupTable
+              title="By requisition"
+              description="Where each requisition stands."
+              rows={data.groups.byRequisition ?? []}
+            />
+            <GroupTable
+              title="By client"
+              description="Delivery by client account."
+              rows={data.groups.byClient ?? []}
+            />
+            <GroupTable
+              title="By recruiter"
+              description="Pipeline speed by recruiter."
+              rows={data.groups.byRecruiter ?? []}
+            />
 
-      {data?.access.visibleSections.pipeline ? (
-      <SectionCard
-        title="Rejection analytics"
-        description="Structured rejection breakdown from screenings and interview outcomes."
-        actions={
-          data.access.canExportSensitive ? (
-            <button type="button" className="btn-secondary" onClick={() => void exportSection('pipeline')} disabled={exportingSection !== null}>
-              {exportingSection === 'pipeline' ? 'Exporting...' : 'Export CSV'}
-            </button>
-          ) : undefined
-        }
-      >
-        <div className="table-shell overflow-x-auto">
-          <div className="table-grid-header lg:grid-cols-[minmax(0,1.5fr)_0.9fr_0.8fr]">
-            <span>Reason</span>
-            <span>Category</span>
-            <span>Share</span>
-          </div>
-          {(data?.analytics.rejectionReasons ?? []).length === 0 ? (
-            <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">No rejection analytics available yet.</div>
-          ) : (
-            data?.analytics.rejectionReasons.map((row) => (
-              <div key={row.key} className="table-grid-row lg:grid-cols-[minmax(0,1.5fr)_0.9fr_0.8fr]">
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">{row.label}</p>
+            {/* Recruiter productivity */}
+            <SectionCard
+              title="Recruiter productivity"
+              description="Delivery ownership and conversion view."
+            >
+              <div className="table-shell overflow-x-auto">
+                <div className="table-grid-header lg:grid-cols-[minmax(0,1.25fr)_1fr_0.9fr_1fr] !py-2 text-xs">
+                  <span>Recruiter</span>
+                  <span>Volume</span>
+                  <span>Conversion</span>
+                  <span>Speed</span>
                 </div>
-                <div className="text-sm text-[color:var(--text-muted)]">{row.category || '-'}</div>
-                <div className="text-sm text-[color:var(--text-muted)]">
-                  {row.count} / {formatPercent(row.percent)}
+                <div className="max-h-[220px] overflow-y-auto divide-y divide-slate-100">
+                  {(data.analytics.recruiterProductivity ?? []).length === 0 ? (
+                    <div className="px-5 py-6 text-sm text-[color:var(--text-muted)]">No recruiter productivity yet.</div>
+                  ) : (
+                    data.analytics.recruiterProductivity.map((row) => (
+                      <div key={row.id} className="table-grid-row items-center lg:grid-cols-[minmax(0,1.25fr)_1fr_0.9fr_1fr] !py-2 text-xs">
+                        <div>
+                          <p className="font-semibold text-slate-900">{row.label}</p>
+                          <p className="text-[color:var(--text-muted)]">{row.email}</p>
+                        </div>
+                        <div className="text-[color:var(--text-muted)]">
+                          <p>Sourced {row.sourced} · Sub {row.submitted}</p>
+                          <p>Int {row.interviewed} · Offered {row.offered}</p>
+                          <p>Sel {row.selected} · Joined {row.joined}</p>
+                        </div>
+                        <div className="text-[color:var(--text-muted)]">
+                          <p>Join conversion {formatPercent(row.joinedConversionPercent)}</p>
+                        </div>
+                        <div className="text-[color:var(--text-muted)]">
+                          <p>Avg sub {formatMetric(row.avgDaysToSubmit)}</p>
+                          <p>Avg join {formatMetric(row.avgDaysToJoin)}</p>
+                        </div>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
-            ))
-          )}
-        </div>
-      </SectionCard>
-      ) : null}
-
-      {data?.access.visibleSections.pipeline ? (
-      <SectionCard
-        title="Source effectiveness"
-        description="Which sourcing channels are actually producing submissions and joins."
-      >
-        <div className="table-shell overflow-x-auto">
-          <div className="table-grid-header lg:grid-cols-[minmax(0,1.4fr)_0.85fr_0.8fr_0.8fr]">
-            <span>Source</span>
-            <span>Sourced</span>
-            <span>Submitted</span>
-            <span>Joined</span>
+            </SectionCard>
           </div>
-          {(data?.analytics.sourceEffectiveness ?? []).length === 0 ? (
-            <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">No source-channel analytics available yet.</div>
-          ) : (
-            data?.analytics.sourceEffectiveness.map((row) => (
-              <div key={row.key} className="table-grid-row lg:grid-cols-[minmax(0,1.4fr)_0.85fr_0.8fr_0.8fr]">
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">{row.label}</p>
+
+          {/* Rejection and Source effectiveness side-by-side */}
+          <div className="grid gap-4 xl:grid-cols-2">
+            {/* Rejection analytics */}
+            <SectionCard
+              title="Rejection analytics"
+              description="Rejection reasons breakdown."
+              actions={
+                data.access.canExportSensitive ? (
+                  <button type="button" className="btn-secondary !px-2 !py-0.5 text-xs" onClick={() => void exportSection('pipeline')} disabled={exportingSection !== null}>
+                    {exportingSection === 'pipeline' ? 'Exporting...' : 'Export'}
+                  </button>
+                ) : undefined
+              }
+            >
+              <div className="table-shell overflow-x-auto">
+                <div className="table-grid-header lg:grid-cols-[minmax(0,1.5fr)_0.9fr_0.8fr] !py-2 text-xs">
+                  <span>Reason</span>
+                  <span>Category</span>
+                  <span>Share</span>
                 </div>
-                <div className="text-sm text-[color:var(--text-muted)]">{row.count}</div>
-                <div className="text-sm text-[color:var(--text-muted)]">{row.submittedCount}</div>
-                <div className="text-sm text-[color:var(--text-muted)]">
-                  {row.joinedCount} / {formatPercent(row.percent)}
+                <div className="max-h-[180px] overflow-y-auto divide-y divide-slate-100">
+                  {(data.analytics.rejectionReasons ?? []).length === 0 ? (
+                    <div className="px-5 py-6 text-sm text-[color:var(--text-muted)]">No rejection analytics yet.</div>
+                  ) : (
+                    data.analytics.rejectionReasons.map((row) => (
+                      <div key={row.key} className="table-grid-row lg:grid-cols-[minmax(0,1.5fr)_0.9fr_0.8fr] !py-2 text-xs">
+                        <div>
+                          <p className="font-semibold text-slate-900">{row.label}</p>
+                        </div>
+                        <div className="text-[color:var(--text-muted)]">{row.category || '-'}</div>
+                        <div className="text-[color:var(--text-muted)]">
+                          {row.count} / {formatPercent(row.percent)}
+                        </div>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
-            ))
-          )}
-        </div>
-      </SectionCard>
-      ) : null}
+            </SectionCard>
 
-      {data?.access.visibleSections.pipeline ? (
-      <SectionCard
-        title="Recruiter productivity"
-        description="Delivery ownership view across sourcing, submissions, joins, and speed."
-      >
-        <div className="table-shell overflow-x-auto">
-          <div className="table-grid-header lg:grid-cols-[minmax(0,1.25fr)_1fr_0.9fr_1fr]">
-            <span>Recruiter</span>
-            <span>Volume</span>
-            <span>Conversion</span>
-            <span>Speed</span>
-          </div>
-          {(data?.analytics.recruiterProductivity ?? []).length === 0 ? (
-            <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">No recruiter-owned analytics available yet.</div>
-          ) : (
-            data?.analytics.recruiterProductivity.map((row) => (
-              <div key={row.id} className="table-grid-row items-start lg:grid-cols-[minmax(0,1.25fr)_1fr_0.9fr_1fr]">
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">{row.label}</p>
-                  <p className="mt-1 text-xs text-[color:var(--text-muted)]">{row.email}</p>
+            {/* Source effectiveness */}
+            <SectionCard
+              title="Source effectiveness"
+              description="Sourcing channel outcomes."
+            >
+              <div className="table-shell overflow-x-auto">
+                <div className="table-grid-header lg:grid-cols-[minmax(0,1.4fr)_0.85fr_0.8fr_0.8fr] !py-2 text-xs">
+                  <span>Source</span>
+                  <span>Sourced</span>
+                  <span>Submitted</span>
+                  <span>Joined</span>
                 </div>
-                <div className="space-y-1 text-xs text-[color:var(--text-muted)]">
-                  <p>Sourced {row.sourced} · Submitted {row.submitted}</p>
-                  <p>Interviewed {row.interviewed} · Offered {row.offered}</p>
-                  <p>Selected {row.selected} · Joined {row.joined}</p>
-                </div>
-                <div className="space-y-1 text-xs text-[color:var(--text-muted)]">
-                  <p>Join conversion {formatPercent(row.joinedConversionPercent)}</p>
-                </div>
-                <div className="space-y-1 text-xs text-[color:var(--text-muted)]">
-                  <p>Avg submit {formatMetric(row.avgDaysToSubmit)}</p>
-                  <p>Avg join {formatMetric(row.avgDaysToJoin)}</p>
+                <div className="max-h-[180px] overflow-y-auto divide-y divide-slate-100">
+                  {(data.analytics.sourceEffectiveness ?? []).length === 0 ? (
+                    <div className="px-5 py-6 text-sm text-[color:var(--text-muted)]">No source analytics yet.</div>
+                  ) : (
+                    data.analytics.sourceEffectiveness.map((row) => (
+                      <div key={row.key} className="table-grid-row lg:grid-cols-[minmax(0,1.4fr)_0.85fr_0.8fr_0.8fr] !py-2 text-xs">
+                        <div>
+                          <p className="font-semibold text-slate-900">{row.label}</p>
+                        </div>
+                        <div className="text-[color:var(--text-muted)]">{row.count}</div>
+                        <div className="text-[color:var(--text-muted)]">{row.submittedCount}</div>
+                        <div className="text-[color:var(--text-muted)]">
+                          {row.joinedCount} / {formatPercent(row.percent)}
+                        </div>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
-            ))
-          )}
-        </div>
-      </SectionCard>
-      ) : null}
-
-      {data?.access.visibleSections.contracts ? (
-      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-        <StatCard label="Contracts" value={data?.contracts.summary.totalContracts ?? 0} hint="Contract placements currently visible in this scope." tone="neutral" />
-        <StatCard label="Active contracts" value={data?.contracts.summary.activeContracts ?? 0} hint="Live contracts still in force." tone="success" />
-        <StatCard label="Ending in 30d" value={data?.contracts.summary.endingIn30Days ?? 0} hint="Contracts nearing current-term closure." tone="warning" />
-        <StatCard label="On hold" value={data?.contracts.summary.onHoldContracts ?? 0} hint="Contracts currently paused operationally." tone="neutral" />
-        <StatCard label="Conversion due" value={data?.contracts.summary.conversionDueIn30Days ?? 0} hint="Conversion-eligible contracts with windows closing in the next 30 days." tone="brand" />
-      </section>
-      ) : null}
-
-      {data?.access.visibleSections.contracts ? (
-      <SectionCard
-        title="Contract book"
-        description="Active and historical contractor placements with term, conversion, and guarantee visibility."
-        actions={
-          data.access.canExportSensitive ? (
-            <button type="button" className="btn-secondary" onClick={() => void exportSection('contracts')} disabled={exportingSection !== null}>
-              {exportingSection === 'contracts' ? 'Exporting...' : 'Export CSV'}
-            </button>
-          ) : undefined
-        }
-      >
-        <div className="table-shell overflow-x-auto">
-          <div className="table-grid-header lg:grid-cols-[minmax(0,1.5fr)_1fr_0.95fr_1.1fr_1.1fr]">
-            <span>Placement</span>
-            <span>Commercial</span>
-            <span>Term</span>
-            <span>Conversion</span>
-            <span>Commercials</span>
+            </SectionCard>
           </div>
-          {(data?.contracts.contractBook ?? []).length === 0 ? (
-            <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">No contracts found in this scope.</div>
-          ) : (
-            data?.contracts.contractBook.map((row) => (
-              <div key={row.id} className="table-grid-row items-start lg:grid-cols-[minmax(0,1.5fr)_1fr_0.95fr_1.1fr_1.1fr]">
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">{row.candidateName}</p>
-                  <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                    {row.requisitionCode} / {row.positionTitle}
-                  </p>
-                  <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                    {row.clientName} ({row.clientCode})
-                  </p>
+        </div>
+      )}
+
+      {data && activeTab === 'contracts' && data.access.visibleSections.contracts && (
+        <div className="space-y-4">
+          {/* Contracts KPI Cards */}
+          <section className="grid gap-3 grid-cols-2 xl:grid-cols-5">
+            <StatCard label="Contracts" value={data.contracts.summary.totalContracts ?? 0} hint="Contract placements visible in this scope." tone="neutral" />
+            <StatCard label="Active contracts" value={data.contracts.summary.activeContracts ?? 0} hint="Live contracts still in force." tone="success" />
+            <StatCard label="Ending in 30d" value={data.contracts.summary.endingIn30Days ?? 0} hint="Contracts nearing current closure." tone="warning" />
+            <StatCard label="On hold" value={data.contracts.summary.onHoldContracts ?? 0} hint="Contracts currently paused." tone="neutral" />
+            <StatCard label="Conversion due" value={data.contracts.summary.conversionDueIn30Days ?? 0} hint="Conversion window closing in next 30 days." tone="brand" />
+          </section>
+
+          {/* Contract book table */}
+          <SectionCard
+            title="Contract book"
+            description="Active and historical contractor placements."
+            actions={
+              data.access.canExportSensitive ? (
+                <button type="button" className="btn-secondary !px-2 !py-0.5 text-xs" onClick={() => void exportSection('contracts')} disabled={exportingSection !== null}>
+                  {exportingSection === 'contracts' ? 'Exporting...' : 'Export'}
+                </button>
+              ) : undefined
+            }
+          >
+            <div className="table-shell overflow-x-auto">
+              <div className="table-grid-header lg:grid-cols-[minmax(0,1.5fr)_1fr_0.95fr_1.1fr_1.1fr] !py-2 text-xs">
+                <span>Placement</span>
+                <span>Commercial</span>
+                <span>Term</span>
+                <span>Conversion</span>
+                <span>Commercials</span>
+              </div>
+              <div className="max-h-[250px] overflow-y-auto divide-y divide-slate-100">
+                {(data.contracts.contractBook ?? []).length === 0 ? (
+                  <div className="px-5 py-6 text-sm text-[color:var(--text-muted)]">No contracts found.</div>
+                ) : (
+                  data.contracts.contractBook.map((row) => (
+                    <div key={row.id} className="table-grid-row items-start lg:grid-cols-[minmax(0,1.5fr)_1fr_0.95fr_1.1fr_1.1fr] !py-2 text-xs">
+                      <div>
+                        <p className="font-semibold text-slate-900">{row.candidateName}</p>
+                        <p className="text-[color:var(--text-muted)]">
+                          {row.requisitionCode} / {row.positionTitle}
+                        </p>
+                        <p className="text-[color:var(--text-muted)]">
+                          {row.clientName} ({row.clientCode})
+                        </p>
+                      </div>
+                      <div className="space-y-0.5 text-[color:var(--text-muted)]">
+                        <p>{humanize(row.placementType)}</p>
+                        <p>{humanize(row.payrollRelationship)}</p>
+                        <p className={row.contractStatus === 'active' ? 'status-pill-success inline-flex' : row.contractStatus === 'on_hold' ? 'status-pill-warning inline-flex' : 'status-pill-neutral inline-flex'}>
+                          {humanize(row.contractStatus)}
+                        </p>
+                      </div>
+                      <div className="space-y-0.5 text-[color:var(--text-muted)]">
+                        <p>V{row.currentTermVersion ?? '-'}</p>
+                        <p>{formatDate(row.termStartDate)} to {formatDate(row.termEndDate)}</p>
+                        <p>{row.daysToTermEnd === null ? 'No end' : `${row.daysToTermEnd}d to end`}</p>
+                      </div>
+                      <div className="space-y-0.5 text-[color:var(--text-muted)]">
+                        <p>{row.conversionEligible ? 'Eligible' : 'Not eligible'}</p>
+                        <p>{formatDate(row.conversionWindowEndDate)}</p>
+                        <p>
+                          {row.conversionWindowDaysRemaining === null
+                            ? 'No window'
+                            : `${row.conversionWindowDaysRemaining}d remaining`}
+                        </p>
+                      </div>
+                      <div className="space-y-0.5 text-[color:var(--text-muted)]">
+                        <p>Bill {formatMoney(row.monthlyBillingRateInr)}</p>
+                        <p>Cost {formatMoney(row.monthlyCostInr)}</p>
+                        <p>Guarantee until {formatDate(row.replacementGuaranteeEndDate)}</p>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </SectionCard>
+        </div>
+      )}
+
+      {data && activeTab === 'finance' && data.access.visibleSections.finance && (
+        <div className="space-y-4">
+          {/* Finance KPI Cards */}
+          <section className="grid gap-3 grid-cols-2 xl:grid-cols-5">
+            <StatCard label="Fee value" value={formatMoney(data.finance.summary.feeEventsTotalInr ?? '0')} hint="Fee events generated." tone="brand" />
+            <StatCard label="Invoiced" value={formatMoney(data.finance.summary.invoicedTotalInr ?? '0')} hint="Fee value attached to invoice lines." tone="neutral" />
+            <StatCard label="Collected" value={formatMoney(data.finance.summary.collectedTotalInr ?? '0')} hint="Payments allocated back." tone="success" />
+            <StatCard label="Outstanding" value={formatMoney(data.finance.summary.outstandingTotalInr ?? '0')} hint="Open receivables." tone="warning" />
+            <StatCard label="Credits" value={formatMoney(data.finance.summary.creditedTotalInr ?? '0')} hint="Credit-notes allocated." tone="neutral" />
+          </section>
+
+          {/* Finance Grids side-by-side */}
+          <div className="grid gap-4 xl:grid-cols-2">
+            {/* Finance by client */}
+            <SectionCard
+              title="Finance by client"
+              description="Earned, invoiced, collected grouped by client."
+              actions={
+                data.access.canExportSensitive ? (
+                  <button type="button" className="btn-secondary !px-2 !py-0.5 text-xs" onClick={() => void exportSection('finance_clients')} disabled={exportingSection !== null}>
+                    {exportingSection === 'finance_clients' ? 'Exporting...' : 'Export'}
+                  </button>
+                ) : undefined
+              }
+            >
+              <div className="table-shell overflow-x-auto">
+                <div className="table-grid-header lg:grid-cols-[minmax(0,1.3fr)_0.95fr_0.95fr_0.95fr_0.95fr_0.95fr] !py-2 text-xs">
+                  <span>Client</span>
+                  <span>Fee</span>
+                  <span>Invoiced</span>
+                  <span>Collected</span>
+                  <span>Outstanding</span>
+                  <span>Credits</span>
                 </div>
-                <div className="space-y-1 text-xs text-[color:var(--text-muted)]">
-                  <p>{humanize(row.placementType)}</p>
-                  <p>{humanize(row.payrollRelationship)}</p>
-                  <p className={row.contractStatus === 'active' ? 'status-pill-success inline-flex' : row.contractStatus === 'on_hold' ? 'status-pill-warning inline-flex' : 'status-pill-neutral inline-flex'}>
-                    {humanize(row.contractStatus)}
-                  </p>
-                </div>
-                <div className="space-y-1 text-xs text-[color:var(--text-muted)]">
-                  <p>V{row.currentTermVersion ?? '-'}</p>
-                  <p>{formatDate(row.termStartDate)} to {formatDate(row.termEndDate)}</p>
-                  <p>{row.daysToTermEnd === null ? 'No end date' : `${row.daysToTermEnd}d to end`}</p>
-                </div>
-                <div className="space-y-1 text-xs text-[color:var(--text-muted)]">
-                  <p>{row.conversionEligible ? 'Eligible' : 'Not eligible'}</p>
-                  <p>{formatDate(row.conversionWindowEndDate)}</p>
-                  <p>
-                    {row.conversionWindowDaysRemaining === null
-                      ? 'Window not set'
-                      : `${row.conversionWindowDaysRemaining}d remaining`}
-                  </p>
-                </div>
-                <div className="space-y-1 text-xs text-[color:var(--text-muted)]">
-                  <p>Bill {formatMoney(row.monthlyBillingRateInr)}</p>
-                  <p>Cost {formatMoney(row.monthlyCostInr)}</p>
-                  <p>Guarantee until {formatDate(row.replacementGuaranteeEndDate)}</p>
+                <div className="max-h-[220px] overflow-y-auto divide-y divide-slate-100">
+                  {(data.finance.byClient ?? []).length === 0 ? (
+                    <div className="px-5 py-6 text-sm text-[color:var(--text-muted)]">No finance activity.</div>
+                  ) : (
+                    data.finance.byClient.map((row) => (
+                      <div key={row.key} className="table-grid-row lg:grid-cols-[minmax(0,1.3fr)_0.95fr_0.95fr_0.95fr_0.95fr_0.95fr] !py-2 text-xs">
+                        <div>
+                          <p className="font-semibold text-slate-900">{row.label}</p>
+                          <p className="text-[color:var(--text-muted)]">{row.secondary}</p>
+                        </div>
+                        <div className="text-[color:var(--text-muted)]">{formatMoney(row.feeEventsTotalInr)}</div>
+                        <div className="text-[color:var(--text-muted)]">{formatMoney(row.invoicedTotalInr)}</div>
+                        <div className="text-[color:var(--text-muted)]">{formatMoney(row.collectedTotalInr)}</div>
+                        <div className="text-[color:var(--text-muted)]">{formatMoney(row.outstandingTotalInr)}</div>
+                        <div className="text-[color:var(--text-muted)]">{formatMoney(row.creditedTotalInr)}</div>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
-            ))
-          )}
-        </div>
-      </SectionCard>
-      ) : null}
+            </SectionCard>
 
-      {data?.access.visibleSections.finance ? (
-      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-        <StatCard label="Fee value" value={formatMoney(data?.finance.summary.feeEventsTotalInr ?? '0')} hint="All fee events generated in this scope." tone="brand" />
-        <StatCard label="Invoiced" value={formatMoney(data?.finance.summary.invoicedTotalInr ?? '0')} hint="Fee value already attached to invoice lines." tone="neutral" />
-        <StatCard label="Collected" value={formatMoney(data?.finance.summary.collectedTotalInr ?? '0')} hint="Payments allocated back across invoice lines in scope." tone="success" />
-        <StatCard label="Outstanding" value={formatMoney(data?.finance.summary.outstandingTotalInr ?? '0')} hint="Open receivables still not settled." tone="warning" />
-        <StatCard label="Credits" value={formatMoney(data?.finance.summary.creditedTotalInr ?? '0')} hint="Credit-note value allocated in this scope." tone="neutral" />
-      </section>
-      ) : null}
-
-      {data?.access.visibleSections.finance ? (
-      <SectionCard
-        title="Finance by client"
-        description="Earned, invoiced, collected, and outstanding values grouped by client."
-        actions={
-          data.access.canExportSensitive ? (
-            <button type="button" className="btn-secondary" onClick={() => void exportSection('finance_clients')} disabled={exportingSection !== null}>
-              {exportingSection === 'finance_clients' ? 'Exporting...' : 'Export CSV'}
-            </button>
-          ) : undefined
-        }
-      >
-        <div className="table-shell overflow-x-auto">
-          <div className="table-grid-header lg:grid-cols-[minmax(0,1.3fr)_0.95fr_0.95fr_0.95fr_0.95fr_0.95fr]">
-            <span>Client</span>
-            <span>Fee value</span>
-            <span>Invoiced</span>
-            <span>Collected</span>
-            <span>Outstanding</span>
-            <span>Credits</span>
-          </div>
-          {(data?.finance.byClient ?? []).length === 0 ? (
-            <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">No finance activity found in this scope.</div>
-          ) : (
-            data?.finance.byClient.map((row) => (
-              <div key={row.key} className="table-grid-row lg:grid-cols-[minmax(0,1.3fr)_0.95fr_0.95fr_0.95fr_0.95fr_0.95fr]">
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">{row.label}</p>
-                  <p className="mt-1 text-xs text-[color:var(--text-muted)]">{row.secondary}</p>
+            {/* Finance by model */}
+            <SectionCard
+              title="Finance by model"
+              description="Commercial-model revenue view."
+              actions={
+                data.access.canExportSensitive ? (
+                  <button type="button" className="btn-secondary !px-2 !py-0.5 text-xs" onClick={() => void exportSection('finance_models')} disabled={exportingSection !== null}>
+                    {exportingSection === 'finance_models' ? 'Exporting...' : 'Export'}
+                  </button>
+                ) : undefined
+              }
+            >
+              <div className="table-shell overflow-x-auto">
+                <div className="table-grid-header lg:grid-cols-[minmax(0,1.3fr)_0.95fr_0.95fr_0.95fr_0.95fr_0.95fr] !py-2 text-xs">
+                  <span>Model</span>
+                  <span>Fee</span>
+                  <span>Invoiced</span>
+                  <span>Collected</span>
+                  <span>Outstanding</span>
+                  <span>Credits</span>
                 </div>
-                <div className="text-sm text-[color:var(--text-muted)]">{formatMoney(row.feeEventsTotalInr)}</div>
-                <div className="text-sm text-[color:var(--text-muted)]">{formatMoney(row.invoicedTotalInr)}</div>
-                <div className="text-sm text-[color:var(--text-muted)]">{formatMoney(row.collectedTotalInr)}</div>
-                <div className="text-sm text-[color:var(--text-muted)]">{formatMoney(row.outstandingTotalInr)}</div>
-                <div className="text-sm text-[color:var(--text-muted)]">{formatMoney(row.creditedTotalInr)}</div>
-              </div>
-            ))
-          )}
-        </div>
-      </SectionCard>
-      ) : null}
-
-      {data?.access.visibleSections.finance ? (
-      <SectionCard
-        title="Finance by model"
-        description="Commercial-model revenue view across fee events, invoices, and collections."
-        actions={
-          data.access.canExportSensitive ? (
-            <button type="button" className="btn-secondary" onClick={() => void exportSection('finance_models')} disabled={exportingSection !== null}>
-              {exportingSection === 'finance_models' ? 'Exporting...' : 'Export CSV'}
-            </button>
-          ) : undefined
-        }
-      >
-        <div className="table-shell overflow-x-auto">
-          <div className="table-grid-header lg:grid-cols-[minmax(0,1.3fr)_0.95fr_0.95fr_0.95fr_0.95fr_0.95fr]">
-            <span>Model</span>
-            <span>Fee value</span>
-            <span>Invoiced</span>
-            <span>Collected</span>
-            <span>Outstanding</span>
-            <span>Credits</span>
-          </div>
-          {(data?.finance.byModel ?? []).length === 0 ? (
-            <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">No commercial-model finance data found yet.</div>
-          ) : (
-            data?.finance.byModel.map((row) => (
-              <div key={row.key} className="table-grid-row lg:grid-cols-[minmax(0,1.3fr)_0.95fr_0.95fr_0.95fr_0.95fr_0.95fr]">
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">{humanize(row.label)}</p>
-                  <p className="mt-1 text-xs text-[color:var(--text-muted)]">{row.secondary}</p>
-                </div>
-                <div className="text-sm text-[color:var(--text-muted)]">{formatMoney(row.feeEventsTotalInr)}</div>
-                <div className="text-sm text-[color:var(--text-muted)]">{formatMoney(row.invoicedTotalInr)}</div>
-                <div className="text-sm text-[color:var(--text-muted)]">{formatMoney(row.collectedTotalInr)}</div>
-                <div className="text-sm text-[color:var(--text-muted)]">{formatMoney(row.outstandingTotalInr)}</div>
-                <div className="text-sm text-[color:var(--text-muted)]">{formatMoney(row.creditedTotalInr)}</div>
-              </div>
-            ))
-          )}
-        </div>
-        <div className="mt-4 grid gap-3 md:grid-cols-5">
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Current</p>
-            <p className="mt-2 text-base font-semibold text-slate-900">{formatMoney(data?.finance.summary.aging.currentInr ?? '0')}</p>
-          </div>
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">1-30 days</p>
-            <p className="mt-2 text-base font-semibold text-slate-900">{formatMoney(data?.finance.summary.aging.days1To30Inr ?? '0')}</p>
-          </div>
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">31-60 days</p>
-            <p className="mt-2 text-base font-semibold text-slate-900">{formatMoney(data?.finance.summary.aging.days31To60Inr ?? '0')}</p>
-          </div>
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">61-90 days</p>
-            <p className="mt-2 text-base font-semibold text-slate-900">{formatMoney(data?.finance.summary.aging.days61To90Inr ?? '0')}</p>
-          </div>
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">90+ days</p>
-            <p className="mt-2 text-base font-semibold text-slate-900">{formatMoney(data?.finance.summary.aging.days90PlusInr ?? '0')}</p>
-          </div>
-        </div>
-      </SectionCard>
-      ) : null}
-
-      {data?.access.visibleSections.requisitionHealth ? (
-      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-        <StatCard label="Req total" value={data?.requisitionHealth.summary.total ?? 0} hint="Visible requisitions in this report scope." tone="neutral" />
-        <StatCard label="On track" value={data?.requisitionHealth.summary.onTrack ?? 0} hint="Healthy requisitions with workable timelines." tone="success" />
-        <StatCard label="At risk" value={data?.requisitionHealth.summary.atRisk ?? 0} hint="Pipeline may be too thin for the target." tone="warning" />
-        <StatCard label="Stalled" value={data?.requisitionHealth.summary.stalled ?? 0} hint="Little or no movement despite elapsed time." tone="warning" />
-        <StatCard label="Overdue" value={data?.requisitionHealth.summary.overdue ?? 0} hint="Target dates have already slipped." tone="brand" />
-      </section>
-      ) : null}
-
-      {data?.access.visibleSections.requisitionHealth ? (
-      <SectionCard
-        title="Requisition health"
-        description="A delivery-health readout for each requisition based on age, target date, pipeline depth, and fill progress."
-        actions={
-          data.access.canExportSensitive ? (
-            <button type="button" className="btn-secondary" onClick={() => void exportSection('requisition_health')} disabled={exportingSection !== null}>
-              {exportingSection === 'requisition_health' ? 'Exporting...' : 'Export CSV'}
-            </button>
-          ) : undefined
-        }
-      >
-        <div className="table-shell overflow-x-auto">
-          <div className="table-grid-header lg:grid-cols-[minmax(0,1.45fr)_0.9fr_1.2fr_1fr_1.2fr]">
-            <span>Requisition</span>
-            <span>Status</span>
-            <span>Fill progress</span>
-            <span>Timeline</span>
-            <span>Pipeline signal</span>
-          </div>
-          {(data?.requisitionHealth.rows ?? []).length === 0 ? (
-            <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">No requisitions available in this scope.</div>
-          ) : (
-            data?.requisitionHealth.rows.map((row) => (
-              <div key={row.id} className="table-grid-row items-start lg:grid-cols-[minmax(0,1.45fr)_0.9fr_1.2fr_1fr_1.2fr]">
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">{row.label}</p>
-                  <p className="mt-1 text-sm text-[color:var(--text-muted)]">{row.secondary}</p>
-                  <p className="mt-1 text-xs text-[color:var(--text-muted)]">{row.healthReason}</p>
-                </div>
-                <div className="space-y-2">
-                  <span className={healthPillClass(row.healthStatus)}>{humanize(row.healthStatus)}</span>
-                  <p className="text-xs text-[color:var(--text-muted)]">{humanize(row.status)}</p>
-                </div>
-                <div className="space-y-1 text-xs text-[color:var(--text-muted)]">
-                  <p>{row.positionsFilled}/{row.numberOfPositions} filled</p>
-                  <p>{row.openPositionsRemaining} remaining</p>
-                  <p>{row.joinedCount} joined</p>
-                </div>
-                <div className="space-y-1 text-xs text-[color:var(--text-muted)]">
-                  <p>Age {row.ageDays}d</p>
-                  <p>Target {formatDate(row.targetJoiningDate)}</p>
-                  <p>{row.daysToTarget === null ? 'No target date' : `${row.daysToTarget}d to target`}</p>
-                </div>
-                <div className="space-y-1 text-xs text-[color:var(--text-muted)]">
-                  <p>Sourced {row.sourcedCount} | Submitted {row.submittedCount}</p>
-                  <p>Interview {row.interviewingCount} | Selected {row.selectedCount}</p>
-                  <p>Offer {row.offeredCount} | Accepted {row.acceptedCount}</p>
+                <div className="max-h-[220px] overflow-y-auto divide-y divide-slate-100">
+                  {(data.finance.byModel ?? []).length === 0 ? (
+                    <div className="px-5 py-6 text-sm text-[color:var(--text-muted)]">No model finance data yet.</div>
+                  ) : (
+                    data.finance.byModel.map((row) => (
+                      <div key={row.key} className="table-grid-row lg:grid-cols-[minmax(0,1.3fr)_0.95fr_0.95fr_0.95fr_0.95fr_0.95fr] !py-2 text-xs">
+                        <div>
+                          <p className="font-semibold text-slate-900">{humanize(row.label)}</p>
+                          <p className="text-[color:var(--text-muted)]">{row.secondary}</p>
+                        </div>
+                        <div className="text-[color:var(--text-muted)]">{formatMoney(row.feeEventsTotalInr)}</div>
+                        <div className="text-[color:var(--text-muted)]">{formatMoney(row.invoicedTotalInr)}</div>
+                        <div className="text-[color:var(--text-muted)]">{formatMoney(row.collectedTotalInr)}</div>
+                        <div className="text-[color:var(--text-muted)]">{formatMoney(row.outstandingTotalInr)}</div>
+                        <div className="text-[color:var(--text-muted)]">{formatMoney(row.creditedTotalInr)}</div>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
-            ))
-          )}
+            </SectionCard>
+          </div>
+
+          {/* Receivables Aging */}
+          <SectionCard
+            title="Receivables Aging"
+            description="Outstanding invoices aging breakdown."
+          >
+            <div className="grid gap-3 grid-cols-5 text-xs">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-center">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Current</p>
+                <p className="mt-1 text-sm font-semibold text-slate-900">{formatMoney(data.finance.summary.aging.currentInr ?? '0')}</p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-center">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">1-30 days</p>
+                <p className="mt-1 text-sm font-semibold text-slate-900">{formatMoney(data.finance.summary.aging.days1To30Inr ?? '0')}</p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-center">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">31-60 days</p>
+                <p className="mt-1 text-sm font-semibold text-slate-900">{formatMoney(data.finance.summary.aging.days31To60Inr ?? '0')}</p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-center">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">61-90 days</p>
+                <p className="mt-1 text-sm font-semibold text-slate-900">{formatMoney(data.finance.summary.aging.days61To90Inr ?? '0')}</p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-center">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">90+ days</p>
+                <p className="mt-1 text-sm font-semibold text-slate-900">{formatMoney(data.finance.summary.aging.days90PlusInr ?? '0')}</p>
+              </div>
+            </div>
+          </SectionCard>
         </div>
-      </SectionCard>
-      ) : null}
+      )}
+
+      {data && activeTab === 'health' && data.access.visibleSections.requisitionHealth && (
+        <div className="space-y-4">
+          {/* Requisition Health KPI Cards */}
+          <section className="grid gap-3 grid-cols-2 xl:grid-cols-5">
+            <StatCard label="Req total" value={data.requisitionHealth.summary.total ?? 0} hint="Visible requisitions in this report scope." tone="neutral" />
+            <StatCard label="On track" value={data.requisitionHealth.summary.onTrack ?? 0} hint="Healthy requisitions with workable timelines." tone="success" />
+            <StatCard label="At risk" value={data.requisitionHealth.summary.atRisk ?? 0} hint="Pipeline may be too thin for target." tone="warning" />
+            <StatCard label="Stalled" value={data.requisitionHealth.summary.stalled ?? 0} hint="Little or no movement." tone="warning" />
+            <StatCard label="Overdue" value={data.requisitionHealth.summary.overdue ?? 0} hint="Target dates have already slipped." tone="brand" />
+          </section>
+
+          {/* Requisition health book */}
+          <SectionCard
+            title="Requisition health"
+            description="Readout based on age, target date, pipeline depth, and fill progress."
+            actions={
+              data.access.canExportSensitive ? (
+                <button type="button" className="btn-secondary !px-2 !py-0.5 text-xs" onClick={() => void exportSection('requisition_health')} disabled={exportingSection !== null}>
+                  {exportingSection === 'requisition_health' ? 'Exporting...' : 'Export'}
+                </button>
+              ) : undefined
+            }
+          >
+            <div className="table-shell overflow-x-auto">
+              <div className="table-grid-header lg:grid-cols-[minmax(0,1.45fr)_0.9fr_1.2fr_1fr_1.2fr] !py-2 text-xs">
+                <span>Requisition</span>
+                <span>Status</span>
+                <span>Fill progress</span>
+                <span>Timeline</span>
+                <span>Pipeline signal</span>
+              </div>
+              <div className="max-h-[250px] overflow-y-auto divide-y divide-slate-100">
+                {(data.requisitionHealth.rows ?? []).length === 0 ? (
+                  <div className="px-5 py-6 text-sm text-[color:var(--text-muted)]">No requisitions in this scope.</div>
+                ) : (
+                  data.requisitionHealth.rows.map((row) => (
+                    <div key={row.id} className="table-grid-row items-start lg:grid-cols-[minmax(0,1.45fr)_0.9fr_1.2fr_1fr_1.2fr] !py-2 text-xs">
+                      <div>
+                        <p className="font-semibold text-slate-900">{row.label}</p>
+                        <p className="text-[color:var(--text-muted)]">{row.secondary}</p>
+                        <p className="text-[color:var(--text-muted)] text-[10px]">{row.healthReason}</p>
+                      </div>
+                      <div className="space-y-1">
+                        <span className={healthPillClass(row.healthStatus)}>{humanize(row.healthStatus)}</span>
+                        <p className="text-[color:var(--text-muted)]">{humanize(row.status)}</p>
+                      </div>
+                      <div className="space-y-0.5 text-[color:var(--text-muted)]">
+                        <p>{row.positionsFilled}/{row.numberOfPositions} filled</p>
+                        <p>{row.openPositionsRemaining} remaining</p>
+                        <p>{row.joinedCount} joined</p>
+                      </div>
+                      <div className="space-y-0.5 text-[color:var(--text-muted)]">
+                        <p>Age {row.ageDays}d</p>
+                        <p>Target {formatDate(row.targetJoiningDate)}</p>
+                        <p>{row.daysToTarget === null ? 'No target' : `${row.daysToTarget}d to target`}</p>
+                      </div>
+                      <div className="space-y-0.5 text-[color:var(--text-muted)]">
+                        <p>Source {row.sourcedCount} | Sub {row.submittedCount}</p>
+                        <p>Int {row.interviewingCount} | Sel {row.selectedCount}</p>
+                        <p>Off {row.offeredCount} | Acc {row.acceptedCount}</p>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </SectionCard>
+        </div>
+      )}
     </div>
   );
 }

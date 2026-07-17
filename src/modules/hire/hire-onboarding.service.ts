@@ -789,6 +789,7 @@ const findOnboardingCaseOrThrow = async (tenantId: string, onboardingCaseId: str
               email: true,
               phone: true,
               positionTitle: true,
+              ownerMembershipId: true,
               currentCity: { select: { city: true, state: true } }
             }
           },
@@ -849,6 +850,7 @@ const findOnboardingCaseOrThrow = async (tenantId: string, onboardingCaseId: str
                 email: true,
                 phone: true,
                 positionTitle: true,
+                ownerMembershipId: true,
                 currentCity: { select: { city: true, state: true } }
               }
             },

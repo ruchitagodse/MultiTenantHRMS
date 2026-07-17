@@ -189,6 +189,28 @@ export const createHireRequirement = async (
   return { requirement: await findRequirementOrThrow(tenantId, requirement.id) };
 };
 
+const checkIfReportingManager = async (
+  tenantId: string,
+  creatorMembershipId: string,
+  deciderMembershipId: string
+) => {
+  const creatorEmployee = await prisma.employee.findFirst({
+    where: { tenantId, membershipId: creatorMembershipId },
+    select: { managerEmployeeId: true }
+  });
+
+  if (!creatorEmployee?.managerEmployeeId) {
+    return false;
+  }
+
+  const managerEmployee = await prisma.employee.findFirst({
+    where: { tenantId, id: creatorEmployee.managerEmployeeId },
+    select: { membershipId: true }
+  });
+
+  return managerEmployee?.membershipId === deciderMembershipId;
+};
+
 export const decideHireRequirement = async (
   tenantId: string,
   requirementId: string,
@@ -202,6 +224,50 @@ export const decideHireRequirement = async (
 
   if (requirement.status === 'converted' || requirement.status === 'rejected') {
     throw new ConflictError('Requirement has already reached a terminal state');
+  }
+
+  if (ctx.scope === 'tenant' && requirement.createdByMembershipId) {
+    if (requirement.createdByMembershipId === ctx.membershipId) {
+      throw new ValidationError('Creator cannot approve, accept, or reject their own intake request');
+    }
+
+    const creatorRoles = (
+      await prisma.moduleRoleAssignment.findMany({
+        where: {
+          tenantId,
+          membershipId: requirement.createdByMembershipId,
+          moduleKey: 'hire',
+          status: 'active'
+        },
+        select: { roleKey: true }
+      })
+    ).map((r) => r.roleKey);
+
+    const deciderCapabilities = await resolveHireCapabilities(ctx);
+    const deciderRoles = deciderCapabilities.roles;
+    const isDeciderAdmin = deciderCapabilities.isTenantAdmin;
+
+    const isHr = deciderRoles.includes('hr_manager') || isDeciderAdmin;
+
+    if (creatorRoles.includes('recruiter') && !creatorRoles.includes('hiring_manager') && !creatorRoles.includes('ta_lead')) {
+      const isReportingManager = await checkIfReportingManager(
+        tenantId,
+        requirement.createdByMembershipId,
+        ctx.membershipId
+      );
+
+      if (!isHr && !isReportingManager) {
+        throw new ValidationError(
+          'Only HR managers, Tenant Administrators, or the reporting manager of the creator can decide on this request'
+        );
+      }
+    } else {
+      if (!isHr) {
+        throw new ValidationError(
+          'Only HR managers or Tenant Administrators can decide on this request'
+        );
+      }
+    }
   }
 
   if (action === 'approve' && requirement.kind !== 'internal_department_need') {

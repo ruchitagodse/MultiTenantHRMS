@@ -60,7 +60,11 @@ const mocks = vi.hoisted(() => {
         findFirst: vi.fn()
       },
       hireOnboardingCase: {
-        findFirst: vi.fn()
+        findFirst: vi.fn(),
+        findMany: vi.fn()
+      },
+      hireActivityEvent: {
+        findMany: vi.fn()
       }
     },
     resolveHireCapabilities: vi.fn(),

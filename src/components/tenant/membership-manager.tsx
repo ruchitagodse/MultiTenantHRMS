@@ -9,6 +9,17 @@ import {
   SplitPanel
 } from '@/components/ui/workspace-primitives';
 
+const HIRE_ROLE_TABS_MAPPING: Record<string, string[]> = {
+  recruiter: ['Requisitions', 'Candidates', 'Onboarding', 'Reports'],
+  ta_lead: ['Requisitions', 'Candidates', 'Onboarding', 'Reports'],
+  hiring_manager: ['Requisitions', 'Candidates', 'Onboarding', 'Reports'],
+  account_manager: ['Clients', 'Requisitions', 'Candidates', 'Onboarding', 'Placements', 'Contracts', 'Reports'],
+  hr_manager: ['Placements', 'Contracts', 'Onboarding', 'Reports'],
+  finance: ['Finance', 'Reports'],
+  hire_admin: ['Masters', 'Reports'],
+  management: ['Reports']
+};
+
 type Membership = {
   id: string;
   tenantId: string;
@@ -503,13 +514,27 @@ export function MembershipManager({
                                         }}
                                         className="mt-1 h-4 w-4 rounded border-[color:var(--border-strong)]"
                                       />
-                                      <span>
-                                        <span className="block font-semibold text-slate-900">
-                                          {roleDefinition.label}
+                                      <span className="flex flex-col h-full justify-between">
+                                        <span>
+                                          <span className="block font-semibold text-slate-900">
+                                            {roleDefinition.label}
+                                          </span>
+                                          <span className="mt-1 block leading-5 text-[color:var(--text-muted)]">
+                                            {roleDefinition.description}
+                                          </span>
                                         </span>
-                                        <span className="mt-1 block leading-5 text-[color:var(--text-muted)]">
-                                          {roleDefinition.description}
-                                        </span>
+                                        {HIRE_ROLE_TABS_MAPPING[roleDefinition.key] ? (
+                                          <div className="mt-2.5 flex flex-wrap gap-1">
+                                            {HIRE_ROLE_TABS_MAPPING[roleDefinition.key].map((tab) => (
+                                              <span
+                                                key={tab}
+                                                className="inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-700 border border-slate-200"
+                                              >
+                                                {tab}
+                                              </span>
+                                            ))}
+                                          </div>
+                                        ) : null}
                                       </span>
                                     </label>
                                   ))}

@@ -6,7 +6,8 @@ import type {
 } from '@/modules/auth-session/types';
 import {
   assertHireCapability,
-  resolveHireCapabilities
+  resolveHireCapabilities,
+  getCandidateVisibilityScope
 } from '@/modules/hire/hire-authorization.service';
 import {
   ensureHireTenantScope,
@@ -15,7 +16,7 @@ import {
   countActiveAcceptedHirePaths
 } from '@/modules/hire/hire-foundation.service';
 import { prisma } from '@/shared/db/prisma';
-import { ConflictError, NotFoundError, ValidationError } from '@/shared/errors';
+import { ConflictError, NotFoundError, ValidationError, ForbiddenError } from '@/shared/errors';
 
 type HireContext = TenantScopedSession | PlatformAdminSession;
 
@@ -99,6 +100,21 @@ const toDecimalOrNull = (value: number | null | undefined) =>
 const ensureCandidateAccess = async (tenantId: string, ctx: HireContext) => {
   ensureHireTenantScope(tenantId, ctx);
   assertHireCapability(await resolveHireCapabilities(ctx), 'canManageHireRecruitment');
+};
+
+const assertCandidateVisibility = async (
+  tenantId: string,
+  candidateOwnerMembershipId: string | null,
+  ctx: HireContext
+) => {
+  const visibilityScope = await getCandidateVisibilityScope(tenantId, ctx);
+  if (
+    visibilityScope !== null &&
+    candidateOwnerMembershipId &&
+    !visibilityScope.includes(candidateOwnerMembershipId)
+  ) {
+    throw new ForbiddenError('You do not have permission to access this candidate');
+  }
 };
 
 const duplicateLookbackDate = () => {
@@ -772,6 +788,22 @@ export const listHireCandidates = async (
 ) => {
   await ensureCandidateAccess(tenantId, ctx);
 
+  const visibilityScope = await getCandidateVisibilityScope(tenantId, ctx);
+  let allowedOwnerIds: string[] | undefined = undefined;
+
+  if (visibilityScope !== null) {
+    if (filters.ownerMembershipId) {
+      if (!visibilityScope.includes(filters.ownerMembershipId)) {
+        return { candidates: [] };
+      }
+      allowedOwnerIds = [filters.ownerMembershipId];
+    } else {
+      allowedOwnerIds = visibilityScope;
+    }
+  } else if (filters.ownerMembershipId) {
+    allowedOwnerIds = [filters.ownerMembershipId];
+  }
+
   const search = filters.search?.trim();
   const position = filters.position?.trim();
   const dateFrom = filters.dateFrom ? new Date(filters.dateFrom) : null;
@@ -783,7 +815,7 @@ export const listHireCandidates = async (
   const candidates = await prisma.hireCandidate.findMany({
     where: {
       tenantId,
-      ...(filters.ownerMembershipId ? { ownerMembershipId: filters.ownerMembershipId } : {}),
+      ...(allowedOwnerIds ? { ownerMembershipId: { in: allowedOwnerIds } } : {}),
       ...(filters.sourceChannelId ? { defaultSourceChannelId: filters.sourceChannelId } : {}),
       ...(filters.cityId ? { currentCityId: filters.cityId } : {}),
       ...(typeof filters.flagged === 'boolean' ? { isFlagged: filters.flagged } : {}),
@@ -977,8 +1009,10 @@ export const getHireCandidate = async (
   ctx: HireContext
 ) => {
   await ensureCandidateAccess(tenantId, ctx);
+  const candidate = await findCandidateOrThrow(tenantId, candidateId);
+  await assertCandidateVisibility(tenantId, candidate.ownerMembershipId, ctx);
 
-  return { candidate: await findCandidateOrThrow(tenantId, candidateId) };
+  return { candidate };
 };
 
 export const createHireCandidate = async (
@@ -1235,8 +1269,20 @@ export const listRequisitionCandidates = async (
   await ensureCandidateAccess(tenantId, ctx);
   await findRequisitionOrThrow(tenantId, requisitionId);
 
+  const visibilityScope = await getCandidateVisibilityScope(tenantId, ctx);
+
   const candidateRequisitions = await prisma.hireCandidateRequisition.findMany({
-    where: { tenantId, requisitionId },
+    where: {
+      tenantId,
+      requisitionId,
+      ...(visibilityScope !== null
+        ? {
+            candidate: {
+              ownerMembershipId: { in: visibilityScope }
+            }
+          }
+        : {})
+    },
     orderBy: { createdAt: 'desc' },
     include: {
       candidate: {

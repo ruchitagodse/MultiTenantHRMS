@@ -3,6 +3,7 @@ import type {
   TenantScopedSession
 } from '@/modules/auth-session/types';
 import { resolveModuleCapabilities } from '@/modules/module-access';
+import { prisma } from '@/shared/db/prisma';
 import { ForbiddenError } from '@/shared/errors';
 
 export const HIRE_MODULE_KEY = 'hire';
@@ -106,4 +107,64 @@ export const hireAuthorizationUtils = {
   HIRE_ROLES,
   buildHireCapabilitySnapshot,
   normalizeHireRoles
+};
+
+export const getCandidateVisibilityScope = async (
+  tenantId: string,
+  ctx: HireContext
+): Promise<string[] | null> => {
+  if (ctx.scope !== 'tenant' || ctx.role === 'tenant_admin') {
+    return null;
+  }
+
+  const currentMembershipId = ctx.membershipId;
+
+  const employee = await prisma.employee.findUnique({
+    where: { membershipId: currentMembershipId },
+    select: {
+      id: true,
+      managerEmployeeId: true,
+      directReports: {
+        select: {
+          membershipId: true
+        }
+      }
+    }
+  });
+
+  if (!employee) {
+    return [currentMembershipId];
+  }
+
+  const allowedIds = new Set<string>();
+  allowedIds.add(currentMembershipId);
+
+  if (employee.directReports && employee.directReports.length > 0) {
+    for (const report of employee.directReports) {
+      if (report.membershipId) {
+        allowedIds.add(report.membershipId);
+      }
+    }
+  }
+
+  if (employee.managerEmployeeId) {
+    const teammates = await prisma.employee.findMany({
+      where: {
+        tenantId,
+        managerEmployeeId: employee.managerEmployeeId,
+        membershipId: { not: null }
+      },
+      select: {
+        membershipId: true
+      }
+    });
+
+    for (const teammate of teammates) {
+      if (teammate.membershipId) {
+        allowedIds.add(teammate.membershipId);
+      }
+    }
+  }
+
+  return Array.from(allowedIds);
 };

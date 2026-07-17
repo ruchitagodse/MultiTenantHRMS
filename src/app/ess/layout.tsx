@@ -91,7 +91,8 @@ export default async function EssLayout({ children }: EssLayoutProps) {
                 canManageHireOnboarding: hireCaps.canManageHireOnboarding,
                 canManageHireContracts: hireCaps.canManageHireContracts,
                 canRunHireFinance: hireCaps.canRunHireFinance,
-                canAccessHireOperations: hireCaps.canAccessHireOperations
+                canAccessHireOperations: hireCaps.canAccessHireOperations,
+                canManageHireMasters: hireCaps.canManageHireMasters
               }
             : undefined
         }}
