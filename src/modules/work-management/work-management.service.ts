@@ -1090,6 +1090,7 @@ const serializeTimeLog = (
     };
   },
   task: {
+    assigneeMembershipId: string;
     archivedAt: Date | null;
   },
   ctx: WorkContext
