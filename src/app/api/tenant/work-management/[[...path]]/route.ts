@@ -11,6 +11,7 @@ import {
   createWorkCategory,
   createWorkTask,
   createWorkTimeLog,
+  deleteWorkTimeLog,
   getWorkManagementTenantData,
   getWorkTaskForTenant,
   listWorkTasksForTenant,
@@ -19,6 +20,7 @@ import {
   submitWorkTaskForReview,
   updateWorkCategory,
   updateWorkTask,
+  updateWorkTimeLog,
   updateWorkTaskStatus
 } from '@/modules/work-management';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
@@ -184,6 +186,10 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json(await updateWorkTask(path[1], body, session));
     }
 
+    if (path[0] === 'tasks' && path[2] === 'time-logs' && path.length === 4) {
+      return NextResponse.json(await updateWorkTimeLog(path[1], path[3], body, session));
+    }
+
     throw new NotFoundError('Work management API route');
   } catch (error) {
     return toErrorResponse(error);
@@ -202,6 +208,10 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
 
     if (path[0] === 'tasks' && path.length === 2) {
       return NextResponse.json(await archiveWorkTask(path[1], body, session));
+    }
+
+    if (path[0] === 'tasks' && path[2] === 'time-logs' && path.length === 4) {
+      return NextResponse.json(await deleteWorkTimeLog(path[1], path[3], session));
     }
 
     throw new NotFoundError('Work management API route');

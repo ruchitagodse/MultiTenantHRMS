@@ -482,6 +482,7 @@ const summarizeTask = (
     };
     timeLogs: Array<{
       minutesSpent: number;
+      logDate: Date;
     }>;
   },
   permissions: {
@@ -492,7 +493,10 @@ const summarizeTask = (
     canReassign: boolean;
     canViewHistory: boolean;
   }
-) => ({
+) => {
+  const todayKey = startOfTodayUtc().toISOString().slice(0, 10);
+
+  return {
   id: task.id,
   title: task.title,
   description: task.description,
@@ -512,9 +516,19 @@ const summarizeTask = (
   },
   assignedBy: formatIdentity(task.assignedByMembership),
   createdBy: formatIdentity(task.createdByMembership),
+  workLogEntries: task.timeLogs.map((entry) => ({
+    logDate: entry.logDate.toISOString(),
+    minutesSpent: entry.minutesSpent
+  })),
   totalTimeLoggedMinutes: task.timeLogs.reduce((total, entry) => total + entry.minutesSpent, 0),
+  workedTodayMinutes: task.timeLogs.reduce(
+    (total, entry) =>
+      entry.logDate.toISOString().slice(0, 10) === todayKey ? total + entry.minutesSpent : total,
+    0
+  ),
   permissions
-});
+  };
+};
 
 const computeTaskPermissions = (
   task: {
@@ -624,7 +638,8 @@ const workTaskInclude = {
   },
   timeLogs: {
     select: {
-      minutesSpent: true
+      minutesSpent: true,
+      logDate: true
     }
   }
 } satisfies Prisma.WorkTaskInclude;
@@ -1039,6 +1054,84 @@ const assertTaskAssigneeCanLogTime = (
   if (ctx.role !== 'tenant_admin' && task.assigneeMembershipId !== ctx.membershipId) {
     throw new ForbiddenError('Only the current assignee can log time');
   }
+};
+
+const canManageTimeLog = (
+  timeLog: {
+    membershipId: string;
+  },
+  task: {
+    assigneeMembershipId: string;
+    archivedAt: Date | null;
+  },
+  ctx: WorkContext
+) =>
+  !task.archivedAt &&
+  (
+    ctx.role === 'tenant_admin' ||
+    task.assigneeMembershipId === ctx.membershipId ||
+    timeLog.membershipId === ctx.membershipId
+  );
+
+const serializeTimeLog = (
+  timeLog: {
+    id: string;
+    employeeId: string;
+    membershipId: string;
+    logDate: Date;
+    minutesSpent: number;
+    notes: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+    employee: {
+      id: string;
+      displayName: string;
+      email: string;
+    };
+  },
+  task: {
+    assigneeMembershipId: string;
+    archivedAt: Date | null;
+  },
+  ctx: WorkContext
+) => ({
+  id: timeLog.id,
+  employeeId: timeLog.employeeId,
+  membershipId: timeLog.membershipId,
+  logDate: timeLog.logDate.toISOString(),
+  minutesSpent: timeLog.minutesSpent,
+  notes: timeLog.notes,
+  employee: timeLog.employee,
+  createdAt: timeLog.createdAt.toISOString(),
+  updatedAt: timeLog.updatedAt.toISOString(),
+  permissions: {
+    canEdit: canManageTimeLog(timeLog, task, ctx),
+    canDelete: canManageTimeLog(timeLog, task, ctx)
+  }
+});
+
+const ensureTimeLogManageAccess = async (
+  taskId: string,
+  timeLogId: string,
+  ctx: WorkContext
+) => {
+  const actorEmployee = await resolveContextActor(ctx);
+  const task = await ensureTaskVisible(taskId, ctx, actorEmployee);
+  const timeLog = task.timeLogs.find((entry) => entry.id === timeLogId);
+
+  if (!timeLog) {
+    throw new NotFoundError('Work time log', timeLogId);
+  }
+
+  if (!canManageTimeLog(timeLog, task, ctx)) {
+    throw new ForbiddenError('Only the task assignee, original logger, or tenant administrator can modify this time log');
+  }
+
+  return {
+    actorEmployee,
+    task,
+    timeLog
+  };
 };
 
 const createActivityEvent = async (
@@ -1596,17 +1689,7 @@ export const getWorkTaskForTenant = async (taskId: string, ctx: WorkContext) => 
   return {
     task: {
       ...summarizeTask(task, permissions),
-      timeLogs: task.timeLogs.map((entry) => ({
-        id: entry.id,
-        employeeId: entry.employeeId,
-        membershipId: entry.membershipId,
-        logDate: entry.logDate.toISOString(),
-        minutesSpent: entry.minutesSpent,
-        notes: entry.notes,
-        employee: entry.employee,
-        createdAt: entry.createdAt.toISOString(),
-        updatedAt: entry.updatedAt.toISOString()
-      })),
+      timeLogs: task.timeLogs.map((entry) => serializeTimeLog(entry, task, ctx)),
       activity: task.activityEvents.map((entry) => ({
         id: entry.id,
         entityType: entry.entityType,
@@ -1936,17 +2019,7 @@ export const getWorkTask = async (taskId: string, ctx: WorkContext) => {
   return {
     task: {
       ...summarizeTask(task, permissions),
-      timeLogs: task.timeLogs.map((entry) => ({
-        id: entry.id,
-        employeeId: entry.employeeId,
-        membershipId: entry.membershipId,
-        logDate: entry.logDate.toISOString(),
-        minutesSpent: entry.minutesSpent,
-        notes: entry.notes,
-        employee: entry.employee,
-        createdAt: entry.createdAt.toISOString(),
-        updatedAt: entry.updatedAt.toISOString()
-      })),
+      timeLogs: task.timeLogs.map((entry) => serializeTimeLog(entry, task, ctx)),
       activity: task.activityEvents.map((entry) => ({
         id: entry.id,
         entityType: entry.entityType,
@@ -2209,17 +2282,7 @@ export const listWorkTimeLogs = async (taskId: string, ctx: WorkContext) => {
   const task = await ensureTaskVisible(taskId, ctx, actorEmployee);
 
   return {
-    timeLogs: task.timeLogs.map((entry) => ({
-      id: entry.id,
-      employeeId: entry.employeeId,
-      membershipId: entry.membershipId,
-      logDate: entry.logDate.toISOString(),
-      minutesSpent: entry.minutesSpent,
-      notes: entry.notes,
-      employee: entry.employee,
-      createdAt: entry.createdAt.toISOString(),
-      updatedAt: entry.updatedAt.toISOString()
-    })),
+    timeLogs: task.timeLogs.map((entry) => serializeTimeLog(entry, task, ctx)),
     totalTimeLoggedMinutes: task.timeLogs.reduce(
       (total, entry) => total + entry.minutesSpent,
       0
@@ -2277,17 +2340,94 @@ export const createWorkTimeLog = async (
   });
 
   return {
-    timeLog: {
-      id: timeLog.id,
-      employeeId: timeLog.employeeId,
-      membershipId: timeLog.membershipId,
-      logDate: timeLog.logDate.toISOString(),
-      minutesSpent: timeLog.minutesSpent,
-      notes: timeLog.notes,
-      employee: timeLog.employee,
-      createdAt: timeLog.createdAt.toISOString(),
-      updatedAt: timeLog.updatedAt.toISOString()
-    }
+    timeLog: serializeTimeLog(timeLog, task, ctx)
+  };
+};
+
+export const updateWorkTimeLog = async (
+  taskId: string,
+  timeLogId: string,
+  input: unknown,
+  ctx: WorkContext
+) => {
+  const { actorEmployee, task, timeLog } = await ensureTimeLogManageAccess(taskId, timeLogId, ctx);
+  const parsedInput = timeLogSchema.parse(input);
+
+  const updatedTimeLog = await prisma.$transaction(async (tx) => {
+    const nextTimeLog = await tx.workTimeLog.update({
+      where: {
+        id: timeLog.id
+      },
+      data: {
+        logDate: parseOptionalDate(parsedInput.logDate, 'Log date') ?? timeLog.logDate,
+        minutesSpent: parsedInput.minutesSpent,
+        notes: parsedInput.notes?.trim() || null
+      },
+      include: {
+        employee: {
+          select: {
+            id: true,
+            displayName: true,
+            email: true
+          }
+        }
+      }
+    });
+
+    await createActivityEvent({
+      tenantId: ctx.tenantId,
+      categoryId: task.categoryId,
+      taskId: task.id,
+      actorMembershipId: ctx.membershipId,
+      actorEmployeeId: actorEmployee?.id ?? null,
+      entityType: 'time_log',
+      entityId: nextTimeLog.id,
+      eventType: 'work_task_time_log_updated',
+      metadata: {
+        previousMinutesSpent: timeLog.minutesSpent,
+        minutesSpent: nextTimeLog.minutesSpent
+      }
+    }, tx);
+
+    return nextTimeLog;
+  });
+
+  return {
+    timeLog: serializeTimeLog(updatedTimeLog, task, ctx)
+  };
+};
+
+export const deleteWorkTimeLog = async (
+  taskId: string,
+  timeLogId: string,
+  ctx: WorkContext
+) => {
+  const { actorEmployee, task, timeLog } = await ensureTimeLogManageAccess(taskId, timeLogId, ctx);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.workTimeLog.delete({
+      where: {
+        id: timeLog.id
+      }
+    });
+
+    await createActivityEvent({
+      tenantId: ctx.tenantId,
+      categoryId: task.categoryId,
+      taskId: task.id,
+      actorMembershipId: ctx.membershipId,
+      actorEmployeeId: actorEmployee?.id ?? null,
+      entityType: 'time_log',
+      entityId: timeLog.id,
+      eventType: 'work_task_time_log_deleted',
+      metadata: {
+        minutesSpent: timeLog.minutesSpent
+      }
+    }, tx);
+  });
+
+  return {
+    success: true
   };
 };
 

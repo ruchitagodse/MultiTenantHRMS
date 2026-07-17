@@ -11,6 +11,7 @@ import {
   useTransition
 } from 'react';
 import { AssetImportPanel } from '@/components/tenant/asset-import-panel';
+import { DateInputAssist } from '@/components/shared/date-input-assist';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import {
@@ -584,6 +585,14 @@ const useFilePreviews = (files: File[]) => {
 
 export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps) {
   const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
+  const AssetDateAssist = ({ value }: { value: string | null | undefined }) => (
+    <DateInputAssist
+      mode="date"
+      value={value}
+      settings={dateDisplaySettings}
+      showValue={false}
+    />
+  );
   const PAGE_SIZE_OPTIONS = [10, 30, 50] as const;
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const [assets, setAssets] = useState<Asset[]>(initialResponse?.assets ?? []);
@@ -1038,6 +1047,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     }}
                     className={`control-input ${lifecycleEntryErrors.maintenance.eventDate ? 'border-red-500 focus:border-red-500' : ''}`}
                   />
+                  <AssetDateAssist value={maintenanceDate} />
                   {lifecycleEntryErrors.maintenance.eventDate ? (
                     <span className="text-xs text-red-600">{lifecycleEntryErrors.maintenance.eventDate}</span>
                   ) : null}
@@ -1221,6 +1231,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     }}
                     className={`control-input ${lifecycleEntryErrors.disposal.disposalDate ? 'border-red-500 focus:border-red-500' : ''}`}
                   />
+                  <AssetDateAssist value={disposalDate} />
                   {lifecycleEntryErrors.disposal.disposalDate ? (
                     <span className="text-xs text-red-600">{lifecycleEntryErrors.disposal.disposalDate}</span>
                   ) : null}
@@ -4596,6 +4607,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       }}
                       className="control-input"
                     />
+                    <AssetDateAssist value={warrantyDueDate} />
                   </label>
                 ) : null}
               </div>
@@ -4672,6 +4684,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                         }}
                         className="control-input"
                       />
+                      <AssetDateAssist value={rentalStartDate} />
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       <FormLabel required>End Date</FormLabel>
@@ -4683,6 +4696,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                         }}
                         className="control-input"
                       />
+                      <AssetDateAssist value={rentalEndDate} />
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
                       <FormLabel required>Rental Amount</FormLabel>
@@ -4810,6 +4824,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                         }}
                         className="control-input"
                       />
+                      <AssetDateAssist value={amcStartDate} />
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       <FormLabel required>End Date</FormLabel>
@@ -4821,6 +4836,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                         }}
                         className="control-input"
                       />
+                      <AssetDateAssist value={amcEndDate} />
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
                       <FormLabel required>AMC Amount</FormLabel>
@@ -4946,6 +4962,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     }}
                     className="control-input"
                   />
+                  <AssetDateAssist value={procuredOn} />
                 </label>
               </div>
 

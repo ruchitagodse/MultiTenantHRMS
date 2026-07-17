@@ -2,6 +2,7 @@
 
 import Image from 'next/image';
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { DateInputAssist } from '@/components/shared/date-input-assist';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
@@ -746,25 +747,37 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                 </div>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Allocation date
-                    <input
-                      type="date"
-                      value={allocationDate}
-                      onChange={(event) => {
-                        setAllocationDate(event.target.value);
-                      }}
-                      className="control-input"
-                    />
+                  <input
+                    type="date"
+                    value={allocationDate}
+                    onChange={(event) => {
+                      setAllocationDate(event.target.value);
+                    }}
+                    className="control-input"
+                  />
+                  <DateInputAssist
+                    mode="date"
+                    value={allocationDate}
+                    settings={dateDisplaySettings}
+                    showValue={false}
+                  />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Expected return date
-                    <input
-                      type="date"
-                      value={expectedReturnDate}
-                      onChange={(event) => {
-                        setExpectedReturnDate(event.target.value);
-                      }}
-                      className="control-input"
-                    />
+                  <input
+                    type="date"
+                    value={expectedReturnDate}
+                    onChange={(event) => {
+                      setExpectedReturnDate(event.target.value);
+                    }}
+                    className="control-input"
+                  />
+                  <DateInputAssist
+                    mode="date"
+                    value={expectedReturnDate}
+                    settings={dateDisplaySettings}
+                    showValue={false}
+                  />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
                   Notes
@@ -994,9 +1007,11 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                         {allocation.asset?.assetCode}
                       </p>
                     </td>
-                    <td className="px-4 py-4">{formatDisplayDate(allocation.allocationDate, '--', dateDisplaySettings)}</td>
                     <td className="px-4 py-4">
-                      {allocation.actualReturnDate ? formatDisplayDate(allocation.actualReturnDate, '-', dateDisplaySettings) : '-'}
+                      <EmployeeAssetDateCell value={allocation.allocationDate} />
+                    </td>
+                    <td className="px-4 py-4">
+                      <EmployeeAssetDateCell value={allocation.actualReturnDate} />
                     </td>
                     <td className="px-4 py-4">
                       <span
