@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
+import { ActionFeedbackModal } from '@/components/ui/action-feedback-modal';
 import {
   PageHeader,
   SectionCard,
@@ -32,7 +33,6 @@ const toCsvValue = (value: string | number | null | undefined) =>
 
 const formatNumber = (value: number) =>
   Number.isInteger(value) ? String(value) : value.toFixed(1);
-const getHalfDayCount = (halfDayDays: number) => Math.round(halfDayDays * 2);
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
@@ -67,11 +67,11 @@ const getStatusClassName = (code: string, frozen = false) => {
     return 'bg-transparent text-slate-700';
   }
 
-  if (code.includes('HLOP')) {
+  if (code === 'HD / LM') {
     return 'bg-orange-50 text-orange-700';
   }
 
-  if (code === 'LOP' || code === 'A' || code.includes('/LOP')) {
+  if (code === 'P / LM' || code === 'LOP' || code === 'A' || code.includes('/LOP')) {
     return 'bg-rose-50 text-rose-700';
   }
 
@@ -98,6 +98,22 @@ const getCombinedLeaveBackground = (code: string) =>
     : 'linear-gradient(135deg, #fffbeb 0%, #fffbeb 50%, #f0f9ff 50%, #f0f9ff 100%)';
 
 const renderAttendanceCode = (code: string) => {
+  if (code === 'P / LM') {
+    return (
+      <span
+        className="absolute inset-0 block h-full w-full overflow-hidden text-xs font-bold"
+        style={{
+          background:
+            'linear-gradient(135deg, #ecfdf5 0%, #ecfdf5 50%, #fff1f2 50%, #fff1f2 100%)'
+        }}
+        aria-label={code}
+      >
+        <span className="absolute left-2 top-1 text-emerald-700">P</span>
+        <span className="absolute bottom-1 right-2 text-rose-700">LM</span>
+      </span>
+    );
+  }
+
   if (!code.startsWith('HD/')) {
     return code;
   }
@@ -206,8 +222,8 @@ export function TenantAttendanceReportWorkspace({
   const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('');
   const [legendOpen, setLegendOpen] = useState(false);
-  const [, setStatusMessage] = useState<string | null>(null);
-  const [, setError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<'approve-payroll' | null>(null);
   const [displayOptions, setDisplayOptions] = useState<Record<ReportDisplayOption, boolean>>({
     attendance: true,
@@ -284,11 +300,15 @@ export function TenantAttendanceReportWorkspace({
           workingDays: summary.workingDays + row.summary.workingDays,
           presentAdjustedLeaves:
             summary.presentAdjustedLeaves + row.summary.presentAdjustedLeaves,
+          absent: summary.absent + row.summary.absent,
+          halfDay: summary.halfDay + row.summary.halfDay,
           lop: summary.lop + row.summary.lop
         }),
         {
           workingDays: 0,
           presentAdjustedLeaves: 0,
+          absent: 0,
+          halfDay: 0,
           lop: 0
         }
       ),
@@ -333,6 +353,8 @@ export function TenantAttendanceReportWorkspace({
         ...data.days.map((day) => day.weekday),
         'Working days',
         'Present + adjusted leaves',
+        'Absent',
+        'Half day count',
         'LOP',
         'Late marks'
       ],
@@ -350,6 +372,8 @@ export function TenantAttendanceReportWorkspace({
           ...row.cells.map((cell) => getCellValue(cell, option.key)),
           option.key === 'attendance' ? row.summary.workingDays : '',
           option.key === 'attendance' ? formatNumber(row.summary.presentAdjustedLeaves) : '',
+          option.key === 'attendance' ? formatNumber(row.summary.absent) : '',
+          option.key === 'attendance' ? formatNumber(row.summary.halfDay) : '',
           option.key === 'attendance' ? row.summary.lop : '',
           option.key === 'attendance' ? row.summary.lateMarkCount : ''
         ])
@@ -598,6 +622,12 @@ export function TenantAttendanceReportWorkspace({
                       Present + adjusted leaves
                     </th>
                     <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-white px-4 py-2 text-center text-xs font-semibold text-slate-900">
+                      Absent
+                    </th>
+                    <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-white px-4 py-2 text-center text-xs font-semibold text-slate-900">
+                      Half day count
+                    </th>
+                    <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-white px-4 py-2 text-center text-xs font-semibold text-slate-900">
                       LOP
                     </th>
                     <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-white px-4 py-2 text-center text-xs font-semibold text-slate-900">
@@ -620,13 +650,15 @@ export function TenantAttendanceReportWorkspace({
                     <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
                     <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
                     <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
+                    <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
+                    <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
                   </tr>
                 </thead>
                 <tbody>
                   {liveVisibleRows.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={data.days.length + 5}
+                        colSpan={data.days.length + 7}
                         className="px-4 py-8 text-center text-[color:var(--text-muted)]"
                       >
                         No employees match the selected filters.
@@ -667,7 +699,7 @@ export function TenantAttendanceReportWorkspace({
                               key={`${row.employeeId}-${option.key}-${cell.dateKey}`}
                               className={[
                                 'h-11 min-w-14 border-b border-r border-[color:var(--border-soft)] text-center text-xs font-semibold',
-                                cell.code.startsWith('HD/')
+                                (cell.code.startsWith('HD/') || cell.code === 'P / LM')
                                   ? 'relative overflow-hidden p-0'
                                   : 'px-2',
                                 getDetailCellClassName(cell, option.key, false)
@@ -727,6 +759,12 @@ export function TenantAttendanceReportWorkspace({
                             {option.key === 'attendance'
                               ? formatNumber(row.summary.presentAdjustedLeaves)
                               : ''}
+                          </td>
+                          <td className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
+                            {option.key === 'attendance' ? formatNumber(row.summary.absent) : ''}
+                          </td>
+                          <td className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
+                            {option.key === 'attendance' ? formatNumber(row.summary.halfDay) : ''}
                           </td>
                           <td className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
                             {option.key === 'attendance' ? row.summary.lop : ''}
@@ -817,7 +855,7 @@ export function TenantAttendanceReportWorkspace({
                             {row.summary.presentDays}
                           </td>
                           <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center text-slate-700">
-                            {getHalfDayCount(row.summary.halfDayDays)}
+                            {row.summary.halfDayCount}
                           </td>
                           <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center text-slate-700">
                             {row.summary.paidLeaveDays}
@@ -869,7 +907,7 @@ export function TenantAttendanceReportWorkspace({
               </p>
             </div>
           }
-          confirmLabel="Approve for payroll"
+          confirmLabel={pending ? 'Processing...' : 'Approve for payroll'}
           confirmButtonClassName="btn-primary"
           pending={pending}
           onConfirm={approveForPayroll}
@@ -878,6 +916,16 @@ export function TenantAttendanceReportWorkspace({
           }}
         />
       ) : null}
+      <ActionFeedbackModal
+        open={Boolean(statusMessage || error)}
+        kind={error ? 'error' : 'success'}
+        title={error ? 'Attendance action failed' : 'Attendance action completed'}
+        message={error ?? statusMessage ?? ''}
+        onClose={() => {
+          setStatusMessage(null);
+          setError(null);
+        }}
+      />
 
       {legendOpen ? (
         <>

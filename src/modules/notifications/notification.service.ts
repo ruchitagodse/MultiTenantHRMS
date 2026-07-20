@@ -70,6 +70,7 @@ const resolvePreferenceCategoryForEvent = (
   | 'attendance'
   | 'helpdesk'
   | 'asset_management'
+  | 'payroll'
   | null => {
   if (eventType.startsWith('asset.')) {
     return 'asset_management';
@@ -93,6 +94,10 @@ const resolvePreferenceCategoryForEvent = (
 
   if (eventType.startsWith('announcement.')) {
     return 'announcements';
+  }
+
+  if (eventType.startsWith('payroll.')) {
+    return 'payroll';
   }
 
   return null;

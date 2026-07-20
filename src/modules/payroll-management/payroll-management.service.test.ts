@@ -161,8 +161,34 @@ describe('payrollManagementUtils.calculateFrozenAttendanceSummary half-day handl
 
     expect(summary.presentDays).toBe(16);
     expect(summary.halfDayDays).toBe(4.5);
+    expect(summary.halfDayCount).toBe(9);
+    expect(summary.lateMarkHalfDayLopDays).toBe(0);
     expect(summary.absentDays).toBe(9.5);
     expect(summary.payableDays).toBe(20.5);
+  });
+
+  it('tracks half-day late-mark LOP separately from regular half-day attendance', () => {
+    const summary = payrollManagementUtils.calculateFrozenAttendanceSummary({
+      employeeId: 'emp-late-mark',
+      employeeName: 'Late Mark Employee',
+      employeeCode: 'EMP-LM',
+      monthDays: 30,
+      workingDays: 20,
+      offDays: 4,
+      presentDays: 10,
+      halfDayDays: 1,
+      lateMarkHalfDayLopDays: 0.5,
+      paidLeaveDays: 0,
+      holidayDays: 0,
+      lateMarkCount: 3,
+      periodLabel: 'June 2026'
+    });
+
+    expect(summary.halfDayDays).toBe(1);
+    expect(summary.halfDayCount).toBe(2);
+    expect(summary.lateMarkHalfDayLopDays).toBe(0.5);
+    expect(summary.payableDays).toBe(11.5);
+    expect(summary.lopDays).toBe(8.5);
   });
 });
 
