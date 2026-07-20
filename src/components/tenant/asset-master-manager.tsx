@@ -625,7 +625,10 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [serialNumber, setSerialNumber] = useState('');
   const [manufacturer, setManufacturer] = useState('');
   const [model, setModel] = useState('');
+  const [color, setColor] = useState('');
   const [vendorId, setVendorId] = useState('');
+  const [contents, setContents] = useState('');
+  const [specifications, setSpecifications] = useState('');
   const [purchaseOrRentalPrice, setPurchaseOrRentalPrice] = useState('');
   const [warrantyCost, setWarrantyCost] = useState('');
   const [isWarranty, setIsWarranty] = useState(false);
@@ -643,6 +646,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [amcBillingCycle, setAmcBillingCycle] = useState<'monthly' | 'yearly' | ''>('');
   const [amcAmount, setAmcAmount] = useState('');
   const [conditionStatus, setConditionStatus] = useState<AssetConditionStatus>('unknown');
+  const [orderNumber, setOrderNumber] = useState('');
+  const [remarks, setRemarks] = useState('');
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState<AssetStatus>('available');
   const [procuredOn, setProcuredOn] = useState('');
@@ -1718,7 +1723,10 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setSerialNumber('');
     setManufacturer('');
     setModel('');
+    setColor('');
     setVendorId('');
+    setContents('');
+    setSpecifications('');
     setPurchaseOrRentalPrice('');
     setWarrantyCost('');
     setIsWarranty(false);
@@ -1736,6 +1744,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setAmcBillingCycle('');
     setAmcAmount('');
     setConditionStatus('unknown');
+    setOrderNumber('');
+    setRemarks('');
     setDescription('');
     setStatus('available');
     setProcuredOn('');
@@ -1826,7 +1836,10 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       setSerialNumber(asset.serialNumber ?? '');
       setManufacturer(asset.manufacturer ?? '');
       setModel(asset.model ?? '');
+      setColor(asset.color ?? '');
       setVendorId(asset.vendorId ?? '');
+      setContents(asset.contents ?? '');
+      setSpecifications(asset.specifications ?? '');
       setPurchaseOrRentalPrice(asset.purchaseOrRentalPrice == null ? '' : String(asset.purchaseOrRentalPrice));
       setWarrantyCost(asset.warrantyCost == null ? '' : String(asset.warrantyCost));
       setIsWarranty(asset.isWarranty ?? false);
@@ -1848,6 +1861,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         asset.amcAmount === null || asset.amcAmount === undefined ? '' : String(asset.amcAmount)
       );
       setConditionStatus(asset.conditionStatus);
+      setOrderNumber(asset.orderNumber ?? '');
+      setRemarks(asset.remarks ?? '');
       setDescription(asset.description || '');
       setStatus(asset.status === 'archived' ? 'available' : normalizeDisplayStatus(asset.status));
       setProcuredOn(asset.procuredOn ? asset.procuredOn.slice(0, 10) : '');
@@ -1929,7 +1944,10 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         formData.set('serialNumber', serialNumber);
         formData.set('manufacturer', manufacturer);
         formData.set('model', model);
+        formData.set('color', color);
         formData.set('vendorId', vendorId);
+        formData.set('contents', contents);
+        formData.set('specifications', specifications);
         formData.set('purchaseOrRentalPrice', purchaseOrRentalPrice);
         formData.set('warrantyCost', warrantyCost);
         formData.set('isWarranty', String(isWarranty));
@@ -1947,6 +1965,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         formData.set('amcBillingCycle', amcBillingCycle);
         formData.set('amcAmount', amcAmount);
         formData.set('conditionStatus', conditionStatus);
+        formData.set('orderNumber', orderNumber);
+        formData.set('remarks', remarks);
         formData.set('description', description);
         formData.set('status', status);
         if (procuredOn) {
@@ -4477,6 +4497,17 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     placeholder="Latitude"
                   />
                 </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Colour
+                  <input
+                    value={color}
+                    onChange={(event) => {
+                      setColor(event.target.value);
+                    }}
+                    className="control-input"
+                    placeholder="Silver"
+                  />
+                </label>
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
@@ -4498,6 +4529,31 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       </option>
                     ))}
                   </select>
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Contents
+                  <input
+                    value={contents}
+                    onChange={(event) => {
+                      setContents(event.target.value);
+                    }}
+                    className="control-input"
+                    placeholder="Power cable, adapter, sleeve"
+                  />
+                </label>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Order Number
+                  <input
+                    value={orderNumber}
+                    onChange={(event) => {
+                      setOrderNumber(event.target.value);
+                    }}
+                    className="control-input"
+                    placeholder="PO-2026-0142"
+                  />
                 </label>
                 <div className="rounded-xl border border-dashed border-[color:var(--border)] px-4 py-3 text-sm text-[color:var(--text-muted)]">
                   <p className="font-medium text-slate-900">Vendor rules</p>
@@ -4948,6 +5004,30 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                   />
                 </label>
               </div>
+
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Asset Specifications
+                <textarea
+                  value={specifications}
+                  onChange={(event) => {
+                    setSpecifications(event.target.value);
+                  }}
+                  className="control-input min-h-24"
+                  placeholder="Key technical specifications for this asset."
+                />
+              </label>
+
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Remarks
+                <textarea
+                  value={remarks}
+                  onChange={(event) => {
+                    setRemarks(event.target.value);
+                  }}
+                  className="control-input min-h-24"
+                  placeholder="Free-form notes about this asset."
+                />
+              </label>
 
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 Description
