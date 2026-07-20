@@ -67,7 +67,7 @@ const releasedOffer = {
   tenantId: 'tenant_1',
   candidateRequisitionId: 'candidate_req_2',
   status: 'released',
-  expiryAt: new Date('2026-07-20T00:00:00.000Z'),
+  expiryAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
   candidateRequisition: {
     id: 'candidate_req_2',
     requisition: {

@@ -16,7 +16,7 @@ import {
   writeHireAudit
 } from '@/modules/hire/hire-foundation.service';
 import { prisma } from '@/shared/db/prisma';
-import { ConflictError } from '@/shared/errors';
+import { ConflictError, ForbiddenError } from '@/shared/errors';
 
 type HireContext = TenantScopedSession | PlatformAdminSession;
 
@@ -24,7 +24,8 @@ const hireReportsFilterSchema = z.object({
   clientId: z.string().trim().min(1).optional(),
   requisitionId: z.string().trim().min(1).optional(),
   recruiterMembershipId: z.string().trim().min(1).optional(),
-  hiringStream: z.enum(['internal', 'external']).optional()
+  hiringStream: z.enum(['internal', 'external']).optional(),
+  scope: z.enum(['ess', 'tenant']).optional()
 });
 
 type FunnelSummary = {
@@ -95,7 +96,9 @@ type HireReportScopeMode =
   | 'finance_wide'
   | 'hr_wide'
   | 'account_owned'
-  | 'recruiter_owned';
+  | 'recruiter_owned'
+  | 'ess_personal'
+  | 'ess_team';
 
 type HireReportAccessProfile = {
   scopeMode: HireReportScopeMode;
@@ -170,10 +173,11 @@ const decimalZero = new Prisma.Decimal(0);
 const HIRE_REPORT_EXPORT_WINDOW_MINUTES = 15;
 const HIRE_REPORT_EXPORT_MAX_ATTEMPTS = 5;
 
-const ensureHireReportsAccess = async (tenantId: string, ctx: HireContext) => {
+const ensureHireReportsAccess = async (tenantId: string, ctx: HireContext, isEss = false) => {
   ensureHireTenantScope(tenantId, ctx);
   const capabilities = await resolveHireCapabilities(ctx);
   if (
+    !isEss &&
     !capabilities.isTenantAdmin &&
     capabilities.roles.length === 0
   ) {
@@ -185,8 +189,24 @@ const ensureHireReportsAccess = async (tenantId: string, ctx: HireContext) => {
 
 const buildHireReportAccessProfile = (
   ctx: HireContext,
-  capabilities: HireCapabilitySnapshot
+  capabilities: HireCapabilitySnapshot,
+  isEss = false,
+  isManager = false
 ): HireReportAccessProfile => {
+  if (isEss) {
+    return {
+      scopeMode: isManager ? 'ess_team' : 'ess_personal',
+      scopeLabel: isManager ? 'Team recruitment view' : 'Personal recruitment view',
+      canExportSensitive: false,
+      visibleSections: {
+        pipeline: true,
+        contracts: false,
+        finance: false,
+        requisitionHealth: true
+      }
+    };
+  }
+
   if (capabilities.isTenantAdmin || capabilities.canViewHireManagement) {
     return {
       scopeMode: 'tenant_wide',
@@ -589,52 +609,133 @@ export const listHirePipelineReports = async (
   ctx: HireContext,
   filters: z.input<typeof hireReportsFilterSchema> = {}
 ) => {
-  const capabilities = await ensureHireReportsAccess(tenantId, ctx);
   const parsedFilters = hireReportsFilterSchema.parse(filters);
-  const accessProfile = buildHireReportAccessProfile(ctx, capabilities);
+  const isEss = parsedFilters.scope === 'ess';
+
+  let isManager = false;
+  let employee: any = null;
+
+  if (ctx.scope === 'tenant') {
+    if (isEss) {
+      employee = await prisma.employee.findFirst({
+        where: {
+          tenantId,
+          membershipId: ctx.membershipId
+        },
+        include: {
+          directReports: {
+            where: {
+              employmentStatus: { not: 'terminated' }
+            }
+          }
+        }
+      });
+      if (!employee) {
+        throw new ForbiddenError('Active employee record required to access ESS reports');
+      }
+      isManager = employee.directReports.length > 0;
+    }
+  }
+
+  const capabilities = await ensureHireReportsAccess(tenantId, ctx, isEss);
+  const accessProfile = buildHireReportAccessProfile(ctx, capabilities, isEss, isManager);
 
   let scopedClientIds: string[] | null = null;
   let scopedRequisitionIds: string[] | null = null;
   let scopedRecruiterMembershipId: string | null = null;
 
   if (ctx.scope === 'tenant') {
-    if (accessProfile.scopeMode === 'account_owned') {
-      const ownedClients = await prisma.hireClient.findMany({
-        where: {
-          tenantId,
-          accountOwnerMembershipId: ctx.membershipId
-        },
-        select: {
-          id: true
-        }
-      });
-      scopedClientIds = ownedClients.map((client) => client.id);
-    } else if (accessProfile.scopeMode === 'recruiter_owned') {
-      scopedRecruiterMembershipId = ctx.membershipId;
-      const ownedRequisitions = await prisma.hireRequisition.findMany({
-        where: {
-          tenantId,
-          OR: [
-            {
-              createdByMembershipId: ctx.membershipId
-            },
-            {
-              accountOwnerMembershipId: ctx.membershipId
-            },
-            {
-              candidateLinks: {
-                some: {
-                  ownerMembershipId: ctx.membershipId
+    if (isEss) {
+      if (accessProfile.scopeMode === 'ess_personal') {
+        const ownedRequisitions = await prisma.hireRequisition.findMany({
+          where: {
+            tenantId,
+            OR: [
+              { createdByMembershipId: ctx.membershipId },
+              { accountOwnerMembershipId: ctx.membershipId },
+              { reportingManagerEmployeeId: employee.id },
+              {
+                candidateLinks: {
+                  some: {
+                    ownerMembershipId: ctx.membershipId
+                  }
                 }
               }
-            }
-          ]
-        },
-        select: {
-          id: true
-        }
-      });
-      scopedRequisitionIds = ownedRequisitions.map((requisition) => requisition.id);
+            ]
+          },
+          select: {
+            id: true
+          }
+        });
+        scopedRequisitionIds = ownedRequisitions.map((requisition) => requisition.id);
+      } else if (accessProfile.scopeMode === 'ess_team') {
+        const teamEmployeeIds = [employee.id, ...employee.directReports.map((dr: any) => dr.id)];
+        const teamMembershipIds = [
+          ctx.membershipId,
+          ...employee.directReports.filter((dr: any) => dr.membershipId).map((dr: any) => dr.membershipId as string)
+        ];
+        const ownedRequisitions = await prisma.hireRequisition.findMany({
+          where: {
+            tenantId,
+            OR: [
+              { createdByMembershipId: { in: teamMembershipIds } },
+              { accountOwnerMembershipId: { in: teamMembershipIds } },
+              { reportingManagerEmployeeId: { in: teamEmployeeIds } },
+              ...(employee.departmentId ? [{ departmentId: employee.departmentId }] : []),
+              {
+                candidateLinks: {
+                  some: {
+                    ownerMembershipId: { in: teamMembershipIds }
+                  }
+                }
+              }
+            ]
+          },
+          select: {
+            id: true
+          }
+        });
+        scopedRequisitionIds = ownedRequisitions.map((requisition) => requisition.id);
+      }
+    } else {
+      if (accessProfile.scopeMode === 'account_owned') {
+        const ownedClients = await prisma.hireClient.findMany({
+          where: {
+            tenantId,
+            accountOwnerMembershipId: ctx.membershipId
+          },
+          select: {
+            id: true
+          }
+        });
+        scopedClientIds = ownedClients.map((client) => client.id);
+      } else if (accessProfile.scopeMode === 'recruiter_owned') {
+        scopedRecruiterMembershipId = ctx.membershipId;
+        const ownedRequisitions = await prisma.hireRequisition.findMany({
+          where: {
+            tenantId,
+            OR: [
+              {
+                createdByMembershipId: ctx.membershipId
+              },
+              {
+                accountOwnerMembershipId: ctx.membershipId
+              },
+              {
+                candidateLinks: {
+                  some: {
+                    ownerMembershipId: ctx.membershipId
+                  }
+                }
+              }
+            ]
+          },
+          select: {
+            id: true
+          }
+        });
+        scopedRequisitionIds = ownedRequisitions.map((requisition) => requisition.id);
+      }
     }
   }
 
@@ -1498,9 +1599,20 @@ const escapeCsvValue = (value: string | number | null | undefined) => {
 const assertHireReportExportAllowed = async (
   tenantId: string,
   ctx: HireContext,
-  accessProfile: HireReportAccessProfile
+  accessProfile: HireReportAccessProfile,
+  section: string
 ) => {
-  if (!accessProfile.canExportSensitive) {
+  let isVisible = false;
+  if (section === 'pipeline' && accessProfile.visibleSections.pipeline) isVisible = true;
+  if (section === 'contracts' && accessProfile.visibleSections.contracts) isVisible = true;
+  if ((section === 'finance_clients' || section === 'finance_models') && accessProfile.visibleSections.finance) isVisible = true;
+  if (section === 'requisition_health' && accessProfile.visibleSections.requisitionHealth) isVisible = true;
+
+  if (!isVisible) {
+    throw new ForbiddenError('You do not have access to export this section');
+  }
+
+  if ((section === 'contracts' || section === 'finance_clients' || section === 'finance_models') && !accessProfile.canExportSensitive) {
     throw new ConflictError('Sensitive Hire exports are limited to tenant-wide report roles');
   }
 
@@ -1535,7 +1647,7 @@ export const exportHireReportsCsv = async (
   section: 'pipeline' | 'contracts' | 'finance_clients' | 'finance_models' | 'requisition_health' = 'pipeline'
 ) => {
   const payload = await listHirePipelineReports(tenantId, ctx, filters);
-  await assertHireReportExportAllowed(tenantId, ctx, payload.access);
+  await assertHireReportExportAllowed(tenantId, ctx, payload.access, section);
 
   let headers: string[] = [];
   let rows: string[][] = [];

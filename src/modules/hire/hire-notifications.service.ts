@@ -506,6 +506,7 @@ export const buildActivityNotification = async (activity: HireActivityRow) => {
       const round = await prisma.hireInterviewRound.findFirst({
         where: { id: activity.entityId, tenantId: activity.tenantId },
         include: {
+          roundType: true,
           candidateRequisition: {
             include: {
               candidate: true,
@@ -516,7 +517,7 @@ export const buildActivityNotification = async (activity: HireActivityRow) => {
       });
       if (round?.candidateRequisition) {
         const { candidate, requisition } = round.candidateRequisition;
-        details = `\n\n--- Interview Details ---\nCandidate Name: ${candidate.fullName}\nPosition: ${requisition.positionTitle} (${requisition.requisitionCode})\nClient: ${requisition.client.name}\nRound Name: ${round.roundType} (Seq ${round.sequence})\nConductor: ${round.conductor}\nStatus: ${round.status}`;
+        details = `\n\n--- Interview Details ---\nCandidate Name: ${candidate.fullName}\nPosition: ${requisition.positionTitle} (${requisition.requisitionCode})\nClient: ${requisition.client.name}\nRound Name: ${round.roundType.name} (Seq ${round.sequence})\nConductor: ${round.conductor}\nStatus: ${round.status}`;
       }
     } else if (activity.entityType === 'hire_selection' && (prisma as any).hireSelection) {
       const sel = await (prisma as any).hireSelection.findFirst({
@@ -548,12 +549,13 @@ export const buildActivityNotification = async (activity: HireActivityRow) => {
       });
       if (offer?.candidateRequisition) {
         const { candidate, requisition } = offer.candidateRequisition;
-        details = `\n\n--- Offer Details ---\nCandidate Name: ${candidate.fullName}\nPosition: ${requisition.positionTitle} (${requisition.requisitionCode})\nClient: ${requisition.client.name}\nOffer Version: v${offer.version}\nCompensation: INR ${Number(offer.compensationMonthlyInr).toLocaleString()}/month\nTarget Joining: ${offer.joiningDate ? getBusinessDate(offer.joiningDate) : 'N/A'}\nOffer Status: ${offer.status}`;
+        details = `\n\n--- Offer Details ---\nCandidate Name: ${candidate.fullName}\nPosition: ${requisition.positionTitle} (${requisition.requisitionCode})\nClient: ${requisition.client.name}\nOffer Version: v${offer.version}\nCompensation: INR ${Number(offer.candidateCompMonthlyInr).toLocaleString()}/month\nTarget Joining: ${offer.joiningDate ? getBusinessDate(offer.joiningDate) : 'N/A'}\nOffer Status: ${offer.status}`;
       }
     } else if (activity.entityType === 'hire_onboarding_case') {
       const ob = await prisma.hireOnboardingCase.findFirst({
         where: { id: activity.entityId, tenantId: activity.tenantId },
         include: {
+          prejoining: true,
           candidateRequisition: {
             include: {
               candidate: true,
@@ -564,7 +566,7 @@ export const buildActivityNotification = async (activity: HireActivityRow) => {
       });
       if (ob?.candidateRequisition) {
         const { candidate, requisition } = ob.candidateRequisition;
-        details = `\n\n--- Onboarding Details ---\nCandidate Name: ${candidate.fullName}\nPosition: ${requisition.positionTitle} (${requisition.requisitionCode})\nClient: ${requisition.client.name}\nTrack: ${ob.track.toUpperCase()}\nConfirmed Joining: ${ob.confirmedJoiningDate ? getBusinessDate(ob.confirmedJoiningDate) : 'Not confirmed'}\nCase Status: ${ob.status}`;
+        details = `\n\n--- Onboarding Details ---\nCandidate Name: ${candidate.fullName}\nPosition: ${requisition.positionTitle} (${requisition.requisitionCode})\nClient: ${requisition.client.name}\nTrack: ${ob.track.toUpperCase()}\nConfirmed Joining: ${ob.prejoining?.confirmedJoiningDate ? getBusinessDate(ob.prejoining.confirmedJoiningDate) : 'Not confirmed'}\nCase Status: ${ob.overallStatus}`;
       }
     } else if (activity.entityType === 'hire_contract') {
       const contract = await prisma.hireContract.findFirst({
@@ -607,7 +609,7 @@ export const buildActivityNotification = async (activity: HireActivityRow) => {
         }
       });
       if (off?.placement) {
-        details = `\n\n--- Offboarding Details ---\nEmployee Name: ${off.placement.employee?.displayName || 'N/A'}\nClient: ${off.placement.client.name}\nReason: ${off.offboardingReason.name}\nLast Working Day: ${off.lastWorkingDay ? getBusinessDate(off.lastWorkingDay) : 'N/A'}\nOffboarding Status: ${off.status}`;
+        details = `\n\n--- Offboarding Details ---\nEmployee Name: ${off.placement.employee?.displayName || 'N/A'}\nClient: ${off.placement.client.name}\nReason: ${off.offboardingReason?.value || 'N/A'}\nLast Working Day: ${off.lastWorkingDay ? getBusinessDate(off.lastWorkingDay) : 'N/A'}\nOffboarding Status: ${off.status}`;
       }
     }
   } catch (error) {

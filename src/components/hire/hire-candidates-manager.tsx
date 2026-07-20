@@ -1205,6 +1205,37 @@ const conversionSummary = (clause: Record<string, unknown> | null | undefined) =
   return `${windowDays} days / fee ${feeValue}`;
 };
 
+const renderRequisitionCommercialContext = (requisition: RequisitionOption | null | undefined) => {
+  if (!requisition) return null;
+
+  return (
+    <div className="mt-3 border-t border-slate-100 pt-3">
+      <div className="flex flex-wrap gap-2 text-xs">
+        <span className="rounded-full bg-red-50 px-2 py-1 font-semibold text-red-700">
+          Model: {commercialLabel(requisition.commercialModel)}
+        </span>
+        <span className="rounded-full bg-slate-100 px-2 py-1 font-semibold text-slate-700">
+          Payroll: {payrollLabel(requisition.payrollRelationship)}
+        </span>
+        <span className="rounded-full bg-slate-100 px-2 py-1 font-semibold text-slate-700">
+          Category: {humanize(requisition.derivedEmployeeCategory)}
+        </span>
+        {requisition.contractTerm ? (
+          <span className="rounded-full bg-slate-100 px-2 py-1 font-semibold text-slate-700">
+            Term: {requisition.contractTerm}
+          </span>
+        ) : null}
+      </div>
+      {requisition.conversionClause && conversionSummary(requisition.conversionClause) !== 'No conversion clause' ? (
+        <div className="mt-2 text-xs text-[color:var(--text-muted)]">
+          <span className="font-semibold text-slate-700">Conversion:</span>{' '}
+          {conversionSummary(requisition.conversionClause)}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
 const InterviewTimeline = ({
   link,
   memberships,
@@ -3974,6 +4005,7 @@ export function HireCandidatesManager() {
                         <span className="text-xs text-[color:var(--text-muted)]">No requirement skills tagged.</span>
                       )}
                     </div>
+                    {renderRequisitionCommercialContext(selectedScreeningLink?.requisition)}
                   </div>
                 </FormSection>
 
@@ -4135,6 +4167,7 @@ export function HireCandidatesManager() {
                     <p className="mt-1 text-sm text-[color:var(--text-muted)]">
                       {selectedSubmissionLink?.requisition.requisitionCode} / {selectedSubmissionLink?.requisition.positionTitle} / {selectedSubmissionLink?.requisition.client.name}
                     </p>
+                    {renderRequisitionCommercialContext(selectedSubmissionLink?.requisition)}
                   </div>
                 </FormSection>
 
@@ -4365,6 +4398,7 @@ export function HireCandidatesManager() {
                         {humanize(selectedSelectionLink?.status)}
                       </div>
                     </div>
+                    {renderRequisitionCommercialContext(selectedSelectionLink?.requisition)}
                     {isExternalRequisition(selectedSelectionLink) ? (
                       <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
                         Client confirmation is mandatory for external requisitions. Mark it as <span className="font-semibold">Confirmed</span> before saving final approval.
@@ -4502,6 +4536,7 @@ export function HireCandidatesManager() {
                           : 'No offer'}
                       </span>
                     </div>
+                    {renderRequisitionCommercialContext(selectedOfferLink?.requisition)}
                     {selectedOfferLink && requisitionSeatSummary(selectedOfferLink.requisition).remaining === 0 ? (
                       <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">
                         All openings are currently consumed by accepted hire paths. New offer acceptance or onboarding start will be blocked until capacity is freed.
@@ -4686,6 +4721,7 @@ export function HireCandidatesManager() {
                     <p className="mt-2 text-sm font-semibold text-slate-800">
                       R{selectedInterviewOutcomeRound?.round.sequence} / {selectedInterviewOutcomeRound?.round.roundType.name} / {formatDateTime(selectedInterviewOutcomeRound?.round.scheduledAt)}
                     </p>
+                    {renderRequisitionCommercialContext(selectedInterviewOutcomeRound?.link.requisition)}
                   </div>
                 </FormSection>
 
@@ -4845,6 +4881,7 @@ export function HireCandidatesManager() {
                     <p className="mt-2 text-sm font-semibold text-slate-800">
                       R{selectedInterviewRescheduleRound?.round.sequence} / current {formatDateTime(selectedInterviewRescheduleRound?.round.scheduledAt)}
                     </p>
+                    {renderRequisitionCommercialContext(selectedInterviewRescheduleRound?.link.requisition)}
                   </div>
                 </FormSection>
 
@@ -4938,6 +4975,7 @@ export function HireCandidatesManager() {
                         Existing rounds: {selectedInterviewLink?.interviewRounds.length ?? 0}
                       </span>
                     </div>
+                    {renderRequisitionCommercialContext(selectedInterviewLink?.requisition)}
                   </div>
                 </FormSection>
 

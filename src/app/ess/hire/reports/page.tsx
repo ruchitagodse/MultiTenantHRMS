@@ -20,7 +20,7 @@ export default async function EssHireReportsPage() {
         title="Reports"
         subtitle="Role-scoped view of hiring funnel conversion, SLA delivery speeds, and contract/placement metrics."
       />
-      <HireReportsManager />
+      <HireReportsManager isEss={true} />
     </div>
   );
 }

@@ -1353,8 +1353,11 @@ export function HireRequisitionsManager() {
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-slate-900">{jobTypeLabel(requisition)}</p>
+                  <p className="mt-1 text-xs text-slate-700">
+                    {commercialLabel(requisition.payrollRelationship, requisition.commercialModel)} ({payrollLabel(requisition.payrollRelationship)})
+                  </p>
                   <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                    {commercialLabel(requisition.payrollRelationship, requisition.commercialModel)} / {payrollLabel(requisition.payrollRelationship)}
+                    Category: {statusLabel(requisition.derivedEmployeeCategory)}
                   </p>
                 </div>
                 <div>

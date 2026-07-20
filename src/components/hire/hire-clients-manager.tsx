@@ -1194,6 +1194,11 @@ function ClientDetailDrawer({
   onArchive: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<ClientDetailTab>('overview');
+  const [isEditingBilling, setIsEditingBilling] = useState(false);
+
+  useEffect(() => {
+    setIsEditingBilling(false);
+  }, [client]);
   const billingRules = getCommercialModelRules(billingForm.defaultCommercialModel);
   const billingRateBasisOptions = getRateBasisOptionsForModel(billingForm.defaultCommercialModel);
   const updateBillingCommercialModel = (defaultCommercialModel: string) => {
@@ -1465,101 +1470,243 @@ function ClientDetailDrawer({
         ) : null}
 
         {activeTab === 'billing' ? (
-        <div className="space-y-4">
-          <h3 className="text-lg font-semibold text-slate-900">Billing config</h3>
-          <div className="grid gap-4 md:grid-cols-2">
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Commercial model
-              <select value={billingForm.defaultCommercialModel} onChange={(event) => updateBillingCommercialModel(event.target.value)} className="control-input">
-                {commercialModelOptions.map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
-            </label>
-            <p className="self-end rounded-lg bg-slate-50 px-4 py-3 text-sm text-slate-600">{billingRules.hint}</p>
-            {billingRules.showRate ? (
-              <>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Rate basis
-                  <select value={billingForm.defaultRateBasis} onChange={(event) => setBillingForm({ ...billingForm, defaultRateBasis: event.target.value })} className="control-input">
-                    {billingRateBasisOptions.map((option) => (
-                      <option key={option.value} value={option.value}>{option.label}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  {billingRules.rateValueLabel}
-                  <input value={billingForm.defaultRateValue} onChange={(event) => setBillingForm({ ...billingForm, defaultRateValue: event.target.value })} className="control-input" type="number" placeholder={billingRules.rateValuePlaceholder} />
-                </label>
-              </>
-            ) : null}
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Payment terms days
-              <input value={billingForm.paymentTermsDays} onChange={(event) => setBillingForm({ ...billingForm, paymentTermsDays: event.target.value })} className="control-input" type="number" placeholder="Payment terms days" />
-            </label>
-            {billingRules.showReplacement ? (
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Replacement guarantee days
-                <input value={billingForm.replacementGuaranteeDays} onChange={(event) => setBillingForm({ ...billingForm, replacementGuaranteeDays: event.target.value })} className="control-input" type="number" placeholder="Replacement guarantee days" />
-              </label>
-            ) : null}
-            {billingRules.showOverhead ? (
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Overhead percent
-                <input value={billingForm.overheadPercent} onChange={(event) => setBillingForm({ ...billingForm, overheadPercent: event.target.value })} className="control-input" type="number" placeholder="Overhead %" />
-              </label>
-            ) : null}
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
-              Billing GSTIN
-              <input value={billingForm.gstin} onChange={(event) => setBillingForm({ ...billingForm, gstin: event.target.value })} className="control-input" placeholder="GSTIN used for hire billing" />
-            </label>
-          </div>
-          {billingRules.showConversion ? (
-          <div className="rounded-lg border border-[color:var(--border-soft)] bg-slate-50 p-4">
-            <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
-              <input
-                type="checkbox"
-                checked={billingForm.conversionDefaultEligible}
-                onChange={(event) => setBillingForm({ ...billingForm, conversionDefaultEligible: event.target.checked })}
-                className="h-4 w-4 rounded border-[color:var(--border)]"
-              />
-              Conversion fee eligible
-            </label>
-            {billingForm.conversionDefaultEligible ? (
-            <div className="mt-4 grid gap-4 md:grid-cols-2">
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Conversion window basis
-                <select value={billingForm.conversionDefaultWindowBasis} onChange={(event) => setBillingForm({ ...billingForm, conversionDefaultWindowBasis: event.target.value })} className="control-input">
-                  {conversionWindowOptions.map((option) => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Conversion window days
-                <input value={billingForm.conversionDefaultWindowDays} onChange={(event) => setBillingForm({ ...billingForm, conversionDefaultWindowDays: event.target.value })} className="control-input" type="number" placeholder="Window days" />
-              </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Conversion fee basis
-                <select value={billingForm.conversionDefaultFeeBasis} onChange={(event) => setBillingForm({ ...billingForm, conversionDefaultFeeBasis: event.target.value })} className="control-input">
-                  {conversionFeeBasisOptions.map((option) => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Conversion fee value
-                <input value={billingForm.conversionDefaultFeeValue} onChange={(event) => setBillingForm({ ...billingForm, conversionDefaultFeeValue: event.target.value })} className="control-input" type="number" placeholder="Fee value" />
-              </label>
+          <div className="space-y-6">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-semibold text-slate-900">Billing config</h3>
+              {!isEditingBilling && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditingBilling(true)}
+                  className="btn-secondary !px-4 !py-2"
+                >
+                  Configure billing
+                </button>
+              )}
             </div>
-            ) : null}
+
+            {!isEditingBilling ? (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="rounded-lg border border-[color:var(--border-soft)] bg-white p-4">
+                  <dt className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-muted)]">Commercial model</dt>
+                  <dd className="mt-2 text-sm font-semibold text-slate-900">
+                    {commercialModelLabel(billingForm.defaultCommercialModel)}
+                  </dd>
+                </div>
+
+                {billingRules.showRate ? (
+                  <>
+                    <div className="rounded-lg border border-[color:var(--border-soft)] bg-white p-4">
+                      <dt className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-muted)]">Rate basis</dt>
+                      <dd className="mt-2 text-sm font-semibold text-slate-900">
+                        {labelFromOptions(rateBasisOptions, billingForm.defaultRateBasis)}
+                      </dd>
+                    </div>
+                    <div className="rounded-lg border border-[color:var(--border-soft)] bg-white p-4">
+                      <dt className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-muted)]">{billingRules.rateValueLabel}</dt>
+                      <dd className="mt-2 text-sm font-semibold text-slate-900">
+                        {billingForm.defaultRateValue ? (
+                          billingForm.defaultRateBasis === 'percent_annual_ctc'
+                            ? `${billingForm.defaultRateValue}%`
+                            : `INR ${Number(billingForm.defaultRateValue).toLocaleString('en-IN')}`
+                        ) : 'Not set'}
+                      </dd>
+                    </div>
+                  </>
+                ) : null}
+
+                <div className="rounded-lg border border-[color:var(--border-soft)] bg-white p-4">
+                  <dt className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-muted)]">Payment terms days</dt>
+                  <dd className="mt-2 text-sm font-semibold text-slate-900">
+                    {billingForm.paymentTermsDays ? `${billingForm.paymentTermsDays} days` : 'Immediate'}
+                  </dd>
+                </div>
+
+                {billingRules.showReplacement ? (
+                  <div className="rounded-lg border border-[color:var(--border-soft)] bg-white p-4">
+                    <dt className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-muted)]">Replacement guarantee days</dt>
+                    <dd className="mt-2 text-sm font-semibold text-slate-900">
+                      {billingForm.replacementGuaranteeDays ? `${billingForm.replacementGuaranteeDays} days` : 'None'}
+                    </dd>
+                  </div>
+                ) : null}
+
+                {billingRules.showOverhead ? (
+                  <div className="rounded-lg border border-[color:var(--border-soft)] bg-white p-4">
+                    <dt className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-muted)]">Overhead percent</dt>
+                    <dd className="mt-2 text-sm font-semibold text-slate-900">
+                      {billingForm.overheadPercent ? `${billingForm.overheadPercent}%` : '0%'}
+                    </dd>
+                  </div>
+                ) : null}
+
+                <div className="rounded-lg border border-[color:var(--border-soft)] bg-white p-4 sm:col-span-2">
+                  <dt className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-muted)]">Billing GSTIN</dt>
+                  <dd className="mt-2 text-sm font-semibold text-slate-900">
+                    {billingForm.gstin || 'Not set'}
+                  </dd>
+                </div>
+
+                {billingRules.showConversion ? (
+                  <div className="rounded-lg border border-[color:var(--border-soft)] bg-slate-50 p-4 sm:col-span-2 space-y-4">
+                    <h4 className="text-sm font-semibold text-slate-700">Conversion terms</h4>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-muted)] block">Eligible</span>
+                        <span className="mt-1 text-sm font-semibold text-slate-900 block">
+                          {billingForm.conversionDefaultEligible ? 'Yes' : 'No'}
+                        </span>
+                      </div>
+                      {billingForm.conversionDefaultEligible ? (
+                        <>
+                          <div>
+                            <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-muted)] block">Window basis</span>
+                            <span className="mt-1 text-sm font-semibold text-slate-900 block">
+                              {labelFromOptions(conversionWindowOptions, billingForm.conversionDefaultWindowBasis)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-muted)] block">Window days</span>
+                            <span className="mt-1 text-sm font-semibold text-slate-900 block">
+                              {billingForm.conversionDefaultWindowDays ? `${billingForm.conversionDefaultWindowDays} days` : '-'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-muted)] block">Fee basis</span>
+                            <span className="mt-1 text-sm font-semibold text-slate-900 block">
+                              {labelFromOptions(conversionFeeBasisOptions, billingForm.conversionDefaultFeeBasis)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-muted)] block">Fee value</span>
+                            <span className="mt-1 text-sm font-semibold text-slate-900 block">
+                              {billingForm.conversionDefaultFeeValue ? (
+                                billingForm.conversionDefaultFeeBasis === 'percent_annual_ctc'
+                                  ? `${billingForm.conversionDefaultFeeValue}%`
+                                  : `INR ${Number(billingForm.conversionDefaultFeeValue).toLocaleString('en-IN')}`
+                              ) : '-'}
+                            </span>
+                          </div>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Commercial model
+                    <select value={billingForm.defaultCommercialModel} onChange={(event) => updateBillingCommercialModel(event.target.value)} className="control-input">
+                      {commercialModelOptions.map((option) => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="self-end rounded-lg bg-slate-50 px-4 py-3 text-sm text-slate-600">{billingRules.hint}</p>
+                  {billingRules.showRate ? (
+                    <>
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        Rate basis
+                        <select value={billingForm.defaultRateBasis} onChange={(event) => setBillingForm({ ...billingForm, defaultRateBasis: event.target.value })} className="control-input">
+                          {billingRateBasisOptions.map((option) => (
+                            <option key={option.value} value={option.value}>{option.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        {billingRules.rateValueLabel}
+                        <input value={billingForm.defaultRateValue} onChange={(event) => setBillingForm({ ...billingForm, defaultRateValue: event.target.value })} className="control-input" type="number" placeholder={billingRules.rateValuePlaceholder} />
+                      </label>
+                    </>
+                  ) : null}
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Payment terms days
+                    <input value={billingForm.paymentTermsDays} onChange={(event) => setBillingForm({ ...billingForm, paymentTermsDays: event.target.value })} className="control-input" type="number" placeholder="Payment terms days" />
+                  </label>
+                  {billingRules.showReplacement ? (
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Replacement guarantee days
+                      <input value={billingForm.replacementGuaranteeDays} onChange={(event) => setBillingForm({ ...billingForm, replacementGuaranteeDays: event.target.value })} className="control-input" type="number" placeholder="Replacement guarantee days" />
+                    </label>
+                  ) : null}
+                  {billingRules.showOverhead ? (
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Overhead percent
+                      <input value={billingForm.overheadPercent} onChange={(event) => setBillingForm({ ...billingForm, overheadPercent: event.target.value })} className="control-input" type="number" placeholder="Overhead %" />
+                    </label>
+                  ) : null}
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                    Billing GSTIN
+                    <input value={billingForm.gstin} onChange={(event) => setBillingForm({ ...billingForm, gstin: event.target.value })} className="control-input" placeholder="GSTIN used for hire billing" />
+                  </label>
+                </div>
+                {billingRules.showConversion ? (
+                  <div className="rounded-lg border border-[color:var(--border-soft)] bg-slate-50 p-4">
+                    <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={billingForm.conversionDefaultEligible}
+                        onChange={(event) => setBillingForm({ ...billingForm, conversionDefaultEligible: event.target.checked })}
+                        className="h-4 w-4 rounded border-[color:var(--border)]"
+                      />
+                      Conversion fee eligible
+                    </label>
+                    {billingForm.conversionDefaultEligible ? (
+                      <div className="mt-4 grid gap-4 md:grid-cols-2">
+                        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                          Conversion window basis
+                          <select value={billingForm.conversionDefaultWindowBasis} onChange={(event) => setBillingForm({ ...billingForm, conversionDefaultWindowBasis: event.target.value })} className="control-input">
+                            {conversionWindowOptions.map((option) => (
+                              <option key={option.value} value={option.value}>{option.label}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                          Conversion window days
+                          <input value={billingForm.conversionDefaultWindowDays} onChange={(event) => setBillingForm({ ...billingForm, conversionDefaultWindowDays: event.target.value })} className="control-input" type="number" placeholder="Window days" />
+                        </label>
+                        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                          Conversion fee basis
+                          <select value={billingForm.conversionDefaultFeeBasis} onChange={(event) => setBillingForm({ ...billingForm, conversionDefaultFeeBasis: event.target.value })} className="control-input">
+                            {conversionFeeBasisOptions.map((option) => (
+                              <option key={option.value} value={option.value}>{option.label}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                          Conversion fee value
+                          <input value={billingForm.conversionDefaultFeeValue} onChange={(event) => setBillingForm({ ...billingForm, conversionDefaultFeeValue: event.target.value })} className="control-input" type="number" placeholder="Fee value" />
+                        </label>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+                <div className="flex gap-3">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await onSaveBilling();
+                      setIsEditingBilling(false);
+                    }}
+                    disabled={loading}
+                    className="btn-primary inline-flex items-center gap-2"
+                  >
+                    {loading ? <InlineSpinner /> : null}
+                    Save billing config
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingBilling(false)}
+                    disabled={loading}
+                    className="btn-secondary"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
-          ) : null}
-          <button type="button" onClick={onSaveBilling} disabled={loading} className="btn-secondary inline-flex items-center gap-2">
-            {loading ? <InlineSpinner /> : null}
-            Save billing config
-          </button>
-        </div>
         ) : null}
 
         {activeTab === 'rounds' ? (

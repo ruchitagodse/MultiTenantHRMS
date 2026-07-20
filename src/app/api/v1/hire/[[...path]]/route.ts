@@ -317,6 +317,11 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
             url.searchParams.get('hiringStream') === 'internal' ||
             url.searchParams.get('hiringStream') === 'external'
               ? (url.searchParams.get('hiringStream') as 'internal' | 'external')
+              : undefined,
+          scope:
+            url.searchParams.get('scope') === 'ess' ||
+            url.searchParams.get('scope') === 'tenant'
+              ? (url.searchParams.get('scope') as 'ess' | 'tenant')
               : undefined
         })
       );
@@ -335,6 +340,11 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
             url.searchParams.get('hiringStream') === 'internal' ||
             url.searchParams.get('hiringStream') === 'external'
               ? (url.searchParams.get('hiringStream') as 'internal' | 'external')
+              : undefined,
+          scope:
+            url.searchParams.get('scope') === 'ess' ||
+            url.searchParams.get('scope') === 'tenant'
+              ? (url.searchParams.get('scope') as 'ess' | 'tenant')
               : undefined
         },
         (url.searchParams.get('section') as

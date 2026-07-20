@@ -46,7 +46,7 @@ type GroupRow = {
 
 type ReportsResponse = {
   access: {
-    scopeMode: 'tenant_wide' | 'finance_wide' | 'hr_wide' | 'account_owned' | 'recruiter_owned';
+    scopeMode: 'tenant_wide' | 'finance_wide' | 'hr_wide' | 'account_owned' | 'recruiter_owned' | 'ess_personal' | 'ess_team';
     scopeLabel: string;
     canExportSensitive: boolean;
     visibleSections: {
@@ -441,13 +441,14 @@ function GroupTable({
   );
 }
 
-export function HireReportsManager() {
+export function HireReportsManager({ isEss = false }: { isEss?: boolean }) {
   const [data, setData] = useState<ReportsResponse | null>(null);
   const [filters, setFilters] = useState<ReportFilters>(emptyFilters);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [exportingSection, setExportingSection] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<string | null>(null);
+  const [subTab, setSubTab] = useState<string>('overview');
 
   const loadReports = async (nextFilters: ReportFilters) => {
     setLoading(true);
@@ -459,6 +460,7 @@ export function HireReportsManager() {
       if (nextFilters.requisitionId) query.set('requisitionId', nextFilters.requisitionId);
       if (nextFilters.recruiterMembershipId) query.set('recruiterMembershipId', nextFilters.recruiterMembershipId);
       if (nextFilters.hiringStream) query.set('hiringStream', nextFilters.hiringStream);
+      if (isEss) query.set('scope', 'ess');
 
       const response = await requestJson<ReportsResponse>(
         `/api/v1/hire/reports${query.toString() ? `?${query.toString()}` : ''}`
@@ -547,6 +549,7 @@ export function HireReportsManager() {
       if (filters.requisitionId) query.set('requisitionId', filters.requisitionId);
       if (filters.recruiterMembershipId) query.set('recruiterMembershipId', filters.recruiterMembershipId);
       if (filters.hiringStream) query.set('hiringStream', filters.hiringStream);
+      if (isEss) query.set('scope', 'ess');
       query.set('section', section);
 
       const response = await fetch(`/api/v1/hire/reports/export?${query.toString()}`, {
@@ -697,17 +700,20 @@ export function HireReportsManager() {
 
       {/* Tabs Selector */}
       {data ? (
-        <div className="flex border-b border-slate-200 gap-2 overflow-x-auto whitespace-nowrap scrollbar-none text-xs">
+        <div className="flex border-b border-slate-200 gap-4 overflow-x-auto whitespace-nowrap scrollbar-none text-xs pb-px">
           {data.access.visibleSections.pipeline && (
             <button
               type="button"
               onClick={() => setActiveTab('pipeline')}
-              className={`px-3 py-1.5 font-semibold border-b-2 transition-all duration-200 ${
+              className={`flex items-center gap-1.5 px-1 py-2 font-semibold border-b-2 transition-all duration-200 ${
                 activeTab === 'pipeline'
                   ? 'border-[color:var(--primary)] text-[color:var(--primary)] font-bold'
-                  : 'border-transparent text-slate-500 hover:text-slate-700'
+                  : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-200'
               }`}
             >
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+              </svg>
               Recruitment Funnel
             </button>
           )}
@@ -715,12 +721,15 @@ export function HireReportsManager() {
             <button
               type="button"
               onClick={() => setActiveTab('contracts')}
-              className={`px-3 py-1.5 font-semibold border-b-2 transition-all duration-200 ${
+              className={`flex items-center gap-1.5 px-1 py-2 font-semibold border-b-2 transition-all duration-200 ${
                 activeTab === 'contracts'
                   ? 'border-[color:var(--primary)] text-[color:var(--primary)] font-bold'
-                  : 'border-transparent text-slate-500 hover:text-slate-700'
+                  : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-200'
               }`}
             >
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
               Contracts Book
             </button>
           )}
@@ -728,12 +737,15 @@ export function HireReportsManager() {
             <button
               type="button"
               onClick={() => setActiveTab('finance')}
-              className={`px-3 py-1.5 font-semibold border-b-2 transition-all duration-200 ${
+              className={`flex items-center gap-1.5 px-1 py-2 font-semibold border-b-2 transition-all duration-200 ${
                 activeTab === 'finance'
                   ? 'border-[color:var(--primary)] text-[color:var(--primary)] font-bold'
-                  : 'border-transparent text-slate-500 hover:text-slate-700'
+                  : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-200'
               }`}
             >
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
               Finance Operations
             </button>
           )}
@@ -741,12 +753,15 @@ export function HireReportsManager() {
             <button
               type="button"
               onClick={() => setActiveTab('health')}
-              className={`px-3 py-1.5 font-semibold border-b-2 transition-all duration-200 ${
+              className={`flex items-center gap-1.5 px-1 py-2 font-semibold border-b-2 transition-all duration-200 ${
                 activeTab === 'health'
                   ? 'border-[color:var(--primary)] text-[color:var(--primary)] font-bold'
-                  : 'border-transparent text-slate-500 hover:text-slate-700'
+                  : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-200'
               }`}
             >
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+              </svg>
               Requisition Health
             </button>
           )}
@@ -756,174 +771,260 @@ export function HireReportsManager() {
       {/* Tab Contents */}
       {data && activeTab === 'pipeline' && data.access.visibleSections.pipeline && (
         <div className="space-y-4">
-          {/* Funnel KPI Cards */}
-          {summaryCards.length > 0 ? (
-            <section className="grid gap-3 grid-cols-2 xl:grid-cols-5">
-              {summaryCards.map((card) => (
-                <StatCard key={card.label} label={card.label} value={card.value} hint={card.hint} tone={card.tone} />
-              ))}
-            </section>
-          ) : null}
-
-          {/* Funnel overview totals */}
-          <div className="grid gap-3 grid-cols-2 xl:grid-cols-5 text-xs">
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-slate-700">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Funnel total</p>
-              <p className="mt-1 text-sm font-semibold text-slate-900 text-ellipsis overflow-hidden">
-                {data.summary.funnel.sourced} sourced / {data.summary.funnel.joined} joined
-              </p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-slate-700">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Avg screen</p>
-              <p className="mt-1 text-sm font-semibold text-slate-900">{formatMetric(data.summary.metrics.avgDaysToScreen)}</p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-slate-700">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Avg submit</p>
-              <p className="mt-1 text-sm font-semibold text-slate-900">{formatMetric(data.summary.metrics.avgDaysToSubmit)}</p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-slate-700">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Avg offer</p>
-              <p className="mt-1 text-sm font-semibold text-slate-900">{formatMetric(data.summary.metrics.avgDaysToOffer)}</p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-slate-700">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Avg join</p>
-              <p className="mt-1 text-sm font-semibold text-slate-900">{formatMetric(data.summary.metrics.avgDaysToJoin)}</p>
-            </div>
+          {/* Sub-tabs Selector */}
+          <div className="flex bg-slate-100 p-1 rounded-lg gap-1 overflow-x-auto whitespace-nowrap scrollbar-none text-xs w-fit">
+            <button
+              type="button"
+              onClick={() => setSubTab('overview')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 font-semibold rounded-md transition-all duration-200 ${
+                subTab === 'overview'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50/50'
+              }`}
+            >
+              <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+              </svg>
+              Overview
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('requisition')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 font-semibold rounded-md transition-all duration-200 ${
+                subTab === 'requisition'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50/50'
+              }`}
+            >
+              <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 002 2h2a2 2 0 002-2" />
+              </svg>
+              By Requisition
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('client')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 font-semibold rounded-md transition-all duration-200 ${
+                subTab === 'client'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50/50'
+              }`}
+            >
+              <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+              </svg>
+              By Client
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('recruiter')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 font-semibold rounded-md transition-all duration-200 ${
+                subTab === 'recruiter'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50/50'
+              }`}
+            >
+              <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20H2m5 0v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+              </svg>
+              By Recruiter
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('analytics')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 font-semibold rounded-md transition-all duration-200 ${
+                subTab === 'analytics'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50/50'
+              }`}
+            >
+              <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+              </svg>
+              Analytics
+            </button>
           </div>
 
-          {/* Group tables side-by-side grid */}
-          <div className="grid gap-4 xl:grid-cols-2">
+          {subTab === 'overview' && (
+            <div className="space-y-4">
+              {/* Funnel KPI Cards */}
+              {summaryCards.length > 0 ? (
+                <section className="grid gap-3 grid-cols-2 xl:grid-cols-5">
+                  {summaryCards.map((card) => (
+                    <StatCard key={card.label} label={card.label} value={card.value} hint={card.hint} tone={card.tone} />
+                  ))}
+                </section>
+              ) : null}
+
+              {/* Funnel overview totals */}
+              <div className="grid gap-3 grid-cols-2 xl:grid-cols-5 text-xs">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-slate-700">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Funnel total</p>
+                  <p className="mt-1 text-sm font-semibold text-slate-900 text-ellipsis overflow-hidden">
+                    {data.summary.funnel.sourced} sourced / {data.summary.funnel.joined} joined
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-slate-700">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Avg screen</p>
+                  <p className="mt-1 text-sm font-semibold text-slate-900">{formatMetric(data.summary.metrics.avgDaysToScreen)}</p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-slate-700">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Avg submit</p>
+                  <p className="mt-1 text-sm font-semibold text-slate-900">{formatMetric(data.summary.metrics.avgDaysToSubmit)}</p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-slate-700">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Avg offer</p>
+                  <p className="mt-1 text-sm font-semibold text-slate-900">{formatMetric(data.summary.metrics.avgDaysToOffer)}</p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-slate-700">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Avg join</p>
+                  <p className="mt-1 text-sm font-semibold text-slate-900">{formatMetric(data.summary.metrics.avgDaysToJoin)}</p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {subTab === 'requisition' && (
             <GroupTable
               title="By requisition"
               description="Where each requisition stands."
               rows={data.groups.byRequisition ?? []}
             />
+          )}
+
+          {subTab === 'client' && (
             <GroupTable
               title="By client"
               description="Delivery by client account."
               rows={data.groups.byClient ?? []}
             />
-            <GroupTable
-              title="By recruiter"
-              description="Pipeline speed by recruiter."
-              rows={data.groups.byRecruiter ?? []}
-            />
+          )}
 
-            {/* Recruiter productivity */}
-            <SectionCard
-              title="Recruiter productivity"
-              description="Delivery ownership and conversion view."
-            >
-              <div className="table-shell overflow-x-auto">
-                <div className="table-grid-header lg:grid-cols-[minmax(0,1.25fr)_1fr_0.9fr_1fr] !py-2 text-xs">
-                  <span>Recruiter</span>
-                  <span>Volume</span>
-                  <span>Conversion</span>
-                  <span>Speed</span>
-                </div>
-                <div className="max-h-[220px] overflow-y-auto divide-y divide-slate-100">
-                  {(data.analytics.recruiterProductivity ?? []).length === 0 ? (
-                    <div className="px-5 py-6 text-sm text-[color:var(--text-muted)]">No recruiter productivity yet.</div>
-                  ) : (
-                    data.analytics.recruiterProductivity.map((row) => (
-                      <div key={row.id} className="table-grid-row items-center lg:grid-cols-[minmax(0,1.25fr)_1fr_0.9fr_1fr] !py-2 text-xs">
-                        <div>
-                          <p className="font-semibold text-slate-900">{row.label}</p>
-                          <p className="text-[color:var(--text-muted)]">{row.email}</p>
-                        </div>
-                        <div className="text-[color:var(--text-muted)]">
-                          <p>Sourced {row.sourced} · Sub {row.submitted}</p>
-                          <p>Int {row.interviewed} · Offered {row.offered}</p>
-                          <p>Sel {row.selected} · Joined {row.joined}</p>
-                        </div>
-                        <div className="text-[color:var(--text-muted)]">
-                          <p>Join conversion {formatPercent(row.joinedConversionPercent)}</p>
-                        </div>
-                        <div className="text-[color:var(--text-muted)]">
-                          <p>Avg sub {formatMetric(row.avgDaysToSubmit)}</p>
-                          <p>Avg join {formatMetric(row.avgDaysToJoin)}</p>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            </SectionCard>
-          </div>
+          {subTab === 'recruiter' && (
+            <div className="grid gap-4 xl:grid-cols-2">
+              <GroupTable
+                title="By recruiter"
+                description="Pipeline speed by recruiter."
+                rows={data.groups.byRecruiter ?? []}
+              />
 
-          {/* Rejection and Source effectiveness side-by-side */}
-          <div className="grid gap-4 xl:grid-cols-2">
-            {/* Rejection analytics */}
-            <SectionCard
-              title="Rejection analytics"
-              description="Rejection reasons breakdown."
-              actions={
-                data.access.canExportSensitive ? (
-                  <button type="button" className="btn-secondary !px-2 !py-0.5 text-xs" onClick={() => void exportSection('pipeline')} disabled={exportingSection !== null}>
-                    {exportingSection === 'pipeline' ? 'Exporting...' : 'Export'}
-                  </button>
-                ) : undefined
-              }
-            >
-              <div className="table-shell overflow-x-auto">
-                <div className="table-grid-header lg:grid-cols-[minmax(0,1.5fr)_0.9fr_0.8fr] !py-2 text-xs">
-                  <span>Reason</span>
-                  <span>Category</span>
-                  <span>Share</span>
-                </div>
-                <div className="max-h-[180px] overflow-y-auto divide-y divide-slate-100">
-                  {(data.analytics.rejectionReasons ?? []).length === 0 ? (
-                    <div className="px-5 py-6 text-sm text-[color:var(--text-muted)]">No rejection analytics yet.</div>
-                  ) : (
-                    data.analytics.rejectionReasons.map((row) => (
-                      <div key={row.key} className="table-grid-row lg:grid-cols-[minmax(0,1.5fr)_0.9fr_0.8fr] !py-2 text-xs">
-                        <div>
-                          <p className="font-semibold text-slate-900">{row.label}</p>
+              {/* Recruiter productivity */}
+              <SectionCard
+                title="Recruiter productivity"
+                description="Delivery ownership and conversion view."
+              >
+                <div className="table-shell overflow-x-auto">
+                  <div className="table-grid-header lg:grid-cols-[minmax(0,1.25fr)_1fr_0.9fr_1fr] !py-2 text-xs">
+                    <span>Recruiter</span>
+                    <span>Volume</span>
+                    <span>Conversion</span>
+                    <span>Speed</span>
+                  </div>
+                  <div className="max-h-[220px] overflow-y-auto divide-y divide-slate-100">
+                    {(data.analytics.recruiterProductivity ?? []).length === 0 ? (
+                      <div className="px-5 py-6 text-sm text-[color:var(--text-muted)]">No recruiter productivity yet.</div>
+                    ) : (
+                      data.analytics.recruiterProductivity.map((row) => (
+                        <div key={row.id} className="table-grid-row items-center lg:grid-cols-[minmax(0,1.25fr)_1fr_0.9fr_1fr] !py-2 text-xs">
+                          <div>
+                            <p className="font-semibold text-slate-900">{row.label}</p>
+                            <p className="text-[color:var(--text-muted)]">{row.email}</p>
+                          </div>
+                          <div className="text-[color:var(--text-muted)]">
+                            <p>Sourced {row.sourced} · Sub {row.submitted}</p>
+                            <p>Int {row.interviewed} · Offered {row.offered}</p>
+                            <p>Sel {row.selected} · Joined {row.joined}</p>
+                          </div>
+                          <div className="text-[color:var(--text-muted)]">
+                            <p>Join conversion {formatPercent(row.joinedConversionPercent)}</p>
+                          </div>
+                          <div className="text-[color:var(--text-muted)]">
+                            <p>Avg sub {formatMetric(row.avgDaysToSubmit)}</p>
+                            <p>Avg join {formatMetric(row.avgDaysToJoin)}</p>
+                          </div>
                         </div>
-                        <div className="text-[color:var(--text-muted)]">{row.category || '-'}</div>
-                        <div className="text-[color:var(--text-muted)]">
-                          {row.count} / {formatPercent(row.percent)}
-                        </div>
-                      </div>
-                    ))
-                  )}
+                      ))
+                    )}
+                  </div>
                 </div>
-              </div>
-            </SectionCard>
+              </SectionCard>
+            </div>
+          )}
 
-            {/* Source effectiveness */}
-            <SectionCard
-              title="Source effectiveness"
-              description="Sourcing channel outcomes."
-            >
-              <div className="table-shell overflow-x-auto">
-                <div className="table-grid-header lg:grid-cols-[minmax(0,1.4fr)_0.85fr_0.8fr_0.8fr] !py-2 text-xs">
-                  <span>Source</span>
-                  <span>Sourced</span>
-                  <span>Submitted</span>
-                  <span>Joined</span>
-                </div>
-                <div className="max-h-[180px] overflow-y-auto divide-y divide-slate-100">
-                  {(data.analytics.sourceEffectiveness ?? []).length === 0 ? (
-                    <div className="px-5 py-6 text-sm text-[color:var(--text-muted)]">No source analytics yet.</div>
-                  ) : (
-                    data.analytics.sourceEffectiveness.map((row) => (
-                      <div key={row.key} className="table-grid-row lg:grid-cols-[minmax(0,1.4fr)_0.85fr_0.8fr_0.8fr] !py-2 text-xs">
-                        <div>
-                          <p className="font-semibold text-slate-900">{row.label}</p>
+          {subTab === 'analytics' && (
+            <div className="grid gap-4 xl:grid-cols-2">
+              {/* Rejection analytics */}
+              <SectionCard
+                title="Rejection analytics"
+                description="Rejection reasons breakdown."
+                actions={
+                  data.access.canExportSensitive ? (
+                    <button type="button" className="btn-secondary !px-2 !py-0.5 text-xs" onClick={() => void exportSection('pipeline')} disabled={exportingSection !== null}>
+                      {exportingSection === 'pipeline' ? 'Exporting...' : 'Export'}
+                    </button>
+                  ) : undefined
+                }
+              >
+                <div className="table-shell overflow-x-auto">
+                  <div className="table-grid-header lg:grid-cols-[minmax(0,1.5fr)_0.9fr_0.8fr] !py-2 text-xs">
+                    <span>Reason</span>
+                    <span>Category</span>
+                    <span>Share</span>
+                  </div>
+                  <div className="max-h-[180px] overflow-y-auto divide-y divide-slate-100">
+                    {(data.analytics.rejectionReasons ?? []).length === 0 ? (
+                      <div className="px-5 py-6 text-sm text-[color:var(--text-muted)]">No rejection analytics yet.</div>
+                    ) : (
+                      data.analytics.rejectionReasons.map((row) => (
+                        <div key={row.key} className="table-grid-row lg:grid-cols-[minmax(0,1.5fr)_0.9fr_0.8fr] !py-2 text-xs">
+                          <div>
+                            <p className="font-semibold text-slate-900">{row.label}</p>
+                          </div>
+                          <div className="text-[color:var(--text-muted)]">{row.category || '-'}</div>
+                          <div className="text-[color:var(--text-muted)]">
+                            {row.count} / {formatPercent(row.percent)}
+                          </div>
                         </div>
-                        <div className="text-[color:var(--text-muted)]">{row.count}</div>
-                        <div className="text-[color:var(--text-muted)]">{row.submittedCount}</div>
-                        <div className="text-[color:var(--text-muted)]">
-                          {row.joinedCount} / {formatPercent(row.percent)}
-                        </div>
-                      </div>
-                    ))
-                  )}
+                      ))
+                    )}
+                  </div>
                 </div>
-              </div>
-            </SectionCard>
-          </div>
+              </SectionCard>
+
+              {/* Source effectiveness */}
+              <SectionCard
+                title="Source effectiveness"
+                description="Sourcing channel outcomes."
+              >
+                <div className="table-shell overflow-x-auto">
+                  <div className="table-grid-header lg:grid-cols-[minmax(0,1.4fr)_0.85fr_0.8fr_0.8fr] !py-2 text-xs">
+                    <span>Source</span>
+                    <span>Sourced</span>
+                    <span>Submitted</span>
+                    <span>Joined</span>
+                  </div>
+                  <div className="max-h-[180px] overflow-y-auto divide-y divide-slate-100">
+                    {(data.analytics.sourceEffectiveness ?? []).length === 0 ? (
+                      <div className="px-5 py-6 text-sm text-[color:var(--text-muted)]">No source analytics yet.</div>
+                    ) : (
+                      data.analytics.sourceEffectiveness.map((row) => (
+                        <div key={row.key} className="table-grid-row lg:grid-cols-[minmax(0,1.4fr)_0.85fr_0.8fr_0.8fr] !py-2 text-xs">
+                          <div>
+                            <p className="font-semibold text-slate-900">{row.label}</p>
+                          </div>
+                          <div className="text-[color:var(--text-muted)]">{row.count}</div>
+                          <div className="text-[color:var(--text-muted)]">{row.submittedCount}</div>
+                          <div className="text-[color:var(--text-muted)]">
+                            {row.joinedCount} / {formatPercent(row.percent)}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </SectionCard>
+            </div>
+          )}
         </div>
       )}
 
