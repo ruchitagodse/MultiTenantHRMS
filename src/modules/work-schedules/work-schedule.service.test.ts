@@ -228,4 +228,50 @@ describe('workScheduleUtils', () => {
       });
     }).toThrow('Saturday must be enabled when Saturday occurrence rules include working Saturdays');
   });
+
+  it('normalizes enabled late mark policy for clock-based schedules', () => {
+    expect(
+      workScheduleUtils.normalizeLateMarkPolicy({
+        scheduleType: 'clock_based',
+        lateMarkEnabled: true,
+        lateMarkGraceMinutes: 15,
+        allowedLateMarksPerMonth: 3,
+        lateMarkPenaltyMode: 'lop_half_day'
+      })
+    ).toEqual({
+      lateMarkEnabled: true,
+      lateMarkGraceMinutes: 15,
+      allowedLateMarksPerMonth: 3,
+      lateMarkPenaltyMode: 'lop_half_day'
+    });
+  });
+
+  it('clears late mark policy when disabled', () => {
+    expect(
+      workScheduleUtils.normalizeLateMarkPolicy({
+        scheduleType: 'clock_based',
+        lateMarkEnabled: false,
+        lateMarkGraceMinutes: 15,
+        allowedLateMarksPerMonth: 3,
+        lateMarkPenaltyMode: 'lop'
+      })
+    ).toEqual({
+      lateMarkEnabled: false,
+      lateMarkGraceMinutes: null,
+      allowedLateMarksPerMonth: null,
+      lateMarkPenaltyMode: null
+    });
+  });
+
+  it('rejects late mark policy for duration-based schedules', () => {
+    expect(() =>
+      workScheduleUtils.normalizeLateMarkPolicy({
+        scheduleType: 'duration_based',
+        lateMarkEnabled: true,
+        lateMarkGraceMinutes: 15,
+        allowedLateMarksPerMonth: 3,
+        lateMarkPenaltyMode: 'lop'
+      })
+    ).toThrow('Late mark policy is supported only for clock-based schedules');
+  });
 });

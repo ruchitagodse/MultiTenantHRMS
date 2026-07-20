@@ -1,5 +1,5 @@
 # SSOT - attendance Module
-## Status: Implemented (ESS Slice 1)
+## Status: Implemented (ESS Slice 1); credited-hours and late-mark rule locked, code alignment pending
 
 **Module:** `attendance`  
 **Project:** UJustGrow  
@@ -18,6 +18,8 @@ It owns:
 - tenant attendance audit review for tenant_admin users
 - ESS employee attendance entry surfaces
 - current-session and current-break status needed for ESS banners and dashboard snippets
+- credited attendance-minute calculation and full-day/half-day classification
+- attendance-report late-mark evaluation and monthly late-mark counting
 
 It does not own:
 - app authentication
@@ -30,6 +32,8 @@ It does not own:
 - attendance business-day evaluation uses the timezone from the resolved work schedule
 - multiple sessions per business day are supported
 - multiple breaks per session are supported
+- credited attendance minutes include actual worked minutes plus recorded break minutes capped by the resolved work schedule's configured break allowance
+- late marks apply only to clock-based attendance days that finish with a full-day classification
 
 ## 3. Data Ownership
 
@@ -136,6 +140,23 @@ Expected ESS surfaces:
 - if no tenant default schedule exists, employee attendance marking must be blocked with a validation error
 - full-day and half-day attendance classification thresholds are resolved from the schedule day first, then from the schedule defaults when the day inherits
 - attendance classification uses the exact saved threshold values; it must not proportionally scale thresholds based on scheduled minutes
+- attendance classification and late-mark evaluation must run in this order:
+  1. sum the day's actual worked minutes across attendance sessions
+  2. sum the day's recorded break minutes
+  3. calculate `creditedAttendanceMinutes = actualWorkedMinutes + min(recordedBreakMinutes, configuredBreakAllowanceMinutes)`
+  4. classify as full day when credited attendance minutes are greater than or equal to the resolved full-day minimum
+  5. otherwise classify as half day when credited attendance minutes are greater than or equal to the resolved half-day minimum
+  6. otherwise classify as short day or absent according to the attendance-state rules
+  7. only after a full-day classification, evaluate whether the first login was later than the scheduled start plus grace time
+- configured break allowance is a cap, not an automatic credit: no recorded break means zero credited break minutes, and excess break above the cap is not credited
+- equality qualifies at attendance thresholds: exactly the full-day minimum is full day, and exactly the half-day minimum is half day
+- for clock-based schedules, `lateCutoff = scheduledStartTime + lateMarkGraceMinutes`
+- a first login at or before the late cutoff is on time; a first login strictly after the cutoff is late
+- a late first login increments the monthly late-mark count only when the final pre-penalty attendance classification is full day
+- half-day, short-day, absent, approved-leave, holiday, and weekly-off results must never receive or increment a late mark, even when their first login is after the cutoff
+- a full-day result remains eligible for a late mark regardless of how late the employee started; for example, a 12:00 PM first login that still reaches the full-day credited-minutes threshold is full day plus a late mark
+- monthly late-mark penalties apply on the configured count itself and each exact multiple; with a configured count of `3`, the 3rd, 6th, 9th, and subsequent matching late marks are penalty events
+- a penalty event converts the qualifying full-day report result to the configured full-day LOP or half-day LOP outcome
 - schedule changes must be effective-dated so historical attendance continues to resolve against the schedule that was active on that attendance date
 - attendance day rows snapshot the resolved schedule name, timezone, source, and holiday state for the business date so history remains understandable even after later assignment changes
 - holiday awareness is informational in this slice: holidays are surfaced on the ESS attendance views and day snapshots, but attendance marking is still allowed when work happens on a holiday
@@ -199,6 +220,15 @@ Audit viewer rules:
 - attendance day calculation respects resolved schedule timezone
 - attendance day classification uses weekday threshold overrides exactly when configured
 - attendance day classification falls back to schedule default thresholds exactly when weekday overrides are absent
+- credited attendance calculation adds recorded break minutes only up to the configured break allowance
+- credited attendance calculation grants no break credit when no break is recorded
+- exactly meeting the full-day or half-day threshold qualifies for that classification
+- a full-day result after the grace cutoff receives and increments a late mark
+- a full-day result at the grace cutoff does not receive a late mark
+- a full-day result remains late-mark eligible after a substantially late first login when credited minutes still meet the full-day threshold
+- half-day and short-day results after the grace cutoff do not receive or increment a late mark
+- approved leave, absence, holiday, and weekly-off results do not receive or increment a late mark
+- monthly late-mark penalties occur on the configured count and its exact multiples
 - historical attendance resolution respects effective-dated schedule assignment changes
 - ESS dashboard and `/ess/attendance` show the same day state and business-date timezone
 - shared ESS shell banner shows the current active break state consistently across `/ess` and nested ESS pages

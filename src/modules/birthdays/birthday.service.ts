@@ -273,8 +273,12 @@ const getSessionEmployee = async (tenantId: string, ctx: TenantScopedSession) =>
       id: true,
       displayName: true,
       profilePhotoUrl: true,
-      dateOfBirth: true,
-      joinDate: true
+      joinDate: true,
+      personalDetails: {
+        select: {
+          dateOfBirth: true
+        }
+      }
     }
   });
 
@@ -407,8 +411,8 @@ const listBirthdayEmployees = async (
     office?: string;
     jobTitle?: string;
   }
-) =>
-  prisma.employee.findMany({
+) => {
+  const employees = await prisma.employee.findMany({
     where: {
       ...employeeWhere(tenantId),
       departmentId: filters?.departmentId,
@@ -422,11 +426,15 @@ const listBirthdayEmployees = async (
       displayName: true,
       profilePhotoUrl: true,
       employeeCode: true,
-      dateOfBirth: true,
       joinDate: true,
       designation: true,
       office: true,
       membershipId: true,
+      personalDetails: {
+        select: {
+          dateOfBirth: true
+        }
+      },
       department: {
         select: {
           id: true,
@@ -445,6 +453,12 @@ const listBirthdayEmployees = async (
       }
     }
   });
+
+  return employees.map((employee) => ({
+    ...employee,
+    dateOfBirth: employee.personalDetails?.dateOfBirth ?? null
+  }));
+};
 
 const toCelebrationAssetRecord = (
   employee: BirthdayEmployee,
@@ -1026,8 +1040,12 @@ export const sendBirthdayWish = async (
     select: {
       id: true,
       displayName: true,
-      dateOfBirth: true,
-      joinDate: true
+      joinDate: true,
+      personalDetails: {
+        select: {
+          dateOfBirth: true
+        }
+      }
     }
   });
 
@@ -1036,7 +1054,9 @@ export const sendBirthdayWish = async (
   }
 
   const sourceDate =
-    parsedInput.celebrationType === 'birthday' ? recipient.dateOfBirth : recipient.joinDate;
+    parsedInput.celebrationType === 'birthday'
+      ? recipient.personalDetails?.dateOfBirth ?? null
+      : recipient.joinDate;
 
   if (!sourceDate) {
     throw new NotFoundError('Celebration employee');

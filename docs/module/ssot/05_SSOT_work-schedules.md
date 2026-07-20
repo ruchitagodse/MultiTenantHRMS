@@ -1,5 +1,5 @@
 # SSOT - work-schedules Module
-## Status: Implemented and Extended
+## Status: Implemented and Extended; break-allowance and late-mark rule locked, code alignment pending
 
 **Module:** `work-schedules`  
 **Project:** UJustGrow  
@@ -16,6 +16,8 @@ It owns:
 - duration-based and clock-based schedule definitions
 - per-day working time configuration
 - optional weekday attendance-threshold overrides that inherit from the schedule by default
+- schedule-level break allowance used when calculating credited attendance minutes
+- optional clock-based late-mark policy, grace minutes, monthly penalty cycle, and penalty mode
 - monthly occurrence rules for alternate working Saturdays and similar recurring weekday patterns
 - effective-dated schedule assignment and resolution
 - attendance-timezone resolution through the resolved work schedule
@@ -35,6 +37,8 @@ Work schedules in this slice support:
 - schedule type (`duration_based`, `clock_based`)
 - day-level enabled/disabled working time configuration
 - optional weekday-level full-day and half-day attendance minimum overrides
+- configured break allowance in minutes
+- optional late-mark policy for clock-based schedules
 - monthly occurrence overrides for weekday rules, starting with Saturday patterns such as:
   - 1st/3rd/5th Saturday working
   - 2nd/4th Saturday working
@@ -49,7 +53,7 @@ Work schedules in this slice support:
   - tenant
 
 Later planned scope:
-- break handling for clock-based schedules (decision pending: fixed break minutes vs multi-segment work windows)
+- multi-segment work windows beyond the locked configured break-allowance rule
 - overtime rule linkage
 - attendance regularization dependencies
 
@@ -71,6 +75,11 @@ Minimum `work_schedules` fields:
 - `full_day_minimum_minutes`
 - `half_day_minimum_minutes`
 - `schedule_type`
+- `break_allowance_minutes`
+- `late_mark_enabled`
+- `late_mark_grace_minutes`
+- `allowed_late_marks_per_month`
+- `late_mark_penalty_mode`
 - `is_default`
 - `status`
 - `created_at`
@@ -148,11 +157,22 @@ Live HTTP surfaces:
 - restoring a schedule does not automatically mark it as default
 - schedule day rows must be consistent with the selected schedule type
 - schedule-level full-day and half-day minimums are the default attendance classification thresholds for all working days
+- `break_allowance_minutes` is a non-negative schedule-level cap on recorded break time that may be credited toward attendance classification
+- credited attendance minutes are `actual worked minutes + min(recorded break minutes, break_allowance_minutes)`
+- configured break allowance is not granted automatically when no break was recorded; only recorded break minutes up to the configured cap are credited
+- recorded break minutes above the configured allowance do not increase credited attendance minutes
 - weekday-level attendance thresholds are optional overrides; when absent, the weekday inherits the schedule-level thresholds
 - if a weekday override is present, both full-day and half-day minimums must be provided together
 - weekday half-day minimum must be less than weekday full-day minimum
 - weekday full-day minimum must not exceed that weekday's scheduled working minutes
 - off days must not carry active weekday attendance-threshold overrides
+- late-mark policy is supported only for clock-based schedules because it requires a scheduled start time
+- late-mark grace minutes are measured from the resolved schedule day's start time
+- a login exactly at the scheduled start plus grace boundary is on time; a first login strictly after that boundary is late
+- late-mark policy is evaluated only after credited attendance minutes classify the day as full day
+- half-day, short-day, absent, approved-leave, holiday, and weekly-off results must not receive or increment a late mark
+- when enabled, the monthly late-mark penalty applies on the configured count itself and on each exact multiple of that count; for a count of `3`, penalties occur on late marks `3`, `6`, `9`, and so on
+- late-mark penalty mode may convert the qualifying full-day result to full-day LOP or half-day LOP for reporting and payroll
 - schedule timezone is the attendance-timezone source once schedule assignment is live
 - monthly occurrence rules may override the base weekday rule for the matching occurrence only
 - if no monthly occurrence rule matches a weekday, the normal weekday rule applies
@@ -179,6 +199,9 @@ Live HTTP surfaces:
 - duplicate schedule name in tenant -> conflict
 - invalid schedule timezone -> validation error
 - invalid day or time payload -> validation error
+- negative break allowance -> validation error
+- enabled late-mark policy on a duration-based schedule -> validation error
+- enabled late-mark policy without a usable scheduled start time -> validation error
 - incomplete weekday attendance-threshold override -> validation error
 - weekday half-day threshold greater than or equal to weekday full-day threshold -> validation error
 - weekday full-day threshold greater than scheduled day minutes -> validation error
@@ -201,6 +224,7 @@ Audit events required for:
 
 ## 8. Dependency Notes
 - attendance depends on this module for work schedule assignment, timezone resolution, target-date schedule interpretation, and exact threshold resolution for day classification
+- attendance depends on this module for the configured break allowance and clock-based late-mark policy resolved for the target date
 - leave should later rely on these templates for business-day logic where schedule-aware leave rules are needed
 - employee, department, and office modules are the assignment sources for layered fallback
 - reporting-manager authority depends on a real employee-manager relationship rather than free-text manager names

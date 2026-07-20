@@ -8,6 +8,47 @@ import { logger } from '@/shared/logging/logger';
 const toNumber = (value: Prisma.Decimal | number | null | undefined) =>
   value == null ? 0 : value instanceof Prisma.Decimal ? value.toNumber() : value;
 
+const payslipProfileEmployeeSelect = Prisma.validator<Prisma.EmployeeSelect>()({
+  displayName: true,
+  employeeCode: true,
+  joinDate: true,
+  designation: true,
+  office: true,
+  department: {
+    select: {
+      name: true
+    }
+  },
+  jobTitleRecord: {
+    select: {
+      title: true
+    }
+  },
+  officeRecord: {
+    select: {
+      name: true
+    }
+  },
+  statutoryDetails: {
+    select: {
+      panNumber: true,
+      uanNumber: true,
+      epsAccountNumber: true
+    }
+  },
+  personalDetails: {
+    select: {
+      gender: true
+    }
+  },
+  bankDetails: {
+    select: {
+      bankName: true,
+      bankAccountNumber: true
+    }
+  }
+});
+
 const parseAttendanceSummaryDetails = (
   value: unknown
 ): {
@@ -35,10 +76,19 @@ const parseAttendanceSummaryDetails = (
       employeeName?: string;
       employeeCode?: string | null;
       monthDays?: number;
+      calendarDays?: number;
+      scheduledWorkingDays?: number;
       workingDays?: number;
       offDays?: number;
+      weeklyOffDays?: number;
       payableDays?: number;
       lopDays?: number;
+      workingDayPayableDays?: number;
+      workingDayLopDays?: number;
+      calendarDayPayableDays?: number;
+      calendarDayLopDays?: number;
+      joiningAdjustmentDays?: number;
+      exitAdjustmentDays?: number;
       paidLeaveDays?: number;
       presentDays?: number;
       absentDays?: number;
@@ -57,10 +107,19 @@ const parseAttendanceSummaryDetails = (
       employeeName?: string;
       employeeCode?: string | null;
       monthDays?: number;
+      calendarDays?: number;
+      scheduledWorkingDays?: number;
       workingDays?: number;
       offDays?: number;
+      weeklyOffDays?: number;
       payableDays?: number;
       lopDays?: number;
+      workingDayPayableDays?: number;
+      workingDayLopDays?: number;
+      calendarDayPayableDays?: number;
+      calendarDayLopDays?: number;
+      joiningAdjustmentDays?: number;
+      exitAdjustmentDays?: number;
       paidLeaveDays?: number;
       presentDays?: number;
       absentDays?: number;
@@ -1521,42 +1580,7 @@ export const getEssEmployeePayslipDetail = async (payslipId: string, session: Te
           }
         },
         employee: {
-          select: {
-            displayName: true,
-            employeeCode: true,
-            gender: true,
-            joinDate: true,
-            designation: true,
-            office: true,
-            department: {
-              select: {
-                name: true
-              }
-            },
-            jobTitleRecord: {
-              select: {
-                title: true
-              }
-            },
-            officeRecord: {
-              select: {
-                name: true
-              }
-            },
-            statutoryDetails: {
-              select: {
-                panNumber: true,
-                uanNumber: true,
-                epsAccountNumber: true
-              }
-            },
-            bankDetails: {
-              select: {
-                bankName: true,
-                bankAccountNumber: true
-              }
-            }
-          }
+          select: payslipProfileEmployeeSelect
         }
       }
     }),
@@ -1602,6 +1626,11 @@ export const getEssEmployeePayslipDetail = async (payslipId: string, session: Te
             componentCode: string;
             componentType: 'earning' | 'deduction';
             calculationMode: 'fixed' | 'formula' | 'input_based';
+            prorationMethod?: 'calendar_days' | 'working_days' | 'fixed_30_days';
+            monthlyAmount?: number;
+            lopDays?: number;
+            divisor?: number;
+            lopDeduction?: number;
             plannedAmount: number;
             creditedAmount: number;
             amount: number;
@@ -1617,10 +1646,19 @@ export const getEssEmployeePayslipDetail = async (payslipId: string, session: Te
       employeeName?: string;
       employeeCode?: string | null;
       monthDays?: number;
+      calendarDays?: number;
+      scheduledWorkingDays?: number;
       workingDays?: number;
       offDays?: number;
+      weeklyOffDays?: number;
       payableDays?: number;
       lopDays?: number;
+      workingDayPayableDays?: number;
+      workingDayLopDays?: number;
+      calendarDayPayableDays?: number;
+      calendarDayLopDays?: number;
+      joiningAdjustmentDays?: number;
+      exitAdjustmentDays?: number;
       paidLeaveDays?: number;
       presentDays?: number;
       absentDays?: number;
@@ -1668,7 +1706,7 @@ export const getEssEmployeePayslipDetail = async (payslipId: string, session: Te
       employee: {
         name: payrollPayslip.employee.displayName,
         code: payrollPayslip.employee.employeeCode,
-        gender: payrollPayslip.employee.gender,
+        gender: payrollPayslip.employee.personalDetails?.gender ?? null,
         joinDate: payrollPayslip.employee.joinDate?.toISOString() ?? null,
         designation:
           payrollPayslip.employee.jobTitleRecord?.title ?? payrollPayslip.employee.designation,

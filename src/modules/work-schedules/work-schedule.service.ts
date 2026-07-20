@@ -1,4 +1,9 @@
-import { Weekday, WorkScheduleStatus, WorkScheduleType } from '@prisma/client';
+import {
+  Weekday,
+  WorkScheduleLateMarkPenaltyMode,
+  WorkScheduleStatus,
+  WorkScheduleType
+} from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '@/shared/db/prisma';
 import {
@@ -70,6 +75,8 @@ const occurrenceRuleInputSchema = z.object({
   enabled: z.boolean()
 });
 
+const lateMarkPenaltyModeSchema = z.enum(['lop', 'lop_half_day']);
+
 const createWorkScheduleSchema = z.object({
   tenantId: z.string().min(1),
   name: z
@@ -87,6 +94,10 @@ const createWorkScheduleSchema = z.object({
   fullDayMinimumMinutes: z.number().int().min(1).max(1440).optional(),
   halfDayMinimumMinutes: z.number().int().min(1).max(1440).optional(),
   scheduleType: scheduleTypeSchema,
+  lateMarkEnabled: z.boolean().optional(),
+  lateMarkGraceMinutes: z.number().int().min(0).max(1440).optional().nullable(),
+  allowedLateMarksPerMonth: z.number().int().min(1).max(31).optional().nullable(),
+  lateMarkPenaltyMode: lateMarkPenaltyModeSchema.optional().nullable(),
   isDefault: z.boolean().optional(),
   days: z
     .array(
@@ -231,6 +242,40 @@ const normalizeDayAttendanceThresholds = ({
     inheritsScheduleThresholds: false,
     fullDayMinimumMinutes,
     halfDayMinimumMinutes
+  };
+};
+
+const normalizeLateMarkPolicy = ({
+  scheduleType,
+  lateMarkEnabled,
+  lateMarkGraceMinutes,
+  allowedLateMarksPerMonth,
+  lateMarkPenaltyMode
+}: {
+  scheduleType: z.infer<typeof scheduleTypeSchema>;
+  lateMarkEnabled?: boolean;
+  lateMarkGraceMinutes?: number | null;
+  allowedLateMarksPerMonth?: number | null;
+  lateMarkPenaltyMode?: z.infer<typeof lateMarkPenaltyModeSchema> | null;
+}) => {
+  if (!lateMarkEnabled) {
+    return {
+      lateMarkEnabled: false,
+      lateMarkGraceMinutes: null,
+      allowedLateMarksPerMonth: null,
+      lateMarkPenaltyMode: null
+    };
+  }
+
+  if (scheduleType !== 'clock_based') {
+    throw new ValidationError('Late mark policy is supported only for clock-based schedules');
+  }
+
+  return {
+    lateMarkEnabled: true,
+    lateMarkGraceMinutes: lateMarkGraceMinutes ?? 30,
+    allowedLateMarksPerMonth: allowedLateMarksPerMonth ?? 3,
+    lateMarkPenaltyMode: (lateMarkPenaltyMode ?? 'lop') as WorkScheduleLateMarkPenaltyMode
   };
 };
 
@@ -583,6 +628,10 @@ export const formatWorkSchedule = (
     fullDayMinimumMinutes: number;
     halfDayMinimumMinutes: number;
     scheduleType: WorkScheduleType;
+    lateMarkEnabled: boolean;
+    lateMarkGraceMinutes: number | null;
+    allowedLateMarksPerMonth: number | null;
+    lateMarkPenaltyMode: WorkScheduleLateMarkPenaltyMode | null;
     isDefault: boolean;
     status: WorkScheduleStatus;
     createdAt: Date;
@@ -649,6 +698,10 @@ export const formatWorkSchedule = (
     halfDayMinimumMinutes: schedule.halfDayMinimumMinutes,
     halfDayMinimumLabel: formatMinutesAsHours(schedule.halfDayMinimumMinutes),
     scheduleType: schedule.scheduleType,
+    lateMarkEnabled: schedule.lateMarkEnabled,
+    lateMarkGraceMinutes: schedule.lateMarkGraceMinutes,
+    allowedLateMarksPerMonth: schedule.allowedLateMarksPerMonth,
+    lateMarkPenaltyMode: schedule.lateMarkPenaltyMode,
     isDefault: schedule.isDefault,
     status: schedule.status,
     activeDayCount: orderedDays.filter((day) => day.enabled).length,
@@ -793,6 +846,13 @@ export const createWorkSchedule = async (
     fullDayMinimumMinutes: parsedInput.fullDayMinimumMinutes,
     halfDayMinimumMinutes: parsedInput.halfDayMinimumMinutes
   });
+  const normalizedLateMarkPolicy = normalizeLateMarkPolicy({
+    scheduleType: parsedInput.scheduleType,
+    lateMarkEnabled: parsedInput.lateMarkEnabled,
+    lateMarkGraceMinutes: parsedInput.lateMarkGraceMinutes,
+    allowedLateMarksPerMonth: parsedInput.allowedLateMarksPerMonth,
+    lateMarkPenaltyMode: parsedInput.lateMarkPenaltyMode
+  });
   await ensureUniqueScheduleName(parsedInput.tenantId, normalizedName);
 
   const schedule = await prisma.$transaction(async (transaction) => {
@@ -818,6 +878,10 @@ export const createWorkSchedule = async (
         fullDayMinimumMinutes: normalizedThresholds.fullDayMinimumMinutes,
         halfDayMinimumMinutes: normalizedThresholds.halfDayMinimumMinutes,
         scheduleType: parsedInput.scheduleType,
+        lateMarkEnabled: normalizedLateMarkPolicy.lateMarkEnabled,
+        lateMarkGraceMinutes: normalizedLateMarkPolicy.lateMarkGraceMinutes,
+        allowedLateMarksPerMonth: normalizedLateMarkPolicy.allowedLateMarksPerMonth,
+        lateMarkPenaltyMode: normalizedLateMarkPolicy.lateMarkPenaltyMode,
         isDefault: parsedInput.isDefault ?? false,
         days: createScheduleDaysPayload({
           normalizedDays,
@@ -888,6 +952,22 @@ export const updateWorkSchedule = async (
     standardHoursPerDayMinutes: nextStandardHoursPerDayMinutes,
     fullDayMinimumMinutes: parsedInput.fullDayMinimumMinutes ?? existing.fullDayMinimumMinutes,
     halfDayMinimumMinutes: parsedInput.halfDayMinimumMinutes ?? existing.halfDayMinimumMinutes
+  });
+  const normalizedLateMarkPolicy = normalizeLateMarkPolicy({
+    scheduleType: nextScheduleType,
+    lateMarkEnabled: parsedInput.lateMarkEnabled ?? existing.lateMarkEnabled,
+    lateMarkGraceMinutes:
+      parsedInput.lateMarkGraceMinutes === undefined
+        ? existing.lateMarkGraceMinutes
+        : parsedInput.lateMarkGraceMinutes,
+    allowedLateMarksPerMonth:
+      parsedInput.allowedLateMarksPerMonth === undefined
+        ? existing.allowedLateMarksPerMonth
+        : parsedInput.allowedLateMarksPerMonth,
+    lateMarkPenaltyMode:
+      parsedInput.lateMarkPenaltyMode === undefined
+        ? existing.lateMarkPenaltyMode
+        : parsedInput.lateMarkPenaltyMode
   });
   const normalizedDays =
     parsedInput.days === undefined
@@ -974,6 +1054,10 @@ export const updateWorkSchedule = async (
         fullDayMinimumMinutes: normalizedThresholds.fullDayMinimumMinutes,
         halfDayMinimumMinutes: normalizedThresholds.halfDayMinimumMinutes,
         scheduleType: nextScheduleType,
+        lateMarkEnabled: normalizedLateMarkPolicy.lateMarkEnabled,
+        lateMarkGraceMinutes: normalizedLateMarkPolicy.lateMarkGraceMinutes,
+        allowedLateMarksPerMonth: normalizedLateMarkPolicy.allowedLateMarksPerMonth,
+        lateMarkPenaltyMode: normalizedLateMarkPolicy.lateMarkPenaltyMode,
         isDefault: nextIsDefault,
         days: createScheduleDaysPayload({
           normalizedDays,
@@ -1217,6 +1301,7 @@ export const workScheduleUtils = {
   normalizeOccurrenceRules,
   assertSaturdayOccurrenceConsistency,
   deriveSaturdayPattern,
+  normalizeLateMarkPolicy,
   formatMinutesAsHours,
   createScheduleDaysPayload
 };

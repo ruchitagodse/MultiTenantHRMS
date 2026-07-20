@@ -11,6 +11,7 @@ type SalaryComponent = {
   calculationMode: 'fixed' | 'formula' | 'input_based';
   inputBehavior: 'per_payroll' | 'employee_recurring' | null;
   isTaxable: boolean;
+  isProratable: boolean;
   isActive: boolean;
 };
 
@@ -21,6 +22,7 @@ type SalaryComponentForm = {
   calculationMode: 'fixed' | 'formula' | 'input_based';
   inputBehavior: 'per_payroll' | 'employee_recurring' | null;
   isTaxable: boolean;
+  isProratable: boolean;
   isActive: boolean;
 };
 
@@ -44,6 +46,7 @@ const DEFAULT_FORM: SalaryComponentForm = {
   calculationMode: 'fixed',
   inputBehavior: null,
   isTaxable: false,
+  isProratable: false,
   isActive: true
 };
 
@@ -192,6 +195,7 @@ export function PayrollComponentsManager({
       calculationMode: component.calculationMode,
       inputBehavior: component.calculationMode === 'input_based' ? component.inputBehavior : null,
       isTaxable: component.isTaxable,
+      isProratable: component.isProratable,
       isActive: component.isActive
     });
     setDrawerOpen(true);
@@ -429,10 +433,10 @@ export function PayrollComponentsManager({
           ) : null}
 
           {filteredComponents.map((component) => {
-            const modeLabel =
-              component.calculationMode === 'input_based' && component.inputBehavior
-                ? `${component.calculationMode} - ${component.inputBehavior}`
-                : component.calculationMode;
+          const modeLabel =
+            component.calculationMode === 'input_based' && component.inputBehavior
+              ? `${component.calculationMode} - ${component.inputBehavior}`
+              : component.calculationMode;
 
             const isSelected = editingId === component.id && drawerOpen;
 
@@ -457,6 +461,15 @@ export function PayrollComponentsManager({
                         {component.componentType}
                       </span>
                       <span className="rounded-full bg-sky-50 px-3 py-1 text-sky-700">{modeLabel}</span>
+                      <span
+                        className={
+                          component.isProratable
+                            ? 'rounded-full bg-emerald-50 px-3 py-1 text-emerald-700'
+                            : 'rounded-full bg-slate-100 px-3 py-1 text-slate-600'
+                        }
+                      >
+                        {component.isProratable ? 'LOP proratable' : 'Not proratable'}
+                      </span>
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -630,6 +643,19 @@ export function PayrollComponentsManager({
                       }}
                     />
                     Taxable
+                  </label>
+                  <label className="flex items-center gap-3 rounded-[1.25rem] border border-[color:var(--border)] bg-slate-50 px-4 py-3 text-sm text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={form.isProratable}
+                      onChange={(event) => {
+                        setForm((current) => ({
+                          ...current,
+                          isProratable: event.target.checked
+                        }));
+                      }}
+                    />
+                    Include in LOP per-day calculation
                   </label>
                   <label className="flex items-center gap-3 rounded-[1.25rem] border border-[color:var(--border)] bg-slate-50 px-4 py-3 text-sm text-slate-700">
                     <input

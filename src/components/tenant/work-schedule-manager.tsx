@@ -58,6 +58,10 @@ type WorkSchedule = {
   halfDayMinimumMinutes: number;
   halfDayMinimumLabel: string;
   scheduleType: 'duration_based' | 'clock_based';
+  lateMarkEnabled?: boolean;
+  lateMarkGraceMinutes?: number | null;
+  allowedLateMarksPerMonth?: number | null;
+  lateMarkPenaltyMode?: 'lop' | 'lop_half_day' | null;
   isDefault: boolean;
   status: 'active' | 'archived';
   activeDayCount: number;
@@ -115,6 +119,10 @@ type WorkScheduleFormState = {
   fullDayMinimumMinutes: number;
   halfDayMinimumMinutes: number;
   scheduleType: 'duration_based' | 'clock_based';
+  lateMarkEnabled: boolean;
+  lateMarkGraceMinutes: number;
+  allowedLateMarksPerMonth: number;
+  lateMarkPenaltyMode: 'lop' | 'lop_half_day';
   isDefault: boolean;
   saturdayPattern:
     | 'all_off'
@@ -157,6 +165,10 @@ const DEFAULT_FORM_STATE: WorkScheduleFormState = {
   fullDayMinimumMinutes: 420,
   halfDayMinimumMinutes: 240,
   scheduleType: 'duration_based',
+  lateMarkEnabled: false,
+  lateMarkGraceMinutes: 30,
+  allowedLateMarksPerMonth: 3,
+  lateMarkPenaltyMode: 'lop',
   isDefault: false,
   saturdayPattern: 'all_off',
   days: buildDefaultDays()
@@ -441,6 +453,8 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
   const scheduleTypeLabel =
     formState.scheduleType === 'duration_based' ? 'Duration-based' : 'Clock-based';
   const saturdayPatternLabel = formatSaturdayPatternLabel(formState.saturdayPattern);
+  const lateMarkPolicyEnabled =
+    formState.scheduleType === 'clock_based' && formState.lateMarkEnabled;
 
   const resetForm = () => {
     setEditingScheduleId(null);
@@ -460,12 +474,16 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
     setEditingScheduleId(schedule.id);
     setFormState({
       name: schedule.name,
-        effectiveFrom: schedule.effectiveFrom.slice(0, 10),
-        timezone: normalizeTimezone(schedule.timezone),
-        standardHoursPerDayMinutes: schedule.standardHoursPerDayMinutes,
-        fullDayMinimumMinutes: schedule.fullDayMinimumMinutes,
-        halfDayMinimumMinutes: schedule.halfDayMinimumMinutes,
-        scheduleType: schedule.scheduleType,
+      effectiveFrom: schedule.effectiveFrom.slice(0, 10),
+      timezone: normalizeTimezone(schedule.timezone),
+      standardHoursPerDayMinutes: schedule.standardHoursPerDayMinutes,
+      fullDayMinimumMinutes: schedule.fullDayMinimumMinutes,
+      halfDayMinimumMinutes: schedule.halfDayMinimumMinutes,
+      scheduleType: schedule.scheduleType,
+      lateMarkEnabled: schedule.lateMarkEnabled ?? false,
+      lateMarkGraceMinutes: schedule.lateMarkGraceMinutes ?? 30,
+      allowedLateMarksPerMonth: schedule.allowedLateMarksPerMonth ?? 3,
+      lateMarkPenaltyMode: schedule.lateMarkPenaltyMode ?? 'lop',
       isDefault: schedule.isDefault,
       saturdayPattern: deriveSaturdayPatternFromSchedule(schedule),
       days: schedule.days.map((day) => ({
@@ -570,6 +588,20 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
           fullDayMinimumMinutes: formState.fullDayMinimumMinutes,
           halfDayMinimumMinutes: formState.halfDayMinimumMinutes,
           scheduleType: formState.scheduleType,
+          lateMarkEnabled:
+            formState.scheduleType === 'clock_based' ? formState.lateMarkEnabled : false,
+          lateMarkGraceMinutes:
+            formState.scheduleType === 'clock_based' && formState.lateMarkEnabled
+              ? formState.lateMarkGraceMinutes
+              : null,
+          allowedLateMarksPerMonth:
+            formState.scheduleType === 'clock_based' && formState.lateMarkEnabled
+              ? formState.allowedLateMarksPerMonth
+              : null,
+          lateMarkPenaltyMode:
+            formState.scheduleType === 'clock_based' && formState.lateMarkEnabled
+              ? formState.lateMarkPenaltyMode
+              : null,
           isDefault: formState.isDefault,
           occurrenceRules: buildOccurrenceRules(formState.saturdayPattern),
           days: formState.days.map((day) => ({
@@ -1257,6 +1289,99 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                     />
                     Mark as default work schedule
                   </label>
+                </div>
+
+                <div className="mt-5 rounded-2xl border border-[color:var(--border-soft)] bg-[color:var(--surface-muted)] p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">Late mark policy</p>
+                      <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                        Penalize late marks on the configured count and again on each next matching cycle.
+                      </p>
+                    </div>
+                    <label className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                      <input
+                        type="checkbox"
+                        checked={lateMarkPolicyEnabled}
+                        disabled={formState.scheduleType !== 'clock_based'}
+                        onChange={(event) => {
+                          setFormState((current) => ({
+                            ...current,
+                            lateMarkEnabled: event.target.checked
+                          }));
+                        }}
+                        className="h-4 w-4 rounded border-[color:var(--border-strong)]"
+                      />
+                      Enable late mark
+                    </label>
+                  </div>
+
+                  {formState.scheduleType !== 'clock_based' ? (
+                    <p className="mt-4 text-sm text-[color:var(--text-muted)]">
+                      Switch this schedule to clock-based tracking to use late mark, because the rule depends on daily start times.
+                    </p>
+                  ) : null}
+
+                  <div className="mt-4 grid gap-3 md:grid-cols-3">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Grace minutes</FormLabel>
+                      <input
+                        type="number"
+                        min={0}
+                        step={1}
+                        disabled={!lateMarkPolicyEnabled}
+                        value={formState.lateMarkGraceMinutes}
+                        onChange={(event) => {
+                          setFormState((current) => ({
+                            ...current,
+                            lateMarkGraceMinutes: Number(event.target.value || 0)
+                          }));
+                        }}
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel required>Allowed late marks</FormLabel>
+                      <input
+                        type="number"
+                        min={1}
+                        step={1}
+                        disabled={!lateMarkPolicyEnabled}
+                        value={formState.allowedLateMarksPerMonth}
+                        onChange={(event) => {
+                          setFormState((current) => ({
+                            ...current,
+                            allowedLateMarksPerMonth: Number(event.target.value || 0)
+                          }));
+                        }}
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <FormLabel>Penalty after limit</FormLabel>
+                      <select
+                        disabled={!lateMarkPolicyEnabled}
+                        value={formState.lateMarkPenaltyMode}
+                        onChange={(event) => {
+                          setFormState((current) => ({
+                            ...current,
+                            lateMarkPenaltyMode:
+                              event.target.value as WorkScheduleFormState['lateMarkPenaltyMode']
+                          }));
+                        }}
+                        className="control-input"
+                      >
+                        <option value="lop">Mark late day as full-day LOP</option>
+                        <option value="lop_half_day">Mark late day as half-day LOP</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <p className="mt-4 text-sm text-[color:var(--text-muted)]">
+                    {lateMarkPolicyEnabled
+                      ? `Example: if the limit is ${formState.allowedLateMarksPerMonth}, then the ${formState.allowedLateMarksPerMonth}rd late mark is penalized, then ${String(formState.allowedLateMarksPerMonth * 2)}th, ${String(formState.allowedLateMarksPerMonth * 3)}th, and so on.`
+                      : 'Late mark is optional and remains inactive until you enable it for this schedule.'}
+                  </p>
                 </div>
               </section>
 
